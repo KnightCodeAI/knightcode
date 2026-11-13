@@ -14,6 +14,8 @@ import {
 	radii,
 	shadows,
 	space,
+	userBubbleColors,
+	authorColors,
 	type Theme,
 } from "./tokens.ts";
 
@@ -42,6 +44,8 @@ export function tokensCss(): string {
 		`color-scheme: ${name};`,
 		...entries("color", colors[name]),
 		...entries("avatar", avatarColors[name]),
+		...entries("bubble-user", userBubbleColors[name]),
+		...entries("author", authorColors[name]),
 		...entries("shadow", shadows[name]),
 	];
 	return [

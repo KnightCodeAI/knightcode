@@ -2,7 +2,7 @@
 import { expect, test } from "./fixtures.ts";
 import { compareToReference } from "./reference/compare.ts";
 test("group mentions, everyone, passes and a 2-to-10 member limit", async ({ page }) => {
-	await page.goto("/groups/launch");
+	await page.goto("/groups/launch?pane=details");
 	await page.getByRole("textbox", { name: "Message" }).fill("@everyone status?");
 	await page.getByRole("textbox", { name: "Message" }).press("Enter");
 	await expect(page.getByTestId("turn-passed")).not.toHaveCount(0);

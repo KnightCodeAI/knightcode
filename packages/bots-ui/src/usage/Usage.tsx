@@ -1,4 +1,4 @@
-// Usage: the plan, this week's computer hours against what the plan includes, the spending limit for credits, and what
+// Usage: the plan, this month's computer hours against what the plan includes, the spending limit for credits, and what
 // each bot used. Model costs are the providers' own; the user pays them directly.
 import type { Bot, UsageRow } from "@knightcode/bots-protocol";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
@@ -75,7 +75,12 @@ export function Usage() {
 	const used = billing?.computerHours.used ?? 0;
 	const included = billing?.computerHours.included ?? 0;
 	const percent = included ? Math.min(100, Math.round((used / included) * 100)) : 0;
-	const resets = billing?.renewsAt ? Math.max(0, Math.ceil((billing.renewsAt - Date.now()) / DAY) % 7 || 7) : 7;
+	// The server counts computer time per calendar month (UTC): it starts again on the 1st.
+	const now = new Date();
+	const resets = Math.max(
+		1,
+		Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now.getTime()) / DAY),
+	);
 	const plan = billing?.plan ?? "none";
 	const subscribed = plan === "active" || plan === "trial";
 	const limit = billing?.spendingLimit == null ? "none" : String(billing.spendingLimit);
@@ -97,12 +102,13 @@ export function Usage() {
 						<div className="kb-usage-meter" data-ref="usage-meter">
 							<div className="kb-usage-meter__top">
 								<div className="kb-usage-meter__header" data-ref="usage-meter-header">
-									<span>Computer hours this week</span>
+									<span>Computer hours this month</span>
 								</div>
 								<div className="kb-usage-meter__value">
 									<span className="kb-usage-meter__number">{percent}%</span>
 									<span className="kb-usage-meter__unit">
-										used · {formatHours(used)} of {formatHours(included)}
+										used · {formatHours(used)}
+										{included > 0 && ` of ${formatHours(included)}`}
 									</span>
 								</div>
 							</div>
@@ -110,7 +116,7 @@ export function Usage() {
 								<div
 									className="kb-usage-meter__track"
 									role="meter"
-									aria-label={`Computer hours this week: ${percent}% used`}
+									aria-label={`Computer hours this month: ${percent}% used`}
 									aria-valuemin={0}
 									aria-valuemax={100}
 									aria-valuenow={percent}
@@ -122,7 +128,11 @@ export function Usage() {
 							</div>
 						</div>
 					</div>
-					<p className="kb-usage-note">Included with your plan. Past it, the computer runs on credits.</p>
+					<p className="kb-usage-note">
+						{subscribed
+							? "Included with your plan. Past it, the computer runs on credits."
+							: "Computer hours come with the plan, and its free trial includes some. Without a plan, the computer runs on credits."}
+					</p>
 				</section>
 				<section className="kb-usage-block">
 					<div className="kb-usage-card kb-usage-card--rows">

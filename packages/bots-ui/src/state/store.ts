@@ -9,6 +9,7 @@ import type {
 	WebSocketLike,
 } from "@knightcode/bots-protocol";
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { type BotCursor, cursorKey, stepCursor } from "./cursor.ts";
 import { type ThreadSocket, type ThreadTarget, threadKey } from "./socket.ts";
 
 type Entry = { data?: unknown; error?: Error; pending?: Promise<void>; loader?: () => Promise<unknown> };
@@ -44,6 +45,11 @@ export class BotsStore {
 			this.load(key, entry);
 		}
 		return entry;
+	}
+
+	/** The cached value at `key` without loading it: values only events and writes set. */
+	peek<T>(key: string): T | undefined {
+		return this.entries.get(key)?.data as T | undefined;
 	}
 
 	/** Loads `key` again; screens call it after a write. */
@@ -88,11 +94,35 @@ export class BotsStore {
 			this.set<BotList>(BOTS, (list) => list && { ...list, bots: upsert(list.bots, event.bot) });
 		else if (event.kind === "bot-removed")
 			this.set<BotList>(BOTS, (list) => list && { ...list, bots: list.bots.filter((b) => b.id !== event.botId) });
+		else if (event.kind === "bot-status") {
+			const { kind: _, botId, ...change } = event;
+			this.set<BotList>(
+				BOTS,
+				(list) => list && { ...list, bots: list.bots.map((b) => (b.id === botId ? { ...b, ...change } : b)) },
+			);
+		} else if (event.kind === "bot-activity")
+			this.set<BotList>(
+				BOTS,
+				(list) =>
+					list && {
+						...list,
+						bots: list.bots.map((b) =>
+							b.id === event.botId ? { ...b, preview: event.preview, lastActivityAt: event.at } : b,
+						),
+					},
+			);
 		else if (event.kind === "group")
 			this.set<BotList>(BOTS, (list) => list && { ...list, groups: upsert(list.groups, event.group) });
-		else if (event.kind === "computer") this.set(COMPUTER, () => event.state);
+		else if (event.kind === "computer")
+			this.set(event.botId ? `${COMPUTER}:${event.botId}` : COMPUTER, () => event.state);
+		else if (event.kind === "cursor")
+			this.set<BotCursor>(cursorKey(event.botId), (prev) => stepCursor(prev, event, performance.now()));
 		else if (event.kind === "inbox") this.reload(INBOX);
 		else if (event.kind === "approval") this.reload(INBOX);
+		else if (event.kind === "page") {
+			this.reload(`page:${event.pageId}`);
+			this.reload("pages");
+		}
 	}
 }
 
@@ -105,6 +135,9 @@ export interface BotList {
 export const BOTS = "bots";
 export const INBOX = "inbox";
 export const COMPUTER = "computer";
+/** Where a bot's computer state is kept: its own computer's, or the shared one's. */
+export const computerKey = (bot: { id: string; privateComputer?: boolean } | undefined) =>
+	bot?.privateComputer ? `${COMPUTER}:${bot.id}` : COMPUTER;
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 	return list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
@@ -170,4 +203,11 @@ export function useConversation(target: ThreadTarget | undefined): ConversationV
 export interface BotsClient {
 	api: ApiClient;
 	connect: () => WebSocketLike;
+}
+
+/** A value only events and writes set (no loader), re-rendering when it changes. */
+export function useLive<T>(key: string): T | undefined {
+	const store = useStore();
+	useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+	return store.peek<T>(key);
 }

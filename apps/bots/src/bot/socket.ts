@@ -7,6 +7,7 @@
 import type { Op } from "@knightcode/chord/delta";
 import { diffRevisions } from "@knightcode/chord/delta";
 import type { ConversationView as ProtocolView, Entry } from "@knightcode/bots-protocol";
+import { activityOf, splitReplyContext, type ToolCall } from "./reply-context.ts";
 import {
 	AssistantEntry,
 	ConversationTranscript,
@@ -32,9 +33,32 @@ const textOf = (message: Message): string =>
 export interface ViewExtras {
 	entries: Entry[];
 	reactions: Record<string, { emoji: string; count: number; mine: boolean }[]>;
+	/** When the owner last cleared the chat: nothing older is shown. */
+	clearedAt?: number;
 }
 
 const NO_EXTRAS: ViewExtras = { entries: [], reactions: {} };
+
+/** What the bot is told when the owner lets it keep using the computer: for the model only, the card shows "Allowed". */
+export const COMPUTER_ALLOWED_NOTE = "The owner allowed you to keep using the computer. Go on with the task.";
+
+/** How the owner's answer to a card reaches the bot: for the model only, the card itself shows the answer. */
+export function cardAnswerNote(text: string): string {
+	return `<card-answer>${text.replaceAll("</card-answer>", "")}</card-answer>`;
+}
+/** How a finished coding run reaches the bot: for the model only, the card shows the outcome. */
+export function codingResultNote(text: string): string {
+	return `<coding-result>${text.replaceAll("</coding-result>", "")}</coding-result>`;
+}
+/** Added to a message from a room the bot listens in; the transcript shows the message without it. */
+export const LISTEN_NOTE = "(You are listening in this chat. If this message needs nothing from you, reply with exactly PASS and nothing is sent.)";
+/** The bot's whole answer is PASS: it chose to say nothing. */
+export const isQuiet = (text: string) => /^\s*PASS[.!]?\s*$/.test(text);
+const isHostNote = (text: string) =>
+	text === COMPUTER_ALLOWED_NOTE || /^<card-answer>[\s\S]*<\/card-answer>$/.test(text) ||
+	/^<coding-result>[\s\S]*<\/coding-result>$/.test(text) ||
+	// An approved app tool's result, handed to the bot: the owner sees the card and the bot's answer, not the raw data.
+	/^The approved tool \S+ completed\. [\s\S]*~~~\s*$/.test(text);
 
 /**
  * The protocol's view: the transcript's user and assistant messages (with their reactions) and the host's entries, in
@@ -51,12 +75,24 @@ export function project(
 		if (entry.kind !== UserEntry.kind && entry.kind !== AssistantEntry.kind) continue;
 		const message = entry.model?.[0] as Message | undefined;
 		if (!message) continue;
+		const shown = splitReplyContext(textOf(message));
+		const text = entry.kind === UserEntry.kind ? shown.text.replace(`\n\n${LISTEN_NOTE}`, "") : textOf(message);
+		// A reply that was only tool calls has nothing to show, nor has the note an approval sends the bot.
+		// Nor has a bot's choice to stay quiet, or the note that told it it may.
+		if (entry.kind === AssistantEntry.kind ? !text.trim() || isQuiet(text) : isHostNote(text)) continue;
+		const context: { replyTo?: string; quote?: string } = entry.kind === UserEntry.kind ? shown : {};
+		// The provider's response id, kept on the stored reply (Copy request ID).
+		const responseId = entry.kind === AssistantEntry.kind ? (message as { responseId?: unknown }).responseId : undefined;
+		const requestId = typeof responseId === "string" ? responseId : undefined;
 		entries.push({
 			kind: "message",
 			id: String(entry.id),
 			role: entry.kind === UserEntry.kind ? "user" : "assistant",
-			text: textOf(message),
+			text,
 			createdAt: message.timestamp ?? 0,
+			...(context.replyTo ? { replyTo: context.replyTo } : {}),
+			...(context.quote !== undefined ? { quote: context.quote } : {}),
+			...(requestId ? { requestId } : {}),
 			...(extras.reactions[String(entry.id)]?.length ? { reactions: extras.reactions[String(entry.id)] } : {}),
 		});
 	}
@@ -69,6 +105,12 @@ export function project(
 		merged.sort((a, b) => a.entry.createdAt - b.entry.createdAt || a.index - b.index);
 		entries.splice(0, entries.length, ...merged.map((item) => item.entry));
 	}
+	// A cleared chat starts again: what came before stays in the bot's history, not on screen.
+	if (extras.clearedAt !== undefined) {
+		const kept = entries.filter((entry) => entry.createdAt >= extras.clearedAt!);
+		if (kept.length !== entries.length) earlier = false;
+		entries.splice(0, entries.length, ...kept);
+	}
 	const live = view.docs["knightcode.live"] as LiveState | undefined;
 	const partial = live?.generation?.message as Message | undefined;
 	if (partial && textOf(partial))
@@ -80,7 +122,25 @@ export function project(
 			createdAt: partial.timestamp ?? 0,
 			streaming: true,
 		});
-	return { entries, running: live?.run !== undefined, hasEarlier: earlier };
+	const activity = live?.run ? runningActivity(live, all) : undefined;
+	return { entries, running: live?.run !== undefined, ...(activity ? { activity } : {}), hasEarlier: earlier };
+}
+
+/** What the running tool call is, from the slot that is running and the arguments the model gave it. */
+function runningActivity(live: LiveState, all: readonly EntryRecord[]): string | undefined {
+	const slot =
+		live.tools?.find((tool) => tool.status === "running") ?? live.tools?.find((tool) => tool.status === "pending");
+	if (!slot) return undefined;
+	for (const entry of all.toReversed()) {
+		if (entry.kind !== AssistantEntry.kind) continue;
+		const content = (entry.model?.[0] as Message | undefined)?.content;
+		if (!Array.isArray(content)) continue;
+		const call = content.find(
+			(block): block is ToolCall & { type: string } => block?.type === "toolCall" && block.id === slot.callId,
+		);
+		if (call) return activityOf(call);
+	}
+	return activityOf({ name: slot.name });
 }
 
 const LOG_LIMIT = 500;
@@ -107,6 +167,11 @@ export class LiveView {
 		const entries = merged.items.flatMap((item) => (item.kind === "entry" ? [item.entry] : []));
 		this.#last = { next, entries, earlier: merged.items[0]?.kind === "earlier" };
 		return this.#publish();
+	}
+
+	/** The newest durable view as the harness gave it (its documents include the run's state). */
+	get durable(): ConversationView | undefined {
+		return this.#last?.next;
 	}
 
 	/** Projects again after the host's entries or reactions changed (a card answered, say). */

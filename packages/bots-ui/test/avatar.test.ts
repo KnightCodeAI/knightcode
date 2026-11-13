@@ -116,7 +116,10 @@ it("reads a bot, a thread and a computer as states", () => {
 
 	expect(computerState(undefined)).toBe("loading");
 	expect(computerState({ status: "off" } as ComputerState)).toBe("sleeping");
-	expect(computerState({ status: "awake", job: { action: "update", progress: 0.4 } } as ComputerState)).toBe(
-		"progress",
-	);
+	expect(
+		computerState({
+			status: "awake",
+			job: { action: "update", step: "Rebuilding on the current image" },
+		} as ComputerState),
+	).toBe("progress");
 });

@@ -146,7 +146,7 @@ export function RecipePreview({ recipe, selection, onChange, own }: RecipePrevie
 					{recipe.skills.map((skill, i) => (
 						<Item
 							key={skill.name}
-							label={`${skill.name}: ${skill.description}`}
+							label={`${skill.name}: ${skill.description}${skill.files?.length ? ` (${skill.files.length === 1 ? "1 file" : `${skill.files.length} files`})` : ""}`}
 							checked={selection.skills.includes(i)}
 							onChange={(on) => toggle("skills", i, on)}
 							detail={redactCredentials(skill.content).text}

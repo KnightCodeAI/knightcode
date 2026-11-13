@@ -12,7 +12,7 @@ test("create a routine with a grant and every trigger kind available", async ({ 
 	await expect(page.getByRole("group", { name: "Allowed actions" })).toBeVisible();
 });
 test("centers the New routine icon with its label", async ({ page }) => {
-	await page.goto("/bots/inbox");
+	await page.goto("/bots/inbox?pane=details");
 	const button = page.getByRole("button", { name: "New routine", exact: true });
 	await expect(button).toBeVisible();
 	await page.evaluate(() => document.fonts.ready);
@@ -26,7 +26,7 @@ test("centers the New routine icon with its label", async ({ page }) => {
 });
 
 test("routine names and statuses match the Model configuration typography", async ({ page }) => {
-	await page.goto("/bots/reviewer");
+	await page.goto("/bots/reviewer?pane=details");
 	const pane = page.getByRole("complementary", { name: "Conversation details" });
 	const modelLabel = pane.locator('[data-ref="settings-group"] .kb-group__row > span').first();
 	const routineRows = pane.locator(".kb-group__row--button");

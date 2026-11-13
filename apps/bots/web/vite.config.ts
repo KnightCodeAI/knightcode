@@ -61,9 +61,29 @@ function serviceWorker(): Plugin {
 	};
 }
 
+/**
+ * Dev responses say `no-store`. Vite's own `no-cache` loses to the dev tunnel's 4-hour browser TTL, which kept
+ * unversioned modules such as styles.css stale after edits.
+ */
+function noStore(): Plugin {
+	return {
+		name: "knightcode-bots-no-store",
+		apply: "serve",
+		configureServer(server) {
+			server.middlewares.use((_request, response, next) => {
+				const setHeader = response.setHeader.bind(response);
+				response.setHeader = (name, value) =>
+					setHeader(name, name.toLowerCase() === "cache-control" ? "no-store" : value);
+				response.setHeader("cache-control", "no-store");
+				next();
+			});
+		},
+	};
+}
+
 export default defineConfig({
 	root: here,
-	plugins: [react(), referenceSeed(), fakeScreen(), serviceWorker()],
+	plugins: [noStore(), react(), referenceSeed(), fakeScreen(), serviceWorker()],
 	build: {
 		outDir: "dist",
 		emptyOutDir: true,
@@ -77,8 +97,9 @@ export default defineConfig({
 		port: 5190,
 		strictPort: true,
 		// Against the real Worker (BOTS_API_URL, the browser tests' wrangler dev): its paths go to it, sockets included.
+		// Shared pages are "^/p/" (a pattern), so the app's own /pages stays here.
 		...(process.env.BOTS_API_URL
-			? { proxy: Object.fromEntries(["/api", "/auth", "/hooks", "/__dev"].map((path) => [path, { target: process.env.BOTS_API_URL, ws: true }])) }
+			? { proxy: Object.fromEntries(["/api", "/auth", "/hooks", "/__dev", "^/p/"].map((path) => [path, { target: process.env.BOTS_API_URL, ws: true }])) }
 			: {}),
 	},
 });

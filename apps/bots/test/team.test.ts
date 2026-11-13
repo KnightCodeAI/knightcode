@@ -4,7 +4,7 @@ import { afterEach, beforeAll, expect, it } from "vitest";
 import type { Principal } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
-import { FLEET_TOOL_NAMES } from "../src/team/fleet.ts";
+import { botsPage, FLEET_TOOL_NAMES } from "../src/team/fleet.ts";
 import { addressees, GroupTurns, type TurnAnswer } from "../src/team/groups.ts";
 import { HELPER_EXCLUDED, helperTools } from "../src/team/helpers.ts";
 import type { BotMessage } from "../src/team/message-bot.ts";
@@ -137,6 +137,25 @@ it("always asks before replacing a managed bot's instructions, with the full cha
 	// It cannot touch a bot it does not manage.
 	await claim("unmanaged");
 	expect((await tool("cos", "replace_instructions", { botId: "unmanaged", instructions: "x", readVersion: 1 })).text).toMatch(/manage only/);
+	// Instructions too long to keep whole are refused, not cut after the owner approved them.
+	const tooLong = await tool("cos", "replace_instructions", { botId: created.id, instructions: "x".repeat(20_001), readVersion: 2 });
+	expect(tooLong.text).toMatch(/20001 characters; bots keep at most 20000/);
+	expect(await bot("cos").pendingApprovals(owner)).toHaveLength(0);
+	// One bot in full by its id; the list says how many there are.
+	expect(JSON.parse((await tool("cos", "list_bots", { botId: created.id })).text)).toMatchObject({ id: created.id, managed: true, instructions: "Take short notes." });
+	expect(JSON.parse((await tool("cos", "list_bots", {})).text)).toMatchObject({ total: expect.any(Number) });
+});
+
+it("pages a long list of bots and says when there are more", () => {
+	const bots = Array.from({ length: 30 }, (_, index) => ({ id: `b${index}`, name: `Bot ${index}`, purpose: "", managed: index === 0, ...(index === 0 ? { instructions: "y".repeat(500), instructionsVersion: 1 } : {}) }));
+	const first = botsPage(bots);
+	expect(first.bots).toHaveLength(25);
+	expect(first.more).toBe("Showing bots 1-25 of 30. Call list_bots with offset 25 for the rest.");
+	expect(first.bots[0]).toMatchObject({ instructionsLength: 500 });
+	expect(first.note).toMatch(/botId/);
+	const rest = botsPage(bots, 25);
+	expect(rest.bots.map((bot) => bot.id)).toEqual(["b25", "b26", "b27", "b28", "b29"]);
+	expect(rest.more).toBeUndefined();
 });
 
 async function waitIdle(botId: string): Promise<void> {

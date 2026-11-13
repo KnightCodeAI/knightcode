@@ -1,9 +1,9 @@
 // A bot's details pane: avatar and name, then Details (routines and settings), Library and Computer.
+import { modelLabel } from "../bot/ModelPicker.tsx";
 import type { Bot, ModelOption } from "@knightcode/bots-protocol";
 import { Share, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
-import { StarBadge } from "../avatar/StarBadge.tsx";
 import { IconButton } from "../primitives/IconButton.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { Tabs } from "../primitives/Tabs.tsx";
@@ -13,6 +13,7 @@ import { RoutineEditor } from "../routines/RoutineEditor.tsx";
 import { RoutineList } from "../routines/RoutineList.tsx";
 import { MemoryViewer } from "../bot/MemoryViewer.tsx";
 import { BOTS, type BotList, useResource, useStore } from "../state/store.ts";
+import { PaneLibrary } from "./PaneLibrary.tsx";
 import { navigate, type PaneView } from "./routes.ts";
 
 export interface InfoPaneProps {
@@ -88,7 +89,7 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 							<Details bot={bot} />
 						)}
 						{view === "memory" && <MemoryViewer bot={bot} />}
-						{view === "library" && <Library bot={bot} />}
+						{view === "library" && <PaneLibrary bot={bot} />}
 						{/* The list's end, as measured: a 1 px marker after the content. */}
 						{view === "library" && <div className="kb-pane__end" aria-hidden />}
 						{tab === "computer" && <ComputerPane bot={bot} />}
@@ -120,7 +121,6 @@ function PaneHead({ bot }: { bot: Bot }) {
 					onClick={() => navigate(`/bots/${encodeURIComponent(bot.id)}/settings?edit=1`)}
 				>
 					<BotAvatar bot={bot} size={64} pointerArea=".kb-pane" />
-					<StarBadge of={bot} />
 				</button>
 				<input
 					className="kb-pane__name"
@@ -169,7 +169,7 @@ function Details({ bot }: { bot: Bot }) {
 										model: { provider: picked.provider, modelId: picked.modelId, thinking: bot.model.thinking },
 									});
 							}}
-							options={options.map((m) => ({ value: `${m.provider}/${m.modelId}`, label: m.name }))}
+							options={options.map((m) => ({ value: `${m.provider}/${m.modelId}`, label: modelLabel(m) }))}
 						/>
 					</li>
 					{current && current.thinking.length > 0 && (
@@ -200,36 +200,5 @@ function Details({ bot }: { bot: Bot }) {
 				</ul>
 			</section>
 		</div>
-	);
-}
-
-function Library({ bot }: { bot: Bot }) {
-	const { data: pages } = useResource("pages", (api) => api.listPages({}));
-	const { data: files } = useResource(`files:${bot.id}`, (api) => api.listFiles({ botId: bot.id }));
-	const own = (pages?.pages ?? []).filter((p) => p.ownerBotId === bot.id);
-	const made = files?.files ?? [];
-	if (own.length === 0 && made.length === 0)
-		return <p className="kb-pane__empty">Pages, files, and apps this Bot makes show up here</p>;
-	return (
-		<section className="kb-group">
-			<ul className="kb-group__list">
-				{own.map((page) => (
-					<li key={page.id} className="kb-group__row">
-						<a
-							href={`/pages/${page.id}`}
-							onClick={(e) => (e.preventDefault(), navigate({ name: "page", pageId: page.id }))}
-							style={{ color: "inherit", textDecoration: "none" }}
-						>
-							{page.title}
-						</a>
-					</li>
-				))}
-				{made.map((file) => (
-					<li key={file.id} className="kb-group__row">
-						<span>{file.name}</span>
-					</li>
-				))}
-			</ul>
-		</section>
 	);
 }

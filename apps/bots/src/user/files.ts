@@ -38,9 +38,11 @@ export function createFilesTable(sql: SqlStorage): void {
 		created_at INTEGER NOT NULL
 	)`);
 	sql.exec("CREATE INDEX IF NOT EXISTS files_bot_kind ON files (bot_id, kind)");
+	if (!sql.exec<{ name: string }>("PRAGMA table_info(files)").toArray().some((column) => column.name === "pinned"))
+		sql.exec("ALTER TABLE files ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
 }
 
-type Row = { id: string; name: string; size: number; mime: string; kind: FileKind; bot_id: string | null; created_at: number };
+type Row = { id: string; name: string; size: number; mime: string; kind: FileKind; bot_id: string | null; created_at: number; pinned?: number };
 
 const toRef = (row: Row): FileRef => ({
 	id: row.id,
@@ -50,7 +52,15 @@ const toRef = (row: Row): FileRef => ({
 	kind: row.kind,
 	...(row.bot_id ? { botId: row.bot_id } : {}),
 	createdAt: row.created_at,
+	...(row.pinned === 1 ? { pinned: true } : {}),
 });
+
+/** Pins or unpins a file in its bot's Library; undefined when there is no such file. */
+export function pinFile(sql: SqlStorage, id: string, pinned: boolean): FileRef | undefined {
+	sql.exec("UPDATE files SET pinned = ? WHERE id = ?", pinned ? 1 : 0, id);
+	const row = sql.exec<Row>("SELECT * FROM files WHERE id = ?", id).toArray()[0];
+	return row && toRef(row);
+}
 
 export async function putFile(
 	sql: SqlStorage,

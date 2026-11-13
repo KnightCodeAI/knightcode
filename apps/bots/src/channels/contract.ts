@@ -7,6 +7,7 @@
 // ioredis) for subscriptions, locking and dedupe, and its own webhook routing and thread model, while our state lives
 // in Durable Objects and D1 and our routing goes through links and the bot object. The contract below is implemented
 // directly instead, kept close enough in shape that its adapters could sit behind it later.
+import type { OutboundImage } from "../charts/render.ts";
 import type { Env } from "../env.ts";
 
 export type ChannelId = "telegram" | "slack" | "email";
@@ -37,6 +38,8 @@ export interface ChannelLink {
 /** A reply or a message to send on a channel. */
 export interface ChannelOutbound {
 	text: string;
+	/** Pictures to send with it (a bot's charts). One that cannot be delivered is sent as its `fallback` text. */
+	images?: OutboundImage[];
 	/** Reply to this message (keeps email threads and Telegram replies together). */
 	replyTo?: string;
 	references?: string[];

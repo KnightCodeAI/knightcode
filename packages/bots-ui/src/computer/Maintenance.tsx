@@ -1,26 +1,29 @@
 // Maintenance: Stop, Update, Recover and Reset run as durable jobs that hold off new runs and show progress; Reset
 // asks first, since it drops unsaved changes. The setup script (extra system packages) is edited here too.
-import type { ComputerState } from "@knightcode/bots-protocol";
+import type { Bot, ComputerState } from "@knightcode/bots-protocol";
 import { FileCode2, MoreHorizontal, Power, RefreshCw, RotateCcw, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Textarea } from "../primitives/Input.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../primitives/Menu.tsx";
-import { COMPUTER, useStore } from "../state/store.ts";
+import { computerKey, useStore } from "../state/store.ts";
 import { formatDay, formatTime } from "../chat/layout.ts";
 
 type Action = NonNullable<ComputerState["job"]>["action"];
 
 /** The "More computer actions" menu and its two dialogs. */
-export function Maintenance({ computer }: { computer: ComputerState | undefined }) {
+export function Maintenance({ computer, bot }: { computer: ComputerState | undefined; bot: Bot }) {
 	const store = useStore();
+	// A bot with a computer of its own: these act on that one.
+	const scope = bot.privateComputer ? { botId: bot.id } : {};
 	const [confirmReset, setConfirmReset] = useState(false);
 	const [script, setScript] = useState<string>();
 	const busy = computer?.status === "maintenance";
 	const run = async (action: Action) => {
-		const next = await store.api.runMaintenance({ action });
-		store.set(COMPUTER, () => next);
+		const next = await store.api.runMaintenance({ action, ...scope });
+		// The answer is the state as the job started; a job the socket already shows is its newer progress.
+		store.set<ComputerState>(computerKey(bot), (current) => (current?.job ? current : next));
 	};
 	return (
 		<>
@@ -48,7 +51,7 @@ export function Maintenance({ computer }: { computer: ComputerState | undefined 
 				<MenuSeparator />
 				<MenuItem
 					icon={<FileCode2 size={14} />}
-					onSelect={() => void store.api.getSetupScript({}).then((result) => setScript(result.script))}
+					onSelect={() => void store.api.getSetupScript(scope).then((result) => setScript(result.script))}
 				>
 					Setup script
 				</MenuItem>

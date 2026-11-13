@@ -3,7 +3,7 @@ import { defaultSeed, type FakeSeed } from "@knightcode/bots-protocol";
 import { expect, REAL, test } from "./fixtures.ts";
 
 test("group header toggles a pane with Details, Library and Members", async ({ page }) => {
-	await page.goto("/groups/launch");
+	await page.goto("/groups/launch?pane=details");
 	const pane = page.getByRole("complementary", { name: "Group details" });
 	await expect(pane.getByRole("tab", { name: "Details", exact: true })).toHaveAttribute("aria-selected", "true");
 	await pane.getByRole("tab", { name: "Library", exact: true }).click();
@@ -92,14 +92,14 @@ for (const colorScheme of ["light", "dark"] as const) {
 			const chevron = pill.locator(".kb-identity__chevron");
 			await expect(chevron).toHaveCSS("opacity", "0");
 			const rest = (await pill.boundingBox())!;
-			const stack = (await pill.locator(".kb-identity__stack").boundingBox())!;
+			const stack = (await pill.locator("[data-avatar-box]").boundingBox())!;
 			const background = await pill.evaluate((element) => getComputedStyle(element).backgroundColor);
 			await pill.hover();
 			await expect(chevron).toHaveCSS("opacity", "1");
 			await expect.poll(async () => (await pill.boundingBox())!.width - rest.width).toBeCloseTo(18, 0);
 			const expanded = (await pill.boundingBox())!;
 			expect(expanded.x + expanded.width / 2).toBeCloseTo(rest.x + rest.width / 2, 0);
-			expect((await pill.locator(".kb-identity__stack").boundingBox())!.width).toBe(stack.width);
+			expect((await pill.locator("[data-avatar-box]").boundingBox())!.width).toBe(stack.width);
 			expect(await pill.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(background);
 			await page.mouse.move(0, 100);
 			await expect(chevron).toHaveCSS("opacity", "0");
@@ -113,7 +113,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("group header avatars have no black outer rings", async ({ page }) => {
 	await page.goto("/groups/all-hands");
-	const cells = page.locator(".kb-identity__stack-item");
+	const cells = page.locator("header .kb-group-avatar__cell");
 	await expect(cells).toHaveCount(4);
 	for (const cell of await cells.all()) {
 		const hasOuterShadow = await cell.evaluate((element) =>

@@ -5,7 +5,7 @@ import type { Principal } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { InputRecorder } from "../src/computer/screens.ts";
-import { importFromGitHub, NoSkills, parseSkillFile } from "../src/skills/github-import.ts";
+import { importFromGitHub, NoSkills, parseSkillFile, previewDrafts } from "../src/skills/github-import.ts";
 import { draftFromRun } from "../src/skills/save-as-skill.ts";
 import { Teaching } from "../src/skills/teach.ts";
 import { fakeModels } from "./fake-model.ts";
@@ -53,6 +53,9 @@ it("drafts from a demonstration with the steps and no protected input, and delet
 
 	const draft = await bot.stopTeaching(principal, sessionId);
 	expect(draft.name).toBe("Export the CRM list");
+	// The draft lands in the chat as a card to save, test or discard.
+	const card = (await bot.history(principal)).entries.find((entry) => entry.kind === "card" && entry.card.type === "skill-draft");
+	expect(card).toMatchObject({ card: { draft: { name: "Export the CRM list" }, state: "draft" } });
 	expect(draft.content).toContain("open https://crm.example/contacts");
 	expect(draft.content).toContain('click "Export"');
 	expect(draft.content).not.toMatch(/password|protected/i);
@@ -99,7 +102,8 @@ it("previews a repository's skills before adding and refuses one with none", asy
 				? new Response(repo[url] as string)
 				: Response.json(repo[url])
 			: new Response("not found", { status: 404 });
-	const preview = await importFromGitHub("https://github.com/acme/skills", fetcher);
+	// What the browser is sent: the repository folder stays on the server.
+	const preview = previewDrafts(await importFromGitHub("https://github.com/acme/skills", fetcher));
 	expect(preview).toEqual([
 		{ name: "Triage issues", description: "Label and route new issues", content: "1. Read the issue." },
 		{ name: "release", description: "", content: "1. Tag the release." },
@@ -133,6 +137,9 @@ it("reads clicks, typed text and named keys from a control screen's RFB stream",
 	expect(events).toEqual([{ kind: "click", x: 300, y: 40 }, { kind: "type", text: "Q3" }, { kind: "key", keys: ["Enter"] }]);
 	recorder.feed(new Uint8Array(key("r".charCodeAt(0))));
 	expect(recorder.flush()).toEqual([{ kind: "type", text: "r" }]);
+	// noVNC's extended clipboard caps message (a negative length) is skipped, not waited on for 4 GB.
+	const caps = [6, 0, 0, 0, 0xff, 0xff, 0xff, 0xf8, 0, 0, 0, 1, 0, 0, 0, 0];
+	expect(recorder.feed(new Uint8Array([...caps, ...pointer(1, 7, 9)]))).toEqual([{ kind: "click", x: 7, y: 9 }]);
 });
 
 it("records the owner's demonstration on the bot's control screen into the teaching session", async () => {

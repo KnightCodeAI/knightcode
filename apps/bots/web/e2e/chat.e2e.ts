@@ -23,7 +23,7 @@ test("approval card answers once and stays answerable while chatting", async ({ 
 	await page.getByRole("textbox", { name: "Message" }).press("Enter");
 	// KnightCode's own baseline of the approval card (the reference has none to compare with).
 	await expect(page.locator('[data-card="approval"]').first()).toHaveScreenshot("approval-card.png");
-	await page.getByRole("button", { name: "Allow once" }).click();
+	await page.getByRole("button", { name: "Allow", exact: true }).click();
 	await expect(page.getByTestId("approval-state")).toHaveText("Allowed");
 });
 test("takeover card asks for the user's hand on the screen", async ({ page }) => {

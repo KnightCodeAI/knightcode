@@ -1,12 +1,14 @@
 // The skills library: Your skills (written by the user or saved by bots), From apps (added with connectors) and
-// Browse (from the catalogs). New skill writes one by hand; From GitHub previews a repository's skills and adds them.
+// Browse (from the catalogs). New skill writes one by hand; From GitHub previews a repository's skills and adds them;
+// Upload reads a skill folder or zip on this device. A skill's files come with it wherever it is added from.
 import type { Skill } from "@knightcode/bots-protocol";
-import { ArrowUpRight, Plus, Sparkles } from "lucide-react";
+import { ArrowUpRight, Plus, Sparkles, Upload } from "lucide-react";
 import { useState } from "react";
 import { BrowserDialog, Chips, Row, SearchRow, Section } from "../connectors/Catalog.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { FromGitHub } from "./FromGitHub.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";
+import { UploadSkills } from "./UploadSkills.tsx";
 
 type Filter = "all" | "yours" | "apps" | "browse";
 
@@ -24,6 +26,7 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 	const [filter, setFilter] = useState<Filter>("all");
 	const [editing, setEditing] = useState<Skill | "new">();
 	const [github, setGithub] = useState(false);
+	const [upload, setUpload] = useState(false);
 	const needle = query.trim().toLowerCase();
 	const skills = (data?.skills ?? []).filter(
 		(s) => !needle || `${s.name} ${s.description}`.toLowerCase().includes(needle),
@@ -45,10 +48,16 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 				value={query}
 				onChange={setQuery}
 				side={
-					<button type="button" className="kb-browser__side" onClick={() => setGithub(true)}>
-						From GitHub
-						<ArrowUpRight size={16} className="kb-browser__side-arrow" />
-					</button>
+					<>
+						<button type="button" className="kb-browser__side" onClick={() => setUpload(true)}>
+							Upload
+							<Upload size={14} className="kb-browser__side-arrow" />
+						</button>
+						<button type="button" className="kb-browser__side" onClick={() => setGithub(true)}>
+							From GitHub
+							<ArrowUpRight size={16} className="kb-browser__side-arrow" />
+						</button>
+					</>
 				}
 			/>
 			<Chips
@@ -69,7 +78,12 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 									</span>
 								}
 								title={skill.name}
-								detail={skill.description}
+								detail={[
+									skill.files?.length ? (skill.files.length === 1 ? "1 file" : `${skill.files.length} files`) : "",
+									skill.description,
+								]
+									.filter(Boolean)
+									.join(" · ")}
 								onOpen={() => setEditing(skill)}
 								action={
 									group.id === "browse" ? (
@@ -109,6 +123,7 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 				/>
 			)}
 			{github && <FromGitHub onClose={() => setGithub(false)} onAdded={refresh} />}
+			{upload && <UploadSkills onClose={() => setUpload(false)} onAdded={refresh} />}
 		</BrowserDialog>
 	);
 }

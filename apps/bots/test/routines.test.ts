@@ -104,6 +104,36 @@ it("rejects an unsigned Slack event and fires on a signed keyword message", asyn
 	expect(await challenge.json()).toEqual({ challenge: "abc" });
 });
 
+it("never fires on the app's own Slack posts, and treats other bots' posts as the routine says", async () => {
+	quietModel();
+	await claim("b-slack-bots");
+	await env.DB.prepare("INSERT OR IGNORE INTO slack_teams (team_id, account_id, owner_user_id) VALUES ('T1', ?, 'U1')").bind(owner.accountId).run();
+	const make = (name: string, bots?: "include" | "act") =>
+		bot("b-slack-bots").createRoutine(owner, { name, prompt: "Watch the channel.", triggers: [{ kind: "slack", match: "any", channel: "C9", ...(bots ? { bots } : {}) }], grant: reviewGrant });
+	const ignoring = await make("Ignore bots");
+	const including = await make("Include bots", "include");
+	const acting = await make("Act on bots", "act");
+	const post = (event: Record<string, unknown>) =>
+		postSlackRaw({ type: "event_callback", team_id: "T1", authorizations: [{ user_id: "UAPP" }], event: { type: "message", channel: "C9", ...event } }, true);
+	const counts = async () => Promise.all([ignoring, including, acting].map(async (routine) => (await runsFor("b-slack-bots", routine.id)).length));
+
+	// The app's own post: nothing fires, whatever the setting.
+	await post({ user: "UAPP", bot_id: "BAPP", text: "Done: deployed." });
+	expect(await counts()).toEqual([0, 0, 0]);
+	// Another bot's alert: ignored by default, held by "include", acted on by "act".
+	await post({ subtype: "bot_message", bot_id: "BSENTRY", username: "Sentry", text: "Error rate up 40%" });
+	expect(await counts()).toEqual([0, 0, 1]);
+	// A person's message: every routine fires, and "include" hands over the alert it held.
+	await post({ user: "U2", text: "anyone looking at this?" });
+	expect(await counts()).toEqual([1, 1, 2]);
+	// An edit is not a message.
+	await post({ subtype: "message_changed", user: "U2", text: "edited" });
+	expect(await counts()).toEqual([1, 1, 2]);
+	const sent = (await bot("b-slack-bots").history(owner)).entries.flatMap((entry) => (entry.kind === "message" && entry.role === "user" ? [entry.text] : []));
+	expect(sent.some((text) => text.includes('Routine "Include bots"') && text.includes("Posts by other bots since the last message") && text.includes("the bot Sentry: Error rate up 40%"))).toBe(true);
+	expect(sent.some((text) => text.includes('Routine "Ignore bots"') && text.includes("Sentry"))).toBe(false);
+});
+
 it("coalesces missed schedule firings into one catch-up run", async () => {
 	quietModel();
 	let now = Date.UTC(2026, 0, 5, 10, 30);

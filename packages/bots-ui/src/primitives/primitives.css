@@ -1,5 +1,47 @@
 /* Styles for the primitives. Every value comes from tokens.css; sizes are the measured component sizes. */
 
+/* Scrollbars, as measured, for mouse and trackpad: a 6px round thumb (1px in from the edge) on no track and no arrow
+   buttons, shown only while the pointer is over the scrolling box (data-scroll-hover, set by scrollbars.ts), a little
+   brighter under the pointer. Touch screens keep their own overlay scrollbars. Chromium draws these pseudo-elements only
+   for boxes without scrollbar-width or scrollbar-color, so no rule here sets those (none still hides a scrollbar). */
+@media (pointer: fine) {
+	::-webkit-scrollbar {
+		width: 8px;
+		height: 8px;
+		background-color: transparent;
+	}
+	::-webkit-scrollbar-track,
+	::-webkit-scrollbar-corner {
+		background-color: transparent;
+	}
+	::-webkit-scrollbar-button {
+		display: none;
+	}
+	::-webkit-scrollbar-thumb {
+		border: 1px solid transparent;
+		border-radius: var(--kb-radius-full);
+		background-color: transparent;
+		background-clip: padding-box;
+	}
+	[data-scroll-hover]::-webkit-scrollbar-thumb {
+		background-color: var(--kb-color-fill-hover);
+	}
+	::-webkit-scrollbar-thumb:hover,
+	::-webkit-scrollbar-thumb:active {
+		background-color: var(--kb-color-border);
+	}
+	/* Browsers without the pseudo-elements get the same colours on a thin bar. */
+	@supports not selector(::-webkit-scrollbar) {
+		* {
+			scrollbar-width: thin;
+			scrollbar-color: transparent transparent;
+		}
+		*:hover {
+			scrollbar-color: var(--kb-color-fill-hover) transparent;
+		}
+	}
+}
+
 /* A hover wash laid over any fill without replacing it. */
 .kb-hover-wash:hover:not(:disabled):not([data-disabled]) {
 	background-image: linear-gradient(var(--kb-color-fill-hover), var(--kb-color-fill-hover));
@@ -35,6 +77,10 @@
 	background-color: var(--kb-color-inverse-strong);
 	font-size: var(--kb-font-size-sm);
 	font-weight: var(--kb-font-weight-regular);
+}
+.kb-button--primary.kb-button--danger {
+	background-color: var(--kb-color-danger);
+	color: var(--kb-color-on-accent);
 }
 .kb-button--secondary {
 	background-color: var(--kb-color-fill);
@@ -172,6 +218,10 @@
 }
 .kb-menu__item-hint {
 	color: var(--kb-color-text-secondary);
+}
+.kb-menu__item--danger,
+.kb-menu__item--danger .kb-menu__item-icon {
+	color: var(--kb-color-danger);
 }
 .kb-menu__separator {
 	height: 0.5px;

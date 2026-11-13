@@ -4,8 +4,9 @@
 import { refreshPage } from "../pages/widgets.ts";
 import { devVaultOrigins } from "../vault/tools.ts";
 import type { Credential, CredentialInfo, CredentialStore } from "@knightcode/ai";
-import { builtinModels } from "@knightcode/ai/providers/all";
-import type { FileKind, FileRef, Skill, SkillScope, VaultItem } from "@knightcode/bots-protocol";
+import { builtinModels, builtinProviders } from "@knightcode/ai/providers/all";
+import { refreshStoredOAuthCredential } from "@knightcode/ai/auth/resolve";
+import type { CodingSettings, SecurityEvent, FileKind, FileRef, ServerAuth, Skill, SkillFileUpload, SkillScope, VaultItem, LocalModels, LocalModelServer } from "@knightcode/bots-protocol";
 import { DurableObject } from "cloudflare:workers";
 import { type ArchiveManifest, openArchive, sealArchive } from "../crypto/archive.ts";
 import { createDataKey, unwrapDataKey } from "../crypto/envelope.ts";
@@ -17,6 +18,10 @@ import { beginEnrollment, createEnrollmentTable, spendEnrollment } from "./enrol
 import { BANK_FEE_PERIOD_MS, BANK_GRACE_MS, type BankAccount, linkBank, PlaidClient } from "../finance/plaid.ts";
 import { isDeleted } from "../account/deletion.ts";
 import { withDevModels } from "../dev/model.ts";
+import { modelsFor } from "../bot/models.ts";
+import { fetchPluginPart, fetchPluginSkillFiles, pluginParts } from "../connectors/plugin-indexer.ts";
+import { localProviderId, withLocalModels } from "../bot/local-models.ts";
+import { HttpResponseReader, requestBytes } from "../desktop/http-tunnel.ts";
 import type {
 	Account,
 	ApprovalSettings,
@@ -34,6 +39,7 @@ import type {
 	Page,
 	Payments,
 	ProviderConnection,
+	SignInState,
 	Section,
 	ServerEvent,
 	SpendLimit,
@@ -42,18 +48,24 @@ import type {
 	UsageRow,
 } from "@knightcode/bots-protocol";
 import { appOrigin } from "../auth/oauth.ts";
-import { appSkills, type CatalogSource, curatedEntries, mergeCatalog, sourceOf } from "../connectors/catalog.ts";
+import { appSkills, type CatalogSource, CURATED, curatedEntries, featuredFirst, mergeCatalog, sourceOf } from "../connectors/catalog.ts";
+import { McpServers, type ServerTool } from "../connectors/mcp-servers.ts";
+import { appUrl, installationDetails } from "../coding/github.ts";
+import { DEFAULT_PERMISSIONS, permissionFor } from "../connectors/permissions.ts";
 import { ComposioClient } from "../connectors/composio.ts";
 import { issueLinkCode } from "../channels/linking.ts";
 import { paymentsAvailable, paymentsProviderFor } from "../payments/link.ts";
+import { providerFields } from "./provider-fields.ts";
+import { hasWebSignIn, SignIns } from "./sign-in.ts";
 import { financeAvailable } from "../finance/plaid.ts";
 import { AWAY_MS } from "../inbox/catch-up.ts";
 
 const ONBOARDING = ["providers", "bot", "app", "approvals", "chat-app"] as const;
 import { AccountState, type BotFlags, type GroupFlags } from "./account-state.ts";
+import { createAuditTable, listSecurityEvents, recordSecurityEvent } from "./audit.ts";
 import { createDocsTable, readDoc, updateDoc, writeDoc } from "./docs.ts";
 import { ThreadHub } from "./hub.ts";
-import { DesktopLink, type ExecResult } from "../desktop/link.ts";
+import { DesktopLink, type ExecResult, type Tunnel } from "../desktop/link.ts";
 import { type Feature, planAllows, type PlanStatus } from "../billing/plans.ts";
 import { createUsageTable, recordUsage, type UsageDelta, usageSummary } from "../billing/usage.ts";
 import type { BillingChange } from "../billing/webhooks.ts";
@@ -76,14 +88,54 @@ import { type PushSubscription, sendPush } from "../push/web-push.ts";
 import type { Purchase } from "../payments/link.ts";
 import { checkLimits, createSpendTables, recordPurchase, setLimit } from "../payments/spend-approvals.ts";
 import { type Editor, PageStore } from "../pages/pages.ts";
-import { addSkill, createSkillsTable, deleteSkill, listSkills, shareSkill, type SkillInput, updateSkill } from "../skills/library.ts";
-import { createFilesTable, type FileMeta, getFile, listFiles, putFile } from "./files.ts";
+import { deleteSkillFile, readSkillFile } from "../skills/files.ts";
+import { asUpload } from "../skills/github-import.ts";
+import { addSkill, createSkillsTable, deleteSkill, getSkill, listSkills, putSkillFiles, replaceSkillFiles, shareSkill, type SkillInput, updateSkill } from "../skills/library.ts";
+import { createFilesTable, type FileMeta, getFile, listFiles, pinFile, putFile } from "./files.ts";
 import { createOutboxTable, flushJournal, type JournalEntry, recordJournal } from "./journal.ts";
 import { createVaultTable, type RevealPurpose, type VaultInput, vaultDelete, vaultList, vaultPut, vaultReveal } from "./vault.ts";
 import { PLAN } from "../billing/plans.ts";
 import { unitCost } from "./balance.ts";
 
-const workspacePrefix = (accountId: string, generation: number) => `computers/${accountId}/${String(generation).padStart(8, "0")}/`;
+/** Where a computer's saved workspace lives: the shared computer's under the account, a bot's own under that bot. */
+const PLUGIN_TEXT_MAX = 40_000;
+/** Skill files one plugin connect reads from its marketplace (each read is a subrequest). */
+const PLUGIN_SKILL_FILES_MAX = 200;
+const HELPER_PRESETS_MAX = 100;
+
+/** A role a bot can give a helper (from a plugin's agent file). */
+export interface HelperPreset {
+	name: string;
+	description: string;
+	instructions: string;
+	/** The plugin it came with. */
+	appId: string;
+}
+
+const LOCAL_SERVERS_MAX = 5;
+/** What a new server's models are taken to hold until the owner says otherwise. */
+const LOCAL_CONTEXT_DEFAULT = 32_768;
+const LOCAL_FIRST_ANSWER_MS = 5 * 60_000;
+const TUNNEL_FRAME = 256 * 1024;
+const LOCAL_OFFLINE = "Your computer is not reachable: open the KnightCode desktop app on the computer that runs this model, signed in to this account.";
+
+const hostPort = (url: URL) => `${url.hostname.toLowerCase()}:${url.port || "80"}`;
+
+/** A local model server's address, tidied: plain http (the desktop app makes a raw connection), no query, no trailing slash. */
+function localServerUrl(raw: string): string {
+	let url: URL;
+	try {
+		url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw.trim()) ? raw.trim() : `http://${raw.trim()}`);
+	} catch {
+		throw new Error("That is not an address. Try http://localhost:11434/v1.");
+	}
+	if (url.protocol !== "http:") throw new Error("Use an http:// address, such as http://localhost:11434/v1. Servers on your own computer do not use https.");
+	if (url.username || url.password) throw new Error("Leave the user name and password out of the address; put a key in the API key box.");
+	return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+const workspacePrefix = (accountId: string, generation: number, botId?: string) =>
+	`computers/${accountId}/${botId ? `bots/${encodeURIComponent(botId)}/` : ""}${String(generation).padStart(8, "0")}/`;
 
 async function* streamChunks(stream: ReadableStream<Uint8Array>): AsyncIterable<Uint8Array> {
 	const reader = stream.getReader();
@@ -97,7 +149,15 @@ async function* streamChunks(stream: ReadableStream<Uint8Array>): AsyncIterable<
 /** How soon a journal copy that failed is tried again. */
 const JOURNAL_RETRY_MS = 30_000;
 
+/** A coding run is handed a sign-in with at least this long left. */
+const CODING_TOKEN_MIN_MS = 10 * 60_000;
+
+/** Vault kinds and approval modes as the security log names them. */
+const VAULT_KIND = { api: "API credential", login: "login", env: "variable" } as const;
+const MODE_NAME = { ask: "Ask", auto: "Auto-Review", never: "Never ask" } as const;
+
 export class UserObject extends DurableObject<Env> {
+	readonly #signIns = new SignIns();
 	readonly #sql: SqlStorage;
 	#pages: PageStore | undefined;
 	#inbox: Inbox | undefined;
@@ -124,6 +184,7 @@ export class UserObject extends DurableObject<Env> {
 		ctx.blockConcurrencyWhile(async () => {
 			this.#sql.exec("CREATE TABLE IF NOT EXISTS data_key (id INTEGER PRIMARY KEY CHECK (id = 1), wrapped TEXT NOT NULL)");
 			createVaultTable(this.#sql);
+			createAuditTable(this.#sql);
 			createCredentialsTable(this.#sql);
 			createEnrollmentTable(this.#sql);
 			balance.createBalanceTables(this.#sql);
@@ -197,10 +258,30 @@ export class UserObject extends DurableObject<Env> {
 		return this.#dataKey;
 	}
 
+	// ─── Security log ─────────────────────────────────────────────────────────
+
+	/** Adds a line to the account's security log (from this object, the Worker's sign-in paths and the bots). */
+	recordSecurityEvent(event: { kind: SecurityEvent["kind"]; text: string; botId?: string }): void {
+		recordSecurityEvent(this.#sql, event);
+	}
+	securityEvents(limit?: number): SecurityEvent[] {
+		return listSecurityEvents(this.#sql, limit);
+	}
+	#log(kind: SecurityEvent["kind"], text: string): void {
+		try {
+			recordSecurityEvent(this.#sql, { kind, text });
+		} catch (error) {
+			// The log never stops the action it describes.
+			console.error("security log", error);
+		}
+	}
+
 	// ─── Vault ────────────────────────────────────────────────────────────────
 
 	async vaultPut(item: VaultInput): Promise<VaultItem> {
-		return vaultPut(this.#sql, await this.#key(), item, devVaultOrigins(this.env));
+		const saved = await vaultPut(this.#sql, await this.#key(), item, devVaultOrigins(this.env));
+		this.#log("vault", `Added the ${VAULT_KIND[saved.kind]} ${saved.name}${saved.origin ? ` for ${saved.origin}` : ""}`);
+		return saved;
 	}
 
 	vaultList(): VaultItem[] {
@@ -208,12 +289,17 @@ export class UserObject extends DurableObject<Env> {
 	}
 
 	vaultDelete(id: string): void {
+		const item = vaultList(this.#sql).find((candidate) => candidate.id === id);
 		vaultDelete(this.#sql, id);
+		if (item) this.#log("vault", `Removed the ${VAULT_KIND[item.kind]} ${item.name}`);
 	}
 
 	/** For server-side tool code only: no client route reaches this. */
 	async vaultReveal(id: string, purpose: RevealPurpose): Promise<string> {
-		return vaultReveal(this.#sql, await this.#key(), id, purpose);
+		const value = await vaultReveal(this.#sql, await this.#key(), id, purpose);
+		const item = vaultList(this.#sql).find((candidate) => candidate.id === id);
+		this.#log("vault", `A bot ${purpose === "fill" ? "filled in" : "used"} the ${item ? VAULT_KIND[item.kind] : "credential"} ${item?.name ?? id}`);
+		return value;
 	}
 
 	// ─── Model provider credentials ───────────────────────────────────────────
@@ -339,8 +425,18 @@ export class UserObject extends DurableObject<Env> {
 		return this.account();
 	}
 
+	/** The sidebar flags, with needs-you on every bot that has a card waiting on the owner. */
 	sidebar() {
-		return this.#state.sidebar();
+		const sidebar = this.#state.sidebar();
+		for (const botId of this.inbox.waiting()) sidebar.bots[botId] = { ...sidebar.bots[botId], needsYou: true };
+		return sidebar;
+	}
+	/** Tells open apps whether these bots now wait on the owner (an inbox card opened or closed). */
+	#pushNeedsYou(botIds: Iterable<string>): void {
+		const waiting = this.inbox.waiting();
+		const flags = this.#state.sidebar().bots;
+		for (const botId of new Set(botIds))
+			this.broadcast({ kind: "bot-status", botId, needsYou: waiting.has(botId) || (flags[botId]?.needsYou ?? false) });
 	}
 	setBotFlags(botId: string, flags: BotFlags): void {
 		this.#state.setBotFlags(botId, flags);
@@ -408,13 +504,41 @@ export class UserObject extends DurableObject<Env> {
 		return models.getProviders().map((provider) => ({
 			provider: provider.id,
 			name: provider.name,
-			kind: provider.auth.oauth ? "oauth" : "api_key",
+			// A provider with both takes its key anywhere; its sign-in runs in the desktop app.
+			kind: provider.auth.apiKey ? "api_key" : "oauth",
 			status: held.has(provider.id) ? "connected" : "available",
-			...(provider.id === "anthropic" ? { note: "Bots' usage bills to your Claude extra usage, not your plan's included limits." } : {}),
+			...(provider.auth.oauth ? { signIn: true } : {}),
+			...(hasWebSignIn(provider.id) ? { webSignIn: true } : {}),
+			...(providerFields(provider.id) ? { fields: providerFields(provider.id) } : {}),
+			...(provider.id === "anthropic"
+				? { note: "With a Claude sign-in, bots' usage bills to your extra usage, not your plan's included limits." }
+				: {}),
 		}));
 	}
-	async connectApiKey(provider: string, key: string): Promise<ProviderConnection> {
-		await this.credentials().modify(provider, async () => ({ type: "api_key", key }) as Credential);
+	/** Starts `provider`'s sign-in here; the login writes the credential to the vault itself. */
+	beginSignIn(provider: string): Promise<SignInState> {
+		const models = builtinModels({ credentials: this.credentials() });
+		return this.#signIns.begin(provider, async (interaction) => {
+			await models.login(provider, "oauth", interaction);
+			this.#log("provider", `Signed in to ${provider}`);
+			this.markOnboarding("providers");
+		});
+	}
+	readSignIn(provider: string): SignInState {
+		return this.#signIns.read(provider);
+	}
+	answerSignIn(provider: string, value: string): SignInState {
+		return this.#signIns.answer(provider, value);
+	}
+	cancelSignIn(provider: string): void {
+		this.#signIns.cancel(provider);
+	}
+	async connectApiKey(provider: string, key: string, env?: Record<string, string>): Promise<ProviderConnection> {
+		await this.credentials().modify(
+			provider,
+			async () => ({ type: "api_key", key, ...(env ? { env } : {}) }) as Credential,
+		);
+		this.#log("provider", `Connected ${provider} with an API key`);
 		this.markOnboarding("providers");
 		const found = (await this.providers()).find((candidate) => candidate.provider === provider);
 		return found ?? { provider, name: provider, kind: "api_key", status: "connected" };
@@ -423,12 +547,13 @@ export class UserObject extends DurableObject<Env> {
 		const enrolled = await spendEnrollment(this.#sql, token);
 		if (!enrolled || enrolled !== provider) return undefined;
 		await this.credentials().modify(provider, async () => credential);
+		this.#log("provider", `Signed in to ${provider} from the desktop app`);
 		this.markOnboarding("providers");
 		return (await this.providers()).find((candidate) => candidate.provider === provider);
 	}
 	/** The models the account's connected providers offer; the user picks each model. */
 	async models(): Promise<ModelOption[]> {
-		const models = await withDevModels(this.env, builtinModels({ credentials: this.credentials() })).getAvailable();
+		const models = await withLocalModels(this.env, this.#accountId, this.localModelServers(), withDevModels(this.env, builtinModels({ credentials: this.credentials() }))).getAvailable();
 		return models.map((model) => ({
 			provider: model.provider,
 			modelId: model.id,
@@ -436,6 +561,92 @@ export class UserObject extends DurableObject<Env> {
 			thinking: model.reasoning ? ["low", "medium", "high"] : [],
 			images: model.input.includes("image"),
 		}));
+	}
+
+	// ─── Sign-ins for coding runs ─────────────────────────────────────────────
+
+	/** How the account is connected to `providerId`: a sign-in ("oauth"), an API key, or not at all. */
+	async codingSignIn(providerId: string): Promise<"oauth" | "api_key" | undefined> {
+		const stored = await this.credentials().read(providerId);
+		if (stored?.type !== "oauth") return stored?.type;
+		return builtinProviders().some((provider) => provider.id === providerId && provider.auth.oauth) ? "oauth" : undefined;
+	}
+
+	/**
+	 * A sign-in for a coding run on the computer: the stored credential with at least ten minutes left, refreshed here
+	 * first when it has less, and without its refresh token, which never leaves this object. Refreshing runs under the
+	 * store's lock, so any number of runs (and the bots themselves) share one sign-in with one refresh.
+	 */
+	async codingCredential(providerId: string): Promise<Record<string, unknown>> {
+		const oauth = builtinProviders().find((provider) => provider.id === providerId)?.auth.oauth;
+		let credential = await this.credentials().read(providerId);
+		if (!oauth || credential?.type !== "oauth") throw new Error(`${providerId} is not a provider this account signed in to`);
+		const soon = (stored: { expires: number }) => Date.now() + CODING_TOKEN_MIN_MS >= stored.expires;
+		if (soon(credential)) {
+			credential = await refreshStoredOAuthCredential(this.credentials(), providerId, oauth, soon, AbortSignal.timeout(30_000));
+			if (credential?.type !== "oauth") throw new Error(`${providerId} was signed out`);
+		}
+		const { refresh: _refresh, ...rest } = credential;
+		this.#log("coding", `Handed a coding run a short-lived ${providerId} sign-in`);
+		return rest;
+	}
+
+	/** The model coding runs use, when the owner chose one. */
+	codingModel(): { provider: string; modelId: string; thinking?: string } | undefined {
+		return readDoc(this.#sql, "coding-model", () => undefined as { provider: string; modelId: string; thinking?: string } | undefined) ?? undefined;
+	}
+
+	/** Coding runs' settings: their model, the providers they can use, and the GitHub App's installations here. */
+	async codingSettings(): Promise<CodingSettings> {
+		const signedIn = (await this.credentials().list())
+			.filter((item) => item.type === "oauth" && builtinProviders().some((provider) => provider.id === item.providerId && provider.auth.oauth))
+			.map((item) => item.providerId);
+		const linked = await this.env.DB.prepare("SELECT 1 AS hit FROM identities WHERE provider = 'github' AND account_id = ?").bind(this.#accountId).first();
+		const rows = await this.env.DB.prepare("SELECT installation_id FROM github_installations WHERE account_id = ?").bind(this.#accountId).all<{ installation_id: string }>();
+		const installations = (await Promise.all(rows.results.map((row) => installationDetails(this.env, row.installation_id).catch(() => undefined)))).filter(
+			(item): item is NonNullable<typeof item> => item !== undefined,
+		);
+		const page = await appUrl(this.env).catch(() => undefined);
+		const model = this.codingModel();
+		return {
+			...(model ? { model } : {}),
+			signedIn,
+			...(page ? { installUrl: `${page}/installations/new` } : {}),
+			githubLinked: linked !== null,
+			installations,
+		};
+	}
+
+	/** Sets (or clears) the coding model: only a model of a provider this account signed in to. */
+	async setCodingModel(model: { provider: string; modelId: string; thinking?: string } | null): Promise<CodingSettings> {
+		if (model) {
+			if ((await this.codingSignIn(model.provider)) !== "oauth") throw new Error("Pick a model from a provider you signed in to.");
+			const known = (await modelsFor({ env: this.env, accountId: this.#accountId, local: this.localModelServers() }).getAvailable()).some((item) => item.provider === model.provider && item.id === model.modelId);
+			if (!known) throw new Error("That model is not available to this account.");
+			writeDoc(this.#sql, "coding-model", { provider: model.provider, modelId: model.modelId, ...(model.thinking ? { thinking: model.thinking } : {}) });
+		} else this.#sql.exec("DELETE FROM docs WHERE key = 'coding-model'");
+		return this.codingSettings();
+	}
+
+	/** The account's backup models, in order: what a bot tries when its own model does not answer. */
+	backupModels(): { provider: string; modelId: string }[] {
+		return readDoc(this.#sql, "backup-models", () => []);
+	}
+	/** Only the account's own models, each once, at most five. */
+	async setBackupModels(models: { provider: string; modelId: string }[]): Promise<{ provider: string; modelId: string }[]> {
+		// The same models the account's bots can reach.
+		const available = new Set((await modelsFor({ env: this.env, accountId: this.#accountId, local: this.localModelServers() }).getAvailable()).map((model) => `${model.provider}/${model.id}`));
+		const seen = new Set<string>();
+		const kept = models
+			.map(({ provider, modelId }) => ({ provider, modelId }))
+			.filter((model) => {
+				const key = `${model.provider}/${model.modelId}`;
+				if (!available.has(key) || seen.has(key)) return false;
+				seen.add(key);
+				return true;
+			})
+			.slice(0, 5);
+		return writeDoc(this.#sql, "backup-models", kept);
 	}
 
 	// ─── Files and pages ──────────────────────────────────────────────────────
@@ -446,6 +657,25 @@ export class UserObject extends DurableObject<Env> {
 	/** Where the signed-in user downloads a file: the Worker serves it after checking the session. */
 	fileUrl(id: string): string {
 		return `/api/files/${encodeURIComponent(id)}/content`;
+	}
+	pinFile(id: string, pinned: boolean): FileRef | undefined {
+		return pinFile(this.#sql, id, pinned);
+	}
+	/** The owner deletes a page: it, its versions and its share link. */
+	async pageDelete(id: string): Promise<boolean> {
+		if (!this.pages.get(id)) return false;
+		this.pages.delete(id, { kind: "user" });
+		await this.env.DB.prepare("DELETE FROM shared_pages WHERE account_id = ? AND page_id = ?").bind(this.#accountId, id).run();
+		this.broadcast({ kind: "page", pageId: id, version: 0 });
+		return true;
+	}
+	/** Pins a page without a new version. */
+	pagePin(id: string, pinned: boolean): boolean {
+		const page = this.pages.get(id);
+		if (!page) return false;
+		this.pages.pin(id, pinned);
+		this.broadcast({ kind: "page", pageId: id, version: page.version });
+		return true;
 	}
 	async deleteFile(id: string): Promise<void> {
 		this.#sql.exec("DELETE FROM files WHERE id = ?", id);
@@ -477,7 +707,9 @@ export class UserObject extends DurableObject<Env> {
 	}
 	inboxMark(id: string, patch: { pinned?: boolean; done?: boolean; read?: boolean }): InboxItem | undefined {
 		this.inbox.mark(id, patch);
-		return this.inbox.list({ includeDone: true }).find((item) => item.id === id);
+		const item = this.inbox.list({ includeDone: true }).find((candidate) => candidate.id === id);
+		if (item && patch.done !== undefined) this.#pushNeedsYou([item.botId]);
+		return item;
 	}
 	taskAdd(task: { title: string; ownerBotId?: string; due?: number; source: Task["source"] }): Task {
 		return this.inbox.addTask(task);
@@ -498,10 +730,170 @@ export class UserObject extends DurableObject<Env> {
 	}
 	updateApprovalSettings(patch: Partial<ApprovalSettings>): ApprovalSettings {
 		this.markOnboarding("approvals");
-		return this.#state.updateApprovalSettings(patch);
+		const before = this.#state.approvalSettings();
+		const after = this.#state.updateApprovalSettings(patch);
+		// What changed, in the owner's words: the mode, and rules added to or removed from each list.
+		if (after.mode !== before.mode) this.#log("approvals", `Approval mode changed from ${MODE_NAME[before.mode]} to ${MODE_NAME[after.mode]}`);
+		for (const [list, label] of [["allow", "Always allow"], ["block", "Block"]] as const) {
+			const had = new Set(before[list].map((rule) => `${rule.kind}:${rule.value}`));
+			const has = new Set(after[list].map((rule) => `${rule.kind}:${rule.value}`));
+			for (const rule of after[list]) if (!had.has(`${rule.kind}:${rule.value}`)) this.#log("approvals", `Added ${rule.value} to ${label}`);
+			for (const rule of before[list]) if (!has.has(`${rule.kind}:${rule.value}`)) this.#log("approvals", `Removed ${rule.value} from ${label}`);
+		}
+		return after;
 	}
 	homeRouting(): HomeRouting {
 		return this.#state.homeRouting();
+	}
+	/**
+	 * Home routing as the desktop app reads it to decide which private addresses it may connect to: the owner's own
+	 * list, and their local model servers. Those are reached only as models (see `homeFetch`).
+	 */
+	homeRoutingForDesktop(): HomeRouting {
+		const routing = this.homeRouting();
+		return { ...routing, allowedPrivateHosts: [...new Set([...routing.allowedPrivateHosts, ...this.#localHosts()])] };
+	}
+
+	// ─── Local models ─────────────────────────────────────────────────────────
+	// OpenAI-compatible servers on the owner's own computer. The cloud cannot reach a home computer, so requests go
+	// down the desktop app's link as a raw connection it makes; a server's key is sealed here and added here.
+
+	localModelServers(): LocalModelServer[] {
+		return readDoc<LocalModelServer[]>(this.#sql, "local-models", () => []);
+	}
+	localModels(): LocalModels {
+		return { servers: this.localModelServers(), desktopOnline: this.#desktop.online() };
+	}
+	/** host:port of each server, as the desktop app's allow-list spells them. */
+	#localHosts(): string[] {
+		return this.localModelServers().map((server) => hostPort(new URL(server.url)));
+	}
+
+	/** Adds a server, or changes the one with `id`. */
+	async saveLocalServer(input: { id?: string; name: string; url: string; key?: string; models: string[]; contextWindow?: number }): Promise<LocalModels> {
+		const url = localServerUrl(input.url);
+		const servers = this.localModelServers();
+		const before = input.id ? servers.find((server) => server.id === input.id) : undefined;
+		if (input.id && !before) throw new Error("That server is no longer in your list.");
+		if (!before && servers.length >= LOCAL_SERVERS_MAX) throw new Error(`You can add up to ${LOCAL_SERVERS_MAX} local model servers.`);
+		const name = input.name.trim().slice(0, 60);
+		if (!name) throw new Error("Give the server a name.");
+		if (servers.some((server) => server.id !== before?.id && server.name.toLowerCase() === name.toLowerCase())) throw new Error("Another server already has that name.");
+		const models = [...new Set(input.models.map((model) => model.trim()).filter(Boolean))];
+		if (models.some((model) => model.length > 200 || /\s/.test(model))) throw new Error("A model name has no spaces and at most 200 characters.");
+		const id = before?.id ?? crypto.randomUUID().slice(0, 8);
+		if (input.key) await this.credentials().modify(`local:${id}`, async () => ({ type: "api_key", key: input.key }) as Credential);
+		const next: LocalModelServer = {
+			id,
+			name,
+			url,
+			models,
+			contextWindow: Math.min(2_000_000, Math.max(2_048, Math.round(input.contextWindow ?? before?.contextWindow ?? LOCAL_CONTEXT_DEFAULT))),
+			hasKey: Boolean(input.key) || (before?.hasKey ?? false),
+		};
+		writeDoc(this.#sql, "local-models", before ? servers.map((server) => (server.id === id ? next : server)) : [...servers, next]);
+		this.#log("provider", `${before ? "Changed" : "Added"} the local model server ${name} (${hostPort(new URL(url))})`);
+		return this.localModels();
+	}
+
+	async removeLocalServer(id: string): Promise<LocalModels> {
+		const servers = this.localModelServers();
+		const gone = servers.find((server) => server.id === id);
+		if (!gone) return this.localModels();
+		writeDoc(this.#sql, "local-models", servers.filter((server) => server.id !== id));
+		await this.credentials().delete(`local:${id}`);
+		// A backup model that was on this server goes with it.
+		writeDoc(this.#sql, "backup-models", this.backupModels().filter((model) => model.provider !== localProviderId(id)));
+		this.#log("provider", `Removed the local model server ${gone.name}`);
+		return this.localModels();
+	}
+
+	async #localKey(id: string): Promise<string | undefined> {
+		const stored = await this.credentials().read(`local:${id}`);
+		return stored?.type === "api_key" ? stored.key : undefined;
+	}
+
+	/** The model names a server lists (GET <address>/models), asked through the desktop app. */
+	async findLocalModels(rawUrl: string, key?: string, id?: string): Promise<string[]> {
+		const url = localServerUrl(rawUrl);
+		const secret = key || (id ? await this.#localKey(id) : undefined);
+		const response = await this.#tunnelFetch(new URL(`${url}/models`), { method: "GET", headers: { accept: "application/json", ...(secret ? { authorization: `Bearer ${secret}` } : {}) } });
+		const text = await response.text();
+		if (response.status === 401 || response.status === 403) throw new Error("The server wants an API key, or did not accept this one.");
+		if (!response.ok) throw new Error(`The server answered ${response.status}. Check the address: it usually ends in /v1.`);
+		let listed: unknown;
+		try {
+			listed = (JSON.parse(text) as { data?: unknown }).data;
+		} catch {
+			listed = undefined;
+		}
+		if (!Array.isArray(listed)) throw new Error("That address did not answer like a model server. It usually ends in /v1.");
+		return listed.flatMap((entry) => (typeof (entry as { id?: unknown })?.id === "string" ? [(entry as { id: string }).id] : [])).slice(0, 500);
+	}
+
+	/**
+	 * One model request from a bot, sent to the server through the desktop app. A request that cannot be sent is
+	 * answered here as a failed request saying why, so the bot's run reports that reason instead of a bare
+	 * connection error (and does not keep retrying a computer that is off).
+	 */
+	async localModelFetch(serverId: string, request: { url: string; method: string; headers: Record<string, string>; body?: string }): Promise<Response> {
+		const refuse = (message: string) => Response.json({ error: { message, type: "local_model_unreachable" } }, { status: 424 });
+		const server = this.localModelServers().find((candidate) => candidate.id === serverId);
+		if (!server) return refuse("That local model server was removed in Settings.");
+		const url = new URL(request.url);
+		const base = new URL(server.url);
+		if (url.protocol !== "http:" || url.host !== base.host || !url.pathname.startsWith(base.pathname)) return refuse(`${server.name}: not this server's address.`);
+		const key = server.hasKey ? await this.#localKey(serverId) : undefined;
+		const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => name.toLowerCase() !== "authorization"));
+		try {
+			return await this.#tunnelFetch(url, { method: request.method, headers: { ...headers, ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: request.body });
+		} catch (error) {
+			return refuse(`${server.name}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+
+	/** One HTTP request over a connection the desktop app makes; the answer's body streams as it arrives. */
+	async #tunnelFetch(url: URL, init: { method: string; headers: Record<string, string>; body?: string }): Promise<Response> {
+		let controller!: ReadableByteStreamController;
+		let tunnel: Tunnel | undefined;
+		let answer!: (response: Response) => void;
+		let fail!: (error: Error) => void;
+		const answered = new Promise<Response>((resolve, reject) => ((answer = resolve), (fail = reject)));
+		let started = false;
+		// A byte stream: RPC carries only those reliably.
+		const body = new ReadableStream({ type: "bytes", start: (control) => void (controller = control), cancel: () => tunnel?.close() });
+		const reader = new HttpResponseReader({
+			head: (status, headers) => {
+				started = true;
+				for (const name of ["content-length", "transfer-encoding", "connection", "keep-alive"]) headers.delete(name);
+				answer(new Response([204, 205, 304].includes(status) ? null : body, { status, headers }));
+			},
+			body: (bytes) => controller.enqueue(bytes),
+			end: () => {
+				controller.close();
+				tunnel?.close();
+			},
+			error: (reason) => {
+				if (started) controller.error(new Error(reason));
+				else fail(new Error(reason));
+				tunnel?.close();
+			},
+		});
+		tunnel = await this.#desktop.tunnel(url.hostname, Number(url.port || 80), {
+			data: (bytes) => reader.feed(bytes),
+			closed: (reason) => reader.closed(reason?.startsWith("refused") ? "the desktop app would not connect to that address" : reason),
+		});
+		if (!tunnel) throw new Error(LOCAL_OFFLINE);
+		const bytes = requestBytes(url, init);
+		// ponytail: no backpressure either way; a request is one prompt and an answer is text, both small next to memory.
+		for (let at = 0; at < bytes.length; at += TUNNEL_FRAME) tunnel.write(bytes.subarray(at, at + TUNNEL_FRAME));
+		// A model loading into memory can take minutes before its first word.
+		const timer = setTimeout(() => reader.closed("no answer in 5 minutes"), LOCAL_FIRST_ANSWER_MS);
+		try {
+			return await answered;
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 	/**
 	 * A page loaded through the owner's own connection when home routing goes through the desktop app (spec section 7):
@@ -512,6 +904,8 @@ export class UserObject extends DurableObject<Env> {
 		const routing = this.homeRouting();
 		if (!routing.enabled || routing.route !== "desktop") return undefined;
 		const target = new URL(url);
+		// The desktop app connects to a local model server for model requests only, never as a page for a bot.
+		if (this.#localHosts().includes(hostPort(target))) return { ok: false, error: "That address is your local model server. Bots reach it only as a model." };
 		// ponytail: plain HTTP only here; HTTPS through the route needs the container's CONNECT proxy (TLS in Chrome).
 		if (target.protocol !== "http:") return { ok: false, error: "Only http:// pages load through the home route here." };
 		const chunks: Uint8Array[] = [];
@@ -533,7 +927,11 @@ export class UserObject extends DurableObject<Env> {
 		return { ok: true, status, body: text.slice(split + 4) };
 	}
 	updateHomeRouting(patch: Partial<HomeRouting>): HomeRouting {
-		return this.#state.updateHomeRouting(patch);
+		// A local model server's address is not the owner's to add here: it is reached only as a model, and would
+		// otherwise stay allowed for pages after the server is removed.
+		const reserved = new Set(this.#localHosts());
+		const allowed = patch.allowedPrivateHosts?.filter((host) => !reserved.has(host.toLowerCase()));
+		return this.#state.updateHomeRouting({ ...patch, ...(allowed ? { allowedPrivateHosts: allowed } : {}) });
 	}
 	tailscale(): Tailscale {
 		return this.#state.tailscale();
@@ -663,12 +1061,24 @@ export class UserObject extends DurableObject<Env> {
 		const current = this.balance();
 		const meta = (key: string) => this.#sql.exec<{ value: string }>("SELECT value FROM user_meta WHERE key = ?", key).toArray()[0]?.value;
 		const usedBytes = this.#sql.exec<{ total: number | null }>("SELECT SUM(size) AS total FROM files").one().total ?? 0;
-		const computerCents = this.#sql.exec<{ total: number | null }>("SELECT SUM(used) AS total FROM reservations WHERE kind = 'computer' AND state = 'settled'").one().total ?? 0;
+		// This month's computer time (UTC), the period the plan's hours and the spending limit both count in.
+		const monthStart = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+		const computerCents =
+			this.#sql
+				.exec<{ total: number | null }>(
+					"SELECT SUM(used) AS total FROM reservations WHERE kind = 'computer' AND state = 'settled' AND created_at >= ?",
+					monthStart,
+				)
+				.one().total ?? 0;
 		return {
 			plan: plan === "trialing" ? "trial" : plan,
 			...(meta("trial_ends_at") ? { trialEndsAt: Number(meta("trial_ends_at")) } : {}),
 			...(meta("renews_at") && meta("cancel_at_period_end") !== "1" ? { renewsAt: Number(meta("renews_at")) } : {}),
-			computerHours: { used: Math.round((computerCents / unitCost("computer") / 12) * 10) / 10, included: plan === "trialing" ? PLAN.trialComputerHours : PLAN.includedComputerHours },
+			// Hours come only with a plan: the trial's few, or the paid plan's; without one the computer runs on credits.
+			computerHours: {
+				used: Math.round((computerCents / unitCost("computer") / 12) * 10) / 10,
+				included: plan === "trialing" ? PLAN.trialComputerHours : plan === "active" ? PLAN.includedComputerHours : 0,
+			},
 			storage: { usedBytes, includedBytes: PLAN.storageGb * 1024 ** 3 },
 			credits: current.credits / 100,
 			spendingLimit: current.limit === null ? null : current.limit / 100,
@@ -714,7 +1124,15 @@ export class UserObject extends DurableObject<Env> {
 
 	// ─── Connectors ───────────────────────────────────────────────────────────
 
-	#connections(): Record<string, { status: "connected"; connectedAt: number; usageNote?: string; permissions?: CatalogEntry["permissions"] }> {
+	#connections(): Record<
+		string,
+		{
+			status: "connected" | "reconnect";
+			connectedAt: number;
+			usageNote?: string;
+			permissions?: CatalogEntry["permissions"];
+		}
+	> {
 		return readDoc(this.#sql, "connections", () => ({}));
 	}
 
@@ -749,17 +1167,72 @@ export class UserObject extends DurableObject<Env> {
 		// of their own get the ones KnightCode writes for the most used apps (spec section 9).
 		const sourced = mergeCatalog(await this.#sources()).map((entry) => (entry.skills.length > 0 ? entry : { ...entry, skills: appSkills(entry.id) }));
 		const known = new Set(sourced.map((entry) => entry.id));
-		const merged = [...sourced, ...custom.filter((entry) => !known.has(entry.id))];
-		const connections = this.#connections();
+		const merged = featuredFirst([...sourced, ...custom.filter((entry) => !known.has(entry.id))]);
+		let connections = this.#connections();
+		const composio = this.#composio();
+		if (composio && Object.values(connections).some((connection) => connection.status === "reconnect")) {
+			// Only the latest attempt for each app can complete its current sign-in.
+			const held = await this.env.DB.prepare(
+				"SELECT connected_account_id, app_id FROM composio_accounts WHERE rowid IN (SELECT MAX(rowid) FROM composio_accounts WHERE account_id = ? GROUP BY app_id)",
+			)
+				.bind(this.#accountId)
+				.all<{ connected_account_id: string; app_id: string }>();
+			for (const row of held.results) {
+				if (connections[row.app_id]?.status !== "reconnect") continue;
+				const status = await composio.connectionStatus(row.connected_account_id);
+				if (status !== "ACTIVE") continue;
+				updateDoc(
+					this.#sql,
+					"connections",
+					() => ({}) as ReturnType<UserObject["connectionsDoc"]>,
+					(current) => {
+						if (current[row.app_id]) current[row.app_id] = { ...current[row.app_id]!, status: "connected" };
+					},
+				);
+				this.markOnboarding("app");
+			}
+			connections = this.#connections();
+		}
 		const needle = filter.q?.toLowerCase();
+		const ownIds = new Set(custom.map((entry) => entry.id));
+		// One read for the whole catalog: it has well over a thousand entries.
+		const serverOf = this.#servers().reader();
 		return merged
 			.filter((entry) => (filter.category === undefined || entry.category === filter.category) && (!needle || `${entry.name} ${entry.maker} ${entry.description}`.toLowerCase().includes(needle)))
 			.map((entry) => {
+				// A server KnightCode reaches itself: its health and tools, and for the user's own, its address.
+				const server = serverOf(entry.id);
+				const direct = server
+					? {
+							...(ownIds.has(entry.id) ? { custom: true, url: server.url } : {}),
+							...(server.health ? { health: server.health } : {}),
+							...(server.tools ? { tools: server.tools.map(({ name, description, read }) => ({ name, description: description.slice(0, 200), read })) } : {}),
+						}
+					: {};
 				const connection = connections[entry.id];
-				if (!connection) return entry;
-				const { status, connectedAt, usageNote, permissions } = connection;
-				return { ...entry, connection: { status, connectedAt }, ...(usageNote ? { usageNote } : {}), ...(permissions ? { permissions } : {}) };
+				if (!connection) return { ...entry, ...direct };
+				const { connectedAt, usageNote, permissions } = connection;
+				// A server that now refuses the sign-in shows as needing one.
+				const status = connection.status === "connected" && server?.health?.status === "signin" ? "reconnect" : connection.status;
+				return { ...entry, ...direct, connection: { status, connectedAt }, ...(usageNote ? { usageNote } : {}), ...(permissions ? { permissions } : {}) };
 			});
+	}
+
+	#mcpServers?: McpServers;
+	/** The MCP servers this account reaches directly: the shipped ones and its own. */
+	#servers(): McpServers {
+		this.#mcpServers ??= new McpServers({
+			sql: this.#sql,
+			credentials: () => this.credentials(),
+			redirectUrl: `${appOrigin(this.env)}/api/mcp/callback`,
+			// Development and tests reach the local emulator; production reaches public addresses only.
+			allowPrivate: this.env.EMULATE_MCP_URL ? [new URL(this.env.EMULATE_MCP_URL).host] : [],
+			builtin: (id) => {
+				const server = CURATED.find((curated) => curated.id === id);
+				return server ? { url: server.url, auth: server.auth === "oauth" ? "oauth" : server.auth === "api_key" ? "token" : "none" } : undefined;
+			},
+		});
+		return this.#mcpServers;
 	}
 	async appEvents(appId: string): Promise<{ id: string; name: string; description: string }[]> {
 		const entry = (await this.catalog()).find((candidate) => candidate.id === appId);
@@ -769,32 +1242,191 @@ export class UserObject extends DurableObject<Env> {
 	async connectApp(appId: string, options: { skills: boolean; apiKey?: string }): Promise<{ entry: CatalogEntry; authorizeUrl?: string }> {
 		const entry = (await this.catalog()).find((candidate) => candidate.id === appId);
 		if (!entry) throw new Error(`no app ${appId}`);
+		const source = sourceOf(await this.#sources(), appId);
+		// A server KnightCode reaches itself (a shipped one, or the user's own): signed in and checked here.
+		const server = source === "composio" ? undefined : this.#servers().config(appId);
+		if (server) return this.#connectServer(appId, server.auth, options);
 		if (options.apiKey) await this.credentials().modify(`app:${appId}`, async () => ({ type: "api_key", key: options.apiKey! }) as Credential);
 		// A Composio-backed app: the user signs in on Composio's page, which holds the app's tokens (spec section 9).
 		let authorizeUrl: string | undefined;
-		const composio = sourceOf(await this.#sources(), appId) === "composio" ? this.#composio() : undefined;
+		const composio = source === "composio" ? this.#composio() : undefined;
 		if (composio) {
-			// ponytail: the toolkit slug stands in for the auth config id; confirm against Composio's API before launch.
-			const started = await composio.connect(appId, this.#accountId, `${appOrigin(this.env)}/connectors/${encodeURIComponent(appId)}`);
-			await this.env.DB.prepare("INSERT OR REPLACE INTO composio_accounts (connected_account_id, account_id, app_id) VALUES (?, ?, ?)")
+			const started = await composio.connect(
+				appId,
+				this.#accountId,
+				`${appOrigin(this.env)}/connectors/${encodeURIComponent(appId)}`,
+			);
+			await this.env.DB.prepare(
+				"INSERT OR REPLACE INTO composio_accounts (connected_account_id, account_id, app_id) VALUES (?, ?, ?)",
+			)
 				.bind(started.connectionId, this.#accountId, appId)
 				.run();
 			authorizeUrl = started.redirectUrl;
 		}
-		updateDoc(this.#sql, "connections", () => ({}) as ReturnType<UserObject["connectionsDoc"]>, (connections) => {
-			connections[appId] = { ...connections[appId], status: "connected", connectedAt: Date.now() };
-		});
-		this.markOnboarding("app");
-		if (options.skills)
-			for (const skill of entry.skills)
-				if (!this.skillList({ scope: "app" }).some((existing) => existing.appId === appId && existing.name === skill.name))
-					this.skillAdd({ name: skill.name, description: skill.description, content: skill.description, scope: "app", appId });
+		updateDoc(
+			this.#sql,
+			"connections",
+			() => ({}) as ReturnType<UserObject["connectionsDoc"]>,
+			(connections) => {
+				connections[appId] = {
+					...connections[appId],
+					status: authorizeUrl ? "reconnect" : "connected",
+					connectedAt: Date.now(),
+				};
+			},
+		);
+		if (!authorizeUrl) this.markOnboarding("app");
+		// A plugin brings its own commands, skills and helper presets; other apps get the skills written for them.
+		if (!(source === "plugins" && options.skills && (await this.#addPluginParts(appId)))) this.#addAppSkills(entry, options.skills);
 		return { entry: (await this.catalog()).find((candidate) => candidate.id === appId)!, ...(authorizeUrl ? { authorizeUrl } : {}) };
+	}
+	/**
+	 * A connected plugin's own files, read from its marketplace: command files and skills become skills the owner runs
+	 * with "/", agent files become helper presets. False when the plugin has none.
+	 */
+	async #addPluginParts(appId: string): Promise<boolean> {
+		const plugin = await pluginParts(this.env.DB, appId);
+		if (!plugin || plugin.parts.length === 0) return false;
+		const mine = this.skillList({ scope: "app" }).filter((skill) => skill.appId === appId);
+		const presets = this.helperPresets().filter((preset) => preset.appId !== appId);
+		// Each file read is a subrequest: one connect brings at most this many skill files.
+		let budget = PLUGIN_SKILL_FILES_MAX;
+		for (const part of plugin.parts) {
+			const file = await fetchPluginPart(plugin.repo, part).catch(() => undefined);
+			if (!file?.content) continue;
+			const content = file.content.slice(0, PLUGIN_TEXT_MAX);
+			if (part.kind === "agent") presets.push({ name: file.name, description: file.description, instructions: content, appId });
+			else {
+				const description = file.description || (part.kind === "command" ? `The /${file.name} command` : "");
+				const brought = part.files?.length ? await fetchPluginSkillFiles(plugin.repo, part, budget).catch(() => undefined) : undefined;
+				budget -= brought?.uploads.length ?? 0;
+				const old = mine.find((skill) => skill.name === file.name);
+				const skill = old ? this.skillUpdate(old.id, { description, content }) : this.skillAdd({ name: file.name, description, content, scope: "app", appId });
+				// Files that do not fit a skill's limits are left behind; the skill's steps still arrive.
+				if (brought || old?.files?.length) {
+					try {
+						this.skillReplaceFiles(skill.id, brought?.uploads ?? []);
+					} catch (error) {
+						console.warn("plugin skill files", appId, file.name, error instanceof Error ? error.message : error);
+					}
+				}
+			}
+		}
+		writeDoc(this.#sql, "helper-presets", presets.slice(0, HELPER_PRESETS_MAX));
+		return true;
+	}
+	/** Roles a bot can give a helper: each a name, when to use it, and the instructions the helper follows. */
+	helperPresets(): HelperPreset[] {
+		return readDoc(this.#sql, "helper-presets", () => [] as HelperPreset[]);
+	}
+	#addAppSkills(entry: CatalogEntry, wanted: boolean): void {
+		if (!wanted) return;
+		for (const skill of entry.skills)
+			if (!this.skillList({ scope: "app" }).some((existing) => existing.appId === entry.id && existing.name === skill.name))
+				this.skillAdd({ name: skill.name, description: skill.description, content: skill.description, scope: "app", appId: entry.id });
+	}
+	/** An app's name for the security log, without a network call: a shipped server's, the owner's own, else its id. */
+	#appName(appId: string): string {
+		return CURATED.find((server) => server.id === appId)?.name ?? readDoc(this.#sql, "custom-servers", () => [] as CatalogEntry[]).find((entry) => entry.id === appId)?.name ?? appId;
+	}
+	#setConnection(appId: string, status: "connected" | "reconnect"): void {
+		if (status === "connected" && this.#connections()[appId]?.status !== "connected") this.#log("app", `Connected ${this.#appName(appId)}`);
+		updateDoc(this.#sql, "connections", () => ({}) as ReturnType<UserObject["connectionsDoc"]>, (connections) => {
+			connections[appId] = { ...connections[appId], status, connectedAt: connections[appId]?.connectedAt ?? Date.now() };
+		});
+		if (status === "connected") this.markOnboarding("app");
+	}
+	/**
+	 * Connects a server KnightCode reaches itself. OAuth returns the sign-in page (the connection waits as "reconnect"
+	 * until the user comes back); a token or no sign-in is checked now, and a server that does not answer is not
+	 * connected.
+	 */
+	async #connectServer(appId: string, auth: ServerAuth["kind"], options: { skills: boolean; apiKey?: string }): Promise<{ entry: CatalogEntry; authorizeUrl?: string }> {
+		const servers = this.#servers();
+		if (options.apiKey) await servers.setToken(appId, options.apiKey);
+		const authorizeUrl = auth === "oauth" ? await servers.startSignIn(appId) : undefined;
+		if (authorizeUrl) this.#setConnection(appId, "reconnect");
+		else {
+			const health = await servers.check(appId);
+			if (health.status !== "ok") throw new Error(health.error ?? "The server did not answer.");
+			this.#setConnection(appId, "connected");
+		}
+		const entry = (await this.catalog()).find((candidate) => candidate.id === appId)!;
+		this.#addAppSkills(entry, options.skills);
+		return { entry, ...(authorizeUrl ? { authorizeUrl } : {}) };
+	}
+	/** The redirect back from a server's sign-in page: the id of the server now connected. */
+	async finishServerSignIn(state: string, code: string, iss?: string): Promise<string> {
+		const appId = await this.#servers().finishSignIn(state, code, iss);
+		await this.#servers().check(appId);
+		this.#setConnection(appId, "connected");
+		return appId;
+	}
+	testServer(url: string, auth: ServerAuth): Promise<{ ok: boolean; tools: string[]; needsSignIn?: boolean; error?: string }> {
+		return this.#servers().test(url, auth);
+	}
+	async checkConnection(appId: string): Promise<CatalogEntry> {
+		if (!this.#servers().config(appId)) throw new Error("This app is checked by its provider.");
+		await this.#servers().check(appId);
+		return (await this.catalog()).find((candidate) => candidate.id === appId)!;
+	}
+	async removeCustomServer(appId: string): Promise<void> {
+		const custom = readDoc(this.#sql, "custom-servers", () => [] as CatalogEntry[]);
+		if (!custom.some((entry) => entry.id === appId)) throw new Error("Only your own servers can be removed.");
+		this.#log("app", `Removed your server ${this.#appName(appId)}`);
+		await this.disconnectApp(appId);
+		await this.#servers().remove(appId);
+		writeDoc(this.#sql, "custom-servers", custom.filter((entry) => entry.id !== appId));
+	}
+
+	/** For the account's bots: the directly reached servers among `appIds` that are connected, with their tools. */
+	async mcpTools(appIds: readonly string[]): Promise<{ appId: string; name: string; usageNote?: string; tools: ServerTool[] }[]> {
+		const connections = this.#connections();
+		const wanted = appIds.filter((id) => connections[id]?.status === "connected" && this.#servers().config(id));
+		if (wanted.length === 0) return [];
+		const catalog = await this.catalog();
+		const out = [];
+		for (const appId of wanted) {
+			let config = this.#servers().config(appId)!;
+			// Never listed yet: list now. Listed a while ago: use what is known and refresh behind the bot.
+			if (!config.tools) {
+				await this.#servers().check(appId);
+				config = this.#servers().config(appId)!;
+			} else if (Date.now() - (config.health?.checkedAt ?? 0) > 6 * 60 * 60_000) this.ctx.waitUntil(this.#servers().check(appId));
+			const entry = catalog.find((candidate) => candidate.id === appId);
+			if (!entry || !config.tools) continue;
+			out.push({ appId, name: entry.name, ...(connections[appId]?.usageNote ? { usageNote: connections[appId]!.usageNote } : {}), tools: config.tools });
+		}
+		return out;
+	}
+	/** What the owner's permissions say about `tool` of a directly reached server; undefined when `appId` is not one. */
+	mcpPermission(appId: string, tool: string): "auto" | "approval" | "blocked" | undefined {
+		const config = this.#servers().config(appId);
+		const connection = this.#connections()[appId];
+		if (!config || connection?.status !== "connected") return undefined;
+		const known = config.tools?.find((candidate) => candidate.name === tool);
+		if (!known) return "blocked";
+		return permissionFor(connection.permissions ?? DEFAULT_PERMISSIONS, { name: tool, annotations: { readOnlyHint: known.read } });
+	}
+	/** Calls a server's tool for a bot, rechecking the owner's permissions at the moment of the call. */
+	async mcpCall(appId: string, tool: string, args: Record<string, unknown>, approval: "approved" | "automatic"): Promise<{ text: string; isError: boolean }> {
+		const permission = this.mcpPermission(appId, tool);
+		if (permission === undefined) throw new Error(`${appId} needs to be connected first.`);
+		if (permission === "blocked") throw new Error(`${tool} is blocked in this app's permissions.`);
+		if (permission === "approval" && approval !== "approved") throw new Error("This app tool needs the owner's approval.");
+		try {
+			return await this.#servers().call(appId, tool, args);
+		} catch (error) {
+			// A refused sign-in shows on the app's page; the next check says so.
+			this.ctx.waitUntil(this.#servers().check(appId));
+			throw error;
+		}
 	}
 	connectionsDoc() {
 		return this.#connections();
 	}
 	async disconnectApp(appId: string): Promise<void> {
+		if (this.#connections()[appId]) this.#log("app", `Disconnected ${this.#appName(appId)}`);
 		// A Composio connection is revoked there too, so its tokens do not outlive the connection.
 		const held = await this.env.DB.prepare("SELECT connected_account_id AS id FROM composio_accounts WHERE account_id = ? AND app_id = ?").bind(this.#accountId, appId).all<{ id: string }>();
 		const composio = this.#composio();
@@ -803,7 +1435,13 @@ export class UserObject extends DurableObject<Env> {
 		updateDoc(this.#sql, "connections", () => ({}) as ReturnType<UserObject["connectionsDoc"]>, (connections) => {
 			delete connections[appId];
 		});
-		await this.credentials().delete(`app:${appId}`);
+		if (this.#servers().config(appId)) await this.#servers().signOut(appId);
+		else await this.credentials().delete(`app:${appId}`);
+		// What a plugin brought goes with it: its commands and skills, and its helper presets.
+		const plugin = await pluginParts(this.env.DB, appId);
+		if (plugin?.parts.length) for (const skill of this.skillList({ scope: "app" })) if (skill.appId === appId) this.skillDelete(skill.id);
+		const presets = this.helperPresets();
+		if (presets.some((preset) => preset.appId === appId)) writeDoc(this.#sql, "helper-presets", presets.filter((preset) => preset.appId !== appId));
 	}
 	async updateConnection(appId: string, patch: { usageNote?: string; permissions?: CatalogEntry["permissions"] }): Promise<CatalogEntry> {
 		updateDoc(this.#sql, "connections", () => ({}) as ReturnType<UserObject["connectionsDoc"]>, (connections) => {
@@ -813,24 +1451,39 @@ export class UserObject extends DurableObject<Env> {
 		});
 		return (await this.catalog()).find((candidate) => candidate.id === appId)!;
 	}
-	async addCustomServer(name: string, url: string): Promise<CatalogEntry> {
+	/** Adds the user's own MCP server. A token or open server is checked and connected now; OAuth connects next. */
+	async addCustomServer(name: string, rawUrl: string, auth: ServerAuth = { kind: "none" }): Promise<CatalogEntry> {
+		const servers = this.#servers();
+		const url = servers.checkUrl(rawUrl).href;
+		const custom = readDoc(this.#sql, "custom-servers", () => [] as CatalogEntry[]);
+		if (custom.length >= 50) throw new Error("You can add up to 50 servers. Remove one first.");
 		const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "server";
 		const existing = new Set((await this.catalog()).map((entry) => entry.id));
 		let id = base;
 		for (let n = 2; existing.has(id); n++) id = `${base}-${n}`;
 		const entry: CatalogEntry = {
 			id,
-			name,
+			name: name.trim().slice(0, 60),
 			maker: new URL(url).host,
 			category: "developer",
-			icon: "custom",
-			description: url,
-			auth: "oauth",
+			icon: "",
+			description: "Your own MCP server.",
+			auth: auth.kind === "oauth" ? "oauth" : auth.kind === "none" ? "none" : "api_key",
 			skills: [],
-			permissions: { reads: "auto", writes: "approval", tools: {} },
+			permissions: DEFAULT_PERMISSIONS,
 		};
-		updateDoc(this.#sql, "custom-servers", () => [] as CatalogEntry[], (servers) => [...servers, entry]);
-		return entry;
+		await servers.add(id, url, auth);
+		this.#log("app", `Added your server ${name.trim().slice(0, 60)} (${new URL(url).host})`);
+		if (auth.kind !== "oauth") {
+			const health = await servers.check(id);
+			if (health.status !== "ok") {
+				await servers.remove(id);
+				throw new Error(health.error ?? "The server did not answer.");
+			}
+		}
+		updateDoc(this.#sql, "custom-servers", () => [] as CatalogEntry[], (list) => [...list, entry]);
+		if (auth.kind !== "oauth") this.#setConnection(id, "connected");
+		return (await this.catalog()).find((candidate) => candidate.id === id)!;
 	}
 
 	// ─── Development seeding ──────────────────────────────────────────────────
@@ -864,14 +1517,25 @@ export class UserObject extends DurableObject<Env> {
 	// ─── Export and deletion ──────────────────────────────────────────────────
 
 	/** Pages (with their blocks) and files (with their contents, base64) for the account export. */
-	async exportData(): Promise<{ pages: unknown[]; files: { ref: FileRef; base64: string }[] }> {
+	async exportData(): Promise<{ pages: unknown[]; files: { ref: FileRef; base64: string }[]; skills: unknown[] }> {
+		this.#log("data", "Exported the account's data");
 		const pages = this.pages.list().map((summary) => this.pages.get(summary.id));
 		const files = [];
 		for (const ref of this.listFiles()) {
 			const file = await this.getFile(ref.id);
 			if (file) files.push({ ref, base64: btoa(Array.from(file.body, (byte) => String.fromCharCode(byte)).join("")) });
 		}
-		return { pages, files };
+		// The owner's skills (a bot's own go with its recipe), each with its files as the recipe format carries them.
+		const skills = this.skillList({ scope: "user" }).map((skill) => ({
+			name: skill.name,
+			description: skill.description,
+			content: skill.content,
+			files: (skill.files ?? []).flatMap((file) => {
+				const body = readSkillFile(this.#sql, skill.id, file.path);
+				return body ? [asUpload(file.path, body)] : [];
+			}),
+		}));
+		return { pages, files, skills };
 	}
 
 	/**
@@ -980,7 +1644,25 @@ export class UserObject extends DurableObject<Env> {
 	// ─── Skills ───────────────────────────────────────────────────────────────
 
 	skillAdd(input: SkillInput): Skill {
-		return addSkill(this.#sql, input);
+		// A skill and its files are saved together or not at all.
+		return this.ctx.storage.transactionSync(() => addSkill(this.#sql, input));
+	}
+	/** One of a skill's files, or undefined when it has none at `path`. */
+	skillFile(id: string, path: string): Uint8Array | undefined {
+		return readSkillFile(this.#sql, id, path);
+	}
+	skillPutFiles(id: string, files: SkillFileUpload[]): Skill {
+		return this.ctx.storage.transactionSync(() => putSkillFiles(this.#sql, id, files));
+	}
+	/** Replaces every file of the skill (a re-import of its folder). */
+	skillReplaceFiles(id: string, files: SkillFileUpload[]): Skill {
+		return this.ctx.storage.transactionSync(() => replaceSkillFiles(this.#sql, id, files));
+	}
+	skillDeleteFile(id: string, path: string): Skill {
+		if (!getSkill(this.#sql, id)) throw new Error("no such skill");
+		deleteSkillFile(this.#sql, id, path);
+		this.#sql.exec("UPDATE skills SET updated_at = ? WHERE id = ?", Date.now(), id);
+		return getSkill(this.#sql, id)!;
 	}
 	skillList(filter: { scope?: SkillScope; botId?: string; q?: string } = {}): Skill[] {
 		return listSkills(this.#sql, filter);
@@ -1008,14 +1690,21 @@ export class UserObject extends DurableObject<Env> {
 		return this.#inbox;
 	}
 
-	pageCreate(ownerBotId: string, title: string, blocks: unknown, author: string) {
-		return this.pages.create(ownerBotId, title, blocks, author);
+	pageCreate(ownerBotId: string, title: string, blocks: unknown, author: string, icon?: string) {
+		return this.pages.create(ownerBotId, title, blocks, author, icon);
 	}
-	pageUpdate(id: string, editor: Editor, change: { title?: string; blocks?: unknown; baseVersion?: number }) {
+	pageUpdate(
+		id: string,
+		editor: Editor,
+		change: { title?: string; icon?: string; blocks?: unknown; baseVersion?: number },
+	) {
 		return this.pages.update(id, editor, change);
 	}
 	pageGet(id: string) {
 		return this.pages.get(id);
+	}
+	pageMarkdown(id: string) {
+		return this.pages.markdown(id);
 	}
 	/** A routine ran: pages whose widgets read its output refresh from it, with no model call (spec section 19). */
 	async refreshRoutineWidgets(ref: string, output: string): Promise<number> {
@@ -1034,13 +1723,18 @@ export class UserObject extends DurableObject<Env> {
 	}
 
 	inboxAdd(item: Parameters<Inbox["add"]>[0]) {
-		return this.inbox.add(item);
+		const added = this.inbox.add(item);
+		this.#pushNeedsYou([added.botId]);
+		return added;
 	}
 	inboxList(options?: { includeDone?: boolean }) {
 		return this.inbox.list(options);
 	}
 	inboxResolveApproval(approvalId: string): void {
-		this.inbox.resolveApproval(approvalId);
+		this.#pushNeedsYou(this.inbox.resolveApproval(approvalId));
+	}
+	inboxResolveEntry(entryId: string): void {
+		this.#pushNeedsYou(this.inbox.resolveEntry(entryId));
 	}
 
 	/** The user was active in some app now (for the catch-up's 4 hours away). */
@@ -1201,9 +1895,10 @@ export class UserObject extends DurableObject<Env> {
 	// in R2 under the save's generation, which is never overwritten.
 
 	/** Seals and stores the workspace `source` as generation `generation`; resolves with its manifest once complete. */
-	async saveWorkspace(generation: number, source: ReadableStream<Uint8Array>): Promise<ArchiveManifest> {
-		const storageId = `workspace:${this.#accountId}`;
-		const prefix = workspacePrefix(this.#accountId, generation);
+	async saveWorkspace(generation: number, source: ReadableStream<Uint8Array>, botId?: string): Promise<ArchiveManifest> {
+		// A bot's own computer seals under its own id: its archive never opens as the shared computer's, or another bot's.
+		const storageId = `workspace:${this.#accountId}${botId ? `:${botId}` : ""}`;
+		const prefix = workspacePrefix(this.#accountId, generation, botId);
 		if (await this.env.FILES.head(`${prefix}manifest`)) throw new Error(`workspace generation ${generation} already exists`);
 		const sealed = sealArchive(await this.#key(), streamChunks(source), { storageId, generation });
 		let index = 0;
@@ -1215,8 +1910,8 @@ export class UserObject extends DurableObject<Env> {
 	}
 
 	/** The plaintext of a stored workspace generation; the stream errors on any missing, reordered or altered segment. */
-	async openWorkspace(generation: number): Promise<ReadableStream<Uint8Array>> {
-		const prefix = workspacePrefix(this.#accountId, generation);
+	async openWorkspace(generation: number, botId?: string): Promise<ReadableStream<Uint8Array>> {
+		const prefix = workspacePrefix(this.#accountId, generation, botId);
 		const stored = await this.env.FILES.get(`${prefix}manifest`);
 		if (!stored) throw new Error(`no workspace generation ${generation}`);
 		const manifest = JSON.parse(await stored.text()) as ArchiveManifest;
@@ -1229,7 +1924,9 @@ export class UserObject extends DurableObject<Env> {
 			}
 		}
 		const plaintext = openArchive(await this.#key(), segments(), manifest)[Symbol.asyncIterator]();
-		return new ReadableStream<Uint8Array>({
+		// A byte stream: RPC carries only those reliably (a plain one never delivered its end to a restore).
+		return new ReadableStream({
+			type: "bytes",
 			async pull(controller) {
 				try {
 					const next = await plaintext.next();

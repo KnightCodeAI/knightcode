@@ -6,6 +6,10 @@ import { useResource } from "../state/store.ts";
 
 const THINKING_LABELS: Record<string, string> = { off: "Off", low: "Low", medium: "Medium", high: "High" };
 
+/** A model's name in a list, marked when it cannot read images (screenshots, photos, scanned pages). */
+export const modelLabel = (model: Pick<ModelOption, "name" | "images">) =>
+	model.images ? model.name : `${model.name} · text only`;
+
 export const modelKey = (model: Pick<ModelRef, "provider" | "modelId">) => `${model.provider}/${model.modelId}`;
 
 /** The API's models; empty until the user connects a provider. */
@@ -45,7 +49,7 @@ export function ModelPicker({ value, onChange }: { value: ModelRef; onChange: (m
 							thinking: picked.thinking.includes(value.thinking ?? "") ? value.thinking : picked.thinking[0],
 						});
 				}}
-				options={models.map((m) => ({ value: modelKey(m), label: m.name }))}
+				options={models.map((m) => ({ value: modelKey(m), label: modelLabel(m) }))}
 			/>
 			{current && current.thinking.length > 0 && (
 				<Select

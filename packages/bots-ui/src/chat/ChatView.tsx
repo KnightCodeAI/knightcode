@@ -1,12 +1,14 @@
 // A bot's chat: the identity pill that toggles the details pane, the transcript, and the composer, wired to the
 // socket (send, stop, answer) and the API (approvals, reactions, files, cards).
-import type { Bot, ConversationView } from "@knightcode/bots-protocol";
-import { AtSign, CalendarClock, ChevronRight, Plug, Sparkles, Users } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { getPrefs, usePref } from "../prefs.ts";
+import { type Bot, type ConversationView, previewLine } from "@knightcode/bots-protocol";
+import { ArrowDown, AtSign, CalendarClock, ChevronRight, Plug, Sparkles, Users } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BotAvatar, EMOJI_REACTIONS, threadState, useAvatarReaction, useMoment } from "../avatar/BotAvatar.tsx";
 import type { AvatarState } from "../avatar/sequencer.ts";
 import { useToast } from "../primitives/Toast.tsx";
-import { navigate, useQueryParam } from "../shell/routes.ts";
+import { PageStage } from "../pages/PageStage.tsx";
+import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
 import type { ThreadTarget } from "../state/socket.ts";
 import { BOTS, INBOX, useBots, useConversation, useResource, useStore } from "../state/store.ts";
 import { Composer, type Draft, type Suggestion } from "./Composer.tsx";
@@ -17,12 +19,10 @@ import { Transcript } from "./Transcript.tsx";
 export interface ChatViewProps {
 	bot: Bot;
 	paneOpen: boolean;
-	/** Phone layout: details is asked for by name, since the pane is closed by default there. */
-	phone?: boolean;
 }
 
 /** The middle column for one bot. */
-export function ChatView({ bot, paneOpen, phone }: ChatViewProps) {
+export function ChatView({ bot, paneOpen }: ChatViewProps) {
 	const target = useMemo(() => ({ botId: bot.id }), [bot.id]);
 	const view = useConversation(target);
 	const [isTyping, onType] = useMoment();
@@ -47,19 +47,10 @@ export function ChatView({ bot, paneOpen, phone }: ChatViewProps) {
 							aria-label="View conversation details"
 							aria-expanded={paneOpen}
 							data-ref="header-identity"
-							onClick={() =>
-								paneOpen
-									? navigate({ name: "bot", botId: bot.id, pane: "closed" })
-									: // On a phone the default pane is closed, so details is asked for by name.
-										navigate(
-											phone
-												? `/bots/${encodeURIComponent(bot.id)}?pane=details`
-												: { name: "bot", botId: bot.id, pane: "details" },
-										)
-							}
+							onClick={() => navigate({ name: "bot", botId: bot.id, pane: paneOpen ? "closed" : "details" })}
 						>
 							<span className="kb-identity__avatar" data-ref="header-avatar" data-avatar-box="">
-								<BotAvatar bot={bot} state={state} reaction={reaction} size={24} pointerArea=".kb-chat" />
+								<BotAvatar bot={bot} state={state} reaction={reaction} size={24} />
 							</span>
 							<span className="kb-identity__name" data-ref="header-name">
 								{bot.name}
@@ -93,6 +84,7 @@ export function Thread({
 	name,
 	botId,
 	below,
+	tail,
 	onType,
 	onUploading,
 	onReact,
@@ -101,8 +93,10 @@ export function Thread({
 	view: ConversationView | undefined;
 	name: string;
 	botId?: string;
-	/** Shown between the transcript and the composer (a group's turn indicator). */
+	/** Shown between the transcript and the composer. */
 	below?: ReactNode;
+	/** The transcript's last row while work goes on, instead of the bot's own (a group's). */
+	tail?: ReactNode;
 	/** Called on every keystroke in the composer. */
 	onType?: () => void;
 	/** Called as attachments start and finish uploading. */
@@ -130,6 +124,17 @@ export function Thread({
 	);
 	const [context, setContext] = useState<{ replyTo?: { id: string; text: string }; quote?: string; nonce: number }>();
 	const entry = useQueryParam("entry");
+	// A page open over the chat (from a page card); the composer stays, so changes can be asked for while it shows.
+	const openPage = useQueryParam("page");
+	const [pageOpenedAt, setPageOpenedAt] = useState(0);
+	useEffect(() => setPageOpenedAt(Date.now()), [openPage]);
+	const transcript = useRef<HTMLDivElement>(null);
+	const [atBottom, setAtBottom] = useState(true);
+	const jumpToLatest = () =>
+		transcript.current?.scrollTo({
+			top: transcript.current.scrollHeight,
+			behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+		});
 	const refreshBots = () => store.reload(BOTS);
 
 	const actions: ChatActions = {
@@ -156,7 +161,11 @@ export function Thread({
 			else if (result.result === "changed") toast({ text: "The action changed, so this approval no longer applies." });
 			else if (decision !== "deny") onReact?.("approving");
 		},
-		takeControl: () => botId && navigate(`/bots/${encodeURIComponent(botId)}/computer?control=1`),
+		botName: (id) => bots.get(id)?.name ?? name,
+		openApprovalSettings: () => navigate({ name: "settings", section: "approvals" }),
+		takeControl: (entryId) =>
+			botId && navigate(`/bots/${encodeURIComponent(botId)}/computer?control=1&handoff=${encodeURIComponent(entryId)}`),
+		openComputer: () => botId && navigate(`/bots/${encodeURIComponent(botId)}/computer`),
 		answerSuggestion: (id, accept) => void store.api.answerSuggestion({ id, accept }),
 		undoSettings: (entryId) => botId && void store.api.undoSettingsChange({ botId, entryId }).then(refreshBots),
 		saveSkillDraft: (entryId, draft) =>
@@ -166,8 +175,10 @@ export function Thread({
 				onReact?.("proud");
 			}),
 		discardSkillDraft: (entryId) => botId && void store.api.discardSkillDraft({ botId, entryId }),
-		answerSecret: (entryId, value) => botId && void store.api.answerSecretRequest({ botId, entryId, value }),
+		answerSecret: (entryId, value, once) =>
+			botId && void store.api.answerSecretRequest({ botId, entryId, value, ...(once ? { once } : {}) }),
 		runSetup: (skill) => store.socket.submit(target, `/${skill}`),
+		stopCoding: (runId) => botId && void store.api.stopCodingRun({ botId, runId }),
 		testSkillDraft: (draft) => store.socket.submit(target, `Run these steps once, as a test:\n\n${draft.content}`),
 		addDraftToRoutine: (draft) =>
 			botId && navigate(`/bots/${encodeURIComponent(botId)}/routines/new?skill=${encodeURIComponent(draft.name)}`),
@@ -182,7 +193,7 @@ export function Thread({
 			if ("botId" in target) void store.api.react({ botId: target.botId, entryId, emoji });
 			else void store.api.reactInGroup({ groupId: target.groupId, entryId, emoji });
 		},
-		reply: (entry) => setContext({ replyTo: { id: entry.id, text: entry.text.slice(0, 80) }, nonce: Date.now() }),
+		reply: (entry) => setContext({ replyTo: { id: entry.id, text: previewLine(entry.text, 300) }, nonce: Date.now() }),
 		quote: (text) => setContext({ quote: text.slice(0, 500), nonce: Date.now() }),
 	};
 
@@ -209,9 +220,24 @@ export function Thread({
 		});
 	};
 
+	const streamReplies = usePref("streamReplies");
 	return (
 		<>
-			<Transcript view={view} bots={bots} botId={botId} botName={name} actions={actions} focus={entry} />
+			{openPage ? (
+				<PageStage pageId={openPage} onClose={() => setQueryParam("page", null)} />
+			) : (
+				<Transcript
+					view={streamReplies || !view ? view : withoutStreaming(view)}
+					bots={bots}
+					botId={botId}
+					botName={name}
+					actions={actions}
+					focus={entry}
+					tail={tail ?? <Working view={view} bot={botId ? bots.get(botId) : undefined} name={name} />}
+					scrollerRef={transcript}
+					onAtBottom={setAtBottom}
+				/>
+			)}
 			{below}
 			<Composer
 				placeholder={`Message ${name}`}
@@ -221,10 +247,79 @@ export function Thread({
 				mentions={mentions}
 				skills={skills}
 				context={context}
+				shareFor={botId}
 				onTeach={botId ? () => navigate(`/bots/${encodeURIComponent(botId)}/computer?teach=1`) : undefined}
 				onType={onType}
+				above={
+					openPage ? (
+						<PageActivity view={view} since={pageOpenedAt} bot={botId ? bots.get(botId) : undefined} />
+					) : atBottom ? undefined : (
+						<button
+							type="button"
+							className="kb-jump"
+							aria-label="Jump to latest"
+							data-ref="jump-to-latest"
+							onClick={jumpToLatest}
+						>
+							<ArrowDown size={18} strokeWidth={2} />
+						</button>
+					)
+				}
 			/>
 		</>
+	);
+}
+
+/** The view with the reply still being written left out: it shows once it is whole. */
+function withoutStreaming(view: ConversationView): ConversationView {
+	return { ...view, entries: view.entries.filter((entry) => !(entry.kind === "message" && entry.streaming)) };
+}
+
+/** While a page is open: what the bot is doing, then its latest reply, in one line above the composer. */
+function PageActivity({ view, since, bot }: { view: ConversationView | undefined; since: number; bot?: Bot }) {
+	const latest = view?.entries.findLast(
+		(entry) => entry.kind === "message" && entry.role === "assistant" && (entry.streaming || entry.createdAt >= since),
+	);
+	const text = latest?.kind === "message" ? latest.text.replace(/\s+/g, " ").trim() : "";
+	if (!view?.running && !text) return null;
+	return (
+		// Pressing it closes the page, back to the chat where the whole reply is.
+		<button
+			type="button"
+			className="kb-page-activity"
+			aria-live="polite"
+			title="Show in chat"
+			data-ref="page-activity"
+			onClick={() => setQueryParam("page", null)}
+		>
+			{bot && (
+				<span className="kb-page-activity__avatar" data-avatar-box="">
+					<BotAvatar bot={bot} state={threadState(view)} size={20} />
+				</span>
+			)}
+			<span className={`kb-page-activity__text${!text ? " kb-shimmer" : ""}`}>
+				{text || `${bot?.name ?? "The bot"} is working on it`}
+			</span>
+		</button>
+	);
+}
+
+/** While the bot works and its reply has not started streaming (tools, the computer): its avatar and what it is doing. */
+function Working({ view, bot, name }: { view: ConversationView | undefined; bot?: Bot; name: string }) {
+	const last = view?.entries.at(-1);
+	if (!view?.running || (last?.kind === "message" && last.streaming && getPrefs().streamReplies)) return null;
+	return (
+		<div className="kb-activity-mark" role="status" data-ref="working">
+			{bot && (
+				<span className="kb-activity-mark__avatar" data-avatar-box="">
+					<BotAvatar bot={bot} state={view.activity ? threadState(view) : "thinking"} size={28} />
+				</span>
+			)}
+			{/* Before there is anything to name, the dots alone say the bot is on it (measured). */}
+			<span className={view.activity ? "kb-activity-mark__label kb-shimmer" : "kb-visually-hidden"}>
+				{view.activity ?? `${name} is working on it`}
+			</span>
+		</div>
 	);
 }
 

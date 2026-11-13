@@ -1,13 +1,15 @@
+import { registerBunOAuthFlows } from "@knightcode/ai/bun-oauth";
 import { completeSlackInstall } from "./channels/slack-install.ts";
 import { sha256 } from "./auth/util.ts";
 import { randomToken } from "./auth/util.ts";
 import { verifyTicket } from "./auth/tickets.ts";
 import { deleteAccount } from "./account/deletion.ts";
 import { createAccount } from "./auth/accounts.ts";
-import type { FakeSeed } from "@knightcode/bots-protocol";
+import type { FakeSeed, Page } from "@knightcode/bots-protocol";
+import { PAGE_CSP, pageDocument } from "@knightcode/bots-protocol";
 import { CLEAR_SESSION_COOKIE, issueSession, readSession, revokeSession, sessionCookie } from "./auth/session.ts";
 import { sendEmailCode, TooManyCodes, verifyEmailCode } from "./auth/email-code.ts";
-import { completeOAuth, startOAuth } from "./auth/oauth.ts";
+import { appOrigin, completeOAuth, startOAuth } from "./auth/oauth.ts";
 import { beginPasskey, finishPasskey } from "./auth/passkeys.ts";
 import { isDeleted } from "./account/deletion.ts";
 import { accountHandlers } from "./api/account.ts";
@@ -24,6 +26,9 @@ import { billingChanges, type StripeEvent, verifyStripeSignature } from "./billi
 import type { Principal } from "./auth/session.ts";
 import { safeNext } from "./auth/util.ts";
 import { verifyScreenToken } from "./computer/screens.ts";
+import { screenFailure } from "./computer/screen-page.ts";
+import { codingCredential, codingStatus } from "./coding/routes.ts";
+import { guardedFetch } from "./connectors/guarded-fetch.ts";
 import { indexPlugins } from "./connectors/plugin-indexer.ts";
 import { recordBounce, recordCorrespondent } from "./channels/email.ts";
 import { consumeLinkCode, linkFor } from "./channels/linking.ts";
@@ -44,13 +49,17 @@ export { BotObject } from "./bot/bot-object.ts";
 export { ComputerObject } from "./computer/computer-object.ts";
 export { UserObject } from "./user/user-object.ts";
 
+// Sign-in flows load by a path bundlers cannot follow, which a Worker cannot import: refreshing and using a sign-in
+// needs them bundled, as the CLI's binary does.
+registerBunOAuthFlows();
+
 const json = (body: unknown, status = 200, headers?: HeadersInit) => Response.json(body, { status, headers });
 
 /**
  * Cookie-authenticated state changes must come from this site (spec section 15): a page on another origin can make the
  * browser send our cookie, but not forge its Origin header.
  */
-function crossOrigin(request: Request): boolean {
+function crossOrigin(request: Request, env: Env): boolean {
 	// Sockets authenticate in band (a ticket in the first frame, or a screen capability), never with the cookie, so
 	// the desktop app's renderer and native clients, whose Origin is not this site, can open them.
 	if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return false;
@@ -59,12 +68,21 @@ function crossOrigin(request: Request): boolean {
 	if (request.headers.get("authorization")) return false;
 	// The desktop app trades a one-time code here; the code is the credential, not a cookie.
 	if (new URL(request.url).pathname === "/auth/desktop/exchange") return false;
-	return request.headers.get("origin") !== new URL(request.url).origin;
+	// Behind a proxy or tunnel the request's own address is not the site's, so APP_ORIGIN counts too.
+	const origin = request.headers.get("origin");
+	return origin !== new URL(request.url).origin && origin !== env.APP_ORIGIN;
 }
+
+/** A line in the account's security log; a failure to write it never stops the sign-in. */
+const noteSignIn = (env: Env, accountId: string, text: string) =>
+	env.USER.get(env.USER.idFromName(accountId))
+		.recordSecurityEvent({ kind: "sign-in", text })
+		.catch((error: unknown) => console.error("security log", error));
 
 /** Signs the account in: a session cookie and a JSON answer the page follows. */
 async function signedIn(env: Env, accountId: string, next = "/"): Promise<Response> {
 	const token = await issueSession(env, accountId, "web");
+	await noteSignIn(env, accountId, "Signed in on the web");
 	return json({ ok: true, next: safeNext(next) }, 200, { "set-cookie": sessionCookie(token) });
 }
 
@@ -95,6 +113,7 @@ async function auth(request: Request, env: Env, pathname: string): Promise<Respo
 			.bind(await sha256(code))
 			.first<{ account_id: string; state: string; expires_at: number }>();
 		if (!row || row.state !== state || row.expires_at <= Date.now()) return json({ error: "invalid_code" }, 401);
+		await noteSignIn(env, row.account_id, "Signed in on the desktop app");
 		return json({ token: await issueSession(env, row.account_id, "desktop"), accountId: row.account_id });
 	}
 	if (request.method === "POST" && pathname === "/auth/email") {
@@ -145,7 +164,13 @@ const CORE_HANDLERS: { [N in RouteName]?: Handler<N> } = {
 		await userOf(env, principal).unsubscribePush(endpoint);
 		return { ok: true };
 	},
-	putVault: async (env, principal, item) => userOf(env, principal).vaultPut(item),
+	putVault: async (env, principal, item) =>
+		userOf(env, principal)
+			.vaultPut(item)
+			.catch((error: unknown) => {
+				// What is wrong with the item (a blocked variable name, too many fields) is for the person to fix.
+				throw new HttpError(400, "invalid", (error instanceof Error ? error.message : String(error)).slice(0, 200));
+			}),
 	deleteVault: async (env, principal, { id }) => {
 		await userOf(env, principal).vaultDelete(id);
 		return { ok: true as const };
@@ -200,10 +225,59 @@ async function fileContent(request: Request, env: Env, id: string): Promise<Resp
 	return new Response(file.body, {
 		headers: {
 			"content-type": file.ref.mime ?? "application/octet-stream",
-			"content-disposition": `attachment; filename="${file.ref.name.replace(/["\\\r\n]/g, "_")}"`,
+			// Header values are bytes: an ASCII fallback, and the real name (curly quotes, any script) encoded beside it.
+			"content-disposition": `attachment; filename="${file.ref.name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(file.ref.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
 			"x-content-type-options": "nosniff",
 		},
 	});
+}
+
+/**
+ * The way back from an MCP server's sign-in page. The signed-in account's own pending sign-in must hold the `state`,
+ * so a link made for another account completes nothing here.
+ */
+async function serverSignedIn(request: Request, env: Env): Promise<Response> {
+	const principal = await readSession(env, request);
+	const params = new URL(request.url).searchParams;
+	const back = (appId: string | undefined, problem?: string) =>
+		Response.redirect(`${appOrigin(env)}/connectors${appId ? `/${encodeURIComponent(appId)}` : ""}${problem ? `?problem=${encodeURIComponent(problem)}` : ""}`, 302);
+	if (!principal) return back(undefined, "Sign in to KnightCode Bots, then connect the app again.");
+	const state = params.get("state");
+	const code = params.get("code");
+	if (!state || !code) return back(undefined, params.get("error_description") ?? params.get("error") ?? "The sign-in was cancelled.");
+	try {
+		return back(await userOf(env, principal).finishServerSignIn(state, code, params.get("iss") ?? undefined));
+	} catch (error) {
+		return back(undefined, (error instanceof Error ? error.message : String(error)).slice(0, 200));
+	}
+}
+
+/** Raster icon types only: an SVG served from this origin could run script when opened directly. */
+const ICON_TYPES = /^image\/(png|x-icon|vnd\.microsoft\.icon|gif|jpeg|webp)$/;
+
+/**
+ * A site's favicon for a link in the chat, fetched here so the browser never contacts the site (signed-in only, so
+ * this is no open proxy). Public addresses only, small raster images only; anything else is a 404 and the link shows
+ * without an icon.
+ */
+async function siteIcon(request: Request, env: Env, host: string): Promise<Response> {
+	if (!(await readSession(env, request))) return json({ error: "unauthorized" }, 401);
+	try {
+		const response = await guardedFetch(`https://${host}/favicon.ico`, { headers: { accept: "image/*" } }, { allowPrivate: [] });
+		const type = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+		const body = response.ok && ICON_TYPES.test(type) ? await response.arrayBuffer() : undefined;
+		if (!body || body.byteLength > 100_000) return json({ error: "not_found" }, 404);
+		return new Response(body, {
+			headers: {
+				"content-type": type,
+				"cache-control": "private, max-age=86400",
+				"x-content-type-options": "nosniff",
+				"content-security-policy": "default-src 'none'",
+			},
+		});
+	} catch {
+		return json({ error: "not_found" }, 404);
+	}
 }
 
 /** Inbound trigger events (spec section 12): each source's signature is checked before anything is read. */
@@ -330,21 +404,50 @@ function withCors(response: Response, origin: string): Response {
 	return new Response(response.body, { status: response.status, statusText: response.statusText, headers, webSocket: response.webSocket });
 }
 
+/**
+ * A page shared by link, for anyone holding it. The response is itself sandboxed (scripts only, an opaque origin), so
+ * the page's code cannot reach this site's cookies or API even when opened directly.
+ */
+async function sharedPage(env: Env, token: string): Promise<Response> {
+	const row = await env.DB.prepare("SELECT account_id, page_id FROM shared_pages WHERE token = ?").bind(token).first<{ account_id: string; page_id: string }>();
+	const user = row && env.USER.get(env.USER.idFromName(row.account_id));
+	const page = row && user ? ((await user.pageGet(row.page_id)) as unknown as Page | undefined) : undefined;
+	if (!row || !user || !page) return new Response("This page is not shared, or it was deleted.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+	const code = page.blocks.find((block) => block.type === "html");
+	const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+	const html = code?.type === "html" ? code.html : `<h1>${escape(page.title)}</h1><pre style="white-space:pre-wrap;font-family:var(--font)">${escape(await user.pageMarkdown(page.id))}</pre>`;
+	const document = pageDocument({ html, data: code?.type === "html" ? code.data : undefined, scheme: "auto" }).replace(
+		"<head>",
+		`<head><title>${escape(page.title)}</title>`,
+	);
+	return new Response(document, {
+		headers: {
+			"content-type": "text/html; charset=utf-8",
+			"content-security-policy": `sandbox allow-scripts; ${PAGE_CSP}; frame-ancestors 'none'`,
+			"cache-control": "no-store",
+			"referrer-policy": "no-referrer",
+			"x-content-type-options": "nosniff",
+		},
+	});
+}
+
 /** Every request but the desktop renderer's preflight. */
 async function handle(request: Request, env: Env): Promise<Response> {
 	const { pathname } = new URL(request.url);
 	if (pathname === "/health") return json({ ok: true });
 	const isApi = pathname === "/api" || pathname.startsWith("/api/");
 	const isAuth = pathname.startsWith("/auth/");
-	if ((isApi || isAuth) && crossOrigin(request)) return json({ error: "forbidden_origin" }, 403);
+	if ((isApi || isAuth) && crossOrigin(request, env)) return json({ error: "forbidden_origin" }, 403);
 	if (isAuth) return auth(request, env, pathname);
 	if (pathname.startsWith("/hooks/")) return hooks(request, env, pathname);
+	const shared = /^\/p\/([A-Za-z0-9_-]{16,64})$/.exec(pathname);
+	if (shared && request.method === "GET") return sharedPage(env, shared[1]!);
 	// A screen: the token in the URL is the capability; its account picks the computer, which checks it fully.
-	const screen = /^\/api\/computer\/screen\/([^/]+)$/.exec(pathname);
-	if (screen && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+	const screen = /^\/api\/computer\/screen\/([^/]+)(?:\/assets\/.+)?$/.exec(pathname);
+	if (screen) {
 		const grant = await verifyScreenToken(env.SESSION_SECRET, screen[1]!);
-		if (!grant) return json({ error: "expired" }, 403);
-		return env.COMPUTER.get(env.COMPUTER.idFromName(grant.accountId)).fetch(request);
+		if (!grant) return screenFailure("expired");
+		return env.COMPUTER.get(env.COMPUTER.idFromName(grant.computer ?? grant.accountId)).fetch(request);
 	}
 	// The desktop app's computer link: the account's user object checks the ticket in its first frame.
 	const desktop = /^\/api\/desktop\/([^/]+)\/link$/.exec(pathname);
@@ -359,6 +462,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
 	}
 	const content = /^\/api\/files\/([^/]+)\/content$/.exec(pathname);
 	if (content && request.method === "GET") return fileContent(request, env, decodeURIComponent(content[1]!));
+	if (pathname === "/api/mcp/callback" && request.method === "GET") return serverSignedIn(request, env);
+	// A coding run on the computer, with its run token (no session).
+	if (pathname === "/api/coding/credential" && request.method === "GET") return codingCredential(request, env);
+	if (pathname === "/api/coding/status" && request.method === "POST") return codingStatus(request, env);
+	const favicon = /^\/api\/favicon\/([a-z0-9.-]{1,253})$/i.exec(pathname);
+	if (favicon && request.method === "GET") return siteIcon(request, env, favicon[1]!.toLowerCase());
 	// Development and browser tests only: a session for a fresh test account, and that account's deletion.
 	if (pathname === "/__dev/session" && request.method === "POST" && devSeedEnabled(env)) {
 		const input = (await request.json().catch(() => ({}))) as { email?: string; name?: string };

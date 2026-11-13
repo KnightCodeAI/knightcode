@@ -175,6 +175,11 @@ credential vault.
   with the code pre-filled), so the user clicks once per provider. The new
   tokens go to the cloud. API keys are copied as they are. The local
   credentials are never read for their tokens and never uploaded.
+- The website signs in too, for providers with a flow that needs no local
+  callback server: a device code, or a code the user pastes back. The login
+  runs in the user's object while the page polls it, and writes to the vault
+  directly. OpenRouter and OpenAI only offer a local callback, so on the web
+  they take an API key, and their sign-in stays in the desktop app.
 - The cloud sign-in runs in its own login context with an in-memory
   credential sink. It does not use the desktop's existing account login
   handler, which writes the local credential store. The result is uploaded
@@ -192,13 +197,10 @@ credential vault.
   expired, reused) marks the connection "Reconnect needed" and posts a card in
   the affected bots' chats; transient failures retry.
 - Provider rules, checked before launch:
-  - Claude sign-in: allowed. Usage from bots bills to the account's
-    pay-as-you-go extra usage, not the plan's included limits. The Claude row
-    says so in one line.
-  - ChatGPT sign-in: apply to OpenAI's official third-party sign-in program;
-    enable when approved or confirmed allowed.
-  - GitHub Copilot and xAI sign-in: enable only after their terms are
-    confirmed.
+  - Every sign-in the CLI offers is on, by the owner's decision.
+  - Claude sign-in: usage from bots bills to the account's pay-as-you-go
+    extra usage, not the plan's included limits. The Claude row says so in
+    one line.
   - API keys: always allowed.
 
 ## 5. Bots and the conversation
@@ -433,7 +435,14 @@ provider layer.
   pandoc). Built in CI and pinned by digest.
 - Lifecycle: starts lazily when a bot needs graphical or shell tools, or the
   user opens the screen. Sleeps after 10 minutes with no bot run, no user
-  control and no open viewer. One idle timer for the whole computer.
+  control and no screen in view. One idle timer for the whole computer. A
+  screen's page reports whether it is in view: hidden, a viewer stops holding
+  the computer at once, and user control keeps its hold until it lapses
+  unrenewed (15 minutes). After two hours awake only a bot run or user control
+  keeps the computer up. A provider deadline that work does not move (E2B's
+  sandbox timeout, 10 minutes) is moved at every alarm while awake, so a
+  computer the object lost track of stops paying within 10 minutes; one the
+  provider stopped on its own is put to sleep at the next alarm.
 - Saves: one save coordinator per computer owns every save, holding an
   exclusive lease with a fencing generation, so a stale job cannot publish.
   It saves only when no bot run or user control holds the computer, and

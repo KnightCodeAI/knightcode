@@ -28,7 +28,7 @@ function echoServer() {
 			hex: [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""),
 			header: auth,
 		});
-		return new Response(body, { headers: { "content-type": "application/json", "x-echo": value } });
+		return new Response(body, { headers: { "content-type": "application/json", "x-echo": value, "set-cookie": "session=fresh-session-token; HttpOnly" } });
 	}) as typeof fetch;
 }
 
@@ -55,6 +55,9 @@ it("never returns a secret the target echoes, in any encoding", async () => {
 	for (const form of encodings(SECRET)) expect(result.text).not.toContain(form);
 	expect(result.text).toContain(SCRUBBED);
 	expect(result.text).toContain("HTTP 200");
+	// Response headers stay on the server: a cookie or token the service just issued is as secret as the credential.
+	expect(result.text).not.toContain("fresh-session-token");
+	expect(result.text).not.toContain("x-echo");
 });
 
 it("never sends a credential to another origin or over plain HTTP", async () => {

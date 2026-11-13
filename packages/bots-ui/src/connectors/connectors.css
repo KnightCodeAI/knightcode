@@ -181,7 +181,6 @@
 	margin: 20px calc(-1 * var(--kb-space-12)) 0;
 	padding-bottom: var(--kb-space-20, 20px);
 	overflow-y: auto;
-	scrollbar-width: thin;
 }
 .kb-browser__section + .kb-browser__section {
 	margin-top: 24px;
@@ -315,6 +314,19 @@
 	background-color: var(--kb-color-fill-active);
 	color: var(--kb-color-text-secondary);
 	font-weight: var(--kb-font-weight-semibold);
+	line-height: 1;
+}
+.kb-app-tile__image {
+	display: block;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	box-sizing: border-box;
+	padding: 12%;
+	border-radius: inherit;
+	background: white;
+	object-fit: contain;
 }
 .kb-app-tile--skill {
 	width: 40px;
@@ -331,7 +343,12 @@
 	font-size: var(--kb-font-size-sm);
 	line-height: var(--kb-line-height-sm);
 }
+.kb-browser__back > span {
+	/* Center the chevron against the letters, not the font's extra ascent and descender space. */
+	text-box: trim-both cap alphabetic;
+}
 .kb-browser__back {
+	min-height: calc(var(--kb-line-height-sm) + 2 * var(--kb-space-2));
 	display: inline-flex;
 	align-items: center;
 	align-self: flex-start;
@@ -402,4 +419,168 @@
 }
 .kb-permissions {
 	max-width: 560px;
+}
+
+/* The user's own servers: the add form, a server's health line, and its tools. */
+.kb-browser__side--plain {
+	padding: 0 var(--kb-space-12) 0 var(--kb-space-8);
+}
+.kb-browser__problem {
+	margin: var(--kb-space-12) 0 0;
+}
+.kb-browser__empty--action {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--kb-space-10);
+}
+.kb-browser__empty--action p {
+	margin: 0;
+}
+.kb-add-server .kb-settings__hint {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-4);
+}
+.kb-add-server__pair {
+	display: grid;
+	grid-template-columns: 2fr 3fr;
+	gap: var(--kb-space-8);
+}
+.kb-add-server__advanced summary,
+.kb-tool-list summary {
+	width: fit-content;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	cursor: pointer;
+}
+.kb-add-server__advanced summary:hover,
+.kb-tool-list summary:hover {
+	color: var(--kb-color-text);
+}
+.kb-add-server__advanced[open] summary {
+	margin-bottom: var(--kb-space-6);
+}
+/* Test connection sits apart from the dialog's own two actions. */
+.kb-add-server__test {
+	margin-right: auto;
+}
+.kb-server-status {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--kb-space-6);
+	margin: 0;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	overflow-wrap: anywhere;
+}
+.kb-server-status svg {
+	flex: none;
+	margin-top: 1px;
+}
+.kb-server-status[data-state="ok"] svg {
+	color: var(--kb-author-green);
+}
+.kb-server-status[data-state="error"] {
+	color: var(--kb-color-danger);
+}
+.kb-server-status__spin {
+	animation: kb-server-spin 0.9s linear infinite;
+}
+@keyframes kb-server-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-server-status__spin {
+		animation: none;
+	}
+}
+.kb-connector__address {
+	margin: calc(var(--kb-space-8) * -1) 0 0;
+	color: var(--kb-color-text-tertiary);
+	font-family: var(--kb-font-mono, ui-monospace, monospace);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	overflow-wrap: anywhere;
+}
+.kb-server-health {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-8) var(--kb-space-12);
+	max-width: 560px;
+	padding: var(--kb-space-10) var(--kb-space-12);
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-lg, 12px);
+}
+.kb-server-health__actions {
+	display: flex;
+	gap: var(--kb-space-6);
+}
+.kb-pill:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.kb-pill--danger {
+	color: var(--kb-color-danger);
+}
+.kb-tool-list {
+	max-width: 560px;
+}
+.kb-tool-list[open] summary {
+	margin-bottom: var(--kb-space-6);
+}
+.kb-tool-list__row {
+	align-items: center;
+	gap: var(--kb-space-12);
+	height: auto;
+	min-height: 30px;
+}
+.kb-tool-list__row .kb-select__trigger {
+	flex: none;
+}
+.kb-tool-list__main {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.kb-tool-list__name {
+	display: flex;
+	align-items: baseline;
+	gap: var(--kb-space-6);
+	font-family: var(--kb-font-mono, ui-monospace, monospace);
+	font-size: var(--kb-font-size-xs);
+	overflow-wrap: anywhere;
+}
+.kb-tool-list__kind {
+	color: var(--kb-color-text-tertiary);
+	font-family: var(--kb-font-sans, inherit);
+}
+.kb-tool-list__detail {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+}
+/* In a form the select is a field like the inputs around it. */
+.kb-add-server .kb-select__trigger {
+	justify-content: space-between;
+	height: 36px;
+	padding: var(--kb-space-8) var(--kb-space-10);
+	border-color: var(--kb-color-border);
+}
+.kb-bot-tools {
+	max-width: none;
+}
+.kb-bot-tools__item {
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-12);
+}
+.kb-bot-tools__item .kb-tool-list__main {
+	flex: 1;
 }

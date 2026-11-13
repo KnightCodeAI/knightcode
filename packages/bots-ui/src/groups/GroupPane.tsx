@@ -189,7 +189,7 @@ function GroupMembers({ group }: { group: Group }) {
 							type="button"
 							className="kb-group-members__bot"
 							aria-label={`Open ${bot.name}`}
-							onClick={() => navigate({ name: "bot", botId: bot.id, pane: "details" })}
+							onClick={() => navigate({ name: "bot", botId: bot.id, pane: "closed" })}
 						>
 							<BotAvatar bot={bot} size={28} pointerArea=".kb-group-members__row" />
 							<span>{bot.name}</span>

@@ -1,23 +1,85 @@
 // apps/bots/test/api.test.ts: the contract's routes and the UI's one socket, end to end through the Worker.
 import { createApiClient, decodeFrame, encodeFrame, type ServerFrame } from "@knightcode/bots-protocol";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import type { AuthInteraction } from "@knightcode/ai";
 import { createAccount } from "../src/auth/accounts.ts";
 import { issueSession, SESSION_COOKIE } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
+import { PageStore } from "../src/pages/pages.ts";
+import { SignIns } from "../src/user/sign-in.ts";
 import { fakeModels } from "./fake-model.ts";
 
 const ORIGIN = "https://bots.knightcode.dev";
 let cookie = "";
+let accountId = "";
 beforeAll(async () => {
 	const account = await createAccount(env.DB, { email: `${crypto.randomUUID()}@example.com`, name: "Ada" });
+	accountId = account.accountId;
 	cookie = `${SESSION_COOKIE}=${await issueSession(env, account.accountId)}`;
 });
 afterEach(() => setModelsFactory(undefined));
 
 const api = () =>
 	createApiClient((input, init) => SELF.fetch(input as string, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), cookie, origin: ORIGIN } }), ORIGIN);
+
+it("takes an API key from every provider that accepts one, and offers each sign-in", async () => {
+	const client = api();
+	const row = async (id: string) => (await client.listProviders({})).providers.find((provider) => provider.provider === id);
+	// OpenRouter offers both a key and a sign-in.
+	expect(await row("openrouter")).toMatchObject({ kind: "api_key", status: "available", signIn: true });
+	expect(await row("openai-codex")).toMatchObject({ kind: "oauth", status: "available", signIn: true });
+	await client.connectProvider({ provider: "openrouter", apiKey: "test-key" });
+	expect(await row("openrouter")).toMatchObject({ status: "connected" });
+	await client.disconnectProvider({ provider: "openrouter" });
+});
+
+it("can use a stored sign-in: the flows are bundled into the Worker", async () => {
+	const client = api();
+	const { token } = await client.beginEnrollment({ provider: "anthropic" });
+	const credential = { type: "oauth", access: "access", refresh: "refresh", expires: 4_102_444_800_000 };
+	await client.completeEnrollment({ provider: "anthropic", token, credential });
+	expect(await env.USER.get(env.USER.idFromName(accountId)).resolveAuth("anthropic")).toBe(true);
+	await client.disconnectProvider({ provider: "anthropic" });
+});
+
+it("runs a website sign-in to the end, with a code pasted back", async () => {
+	const signIns = new SignIns();
+	const login = async (interaction: AuthInteraction) => {
+		const method = await interaction.prompt({ type: "select", message: "How?", options: [{ id: "browser", label: "Browser login" }, { id: "copy", label: "Copy code login" }] });
+		expect(method).toBe("copy");
+		interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
+		expect(await interaction.prompt({ type: "manual_code", message: "Paste it" })).toBe("the-code");
+	};
+	expect(await signIns.begin("anthropic", login)).toMatchObject({ status: "waiting", url: "https://example.com/authorize" });
+	await vi.waitFor(() => expect(signIns.read("anthropic").needsCode).toBe(true));
+	signIns.answer("anthropic", "the-code");
+	await vi.waitFor(() => expect(signIns.read("anthropic").status).toBe("connected"));
+	const device = (interaction: AuthInteraction) =>
+		new Promise((_, reject) => {
+			interaction.notify({ type: "device_code", userCode: "AB-CD", verificationUri: "http://not-https.example" });
+			interaction.notify({ type: "device_code", userCode: "AB-CD", verificationUri: "https://example.com/device" });
+			interaction.signal?.addEventListener("abort", () => reject(interaction.signal?.reason));
+		});
+	expect(await signIns.begin("xai", device)).toMatchObject({ url: "https://example.com/device", code: "AB-CD" });
+	signIns.cancel("xai");
+	expect(signIns.read("xai")).toEqual({ status: "idle" });
+	await expect(api().beginSignIn({ provider: "openrouter" })).rejects.toThrow(/sign_in_on_desktop|desktop app/);
+});
+
+it("keeps what a provider needs beside its key, and refuses anything else", async () => {
+	const client = api();
+	const provider = "cloudflare-workers-ai";
+	const models = async () => (await client.listModels({})).models.filter((model) => model.provider === provider).length;
+	await expect(client.connectProvider({ provider, apiKey: "test-key" })).rejects.toThrow(/invalid_field|Account ID is required/);
+	await expect(client.connectProvider({ provider, apiKey: "test-key", env: { CLOUDFLARE_ACCOUNT_ID: "a/../b" } })).rejects.toThrow(/invalid_field|not valid/);
+	await expect(client.connectProvider({ provider, apiKey: "test-key", env: { CLOUDFLARE_ACCOUNT_ID: "abc", PATH: "x" } })).rejects.toThrow(/invalid_field|no setting/);
+	await expect(client.connectProvider({ provider: "azure", apiKey: "test-key", env: { AZURE_OPENAI_BASE_URL: "http://internal" } })).rejects.toThrow(/invalid_field|not valid/);
+	await client.connectProvider({ provider, apiKey: "test-key", env: { CLOUDFLARE_ACCOUNT_ID: "abc" } });
+	expect(await models()).toBeGreaterThan(0);
+	await client.disconnectProvider({ provider });
+});
 
 it("creates a bot through the API and lists it with the account's sidebar", async () => {
 	const client = api();
@@ -58,6 +120,51 @@ it("streams a reply over the UI's one socket, through the account's hub", async 
 	expect(frames.some((frame) => frame.type === "ready")).toBe(true);
 	expect(frames.some((frame) => (frame.type === "view" || frame.type === "ops") && "botId" in frame && frame.botId === bot.id)).toBe(true);
 	socket.close();
+});
+
+it("tells the owner's apps where the bot's pointer went, and keeps that out of what the bot reads", async () => {
+	const client = api();
+	const { ticket } = await client.issueTicket({ scope: "socket" });
+	const socket = (await SELF.fetch(`${ORIGIN}/api/socket`, { headers: { upgrade: "websocket", cookie } })).webSocket!;
+	socket.accept();
+	const frames: ServerFrame[] = [];
+	socket.addEventListener("message", (event) => frames.push(decodeFrame(String(event.data)) as ServerFrame));
+	socket.send(encodeFrame({ type: "auth", ticket }));
+	const deadline = Date.now() + 5_000;
+	while (!frames.some((frame) => frame.type === "ready") && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+	await env.USER.get(env.USER.idFromName(accountId)).grantCredits(1_000, `grant-${crypto.randomUUID()}`);
+	const computer = env.COMPUTER.get(env.COMPUTER.idFromName(accountId));
+	expect(await computer.acquire("b-pointer", "run")).toHaveProperty("leaseId");
+	const result = await computer.browser("b-pointer", { action: "act", ref: "320", do: "click" });
+	expect(result).not.toHaveProperty("pointer");
+	const cursor = () => frames.find((frame) => frame.type === "event" && frame.event.kind === "cursor");
+	while (!cursor() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(cursor()).toMatchObject({ event: { kind: "cursor", botId: "b-pointer", x: 320, y: 100, click: true } });
+	socket.close();
+});
+
+it("pins and deletes a page, and pins a file, as the Library's menu does", async () => {
+	const client = api();
+	const user = env.USER.get(env.USER.idFromName(accountId));
+	const pageId = await runInDurableObject(user, (_instance, state) => new PageStore(state.storage.sql).create("b1", "Weekly report", [{ type: "text", id: "t1", text: "Hi" }], "b1").id);
+	await client.setPageShare({ id: pageId, access: "link" });
+	await client.pinPage({ id: pageId, pinned: true });
+	// Pinning is not an edit: the version stays.
+	expect(await client.getPage({ id: pageId })).toMatchObject({ pinned: true, version: 1 });
+	await client.deletePage({ id: pageId });
+	await expect(client.getPage({ id: pageId })).rejects.toThrow();
+	expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM shared_pages WHERE page_id = ?").bind(pageId).first("n")).toBe(0);
+	await expect(client.deletePage({ id: pageId })).rejects.toThrow();
+
+	const file = await client.uploadFile({ name: "Wikipedia’s History section.png", mime: "image/png", kind: "bot-output", data: btoa("png") });
+	expect((await client.pinFile({ id: file.id, pinned: true })).pinned).toBe(true);
+	expect((await client.listFiles({ kind: "bot-output" })).files.find((f) => f.id === file.id)?.pinned).toBe(true);
+	expect((await client.pinFile({ id: file.id, pinned: false })).pinned).toBeUndefined();
+	// A caption's curly quote survives into the download name.
+	const content = await SELF.fetch(`${ORIGIN}/api/files/${file.id}/content`, { headers: { cookie } });
+	expect(content.headers.get("content-disposition")).toBe(
+		`attachment; filename="Wikipedia_s History section.png"; filename*=UTF-8''Wikipedia%E2%80%99s%20History%20section.png`,
+	);
 });
 
 it("takes and releases control of a bot's screen", async () => {

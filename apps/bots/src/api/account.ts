@@ -1,4 +1,6 @@
 // The account: profile, handle, sign-in methods, onboarding, catch-up, search, model providers and models.
+import { checkedFields } from "../user/provider-fields.ts";
+import { hasWebSignIn } from "../user/sign-in.ts";
 import type { RouteResponse } from "@knightcode/bots-protocol";
 import { deleteAccount } from "../account/deletion.ts";
 import { exportAccount } from "../account/export.ts";
@@ -69,15 +71,25 @@ export const accountHandlers: Handlers = {
 	},
 
 	listProviders: async (env, principal) => ({ providers: await userOf(env, principal).providers() }),
-	connectProvider: async (env, principal, { provider, apiKey }) => {
+	connectProvider: async (env, principal, { provider, apiKey, env: settings }) => {
 		if (!apiKey) throw new HttpError(400, "sign_in_on_desktop", "connect this provider from the desktop app");
-		return userOf(env, principal).connectApiKey(provider, apiKey);
+		return userOf(env, principal).connectApiKey(provider, apiKey, checkedFields(provider, settings));
 	},
 	beginEnrollment: async (env, principal, { provider }) => userOf(env, principal).beginEnrollment(provider),
 	completeEnrollment: async (env, principal, { provider, token, credential }) => {
 		const result = await userOf(env, principal).completeEnrollmentFor(provider, token, credential as never);
 		if (!result) throw new HttpError(410, "enrollment_expired", "start connecting again");
 		return result;
+	},
+	beginSignIn: async (env, principal, { provider }) => {
+		if (!hasWebSignIn(provider)) throw new HttpError(400, "sign_in_on_desktop", "this sign-in is in the desktop app");
+		return userOf(env, principal).beginSignIn(provider);
+	},
+	readSignIn: async (env, principal, { provider }) => userOf(env, principal).readSignIn(provider),
+	answerSignIn: async (env, principal, { provider, value }) => userOf(env, principal).answerSignIn(provider, value),
+	cancelSignIn: async (env, principal, { provider }) => {
+		await userOf(env, principal).cancelSignIn(provider);
+		return { ok: true };
 	},
 	disconnectProvider: async (env, principal, { provider }) => {
 		await userOf(env, principal).credentialDelete(provider);

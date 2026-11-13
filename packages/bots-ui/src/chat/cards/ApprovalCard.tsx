@@ -1,30 +1,73 @@
-// An approval: the exact action, its target and any change, answered once with Allow once, Always allow or Deny.
+// An approval: what the bot wants to do, the exact thing it acts on, why it paused, and Not now / Allow. Once answered
+// it folds to one line ("Denied · ...") that opens again on a press.
 import type { Approval } from "@knightcode/bots-protocol";
-import { ShieldCheck } from "lucide-react";
+import {
+	Blocks,
+	ChevronsUpDown,
+	CreditCard,
+	KeyRound,
+	Laptop,
+	type LucideIcon,
+	Mail,
+	MessageSquare,
+	ShieldCheck,
+	Users,
+} from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../primitives/Button.tsx";
 import { type ApprovalDecision, approvalDecisions } from "../spend.ts";
 
-const STATE_LABEL: Record<Approval["state"], string> = {
+export type { ApprovalDecision } from "../spend.ts";
+
+type Kind = { label: string; verb: string; icon: LucideIcon };
+const PURCHASE: Kind = { label: "Purchase", verb: "make a purchase", icon: CreditCard };
+
+/** The card's header and question, by a word in the tool's name ("email.send", "send_email", "github.comment"). */
+const KINDS: [RegExp, Kind][] = [
+	[/mail/i, { label: "Email", verb: "send an email", icon: Mail }],
+	[/github/i, { label: "GitHub", verb: "comment on GitHub", icon: MessageSquare }],
+	[/computer/i, { label: "Computer", verb: "use the computer", icon: Laptop }],
+	[/vault/i, { label: "Vault", verb: "use a saved key", icon: KeyRound }],
+	[/fleet/i, { label: "Team", verb: "change another bot", icon: Users }],
+	[/payment|purchase/i, PURCHASE],
+];
+
+function kindOf(tool: string): Kind {
+	const known = KINDS.find(([pattern]) => pattern.test(tool));
+	if (known) return known[1];
+	// A connected app's action ("slack.post_message"): the app's id names it.
+	const app = (tool.split(".")[0] ?? tool).replace(/[_-]+/g, " ");
+	const label = app.charAt(0).toUpperCase() + app.slice(1);
+	return { label, verb: `use ${label}`, icon: Blocks };
+}
+
+const SUMMARY: Record<Approval["state"], string> = {
 	pending: "Waiting for you",
 	allowed: "Allowed",
 	denied: "Denied",
 	expired: "Expired",
 };
 
-export type { ApprovalDecision } from "../spend.ts";
-
-/** Buttons show only while pending; the card never blocks the chat around it. */
-const DECISION_LABELS: Record<ApprovalDecision, string> = { deny: "Deny", always: "Always allow", allow: "Allow once" };
+const HEADLINE: Record<Exclude<Approval["state"], "pending">, string> = {
+	allowed: "Action allowed",
+	denied: "Action denied",
+	expired: "Approval expired",
+};
 
 export function ApprovalCard({
 	approval,
+	botName,
 	onAnswer,
+	onSettings,
 }: {
 	approval: Approval;
+	botName: string;
 	onAnswer: (decision: ApprovalDecision) => Promise<void>;
+	/** Opens the approval settings (Edit rule, Manage settings). */
+	onSettings: () => void;
 }) {
 	const [busy, setBusy] = useState(false);
+	const [expanded, setExpanded] = useState(false);
 	const answer = async (decision: ApprovalDecision) => {
 		setBusy(true);
 		try {
@@ -33,54 +76,118 @@ export function ApprovalCard({
 			setBusy(false);
 		}
 	};
-	const pending = approval.state === "pending";
-	const spend = approval.action.spend;
-	return (
-		<div className="kb-msg-card" role="group" aria-label={`Approval: ${approval.action.title}`} data-ref="card">
-			<section className="kb-msg-card__surface">
-				<div className="kb-connect-card">
-					<span className="kb-tool-icon kb-tool-icon--soft" aria-hidden>
-						<ShieldCheck size={20} strokeWidth={1.75} />
+	const { action, state } = approval;
+	const pending = state === "pending";
+	const spend = action.spend;
+	const kind = spend ? PURCHASE : kindOf(action.tool);
+	const Icon = kind.icon;
+	const open = pending || expanded;
+	const detail = spend
+		? `${formatMoney(spend.amount, spend.currency)} at ${spend.merchant} · ${spend.item}`
+		: action.target;
+	const head = (
+		<>
+			<span className="kb-card-kind__icon" aria-hidden="true">
+				<Icon size={14} strokeWidth={1.75} />
+			</span>
+			<span className="kb-card-kind__line">
+				<span className="kb-card-kind__label">{kind.label}</span>
+				{!open && (
+					<span className="kb-card-kind__summary" data-state={state}>
+						<span data-testid="approval-state">{SUMMARY[state]}</span> · {action.title}
 					</span>
-					<div className="kb-connect-card__text">
-						<p className="kb-connect-card__name">{approval.action.title}</p>
-						<div className="kb-connect-card__description">
-							{spend
-								? `${formatMoney(spend.amount, spend.currency)} at ${spend.merchant} · ${spend.item}`
-								: (approval.action.target ?? approval.action.tool)}
-						</div>
-					</div>
-					{!pending && (
-						<span className="kb-card-state" data-testid="approval-state" data-state={approval.state}>
-							{STATE_LABEL[approval.state]}
-						</span>
-					)}
-				</div>
-				{approval.action.change && (
-					<div className="kb-change">
-						<div className="kb-change__side">
-							<span className="kb-change__label">Before</span>
-							<pre className="kb-change__text">{approval.action.change.before}</pre>
-						</div>
-						<div className="kb-change__side">
-							<span className="kb-change__label">After</span>
-							<pre className="kb-change__text">{approval.action.change.after}</pre>
-						</div>
-					</div>
 				)}
-				{pending && (
-					<div className="kb-card-actions">
-						{approvalDecisions(approval).map((decision) => (
-							<Button
-								key={decision}
-								variant={decision === "allow" ? "primary" : "secondary"}
-								disabled={busy}
-								onClick={() => void answer(decision)}
-							>
-								{DECISION_LABELS[decision]}
-							</Button>
-						))}
-					</div>
+			</span>
+			<span className="kb-card-kind__chevron" aria-hidden="true">
+				{!pending && <ChevronsUpDown size={14} strokeWidth={1.75} />}
+			</span>
+		</>
+	);
+	return (
+		<div className="kb-msg-card" role="group" aria-label={`Approval: ${action.title}`} data-ref="card">
+			<section className={`kb-msg-card__surface kb-approval${open ? "" : " kb-approval--folded"}`}>
+				{pending ? (
+					<div className="kb-card-kind">{head}</div>
+				) : (
+					<button
+						type="button"
+						className="kb-card-kind kb-card-kind--toggle"
+						aria-expanded={expanded}
+						onClick={() => setExpanded(!expanded)}
+					>
+						{head}
+					</button>
+				)}
+				{open && (
+					<>
+						<div className="kb-approval__body">
+							<p className="kb-approval__title">{pending ? `Allow ${botName} to ${kind.verb}?` : HEADLINE[state]}</p>
+							<div className="kb-approval__description">{action.title}</div>
+						</div>
+						<div className="kb-approval__details">
+							{action.change ? (
+								<div className="kb-change">
+									<div className="kb-change__side">
+										<span className="kb-change__label">Before</span>
+										<pre className="kb-change__text">{action.change.before}</pre>
+									</div>
+									<div className="kb-change__side">
+										<span className="kb-change__label">After</span>
+										<pre className="kb-change__text">{action.change.after}</pre>
+									</div>
+								</div>
+							) : (
+								detail && (
+									<div className="kb-approval__block">
+										<pre>{detail}</pre>
+									</div>
+								)
+							)}
+							<div className="kb-approval__reason">
+								<div className="kb-approval__why">
+									<span className="kb-approval__paused">
+										<span className="kb-approval__paused-icon" aria-hidden="true">
+											<ShieldCheck size={12} strokeWidth={2} />
+										</span>
+										Paused by your approval settings
+									</span>
+									<span className="kb-approval__rule">
+										{spend ? "Purchases always need you" : "Ask before changes"}
+									</span>
+								</div>
+								{pending && approvalDecisions(approval).includes("always") ? (
+									<Button disabled={busy} onClick={() => void answer("always")}>
+										Always allow
+									</Button>
+								) : (
+									<Button onClick={onSettings}>Edit rule</Button>
+								)}
+							</div>
+							{!pending && (
+								<p className="kb-approval__outcome">
+									{state === "denied"
+										? `${botName} won't do this`
+										: state === "allowed"
+											? `${botName} went ahead`
+											: "This request ran out of time"}
+								</p>
+							)}
+						</div>
+						<div className="kb-approval__actions">
+							{pending ? (
+								<>
+									<Button disabled={busy} onClick={() => void answer("deny")}>
+										Not now
+									</Button>
+									<Button variant="primary" disabled={busy} onClick={() => void answer("allow")}>
+										Allow
+									</Button>
+								</>
+							) : (
+								<Button onClick={onSettings}>Manage settings</Button>
+							)}
+						</div>
+					</>
 				)}
 			</section>
 		</div>

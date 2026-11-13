@@ -39,7 +39,7 @@ export function useSearch(query: string): Hit[] {
 				title: b.name,
 				snippet: b.purpose,
 				kind: "bot",
-				route: { name: "bot", botId: b.id, pane: "details" },
+				route: { name: "bot", botId: b.id, pane: "closed" },
 			})),
 			...groups.map((g): Hit => ({
 				key: `group:${g.id}`,
@@ -64,7 +64,7 @@ function toHit(hit: SearchHit): Hit | undefined {
 				title: hit.title,
 				snippet: hit.snippet,
 				kind: "bot",
-				route: { name: "bot", botId: hit.id, pane: "details" },
+				route: { name: "bot", botId: hit.id, pane: "closed" },
 			};
 		case "group":
 			return {

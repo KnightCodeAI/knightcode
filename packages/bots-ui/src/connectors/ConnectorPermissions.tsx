@@ -9,14 +9,74 @@ const LEVELS: { value: PermissionLevel; label: string }[] = [
 	{ value: "blocked", label: "Blocked" },
 ];
 
-/** Reads, writes, then any per-tool overrides. */
+/** A tool's own setting: its kind's level unless the owner picked one. */
+const TOOL_LEVELS = [{ value: "default", label: "Same as its kind" }, ...LEVELS];
+
+/** Reads, writes, then each tool: the server's own list when it gave one, else any overrides already set. */
 export function ConnectorPermissions({
 	value,
+	tools,
 	onChange,
 }: {
 	value: Permissions;
+	tools?: { name: string; description: string; read: boolean }[];
 	onChange: (value: Permissions) => void;
 }) {
+	const setTool = (tool: string, level: string) => {
+		const next = { ...value.tools };
+		if (level === "default") delete next[tool];
+		else next[tool] = level as PermissionLevel;
+		onChange({ ...value, tools: next });
+	};
+	if (tools && tools.length > 0)
+		return (
+			<>
+				<ul className="kb-group__list kb-permissions">
+					<li className="kb-group__row">
+						<span>Reads</span>
+						<Select
+							label="Reads"
+							value={value.reads}
+							onValueChange={(reads) => onChange({ ...value, reads: reads as PermissionLevel })}
+							options={LEVELS}
+						/>
+					</li>
+					<li className="kb-group__row">
+						<span>Writes</span>
+						<Select
+							label="Writes"
+							value={value.writes}
+							onValueChange={(writes) => onChange({ ...value, writes: writes as PermissionLevel })}
+							options={LEVELS}
+						/>
+					</li>
+				</ul>
+				<details className="kb-tool-list" open={Object.keys(value.tools).length > 0}>
+					<summary>
+						{tools.length} {tools.length === 1 ? "tool" : "tools"}
+					</summary>
+					<ul className="kb-group__list kb-permissions">
+						{tools.map((tool) => (
+							<li className="kb-group__row kb-tool-list__row" key={tool.name}>
+								<span className="kb-tool-list__main">
+									<span className="kb-tool-list__name">
+										{tool.name}
+										<span className="kb-tool-list__kind">{tool.read ? "read" : "write"}</span>
+									</span>
+									{tool.description && <span className="kb-tool-list__detail">{tool.description}</span>}
+								</span>
+								<Select
+									label={`Permission for ${tool.name}`}
+									value={value.tools[tool.name] ?? "default"}
+									onValueChange={(level) => setTool(tool.name, level)}
+									options={TOOL_LEVELS}
+								/>
+							</li>
+						))}
+					</ul>
+				</details>
+			</>
+		);
 	const row = (label: string, level: PermissionLevel, set: (level: PermissionLevel) => void) => (
 		<li className="kb-group__row" key={label}>
 			<span>{label}</span>

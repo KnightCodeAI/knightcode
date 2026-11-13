@@ -1,0 +1,254 @@
+// Add your own MCP server: its address, how to sign in, and a test that connects and lists its tools before anything
+// is saved. Secrets go in once and are never shown again.
+import type { ServerAuth } from "@knightcode/bots-protocol";
+import { CircleAlert, CircleCheck, KeyRound, LoaderCircle } from "lucide-react";
+import { useState } from "react";
+import { Button } from "../primitives/Button.tsx";
+import { Dialog } from "../primitives/Dialog.tsx";
+import { Input } from "../primitives/Input.tsx";
+import { Select } from "../primitives/Select.tsx";
+import { navigate } from "../shell/routes.ts";
+import { useStore } from "../state/store.ts";
+
+type Kind = ServerAuth["kind"];
+
+const SIGN_INS: { value: Kind; label: string }[] = [
+	{ value: "none", label: "No sign-in" },
+	{ value: "oauth", label: "Sign in on the server's page (OAuth)" },
+	{ value: "token", label: "API token" },
+	{ value: "header", label: "A named header" },
+];
+
+type Result =
+	| { state: "idle" }
+	| { state: "testing" }
+	| { state: "ok"; tools: string[] }
+	| { state: "signin"; text: string }
+	| { state: "failed"; text: string };
+
+/** "search, create_record and 3 more" */
+export function toolSummary(tools: string[]): string {
+	if (tools.length === 0) return "It has no tools yet.";
+	const shown = tools.slice(0, 3).join(", ");
+	return tools.length > 3 ? `${shown} and ${tools.length - 3} more` : shown;
+}
+
+export function AddServer({ onClose }: { onClose: () => void }) {
+	const store = useStore();
+	const [name, setName] = useState("");
+	const [url, setUrl] = useState("");
+	const [kind, setKind] = useState<Kind>("none");
+	const [token, setToken] = useState("");
+	const [header, setHeader] = useState("");
+	const [clientId, setClientId] = useState("");
+	const [clientSecret, setClientSecret] = useState("");
+	const [result, setResult] = useState<Result>({ state: "idle" });
+	const [saving, setSaving] = useState(false);
+
+	const address = url.trim();
+	const https = /^https:\/\/[^\s/]+/.test(address);
+	const auth: ServerAuth = {
+		kind,
+		...(kind === "token" || kind === "header" ? { token } : {}),
+		...(kind === "header" ? { header: header.trim() } : {}),
+		...(kind === "oauth" && clientId.trim() ? { clientId: clientId.trim() } : {}),
+		...(kind === "oauth" && clientSecret ? { clientSecret } : {}),
+	};
+	const complete =
+		https &&
+		(kind === "none" || kind === "oauth" || (token.trim() !== "" && (kind !== "header" || header.trim() !== "")));
+	// A changed field makes the last test stale.
+	const edit =
+		<T,>(set: (value: T) => void) =>
+		(value: T) => {
+			set(value);
+			setResult({ state: "idle" });
+		};
+
+	const test = async () => {
+		setResult({ state: "testing" });
+		try {
+			const tested = await store.api.testServer({ url: address, auth });
+			if (tested.ok && tested.needsSignIn)
+				setResult({ state: "signin", text: "The server is there. You sign in on its page after adding it." });
+			else if (tested.ok) setResult({ state: "ok", tools: tested.tools });
+			else if (tested.needsSignIn && kind === "none") {
+				// The server said how it wants to be reached: offer the sign-in instead of an error.
+				setKind("oauth");
+				setResult({
+					state: "signin",
+					text: "This server needs a sign-in. OAuth is selected; use a token if it gave you one.",
+				});
+			} else setResult({ state: "failed", text: tested.error ?? "The server did not answer." });
+		} catch (cause) {
+			setResult({ state: "failed", text: cause instanceof Error ? cause.message : "The server did not answer." });
+		}
+	};
+
+	const add = async () => {
+		setSaving(true);
+		try {
+			const entry = await store.api.addCustomServer({ name: name.trim() || new URL(address).host, url: address, auth });
+			store.reload("catalog");
+			// OAuth continues on the app's page, where Connect opens the server's sign-in.
+			navigate(`/connectors/${encodeURIComponent(entry.id)}${kind === "oauth" ? "?connect=1" : ""}`);
+			onClose();
+		} catch (cause) {
+			setResult({ state: "failed", text: cause instanceof Error ? cause.message : "Could not add the server." });
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => !open && onClose()}
+			title="Add your own server"
+			width={480}
+			dataRef="add-server"
+			footer={
+				<>
+					<Button
+						variant="secondary"
+						className="kb-add-server__test"
+						disabled={!complete || result.state === "testing" || saving}
+						onClick={() => void test()}
+					>
+						Test connection
+					</Button>
+					<Button variant="secondary" onClick={onClose}>
+						Cancel
+					</Button>
+					<Button variant="primary" disabled={!complete || saving} onClick={() => void add()}>
+						{saving ? "Adding…" : "Add server"}
+					</Button>
+				</>
+			}
+		>
+			<div className="kb-dialog__body kb-settings kb-add-server">
+				<p className="kb-settings__hint">
+					Any remote MCP server reachable over https. Your bots use its tools under the permissions you set.
+				</p>
+				<label className="kb-settings__field">
+					<span className="kb-settings__label">Address</span>
+					<Input
+						aria-label="Server address"
+						placeholder="https://mcp.example.com/mcp"
+						inputMode="url"
+						autoComplete="off"
+						spellCheck={false}
+						value={url}
+						onChange={(e) => edit(setUrl)(e.target.value)}
+					/>
+					{address !== "" && !https && <span className="kb-settings__hint">The address starts with https://</span>}
+				</label>
+				<label className="kb-settings__field">
+					<span className="kb-settings__label">Name</span>
+					<Input
+						aria-label="Server name"
+						placeholder={https ? new URL(address).host : "What your bots call it"}
+						maxLength={60}
+						value={name}
+						onChange={(e) => setName(e.target.value)}
+					/>
+				</label>
+				<div className="kb-settings__field">
+					<span className="kb-settings__label">Sign-in</span>
+					<Select
+						label="Sign-in"
+						value={kind}
+						onValueChange={(next) => edit(setKind)(next as Kind)}
+						options={SIGN_INS}
+					/>
+					{kind === "token" && (
+						<Input
+							type="password"
+							autoComplete="new-password"
+							aria-label="API token"
+							placeholder="Token, sent as a Bearer token"
+							value={token}
+							onChange={(e) => edit(setToken)(e.target.value)}
+						/>
+					)}
+					{kind === "header" && (
+						<div className="kb-add-server__pair">
+							<Input
+								aria-label="Header name"
+								placeholder="X-Api-Key"
+								autoComplete="off"
+								spellCheck={false}
+								value={header}
+								onChange={(e) => edit(setHeader)(e.target.value)}
+							/>
+							<Input
+								type="password"
+								autoComplete="new-password"
+								aria-label="Header value"
+								placeholder="Value"
+								value={token}
+								onChange={(e) => edit(setToken)(e.target.value)}
+							/>
+						</div>
+					)}
+					{kind === "oauth" && (
+						<details className="kb-add-server__advanced">
+							<summary>The server gave me a client ID</summary>
+							<div className="kb-add-server__pair">
+								<Input
+									aria-label="Client ID"
+									placeholder="Client ID"
+									autoComplete="off"
+									spellCheck={false}
+									value={clientId}
+									onChange={(e) => edit(setClientId)(e.target.value)}
+								/>
+								<Input
+									type="password"
+									autoComplete="new-password"
+									aria-label="Client secret"
+									placeholder="Client secret (if any)"
+									value={clientSecret}
+									onChange={(e) => edit(setClientSecret)(e.target.value)}
+								/>
+							</div>
+						</details>
+					)}
+					{(kind === "token" || kind === "header") && (
+						<span className="kb-settings__hint">
+							<KeyRound size={12} aria-hidden /> Sent only to this server. It is never shown again, and bots never see
+							it.
+						</span>
+					)}
+				</div>
+				<TestResult result={result} />
+			</div>
+		</Dialog>
+	);
+}
+
+function TestResult({ result }: { result: Result }) {
+	if (result.state === "idle") return null;
+	if (result.state === "testing")
+		return (
+			<p className="kb-server-status" role="status">
+				<LoaderCircle size={14} className="kb-server-status__spin" aria-hidden /> Connecting…
+			</p>
+		);
+	if (result.state === "ok")
+		return (
+			<p className="kb-server-status" data-state="ok" role="status">
+				<CircleCheck size={14} aria-hidden />
+				<span>
+					Connected. {result.tools.length} {result.tools.length === 1 ? "tool" : "tools"}
+					{result.tools.length > 0 ? `: ${toolSummary(result.tools)}` : ""}
+				</span>
+			</p>
+		);
+	return (
+		<p className="kb-server-status" data-state={result.state === "signin" ? "signin" : "error"} role="alert">
+			{result.state === "signin" ? <KeyRound size={14} aria-hidden /> : <CircleAlert size={14} aria-hidden />}
+			<span>{result.text}</span>
+		</p>
+	);
+}

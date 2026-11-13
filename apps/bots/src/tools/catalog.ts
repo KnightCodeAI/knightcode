@@ -4,8 +4,9 @@
 // A beforeRequest hook shortens old exchanges by rule before any paid summary (spec section 6). Outside text (web
 // pages here; email, webhooks and other bots in Part 3) marks the run, and a marked run's notes are labelled and its
 // settings changes refused (spec section 24).
-import type { FileRef } from "@knightcode/bots-protocol";
+import type { FileRef, SkillFile } from "@knightcode/bots-protocol";
 import { defineExtension, defineTool, type Extension, GenerationTask, hook, section, type ToolRegistration } from "@knightcode/durable";
+import type { ExecutionEnv } from "@knightcode/durable/env";
 import { createToolSearchExtension } from "@knightcode/durable/tool-search";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@knightcode/durable/tools";
 import { type Gate, githubCommentTool, sendEmailTool } from "../bot/action-tools.ts";
@@ -17,11 +18,15 @@ import { memoryText } from "../memory/index-file.ts";
 import type { BotMemory } from "../memory/memory.ts";
 import { type HelpDocs, helpTool } from "./help-skill.ts";
 import { imageTool } from "./image-tool.ts";
+import type { RepeatGuard } from "./repeat-guard.ts";
 import { type BotSettings, type SettingsStore, type UpdateRules, updateBotTool } from "./settings-tool.ts";
 import { webTools } from "./web-fetch.ts";
 
-/** The visible tool definitions may take at most this much of every request. */
-export const TOOL_BUDGET_BYTES = 6 * 1024;
+/**
+ * The visible tool definitions may take at most this much of every request. Raised from 6 KB when pages and the
+ * computer's screen tools became visible: a bot that has to search for them answers in text instead.
+ */
+export const TOOL_BUDGET_BYTES = 9 * 1024;
 
 export interface Knowledge {
 	list(): Promise<FileRef[]>;
@@ -31,8 +36,10 @@ export interface Knowledge {
 
 /** The skills this bot may use (the owner's, its own and its apps'): one line each in the prompt, read when used. */
 export interface Skills {
-	list(): Promise<{ name: string; description: string }[]>;
-	read(name: string): Promise<string | undefined>;
+	list(): Promise<{ name: string; description: string; files?: number }[]>;
+	/** The skill's steps, its files and when it last changed; undefined when the bot has no skill by that name. */
+	read(name: string): Promise<{ name: string; content: string; files: SkillFile[]; updatedAt: number } | undefined>;
+	readFile(name: string, path: string): Promise<Uint8Array | undefined>;
 }
 
 export interface BotToolDeps {
@@ -59,7 +66,16 @@ export interface BotToolDeps {
 	provenance?: { outside(): boolean; enter(source: "web"): Promise<void> };
 	/** Present only when the owner gave this bot computer access. */
 	computer?: ComputerAccess;
+	/** Refuses a call the bot keeps repeating with the same result. */
+	repeats?: RepeatGuard;
+	/** Tools the owner turned off for this bot. */
+	disabled?: () => readonly string[];
+	/** Every tool before the owner's choices are applied, for the settings screen. */
+	onTools?: (tools: readonly ToolRegistration[]) => void;
 }
+
+/** A bot always reads and narrows its own settings: this one cannot be turned off. */
+export const ALWAYS_ON = ["update_bot"];
 
 const KNOWLEDGE_MAX = 50_000;
 const text = (value: string, isError = false) => ({ output: [{ type: "text" as const, text: value }], ...(isError ? { isError } : {}) });
@@ -81,16 +97,101 @@ function memoryTools(memory: BotMemory, outside: () => boolean) {
 	];
 }
 
-function skillTool(skills: Skills) {
+/** Where a skill's folder goes in the bot's home on its computer. */
+export const skillFolderName = (name: string) =>
+	name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+|-+$/g, "") || "skill";
+
+const sizeText = (bytes: number) =>
+	bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+/** Files the bot reads through read_skill; anything else (scripts, assets) is for its computer. */
+const isReference = (path: string) => path.startsWith("references/") || /\.(md|txt)$/i.test(path);
+/** Holds the version of the skill a folder on the computer was copied from. */
+const MARKER = ".knightcode-skill";
+const clip = (body: string) => (body.length > KNOWLEDGE_MAX ? `${body.slice(0, KNOWLEDGE_MAX)}\n…(truncated)` : body);
+
+function decodeText(bytes: Uint8Array): string | undefined {
+	if (bytes.includes(0)) return undefined;
+	try {
+		return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+	} catch {
+		return undefined;
+	}
+}
+
+type ToolContext = Parameters<ExecutionEnv["writeFile"]>[2];
+type SkillRead = NonNullable<Awaited<ReturnType<Skills["read"]>>>;
+
+/**
+ * Puts the skill's files in `~/skills/<name>/` on the bot's computer, once per version of the skill: a marker file
+ * holds the version copied, and a newer version replaces the folder. Scripts are made executable. Returns the folder.
+ */
+async function copyToComputer(env: ExecutionEnv, skills: Skills, skill: SkillRead, context: ToolContext): Promise<string> {
+	const dir = `${env.cwd.replace(/\/+$/, "")}/skills/${skillFolderName(skill.name)}`;
+	const marker = await env.readTextFile(`${dir}/${MARKER}`, context);
+	if (marker.ok && marker.value.trim() === String(skill.updatedAt)) return dir;
+	await env.exec(["rm", "-rf", dir], undefined, context);
+	for (const file of skill.files) {
+		const bytes = await skills.readFile(skill.name, file.path);
+		if (!bytes) continue;
+		const written = await env.writeFile(`${dir}/${file.path}`, bytes, context);
+		if (!written.ok) throw new Error(`${file.path} could not be written`);
+	}
+	const runnable = skill.files
+		.filter((file) => file.path.startsWith("scripts/") || /\.(sh|py|js|mjs|ts|rb|pl)$/i.test(file.path))
+		.map((file) => `${dir}/${file.path}`);
+	if (runnable.length) await env.exec(["chmod", "+x", ...runnable], undefined, context);
+	await env.writeFile(`${dir}/${MARKER}`, String(skill.updatedAt), context);
+	return dir;
+}
+
+function skillTool(skills: Skills, computer: { allowed?: () => Promise<string | undefined> } | undefined) {
 	return defineTool({
 		name: "read_skill",
-		description: "Read one of your skills by name before doing what it describes.",
+		description:
+			"Read one of your skills by name before doing what it describes. A skill may come with files (references, scripts, " +
+			"assets): read_skill lists them, puts scripts and assets on your computer when you have one, and reads one file when " +
+			"you pass its path as `file`.",
 		deferred: true,
-		parameters: obj({ name: str() }),
-		execute: async ({ name }) => {
-			const content = await skills.read(name);
-			if (content === undefined) return text(`No skill named ${name}.`, true);
-			return text(content.length > KNOWLEDGE_MAX ? `${content.slice(0, KNOWLEDGE_MAX)}\n…(truncated)` : content);
+		parameters: obj({ name: str(), file: opt(str({ description: "a path from the skill's file list, e.g. references/forms.md" })) }),
+		execute: async ({ name, file }, api, context) => {
+			const skill = await skills.read(name);
+			if (skill === undefined) {
+				const names = (await skills.list().catch(() => [])).map((candidate) => candidate.name);
+				return text(`No skill named ${name}.${names.length ? ` Your skills: ${names.slice(0, 30).join(", ")}.` : ""}`, true);
+			}
+			const env = computer ? (api as { env?: ExecutionEnv } | undefined)?.env : undefined;
+			const needsComputer = skill.files.some((entry) => !isReference(entry.path));
+			// Scripts and assets are for the computer; a skill of references alone never starts it.
+			let dir: string | undefined;
+			let unavailable: string | undefined;
+			if (env && needsComputer) {
+				unavailable = await computer?.allowed?.();
+				if (!unavailable)
+					dir = await copyToComputer(env, skills, skill, context).catch((error: unknown) => {
+						unavailable = `Its files could not be put on your computer (${error instanceof Error ? error.message : String(error)}); read them with read_skill and \`file\`.`;
+						return undefined;
+					});
+			}
+			if (file !== undefined) {
+				const path = file.trim().replace(/^\.\//, "");
+				if (!skill.files.some((entry) => entry.path === path))
+					return text(`${skill.name} has no file ${path}. Its files: ${skill.files.map((entry) => entry.path).join(", ") || "none"}.`, true);
+				const bytes = await skills.readFile(skill.name, path);
+				if (!bytes) return text(`${path} could not be read.`, true);
+				const body = decodeText(bytes);
+				if (body === undefined) return text(`${path} is a binary file (${sizeText(bytes.byteLength)})${dir ? `; it is on your computer at ${dir}/${path}` : ""}.`);
+				return text(clip(body));
+			}
+			// Steps written for Claude Code or pi name their folder this way.
+			const steps = dir ? skill.content.replaceAll("${CLAUDE_SKILL_DIR}", dir).replaceAll("${SKILL_DIR}", dir) : skill.content;
+			if (skill.files.length === 0) return text(clip(steps));
+			const where = dir
+				? `Its folder on your computer is ${dir}: paths in the steps are inside it, and its scripts are ready to run with bash.`
+				: (unavailable ??
+					`Read a file with read_skill and its path as \`file\`.${needsComputer && !env ? " Its scripts and assets need a computer, which you do not have; tell the owner when a step needs one." : ""}`);
+			return text(
+				[clip(steps), "", "---", `Files in ${skill.name} (${skill.files.length}):`, ...skill.files.map((entry) => `- ${entry.path} (${sizeText(entry.size)})`), where].join("\n"),
+			);
 		},
 	});
 }
@@ -110,13 +211,39 @@ function knowledgeTool(knowledge: Knowledge) {
 	});
 }
 
+/** What the bot can do beyond chat, said once in the prompt so it reaches for the right tool instead of replying in text. */
+export function abilitiesText(computer: boolean): string {
+	return [
+		"How you work:",
+		"- Pages: when the owner asks for a page, dashboard, report, tracker or anything they will look at again, build it with save_page (HTML, shown in the app) instead of writing it into chat. Gather the data first.",
+		...(computer
+			? [
+					"- Your computer: a Linux desktop (Chrome, a terminal, Python with uv, Node, git, gh, pandoc) that you and the owner share, with your own home folder; files in /home/shared are shared with the owner's other bots. The owner can watch your screen and take control.",
+					"- Websites: use browser_navigate, browser_snapshot (page text plus element refs) and browser_act on your visible Chrome. For anything that is not a web page, take a computer_screenshot and use computer_act. Run commands with bash.",
+					"- Show your work: after a step the owner would want to see (a page you opened, a result on screen), call show_screen with a one-line caption; it posts the screenshot in the chat. Keep the owner posted with one short sentence when a task takes several steps.",
+					"- When a site needs the owner (a sign-in you do not have, a CAPTCHA, a code sent to their phone), ask them to take control with request_takeover instead of guessing.",
+				]
+			: []),
+		"- Outward actions (email, apps, GitHub, Slack) go through the owner's approval rules; when one waits for approval, carry on and tell the owner.",
+		"- Before saying you have (or lack) a skill, routine or app, check with list_abilities (find it with tool_search); keep your own skills current with save_skill.",
+	].join("\n");
+}
+
 /** Every tool of the bot, the visible ones first. */
 export function botTools(deps: BotToolDeps): ToolRegistration[] {
+	const all = allTools(deps);
+	deps.onTools?.(all);
+	const off = new Set((deps.disabled?.() ?? []).filter((name) => !ALWAYS_ON.includes(name)));
+	const tools = all.filter((tool) => !off.has(tool.name));
+	return deps.repeats ? tools.map((tool) => deps.repeats!.wrap(tool)) : tools;
+}
+
+function allTools(deps: BotToolDeps): ToolRegistration[] {
 	return [
 		updateBotTool(deps.settings, deps.settingsChanged, () => deps.settingsRules?.() ?? {}),
 		...memoryTools(deps.memory, () => deps.provenance?.outside() ?? false),
 		...historyTools(deps.memory.history),
-		knowledgeTool(deps.knowledge), ...(deps.skills ? [skillTool(deps.skills)] : []),
+		knowledgeTool(deps.knowledge), ...(deps.skills ? [skillTool(deps.skills, deps.computer ? { allowed: deps.computerAllowed } : undefined)] : []),
 		...webTools(() => deps.provenance?.enter("web") ?? Promise.resolve()),
 		...(deps.gate ? [sendEmailTool(deps.gate), githubCommentTool(deps.gate)] : []),
 		...(deps.extraTools ?? []),
@@ -180,12 +307,14 @@ export function botExtensions(deps: BotToolDeps): { core: Extension; toolSearch:
 						? `Your knowledge files (read one with read_knowledge):\n${files.map((file) => `- ${file.name}`).join("\n")}`
 						: undefined;
 				}),
+				section("abilities", () => abilitiesText(deps.computer !== undefined)),
 				section("skills", async () => {
 					const skills = (await deps.skills?.list().catch(() => [])) ?? [];
 					return skills.length > 0
-						? `Your skills (read one with read_skill before using it):\n${skills
+						? // read_skill is deferred: saying where to find it saves a failed call and a search of the computer.
+							`Your skills (before using one, load read_skill with tool_search and read the skill; one with files lists them there):\n${skills
 								.slice(0, 50)
-								.map((skill) => `- ${skill.name}: ${skill.description.slice(0, 200)}`)
+								.map((skill) => `- ${skill.name}: ${skill.description.slice(0, 200)}${skill.files ? ` (${skill.files} file${skill.files === 1 ? "" : "s"})` : ""}`)
 								.join("\n")}`
 						: undefined;
 				}),

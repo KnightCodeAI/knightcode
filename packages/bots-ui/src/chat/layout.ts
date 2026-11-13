@@ -6,23 +6,22 @@ export type Place = "single" | "first" | "middle" | "last";
 
 export type Row = { kind: "day"; key: string; at: number } | { kind: "entry"; key: string; entry: Entry; place: Place };
 
+/** A quiet spell this long gets its own stamp. ponytail: measured only as between 13 and 47 minutes; 30 is a guess. */
+export const STAMP_GAP_MS = 30 * 60_000;
+
 /** The rows to render for `entries`, in order. */
 export function layoutEntries(entries: readonly Entry[], timeZone?: string): Row[] {
 	const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
 	const rows: Row[] = [];
-	let lastDay = "";
+	// A stamp before each new day, and after a long quiet spell within one; runs never join across a stamp.
+	const stampBefore = (index: number) =>
+		index === 0 ||
+		dayOf.format(entries[index]!.createdAt) !== dayOf.format(entries[index - 1]!.createdAt) ||
+		entries[index]!.createdAt - entries[index - 1]!.createdAt > STAMP_GAP_MS;
 	for (const [index, entry] of entries.entries()) {
-		const day = dayOf.format(entry.createdAt);
-		if (day !== lastDay) {
-			rows.push({ kind: "day", key: `day-${entry.id}`, at: entry.createdAt });
-			lastDay = day;
-		}
-		const joinsPrevious =
-			index > 0 && sameSpeaker(entries[index - 1]!, entry) && dayOf.format(entries[index - 1]!.createdAt) === day;
-		const joinsNext =
-			index < entries.length - 1 &&
-			sameSpeaker(entry, entries[index + 1]!) &&
-			dayOf.format(entries[index + 1]!.createdAt) === day;
+		if (stampBefore(index)) rows.push({ kind: "day", key: `day-${entry.id}`, at: entry.createdAt });
+		const joinsPrevious = index > 0 && sameSpeaker(entries[index - 1]!, entry) && !stampBefore(index);
+		const joinsNext = index < entries.length - 1 && sameSpeaker(entry, entries[index + 1]!) && !stampBefore(index + 1);
 		const place: Place = joinsPrevious ? (joinsNext ? "middle" : "last") : joinsNext ? "first" : "single";
 		rows.push({ kind: "entry", key: entry.id, entry, place });
 	}
@@ -45,6 +44,36 @@ export function formatDay(at: number, timeZone?: string): string {
 	}).formatToParts(at);
 	const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
 	return `${get("weekday")}, ${get("month")} ${get("day")} ${get("hour")}:${get("minute")} ${get("dayPeriod")}`;
+}
+
+/** A transcript stamp: "Today 2:12 PM", "Yesterday 2:12 PM", otherwise the full day ("Sun, Oct 18 8:55 AM"). */
+export function formatStamp(at: number, now = Date.now(), timeZone?: string): string {
+	const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+	if (day.format(at) === day.format(now)) return `Today ${formatTime(at, timeZone)}`;
+	if (day.format(at) === day.format(now - 86_400_000)) return `Yesterday ${formatTime(at, timeZone)}`;
+	return formatDay(at, timeZone);
+}
+
+/** How long ago, as the Library shows it on hover: "now", "5m", "3h", "2d", "4mo", "1y". */
+export function formatAge(at: number, now = Date.now()): string {
+	const seconds = Math.max(0, Math.floor((now - at) / 1000));
+	const day = 86_400;
+	if (seconds < 60) return "now";
+	if (seconds < 3_600) return `${Math.floor(seconds / 60)}m`;
+	if (seconds < day) return `${Math.floor(seconds / 3_600)}h`;
+	if (seconds < 30 * day) return `${Math.floor(seconds / day)}d`;
+	if (seconds < 365 * day) return `${Math.floor(seconds / (30 * day))}mo`;
+	return `${Math.floor(seconds / (365 * day))}y`;
+}
+
+/** The Library's day group: since local midnight, since midnight six days ago, or older. */
+export function libraryGroup(at: number, now = Date.now()): "today" | "week" | "older" {
+	const midnight = (daysAgo: number) => {
+		const start = new Date(now);
+		start.setDate(start.getDate() - daysAgo);
+		return start.setHours(0, 0, 0, 0);
+	};
+	return at >= midnight(0) ? "today" : at >= midnight(6) ? "week" : "older";
 }
 
 /** "8:55 AM". */

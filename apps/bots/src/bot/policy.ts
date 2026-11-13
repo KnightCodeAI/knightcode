@@ -2,24 +2,15 @@
 // or entered acts only within its routine's grant and asks otherwise, in every mode. Allow runs. Then the mode: Never
 // ask runs; Ask asks before any change; Auto asks the user's reviewer model, and asks the user when it errors or is unsure.
 import type { Models } from "@knightcode/ai";
-import type { ApprovalMode, Grant, ModelRef, Rule } from "@knightcode/bots-protocol";
+import { type ApprovalMode, type Grant, type ModelRef, type Rule, ruleApplies } from "@knightcode/bots-protocol";
 import type { ActionIntent } from "./actions.ts";
 import { withinGrant } from "./grants.ts";
 
 /** A reviewer's verdict on one action: "pass" runs it; anything else, or a throw, asks the user. */
 export type Reviewer = (action: ActionIntent) => Promise<"pass" | "ask">;
 
-const host = (target: string) => {
-	try {
-		return new URL(target).hostname;
-	} catch {
-		return target;
-	}
-};
-
-/** A tool rule names the tool exactly; a site rule names the target's host. */
-export const ruleMatches = (rule: Rule, action: ActionIntent) =>
-	rule.kind === "tool" ? rule.value === action.tool : action.target !== undefined && host(action.target) === rule.value;
+/** A tool rule names the tool exactly; a site rule names the target's host, however the owner wrote the site. */
+export const ruleMatches = (rule: Rule, action: ActionIntent) => ruleApplies(rule, action);
 
 export async function decide(input: {
 	action: ActionIntent;
@@ -44,8 +35,24 @@ export async function decide(input: {
 	}
 }
 
-/** The Auto mode reviewer on the user's chosen model: passes actions that fit `task`, asks on anything else. */
-export function modelReviewer(models: Models, ref: ModelRef, task: string): Reviewer {
+/**
+ * The Auto mode reviewer on the user's chosen model: passes actions that fit `task`, asks on anything else. When that
+ * model fails (an outage, a rate limit), the backup reviewer decides; when both fail, the owner is asked.
+ */
+export function modelReviewer(models: Models, ref: ModelRef, task: string, backup?: ModelRef): Reviewer {
+	const first = singleReviewer(models, ref, task);
+	if (!backup) return first;
+	const second = singleReviewer(models, backup, task);
+	return async (action) => {
+		try {
+			return await first(action);
+		} catch {
+			return second(action);
+		}
+	};
+}
+
+function singleReviewer(models: Models, ref: ModelRef, task: string): Reviewer {
 	return async (action) => {
 		const model = models.getModel(ref.provider, ref.modelId);
 		if (!model) throw new Error("reviewer model unavailable");

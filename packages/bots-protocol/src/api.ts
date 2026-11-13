@@ -30,6 +30,7 @@ import {
 	OnboardingSchema,
 	OnePasswordSchema,
 	OpenWorkItemSchema,
+	PageActionSchema,
 	PageBlockSchema,
 	PageSchema,
 	PageSummarySchema,
@@ -37,12 +38,18 @@ import {
 	PaymentsSchema,
 	ProviderConnectionSchema,
 	RoutineSchema,
+	ServerAuthSchema,
+	CodingSettingsSchema,
+	LocalModelsSchema,
+	SecurityEventSchema,
 	RunSchema,
 	RunStatusSchema,
 	SearchHitSchema,
+	SignInStateSchema,
 	SectionSchema,
 	SignInMethodSchema,
 	SkillDraftSchema,
+	SkillFileUploadSchema,
 	SkillSchema,
 	SkillScopeSchema,
 	SpendLimitSchema,
@@ -94,6 +101,8 @@ const BotFields = Type.Partial(
 		"notify",
 		"suggestions",
 		"showTools",
+		"disabledTools",
+		"privateComputer",
 		"pinned",
 		"sectionId",
 	]),
@@ -179,10 +188,21 @@ export const ROUTES = [
 		"connectProvider",
 		"POST",
 		"/api/providers/:provider",
-		Obj({ provider: Id, apiKey: Opt(Type.String()) }),
+		Obj({ provider: Id, apiKey: Opt(Type.String()), env: Opt(Type.Record(Type.String(), Type.String())) }),
 		ProviderConnectionSchema,
 	),
 	route("disconnectProvider", "DELETE", "/api/providers/:provider", Obj({ provider: Id }), Ok),
+	/** A provider's sign-in from the website: it runs in the cloud while the page polls it. */
+	route("beginSignIn", "POST", "/api/providers/:provider/sign-in", Obj({ provider: Id }), SignInStateSchema),
+	route("readSignIn", "GET", "/api/providers/:provider/sign-in", Obj({ provider: Id }), SignInStateSchema),
+	route(
+		"answerSignIn",
+		"POST",
+		"/api/providers/:provider/sign-in/answer",
+		Obj({ provider: Id, value: Id }),
+		SignInStateSchema,
+	),
+	route("cancelSignIn", "DELETE", "/api/providers/:provider/sign-in", Obj({ provider: Id }), Ok),
 	/** A short-lived, single-use enrollment the desktop requests before running a provider's sign-in locally. */
 	route(
 		"beginEnrollment",
@@ -219,6 +239,10 @@ export const ROUTES = [
 	route("getBot", "GET", "/api/bots/:botId", Obj({ botId: Id }), BotSchema),
 	route("updateBot", "PATCH", "/api/bots/:botId", Obj({ botId: Id, ...BotFields }), BotSchema),
 	route("duplicateBot", "POST", "/api/bots/:botId/duplicate", Obj({ botId: Id }), BotSchema),
+	/** Stops a coding task the bot started on its computer; nothing is pushed. */
+	route("stopCodingRun", "POST", "/api/bots/:botId/coding/:runId/stop", Obj({ botId: Id, runId: Id }), Ok),
+	/** A fresh start: the chat empties and the bot's context begins again. Notes, skills, files and settings stay. */
+	route("clearConversation", "POST", "/api/bots/:botId/clear", Obj({ botId: Id }), Ok),
 	route("archiveBot", "POST", "/api/bots/:botId/archive", Obj({ botId: Id }), BotSchema),
 	route("restoreBot", "POST", "/api/bots/:botId/restore", Obj({ botId: Id }), BotSchema),
 	route("markUnread", "POST", "/api/bots/:botId/unread", Obj({ botId: Id, unread: Type.Boolean() }), BotSchema),
@@ -378,7 +402,7 @@ export const ROUTES = [
 		"answerSecretRequest",
 		"POST",
 		"/api/bots/:botId/entries/:entryId/secret",
-		Obj({ botId: Id, entryId: Id, value: Opt(Type.String({ minLength: 1 })) }),
+		Obj({ botId: Id, entryId: Id, value: Opt(Type.String({ minLength: 1 })), once: Opt(Type.Boolean()) }),
 		Ok,
 	),
 	route(
@@ -414,6 +438,8 @@ export const ROUTES = [
 		Obj({ files: Type.Array(FileRefSchema) }),
 	),
 	route("deleteFile", "DELETE", "/api/files/:id", Obj({ id: Id }), Ok),
+	/** Pins a file to the top of its bot's Library, or unpins it. */
+	route("pinFile", "PUT", "/api/files/:id/pin", Obj({ id: Id, pinned: Type.Boolean() }), FileRefSchema),
 	/** A short-lived download URL for one of the user's files. */
 	route("getFile", "GET", "/api/files/:id", Obj({ id: Id }), Obj({ file: FileRefSchema, url: Type.String() })),
 	route(
@@ -481,7 +507,8 @@ export const ROUTES = [
 	route("deleteOpenWork", "DELETE", "/api/bots/:botId/open-work/:id", Obj({ botId: Id, id: Id }), Ok),
 
 	// The computer
-	route("getComputer", "GET", "/api/computer", None, ComputerStateSchema),
+	/** The shared computer; with `botId`, the computer that bot runs on (its own, when it has one). */
+	route("getComputer", "GET", "/api/computer", Obj({ botId: Opt(Id) }), ComputerStateSchema),
 	route(
 		"getScreen",
 		"POST",
@@ -494,11 +521,17 @@ export const ROUTES = [
 		"runMaintenance",
 		"POST",
 		"/api/computer/maintenance",
-		Obj({ action: MaintenanceActionSchema }),
+		Obj({ action: MaintenanceActionSchema, botId: Opt(Id) }),
 		ComputerStateSchema,
 	),
-	route("getSetupScript", "GET", "/api/computer/setup", None, Obj({ script: Type.String() })),
-	route("putSetupScript", "PUT", "/api/computer/setup", Obj({ script: Type.String() }), Obj({ script: Type.String() })),
+	route("getSetupScript", "GET", "/api/computer/setup", Obj({ botId: Opt(Id) }), Obj({ script: Type.String() })),
+	route(
+		"putSetupScript",
+		"PUT",
+		"/api/computer/setup",
+		Obj({ script: Type.String(), botId: Opt(Id) }),
+		Obj({ script: Type.String() }),
+	),
 	route("protectedInput", "POST", "/api/computer/protected-input", Obj({ botId: Id, value: Type.String() }), Ok),
 	route(
 		"startTeaching",
@@ -514,6 +547,8 @@ export const ROUTES = [
 		Obj({ botId: Id, sessionId: Id }),
 		SkillDraftSchema,
 	),
+	/** Stops recording and drops it without drafting a skill. */
+	route("discardTeaching", "POST", "/api/bots/:botId/teach/:sessionId/discard", Obj({ botId: Id, sessionId: Id }), Ok),
 
 	// Connectors
 	route(
@@ -522,6 +557,14 @@ export const ROUTES = [
 		"/api/catalog",
 		Obj({ q: Opt(Type.String()), category: Opt(CatalogCategorySchema) }),
 		Obj({ entries: Type.Array(CatalogEntrySchema) }),
+	),
+	/** The bot's own tools (not its apps', which have their own permissions), each on or off. */
+	route(
+		"listBotTools",
+		"GET",
+		"/api/bots/:botId/tools",
+		Obj({ botId: Id }),
+		Obj({ tools: Type.Array(Obj({ name: Type.String(), description: Type.String(), enabled: Type.Boolean() })) }),
 	),
 	route("getCatalogEntry", "GET", "/api/catalog/:appId", Obj({ appId: Id }), CatalogEntrySchema),
 	route(
@@ -550,11 +593,36 @@ export const ROUTES = [
 		"addCustomServer",
 		"POST",
 		"/api/connections",
-		Obj({ name: Type.String({ minLength: 1 }), url: Type.String() }),
+		Obj({ name: Type.String({ minLength: 1, maxLength: 60 }), url: Type.String(), auth: Opt(ServerAuthSchema) }),
 		CatalogEntrySchema,
 	),
+	/** Tries a server before it is added: connects with the given sign-in and lists its tools. Nothing is saved. */
+	route(
+		"testServer",
+		"POST",
+		"/api/servers/test",
+		Obj({ url: Type.String(), auth: Opt(ServerAuthSchema) }),
+		Obj({
+			ok: Type.Boolean(),
+			tools: Type.Array(Type.String()),
+			/** The server wants an OAuth sign-in; that happens after it is added. */
+			needsSignIn: Opt(Type.Boolean()),
+			error: Opt(Type.String()),
+		}),
+	),
+	/** Checks a connected server now: refreshes its tool list and health. */
+	route("checkConnection", "POST", "/api/connections/:appId/check", Obj({ appId: Id }), CatalogEntrySchema),
+	route("removeCustomServer", "DELETE", "/api/servers/:appId", Obj({ appId: Id }), Ok),
 
 	// Skills
+	/** Roles a bot can give a helper (start_helper's preset); each came with a connected plugin. */
+	route(
+		"listHelperPresets",
+		"GET",
+		"/api/helper-presets",
+		None,
+		Obj({ presets: Type.Array(Obj({ name: Type.String(), description: Type.String(), appId: Id })) }),
+	),
 	route(
 		"listSkills",
 		"GET",
@@ -562,7 +630,13 @@ export const ROUTES = [
 		Obj({ scope: Opt(SkillScopeSchema), botId: Opt(Id), q: Opt(Type.String()) }),
 		Obj({ skills: Type.Array(SkillSchema) }),
 	),
-	route("createSkill", "POST", "/api/skills", Obj({ ...SkillFields, botId: Opt(Id) }), SkillSchema),
+	route(
+		"createSkill",
+		"POST",
+		"/api/skills",
+		Obj({ ...SkillFields, botId: Opt(Id), files: Opt(Type.Array(SkillFileUploadSchema)) }),
+		SkillSchema,
+	),
 	route(
 		"updateSkill",
 		"PATCH",
@@ -572,6 +646,17 @@ export const ROUTES = [
 	),
 	route("deleteSkill", "DELETE", "/api/skills/:id", Obj({ id: Id }), Ok),
 	route("shareSkill", "POST", "/api/skills/:id/share", Obj({ id: Id }), SkillSchema),
+	/** One of a skill's files: `text` when it is UTF-8 text, else `base64`. */
+	route(
+		"readSkillFile",
+		"GET",
+		"/api/skills/:id/file",
+		Obj({ id: Id, path: Type.String() }),
+		Obj({ path: Type.String(), size: Type.Number(), text: Opt(Type.String()), base64: Opt(Type.String()) }),
+	),
+	/** Adds a file to a skill, or replaces the one at `path`. */
+	route("putSkillFile", "PUT", "/api/skills/:id/file", Obj({ id: Id, file: SkillFileUploadSchema }), SkillSchema),
+	route("deleteSkillFile", "DELETE", "/api/skills/:id/file", Obj({ id: Id, path: Type.String() }), SkillSchema),
 	route(
 		"previewGitHubSkills",
 		"POST",
@@ -584,7 +669,8 @@ export const ROUTES = [
 		"POST",
 		"/api/skills/github",
 		Obj({ url: Type.String(), names: Type.Array(Type.String()) }),
-		Obj({ skills: Type.Array(SkillSchema) }),
+		/** `missing`: files of the added skills that could not be brought (too many, or they did not arrive). */
+		Obj({ skills: Type.Array(SkillSchema), missing: Opt(Type.Number()) }),
 	),
 
 	// Routines, runs, usage
@@ -659,6 +745,10 @@ export const ROUTES = [
 		}),
 		PageSchema,
 	),
+	/** Deletes the page for good: its versions and its share link go with it. */
+	route("deletePage", "DELETE", "/api/pages/:id", Obj({ id: Id }), Ok),
+	/** Pins a page to the top of its bot's Library (and of the pages list), or unpins it; the page's version stays. */
+	route("pinPage", "PUT", "/api/pages/:id/pin", Obj({ id: Id, pinned: Type.Boolean() }), Ok),
 	route(
 		"listPageVersions",
 		"GET",
@@ -678,8 +768,24 @@ export const ROUTES = [
 		"pressPageButton",
 		"POST",
 		"/api/pages/:id/buttons/:blockId",
-		Obj({ id: Id, blockId: Id }),
+		// A code page's own controls send their action (and label) with the code block's id.
+		Obj({ id: Id, blockId: Id, action: Opt(PageActionSchema), label: Opt(Type.String()) }),
 		Obj({ runId: Opt(Id), approval: Opt(ApprovalSchema) }),
+	),
+	route(
+		"getPageShare",
+		"GET",
+		"/api/pages/:id/share",
+		Obj({ id: Id }),
+		Obj({ access: Type.Union([Type.Literal("private"), Type.Literal("link")]), url: Opt(Type.String()) }),
+	),
+	/** "link": anyone with the link can view the page, with no sign-in; "private" turns the link off. */
+	route(
+		"setPageShare",
+		"PUT",
+		"/api/pages/:id/share",
+		Obj({ id: Id, access: Type.Union([Type.Literal("private"), Type.Literal("link")]) }),
+		Obj({ access: Type.Union([Type.Literal("private"), Type.Literal("link")]), url: Opt(Type.String()) }),
 	),
 	route(
 		"exportPage",
@@ -752,6 +858,56 @@ export const ROUTES = [
 		"/api/settings/approvals",
 		Type.Partial(ApprovalSettingsSchema),
 		ApprovalSettingsSchema,
+	),
+	/** Models every bot falls back to, in this order, when its own model does not answer. */
+	route(
+		"getBackupModels",
+		"GET",
+		"/api/settings/backup-models",
+		None,
+		Obj({ models: Type.Array(Type.Object({ provider: Id, modelId: Id }), { maxItems: 5 }) }),
+	),
+	route(
+		"setBackupModels",
+		"PUT",
+		"/api/settings/backup-models",
+		Obj({ models: Type.Array(Type.Object({ provider: Id, modelId: Id }), { maxItems: 5 }) }),
+		Obj({ models: Type.Array(Type.Object({ provider: Id, modelId: Id }), { maxItems: 5 }) }),
+	),
+	/** The account's security log, newest first. */
+	route("listSecurityEvents", "GET", "/api/security-events", None, Obj({ events: Type.Array(SecurityEventSchema) })),
+	route("getLocalModels", "GET", "/api/settings/local-models", None, LocalModelsSchema),
+	/** The model names a server lists, asked through the desktop app. `id`: use that saved server's key. */
+	route(
+		"findLocalModels",
+		"POST",
+		"/api/settings/local-models/find",
+		Obj({ url: Type.String({ minLength: 1 }), key: Opt(Type.String()), id: Opt(Id) }),
+		Obj({ models: Type.Array(Type.String()) }),
+	),
+	/** Adds a server, or changes the one with `id`. A key left out keeps the saved one. */
+	route(
+		"saveLocalServer",
+		"PUT",
+		"/api/settings/local-models",
+		Obj({
+			id: Opt(Id),
+			name: Type.String({ minLength: 1 }),
+			url: Type.String({ minLength: 1 }),
+			key: Opt(Type.String()),
+			models: Type.Array(Type.String({ minLength: 1 }), { maxItems: 50 }),
+			contextWindow: Opt(Type.Number()),
+		}),
+		LocalModelsSchema,
+	),
+	route("removeLocalServer", "DELETE", "/api/settings/local-models/:id", Obj({ id: Id }), LocalModelsSchema),
+	route("getCodingSettings", "GET", "/api/settings/coding", None, CodingSettingsSchema),
+	route(
+		"setCodingModel",
+		"PUT",
+		"/api/settings/coding/model",
+		Obj({ model: Type.Union([ModelRefSchema, Type.Null()]) }),
+		CodingSettingsSchema,
 	),
 	route("listVault", "GET", "/api/vault", None, Obj({ items: Type.Array(VaultItemSchema) })),
 	route(

@@ -92,6 +92,19 @@ export const botHandlers: Handlers = {
 			await botOf(env, bot.id).createRoutine(principal, { name: routine.name, prompt: routine.prompt, triggers: [], grant: { actions: [], targets: [], limits: {} }, active: false });
 		return template?.manager ? changed(env, principal, bot.id) : bot;
 	},
+	stopCodingRun: async (env, principal, { botId, runId }) => {
+		await botOf(env, await ownedBot(env, principal, botId)).stopCodingRun(principal, runId);
+		return { ok: true as const };
+	},
+	clearConversation: async (env, principal, { botId }) => {
+		await botOf(env, await ownedBot(env, principal, botId))
+			.clearConversation(principal)
+			.catch((error: unknown) => {
+				throw new HttpError(409, "busy", (error instanceof Error ? error.message : String(error)).slice(0, 200));
+			});
+		return { ok: true as const };
+	},
+	listBotTools: async (env, principal, { botId }) => ({ tools: await botOf(env, await ownedBot(env, principal, botId)).toolChoices(principal) }),
 	getBot: async (env, principal, { botId }) => botEntity(env, principal, await ownedBot(env, principal, botId)),
 	updateBot: async (env, principal, { botId, ...patch }) => {
 		await ownedBot(env, principal, botId);
@@ -115,6 +128,8 @@ export const botHandlers: Handlers = {
 			suggestions: source.suggestions,
 			showTools: source.showTools,
 			appIds: source.appIds,
+			...(source.disabledTools ? { disabledTools: source.disabledTools } : {}),
+			// A copy starts on the shared computer: a second computer is the owner's choice each time.
 		});
 	},
 	archiveBot: async (env, principal, { botId }) => {

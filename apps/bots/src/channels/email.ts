@@ -6,6 +6,7 @@ import type { WriteAdapter } from "../bot/actions.ts";
 import type { Env } from "../env.ts";
 import { MAIL_DOMAIN } from "./addresses.ts";
 import type { ChannelAdapter, ChannelDelivery, ChannelLink, ChannelOutbound } from "./contract.ts";
+import type { OutboundImage } from "../charts/render.ts";
 
 export const NEW_RECIPIENTS_PER_DAY = 50;
 /** Bounces and complaints above this share of mail sent (after enough mail to judge) pause sending for a day. */
@@ -73,7 +74,7 @@ export function threadHeaders(replyTo: string | undefined, references: string[] 
 
 export async function sendMail(
 	env: Env,
-	input: { accountId: string; from: string; to: string; subject: string; text: string; replyTo?: string; references?: string[] },
+	input: { accountId: string; from: string; to: string; subject: string; text: string; replyTo?: string; references?: string[]; images?: OutboundImage[] },
 ): Promise<ChannelDelivery> {
 	if (!env.EMAIL) return { ok: false, error: "email sending is not set up", retryable: false };
 	const admitted = await admitSend(env.DB, input.accountId, input.to);
@@ -83,8 +84,10 @@ export async function sendMail(
 		to: input.to,
 		from: input.from,
 		subject: input.subject,
-		text: input.text,
+		// A mail of only pictures still says what they are.
+		text: input.text.trim() || (input.images ?? []).map((image) => `[Chart: ${image.alt}]`).join("\n"),
 		headers: { "Message-ID": id, ...threadHeaders(input.replyTo, input.references) },
+		...(input.images?.length ? { attachments: input.images.map((image) => ({ disposition: "attachment" as const, filename: image.name, type: "image/png", content: image.png })) } : {}),
 	});
 	return { ok: true, messageId: id };
 }
@@ -108,6 +111,7 @@ export const emailChannel: ChannelAdapter = {
 			to: link.externalChat,
 			subject,
 			text: message.text,
+			...(message.images?.length ? { images: message.images } : {}),
 			...(message.replyTo ? { replyTo: message.replyTo } : {}),
 			...(message.references ? { references: message.references } : {}),
 		});

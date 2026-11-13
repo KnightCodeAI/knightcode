@@ -1,0 +1,366 @@
+// MCP servers KnightCode reaches directly (spec section 9): the curated official servers and the ones a user adds.
+// Each has an address and a sign-in: none, a bearer token, a named header, or OAuth (discovery, client registration,
+// PKCE, refresh). Secrets and OAuth tokens are sealed in the account's credential store and never leave this object;
+// every request goes through the guarded fetch. A check connects, lists the tools and records the server's health.
+import type { Credential, CredentialStore } from "@knightcode/ai";
+import type { ServerAuth, ServerHealth } from "@knightcode/bots-protocol";
+import { McpAuthRequiredError } from "@knightcode/mcp";
+import {
+	adaptOAuthProvider,
+	authorizeMcp,
+	discoverOAuthServerInfo,
+	McpOAuthAuthorizationRequiredError,
+	McpOAuthProvider,
+	type McpOAuthState,
+} from "@knightcode/mcp/oauth";
+import { readDoc, updateDoc } from "../user/docs.ts";
+import { type FetchPolicy, guardedFetcher } from "./guarded-fetch.ts";
+import { connectMcp, type McpConnection } from "./mcp.ts";
+
+export interface ServerTool {
+	name: string;
+	description: string;
+	/** Marked read-only by the server; anything else counts as a write. */
+	read: boolean;
+	inputSchema: unknown;
+}
+
+export interface ServerConfig {
+	url: string;
+	auth: ServerAuth["kind"];
+	header?: string;
+	clientId?: string;
+	tools?: ServerTool[];
+	health?: ServerHealth;
+}
+
+/** What the sealed credential `app:<id>` holds for a server. */
+interface ServerSecret {
+	token?: string;
+	clientSecret?: string;
+	oauth?: McpOAuthState;
+}
+
+export interface McpServersDeps {
+	sql: SqlStorage;
+	credentials(): CredentialStore;
+	/** Where the authorization server sends the user back. */
+	redirectUrl: string;
+	/** Hosts allowed to be private (development emulators only). */
+	allowPrivate: string[];
+	/** Servers that ship with KnightCode: their address and sign-in come from the list, not from the account. */
+	builtin(id: string): { url: string; auth: ServerAuth["kind"] } | undefined;
+}
+
+const DOC = "mcp-servers";
+const PENDING = "mcp-oauth-pending";
+const PENDING_TTL_MS = 15 * 60_000;
+/** A check or a test answers the person waiting on it; a tool call may take longer. */
+const CHECK_TIMEOUT_MS = 20_000;
+const TOOLS_MAX = 200;
+const RESULT_MAX = 40_000;
+/** Header names a user may not set: they would change where or how the request goes. */
+const FORBIDDEN_HEADERS = /^(host|content-length|content-type|connection|transfer-encoding|cookie|accept|mcp-.*)$/i;
+
+export class SignInNeeded extends Error {
+	constructor() {
+		super("This server needs a sign-in.");
+		this.name = "SignInNeeded";
+	}
+}
+
+/** One line a person can act on, with nothing secret in it. */
+export function describeFailure(error: unknown): string {
+	if (error instanceof SignInNeeded || error instanceof McpAuthRequiredError || error instanceof McpOAuthAuthorizationRequiredError)
+		return "The server refused the sign-in. Check the token, or sign in again.";
+	const message = error instanceof Error ? error.message : String(error);
+	if (/private address/.test(message)) return "That address is private; servers must be reachable from the internet.";
+	if (/does not resolve|could not resolve/.test(message)) return "That address does not exist.";
+	if (/timed? ?out/i.test(message)) return "The server did not answer in time.";
+	if (/registration/i.test(message)) return "This server does not register apps by itself. Add a client ID from its developer settings.";
+	return message.slice(0, 300);
+}
+
+export function validateAuth(auth: ServerAuth): void {
+	if ((auth.kind === "token" || auth.kind === "header") && !auth.token?.trim()) throw new Error("Enter the token.");
+	if (auth.kind === "header") {
+		const name = auth.header?.trim() ?? "";
+		if (!/^[A-Za-z0-9-]{1,100}$/.test(name) || FORBIDDEN_HEADERS.test(name)) throw new Error("That header name cannot be used.");
+	}
+}
+
+const toTools = (tools: { name: string; description?: string; inputSchema?: unknown; annotations?: { readOnlyHint?: boolean } }[]): ServerTool[] =>
+	tools.slice(0, TOOLS_MAX).map((tool) => ({
+		name: tool.name,
+		description: (tool.description ?? "").slice(0, 1000),
+		read: tool.annotations?.readOnlyHint === true,
+		inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
+	}));
+
+export class McpServers {
+	readonly #deps: McpServersDeps;
+
+	constructor(deps: McpServersDeps) {
+		this.#deps = deps;
+	}
+
+	#stored(): Record<string, ServerConfig> {
+		return readDoc(this.#deps.sql, DOC, () => ({}));
+	}
+
+	/** The server's settings: a shipped server's address always comes from the shipped list. */
+	config(id: string): ServerConfig | undefined {
+		return this.reader()(id);
+	}
+
+	/** `config` over one read of the stored settings, for a caller that asks about many servers at once. */
+	reader(): (id: string) => ServerConfig | undefined {
+		const all = this.#stored();
+		return (id) => {
+			const stored = all[id];
+			const builtin = this.#deps.builtin(id);
+			if (builtin) return { ...stored, url: builtin.url, auth: builtin.auth };
+			return stored;
+		};
+	}
+
+	#patch(id: string, patch: Partial<ServerConfig>): void {
+		updateDoc(this.#deps.sql, DOC, () => ({}) as Record<string, ServerConfig>, (servers) => {
+			const current = servers[id] ?? this.config(id);
+			if (current) servers[id] = { ...current, ...patch };
+		});
+	}
+
+	policy(): FetchPolicy {
+		return { allowPrivate: this.#deps.allowPrivate };
+	}
+
+	/** https only; a development emulator's own address is the one exception. */
+	checkUrl(raw: string): URL {
+		let url: URL;
+		try {
+			url = new URL(raw);
+		} catch {
+			throw new Error("That is not a URL.");
+		}
+		if (url.protocol !== "https:" && !this.#deps.allowPrivate.includes(url.host)) throw new Error("A remote MCP server is reached over https.");
+		if (url.username || url.password) throw new Error("Put the sign-in in the fields below, not in the address.");
+		return url;
+	}
+
+	async #secret(id: string): Promise<ServerSecret> {
+		const credential = (await this.#deps.credentials().read(`app:${id}`)) as { key?: string } | undefined;
+		if (!credential?.key) return {};
+		try {
+			const parsed = JSON.parse(credential.key) as ServerSecret;
+			if (parsed && typeof parsed === "object") return parsed;
+		} catch {
+			// An API key saved by the connect step is the token itself.
+		}
+		return { token: credential.key };
+	}
+
+	async #saveSecret(id: string, change: (secret: ServerSecret) => ServerSecret): Promise<void> {
+		// Serialized per server by the store, so a refresh and a sign-in never overwrite each other.
+		await this.#deps.credentials().modify(`app:${id}`, async (current) => {
+			let before: ServerSecret = {};
+			const key = (current as { key?: string } | undefined)?.key;
+			if (key) {
+				try {
+					before = JSON.parse(key) as ServerSecret;
+				} catch {
+					before = { token: key };
+				}
+			}
+			return { type: "api_key", key: JSON.stringify(change(before)) } as Credential;
+		});
+	}
+
+	async add(id: string, url: string, auth: ServerAuth): Promise<void> {
+		validateAuth(auth);
+		const config: ServerConfig = {
+			url,
+			auth: auth.kind,
+			...(auth.kind === "header" ? { header: auth.header!.trim() } : {}),
+			...(auth.kind === "oauth" && auth.clientId?.trim() ? { clientId: auth.clientId.trim() } : {}),
+		};
+		updateDoc(this.#deps.sql, DOC, () => ({}) as Record<string, ServerConfig>, (servers) => {
+			servers[id] = config;
+		});
+		const secret: ServerSecret = {
+			...(auth.kind === "token" || auth.kind === "header" ? { token: auth.token!.trim() } : {}),
+			...(auth.kind === "oauth" && auth.clientSecret?.trim() ? { clientSecret: auth.clientSecret.trim() } : {}),
+		};
+		if (Object.keys(secret).length > 0) await this.#saveSecret(id, () => secret);
+	}
+
+	async remove(id: string): Promise<void> {
+		updateDoc(this.#deps.sql, DOC, () => ({}) as Record<string, ServerConfig>, (servers) => {
+			delete servers[id];
+		});
+		await this.#deps.credentials().delete(`app:${id}`);
+	}
+
+	/** Forgets the sign-in but keeps the server (a shipped server, or a user's own they may reconnect). */
+	async signOut(id: string): Promise<void> {
+		await this.#deps.credentials().delete(`app:${id}`);
+		this.#patch(id, { health: undefined, tools: undefined });
+	}
+
+	/** Saves a token typed in the connect step (servers that take an API key). */
+	async setToken(id: string, token: string): Promise<void> {
+		await this.#saveSecret(id, (secret) => ({ ...secret, token: token.trim() }));
+	}
+
+	#oauth(id: string, config: ServerConfig, secret: ServerSecret, onRedirect: (url: URL) => void = () => {}): McpOAuthProvider {
+		return new McpOAuthProvider({
+			serverUrl: config.url,
+			redirectUrl: this.#deps.redirectUrl,
+			clientMetadata: { client_name: "KnightCode Bots", client_uri: new URL(this.#deps.redirectUrl).origin },
+			...(config.clientId ? { clientId: config.clientId, ...(secret.clientSecret ? { clientSecret: secret.clientSecret } : {}) } : {}),
+			store: {
+				load: async () => (await this.#secret(id)).oauth,
+				save: (state) => this.#saveSecret(id, (current) => ({ ...current, oauth: state })),
+			},
+			onRedirect,
+		});
+	}
+
+	async #connection(id: string, config: ServerConfig, timeoutMs?: number): Promise<McpConnection> {
+		const secret = await this.#secret(id);
+		const base = { url: config.url, ...(timeoutMs ? { timeoutMs } : {}) };
+		if (config.auth === "token") {
+			if (!secret.token) throw new SignInNeeded();
+			return { ...base, token: secret.token };
+		}
+		if (config.auth === "header") {
+			if (!secret.token || !config.header) throw new SignInNeeded();
+			return { ...base, headers: { [config.header]: secret.token } };
+		}
+		if (config.auth === "oauth") {
+			if (!secret.oauth?.tokens) throw new SignInNeeded();
+			return { ...base, authProvider: adaptOAuthProvider(this.#oauth(id, config, secret)) };
+		}
+		return base;
+	}
+
+	/**
+	 * Starts (or completes without the user, when a refresh token still works) the OAuth sign-in. Returns the page the
+	 * user must open, or nothing when the server is already authorized.
+	 */
+	async startSignIn(id: string): Promise<string | undefined> {
+		const config = this.config(id);
+		if (!config) throw new Error(`no server ${id}`);
+		let redirect: URL | undefined;
+		const provider = this.#oauth(id, config, await this.#secret(id), (url) => {
+			redirect = url;
+		});
+		const result = await authorizeMcp(provider, { serverUrl: config.url, fetch: guardedFetcher(this.policy()) });
+		if (result === "AUTHORIZED" || !redirect) return undefined;
+		const state = redirect.searchParams.get("state");
+		if (!state) throw new Error("The server's sign-in page has no state; it cannot be completed safely.");
+		const now = Date.now();
+		updateDoc(this.#deps.sql, PENDING, () => ({}) as Record<string, { id: string; at: number }>, (pending) => {
+			for (const [key, value] of Object.entries(pending)) if (now - value.at > PENDING_TTL_MS) delete pending[key];
+			pending[state] = { id, at: now };
+		});
+		return redirect.href;
+	}
+
+	/** The redirect back from the authorization server: exchanges the code. Returns the server's id. */
+	async finishSignIn(state: string, code: string, iss?: string): Promise<string> {
+		const pending = readDoc(this.#deps.sql, PENDING, () => ({}) as Record<string, { id: string; at: number }>)[state];
+		// Single use, whatever happens next.
+		updateDoc(this.#deps.sql, PENDING, () => ({}) as Record<string, { id: string; at: number }>, (all) => {
+			delete all[state];
+		});
+		if (!pending || Date.now() - pending.at > PENDING_TTL_MS) throw new Error("This sign-in has expired. Start it again.");
+		const config = this.config(pending.id);
+		if (!config) throw new Error("The server was removed.");
+		const provider = this.#oauth(pending.id, config, await this.#secret(pending.id));
+		await authorizeMcp(provider, {
+			serverUrl: config.url,
+			authorizationCode: code,
+			...(iss ? { iss } : {}),
+			fetch: guardedFetcher(this.policy()),
+		});
+		// A fresh state for the next sign-in.
+		await this.#saveSecret(pending.id, (secret) => {
+			if (secret.oauth) delete secret.oauth.oauthState;
+			return secret;
+		});
+		return pending.id;
+	}
+
+	/** Connects, lists the tools and records the result. Never throws: the health says what went wrong. */
+	async check(id: string): Promise<ServerHealth> {
+		const config = this.config(id);
+		if (!config) throw new Error(`no server ${id}`);
+		let health: ServerHealth;
+		let tools: ServerTool[] | undefined;
+		try {
+			const client = await connectMcp(await this.#connection(id, config, CHECK_TIMEOUT_MS), this.policy());
+			try {
+				tools = toTools(await client.listTools());
+			} finally {
+				await client.close().catch(() => {});
+			}
+			health = { status: "ok", checkedAt: Date.now(), toolCount: tools.length };
+		} catch (error) {
+			const signin = error instanceof SignInNeeded || error instanceof McpAuthRequiredError || error instanceof McpOAuthAuthorizationRequiredError;
+			health = { status: signin ? "signin" : "error", checkedAt: Date.now(), error: describeFailure(error) };
+		}
+		// A failed check keeps the last known tools: the server may be back before the bot next needs them.
+		this.#patch(id, { health, ...(tools ? { tools } : {}) });
+		return health;
+	}
+
+	/** Tries an address and sign-in without saving anything. */
+	async test(rawUrl: string, auth: ServerAuth): Promise<{ ok: boolean; tools: string[]; needsSignIn?: boolean; error?: string }> {
+		try {
+			const url = this.checkUrl(rawUrl).href;
+			validateAuth(auth);
+			if (auth.kind === "oauth") {
+				// The sign-in itself happens after the server is added; here, that it is there and says how to sign in.
+				await discoverOAuthServerInfo(url, { fetch: guardedFetcher(this.policy()) });
+				return { ok: true, tools: [], needsSignIn: true };
+			}
+			const connection: McpConnection = {
+				url,
+				timeoutMs: CHECK_TIMEOUT_MS,
+				...(auth.kind === "token" ? { token: auth.token!.trim() } : {}),
+				...(auth.kind === "header" ? { headers: { [auth.header!.trim()]: auth.token!.trim() } } : {}),
+			};
+			const client = await connectMcp(connection, this.policy());
+			try {
+				return { ok: true, tools: (await client.listTools()).slice(0, TOOLS_MAX).map((tool) => tool.name) };
+			} finally {
+				await client.close().catch(() => {});
+			}
+		} catch (error) {
+			if (error instanceof McpAuthRequiredError)
+				return {
+					ok: false,
+					tools: [],
+					needsSignIn: true,
+					error: auth.kind === "none" ? "This server needs a sign-in. Choose how to sign in below." : "The server refused that sign-in.",
+				};
+			return { ok: false, tools: [], error: describeFailure(error) };
+		}
+	}
+
+	/** Calls one tool and returns its text; a tool's own error comes back as `isError`. */
+	async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+		const config = this.config(id);
+		if (!config) throw new Error(`no server ${id}`);
+		const client = await connectMcp(await this.#connection(id, config), this.policy());
+		try {
+			const result = await client.callTool(tool, args);
+			const parts = (result.content ?? []).map((block) => (block.type === "text" ? block.text : JSON.stringify(block)));
+			const structured = result.structuredContent && parts.length === 0 ? [JSON.stringify(result.structuredContent)] : [];
+			return { text: [...parts, ...structured].join("\n").slice(0, RESULT_MAX) || "(no content)", isError: result.isError === true };
+		} finally {
+			await client.close().catch(() => {});
+		}
+	}
+}

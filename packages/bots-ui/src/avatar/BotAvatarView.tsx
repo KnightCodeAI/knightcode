@@ -57,6 +57,8 @@ export interface BotAvatarViewProps {
 	isInteractive?: boolean;
 	/** Includes a silhouette-following selection ring for the avatar picker. */
 	hasOutline?: boolean;
+	/** A body colour that overrides `color`, for marks on a fixed (theme-independent) background. */
+	ink?: string;
 }
 
 /** Draws one avatar. Marked `data-avatar` so screenshot comparisons can leave it out. */
@@ -72,6 +74,7 @@ export function BotAvatarView({
 	pointerArea,
 	isInteractive = true,
 	hasOutline = false,
+	ink,
 }: BotAvatarViewProps) {
 	const theme = useResolvedTheme();
 	const id = `kb-avatar-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -81,7 +84,7 @@ export function BotAvatarView({
 		id,
 		body: SHAPE_BODIES[shape],
 		state,
-		ink: avatarColors[theme][color],
+		ink: ink ?? avatarColors[theme][color],
 		size,
 		isPlaying,
 		reaction,

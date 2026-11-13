@@ -4,17 +4,17 @@
 		"name": "GitHub",
 		"maker": "GitHub",
 		"category": "developer",
-		"icon": "https://github.com/favicon.ico",
-		"description": "Repositories, issues, pull requests and code search.",
+		"icon": "https://logos.composio.dev/api/github",
+		"description": "Repositories, issues, pull requests and code search. Connects with a personal access token.",
 		"url": "https://api.githubcopilot.com/mcp/",
-		"auth": "oauth"
+		"auth": "api_key"
 	},
 	{
 		"id": "linear",
 		"name": "Linear",
 		"maker": "Linear",
 		"category": "developer",
-		"icon": "https://linear.app/favicon.ico",
+		"icon": "https://logos.composio.dev/api/linear",
 		"description": "Issues, projects and cycles.",
 		"url": "https://mcp.linear.app/mcp",
 		"auth": "oauth"
@@ -24,29 +24,239 @@
 		"name": "Sentry",
 		"maker": "Sentry",
 		"category": "developer",
-		"icon": "https://sentry.io/favicon.ico",
+		"icon": "https://logos.composio.dev/api/sentry",
 		"description": "Errors, issues and releases.",
 		"url": "https://mcp.sentry.dev/mcp",
 		"auth": "oauth"
+	},
+	{
+		"id": "gitlab",
+		"name": "GitLab",
+		"maker": "GitLab",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/gitlab",
+		"description": "Projects, merge requests, issues and pipelines.",
+		"url": "https://gitlab.com/api/v4/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "vercel",
+		"name": "Vercel",
+		"maker": "Vercel",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/vercel",
+		"description": "Projects, deployments and logs.",
+		"url": "https://mcp.vercel.com",
+		"auth": "oauth"
+	},
+	{
+		"id": "supabase",
+		"name": "Supabase",
+		"maker": "Supabase",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/supabase",
+		"description": "Databases, tables, migrations and logs.",
+		"url": "https://mcp.supabase.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "neon",
+		"name": "Neon",
+		"maker": "Neon",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/neon",
+		"description": "Postgres projects, branches and queries.",
+		"url": "https://mcp.neon.tech/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "cloudflare",
+		"name": "Cloudflare",
+		"maker": "Cloudflare",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/cloudflare",
+		"description": "Workers, KV, R2, D1 and other account resources.",
+		"url": "https://bindings.mcp.cloudflare.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "cloudflare-observability",
+		"name": "Cloudflare Observability",
+		"maker": "Cloudflare",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/cloudflare",
+		"description": "Workers logs and analytics.",
+		"url": "https://observability.mcp.cloudflare.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "cloudflare-docs",
+		"name": "Cloudflare Docs",
+		"maker": "Cloudflare",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/cloudflare",
+		"description": "Search Cloudflare's documentation.",
+		"url": "https://docs.mcp.cloudflare.com/mcp",
+		"auth": "none"
+	},
+	{
+		"id": "netlify",
+		"name": "Netlify",
+		"maker": "Netlify",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/netlify",
+		"description": "Sites, deploys and environment settings.",
+		"url": "https://netlify-mcp.netlify.app/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "prisma",
+		"name": "Prisma",
+		"maker": "Prisma",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/prisma",
+		"description": "Prisma Postgres databases and backups.",
+		"url": "https://mcp.prisma.io/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "datadog",
+		"name": "Datadog",
+		"maker": "Datadog",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/datadog",
+		"description": "Logs, metrics, monitors and incidents.",
+		"url": "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "grafana",
+		"name": "Grafana",
+		"maker": "Grafana Labs",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/grafana",
+		"description": "Dashboards, alerts and data sources.",
+		"url": "https://mcp.grafana.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "buildkite",
+		"name": "Buildkite",
+		"maker": "Buildkite",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/buildkite",
+		"description": "Pipelines, builds and test results.",
+		"url": "https://mcp.buildkite.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "semgrep",
+		"name": "Semgrep",
+		"maker": "Semgrep",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/semgrep",
+		"description": "Code scanning findings and rules.",
+		"url": "https://mcp.semgrep.ai/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "jam",
+		"name": "Jam",
+		"maker": "Jam",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/jam",
+		"description": "Bug reports with recordings, logs and network requests.",
+		"url": "https://mcp.jam.dev/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "replicate",
+		"name": "Replicate",
+		"maker": "Replicate",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/replicate",
+		"description": "Run and manage machine learning models.",
+		"url": "https://mcp.replicate.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "cloudinary",
+		"name": "Cloudinary",
+		"maker": "Cloudinary",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/cloudinary",
+		"description": "Images and videos: upload, transform and organize.",
+		"url": "https://asset-management.mcp.cloudinary.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "mux",
+		"name": "Mux",
+		"maker": "Mux",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/mux",
+		"description": "Video assets, live streams and viewer data.",
+		"url": "https://mcp.mux.com",
+		"auth": "oauth"
+	},
+	{
+		"id": "huggingface",
+		"name": "Hugging Face",
+		"maker": "Hugging Face",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/huggingface",
+		"description": "Search models, datasets, papers and Spaces.",
+		"url": "https://huggingface.co/mcp",
+		"auth": "none"
+	},
+	{
+		"id": "context7",
+		"name": "Context7",
+		"maker": "Upstash",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/context7",
+		"description": "Current documentation and examples for code libraries.",
+		"url": "https://mcp.context7.com/mcp",
+		"auth": "none"
+	},
+	{
+		"id": "deepwiki",
+		"name": "DeepWiki",
+		"maker": "Cognition",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/deepwiki",
+		"description": "Ask questions about public GitHub repositories.",
+		"url": "https://mcp.deepwiki.com/mcp",
+		"auth": "none"
+	},
+	{
+		"id": "microsoft-learn",
+		"name": "Microsoft Learn",
+		"maker": "Microsoft",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/microsoft",
+		"description": "Search Microsoft's official documentation.",
+		"url": "https://learn.microsoft.com/api/mcp",
+		"auth": "none"
+	},
+	{
+		"id": "aws-knowledge",
+		"name": "AWS Knowledge",
+		"maker": "Amazon Web Services",
+		"category": "developer",
+		"icon": "https://logos.composio.dev/api/aws",
+		"description": "AWS documentation, guidance and regional availability.",
+		"url": "https://knowledge-mcp.global.api.aws",
+		"auth": "none"
 	},
 	{
 		"id": "notion",
 		"name": "Notion",
 		"maker": "Notion",
 		"category": "productivity",
-		"icon": "https://www.notion.so/images/favicon.ico",
+		"icon": "https://logos.composio.dev/api/notion",
 		"description": "Pages, databases and comments.",
 		"url": "https://mcp.notion.com/mcp",
-		"auth": "oauth"
-	},
-	{
-		"id": "hubspot",
-		"name": "HubSpot",
-		"maker": "HubSpot",
-		"category": "crm-sales",
-		"icon": "https://www.hubspot.com/favicon.ico",
-		"description": "Contacts, companies, deals and tickets.",
-		"url": "https://mcp.hubspot.com/",
 		"auth": "oauth"
 	},
 	{
@@ -54,9 +264,9 @@
 		"name": "Jira and Confluence",
 		"maker": "Atlassian",
 		"category": "productivity",
-		"icon": "https://www.atlassian.com/favicon.ico",
+		"icon": "https://logos.composio.dev/api/atlassian",
 		"description": "Jira issues and Confluence pages.",
-		"url": "https://mcp.atlassian.com/v1/sse",
+		"url": "https://mcp.atlassian.com/v1/mcp",
 		"auth": "oauth"
 	},
 	{
@@ -64,9 +274,259 @@
 		"name": "Asana",
 		"maker": "Asana",
 		"category": "productivity",
-		"icon": "https://asana.com/favicon.ico",
+		"icon": "https://logos.composio.dev/api/asana",
 		"description": "Tasks, projects and goals.",
-		"url": "https://mcp.asana.com/sse",
+		"url": "https://mcp.asana.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "monday",
+		"name": "monday.com",
+		"maker": "monday.com",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/monday",
+		"description": "Boards, items and updates.",
+		"url": "https://mcp.monday.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "clickup",
+		"name": "ClickUp",
+		"maker": "ClickUp",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/clickup",
+		"description": "Tasks, lists, docs and time tracking.",
+		"url": "https://mcp.clickup.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "airtable",
+		"name": "Airtable",
+		"maker": "Airtable",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/airtable",
+		"description": "Bases, tables and records.",
+		"url": "https://mcp.airtable.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "todoist",
+		"name": "Todoist",
+		"maker": "Doist",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/todoist",
+		"description": "Tasks, projects and due dates.",
+		"url": "https://ai.todoist.net/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "figma",
+		"name": "Figma",
+		"maker": "Figma",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/figma",
+		"description": "Design files, frames, components and variables.",
+		"url": "https://mcp.figma.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "canva",
+		"name": "Canva",
+		"maker": "Canva",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/canva",
+		"description": "Designs, templates and exports.",
+		"url": "https://mcp.canva.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "miro",
+		"name": "Miro",
+		"maker": "Miro",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/miro",
+		"description": "Boards, sticky notes and diagrams.",
+		"url": "https://mcp.miro.com",
+		"auth": "oauth"
+	},
+	{
+		"id": "gamma",
+		"name": "Gamma",
+		"maker": "Gamma",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/gamma",
+		"description": "Presentations, documents and web pages.",
+		"url": "https://mcp.gamma.app/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "dropbox",
+		"name": "Dropbox",
+		"maker": "Dropbox",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/dropbox",
+		"description": "Files, folders and sharing.",
+		"url": "https://mcp.dropbox.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "egnyte",
+		"name": "Egnyte",
+		"maker": "Egnyte",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/egnyte",
+		"description": "Company files, search and summaries.",
+		"url": "https://mcp-server.egnyte.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "calendly",
+		"name": "Calendly",
+		"maker": "Calendly",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/calendly",
+		"description": "Event types, availability and scheduled meetings.",
+		"url": "https://mcp.calendly.com",
+		"auth": "oauth"
+	},
+	{
+		"id": "granola",
+		"name": "Granola",
+		"maker": "Granola",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/granola",
+		"description": "Meeting notes and transcripts.",
+		"url": "https://mcp.granola.ai/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "fireflies",
+		"name": "Fireflies",
+		"maker": "Fireflies.ai",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/fireflies",
+		"description": "Meeting transcripts, summaries and action items.",
+		"url": "https://api.fireflies.ai/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "typeform",
+		"name": "Typeform",
+		"maker": "Typeform",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/typeform",
+		"description": "Forms and their responses.",
+		"url": "https://api.typeform.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "jotform",
+		"name": "Jotform",
+		"maker": "Jotform",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/jotform",
+		"description": "Forms and submissions.",
+		"url": "https://mcp.jotform.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "zapier",
+		"name": "Zapier",
+		"maker": "Zapier",
+		"category": "productivity",
+		"icon": "https://logos.composio.dev/api/zapier",
+		"description": "Actions across the apps you set up in Zapier.",
+		"url": "https://mcp.zapier.com/api/mcp/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "webflow",
+		"name": "Webflow",
+		"maker": "Webflow",
+		"category": "marketing-social",
+		"icon": "https://logos.composio.dev/api/webflow",
+		"description": "Sites, pages and CMS collections.",
+		"url": "https://mcp.webflow.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "wix",
+		"name": "Wix",
+		"maker": "Wix",
+		"category": "marketing-social",
+		"icon": "https://logos.composio.dev/api/wix",
+		"description": "Sites, stores, bookings and content.",
+		"url": "https://mcp.wix.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "klaviyo",
+		"name": "Klaviyo",
+		"maker": "Klaviyo",
+		"category": "marketing-social",
+		"icon": "https://logos.composio.dev/api/klaviyo",
+		"description": "Campaigns, flows, profiles and metrics.",
+		"url": "https://mcp.klaviyo.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "ahrefs",
+		"name": "Ahrefs",
+		"maker": "Ahrefs",
+		"category": "seo",
+		"icon": "https://logos.composio.dev/api/ahrefs",
+		"description": "Backlinks, keywords and site audits.",
+		"url": "https://api.ahrefs.com/mcp/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "semrush",
+		"name": "Semrush",
+		"maker": "Semrush",
+		"category": "seo",
+		"icon": "https://logos.composio.dev/api/semrush",
+		"description": "Keyword, traffic and competitor research.",
+		"url": "https://mcp.semrush.com/v1/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "attio",
+		"name": "Attio",
+		"maker": "Attio",
+		"category": "crm-sales",
+		"icon": "https://logos.composio.dev/api/attio",
+		"description": "People, companies, deals and notes.",
+		"url": "https://mcp.attio.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "close",
+		"name": "Close",
+		"maker": "Close",
+		"category": "crm-sales",
+		"icon": "https://logos.composio.dev/api/close",
+		"description": "Leads, opportunities, calls and emails.",
+		"url": "https://mcp.close.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "zoominfo",
+		"name": "ZoomInfo",
+		"maker": "ZoomInfo",
+		"category": "crm-sales",
+		"icon": "https://logos.composio.dev/api/zoominfo",
+		"description": "Company and contact data.",
+		"url": "https://mcp.zoominfo.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "intercom",
+		"name": "Intercom",
+		"maker": "Intercom",
+		"category": "support",
+		"icon": "https://logos.composio.dev/api/intercom",
+		"description": "Conversations, contacts and help articles.",
+		"url": "https://mcp.intercom.com/mcp",
 		"auth": "oauth"
 	},
 	{
@@ -74,20 +534,119 @@
 		"name": "Stripe",
 		"maker": "Stripe",
 		"category": "finance",
-		"icon": "https://stripe.com/favicon.ico",
+		"icon": "https://logos.composio.dev/api/stripe",
 		"description": "Customers, payments, invoices and subscriptions.",
 		"url": "https://mcp.stripe.com",
-		"auth": "oauth",
-		"usageNote": "Never refund, cancel or change prices without the owner saying so in this chat."
+		"auth": "oauth"
 	},
 	{
-		"id": "intercom",
-		"name": "Intercom",
-		"maker": "Intercom",
-		"category": "support",
-		"icon": "https://www.intercom.com/favicon.ico",
-		"description": "Conversations, contacts and help articles.",
-		"url": "https://mcp.intercom.com/sse",
+		"id": "paypal",
+		"name": "PayPal",
+		"maker": "PayPal",
+		"category": "finance",
+		"icon": "https://logos.composio.dev/api/paypal",
+		"description": "Invoices, orders, payouts and disputes.",
+		"url": "https://mcp.paypal.com/mcp",
 		"auth": "oauth"
+	},
+	{
+		"id": "square",
+		"name": "Square",
+		"maker": "Block",
+		"category": "finance",
+		"icon": "https://logos.composio.dev/api/square",
+		"description": "Payments, orders, catalog and customers.",
+		"url": "https://mcp.squareup.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "ramp",
+		"name": "Ramp",
+		"maker": "Ramp",
+		"category": "finance",
+		"icon": "https://logos.composio.dev/api/ramp",
+		"description": "Spend, cards, bills and reimbursements.",
+		"url": "https://ramp-mcp-remote.ramp.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "posthog",
+		"name": "PostHog",
+		"maker": "PostHog",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/posthog",
+		"description": "Product analytics, feature flags, experiments and errors.",
+		"url": "https://mcp.posthog.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "mixpanel",
+		"name": "Mixpanel",
+		"maker": "Mixpanel",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/mixpanel",
+		"description": "Events, funnels, retention and cohorts.",
+		"url": "https://mcp.mixpanel.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "amplitude",
+		"name": "Amplitude",
+		"maker": "Amplitude",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/amplitude",
+		"description": "Charts, dashboards, experiments and cohorts.",
+		"url": "https://mcp.amplitude.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "hex",
+		"name": "Hex",
+		"maker": "Hex",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/hex",
+		"description": "Data projects, notebooks and their results.",
+		"url": "https://app.hex.tech/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "thoughtspot",
+		"name": "ThoughtSpot",
+		"maker": "ThoughtSpot",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/thoughtspot",
+		"description": "Ask questions of your business data.",
+		"url": "https://agent.thoughtspot.app/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "apify",
+		"name": "Apify",
+		"maker": "Apify",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/apify",
+		"description": "Web scrapers and data extraction runs.",
+		"url": "https://mcp.apify.com",
+		"auth": "oauth"
+	},
+	{
+		"id": "tavily",
+		"name": "Tavily",
+		"maker": "Tavily",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/tavily",
+		"description": "Web search, extraction and crawling.",
+		"url": "https://mcp.tavily.com/mcp",
+		"auth": "oauth"
+	},
+	{
+		"id": "exa",
+		"name": "Exa",
+		"maker": "Exa",
+		"category": "data",
+		"icon": "https://logos.composio.dev/api/exa",
+		"description": "Web search and research.",
+		"url": "https://mcp.exa.ai/mcp",
+		"auth": "none"
 	}
 ]

@@ -1,14 +1,19 @@
 // The pages library: every page, searchable, pinned ones first, with its owner bot and last update.
 import { Pin, Search } from "lucide-react";
-import { useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { formatDay } from "../chat/layout.ts";
-import { navigate } from "../shell/routes.ts";
+import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
 import { useBots, useResource } from "../state/store.ts";
 
-/** The view at /pages. */
+/** The library as last shown (its search), for a page's back button. */
+let lastPages = "/pages";
+export const pagesHref = () => lastPages;
+
+/** The view at /pages. The search lives in the address, so coming back from a page keeps it. */
 export function PagesLibrary() {
-	const [query, setQuery] = useState("");
+	const query = useQueryParam("q") ?? "";
+	const setQuery = (value: string) => setQueryParam("q", value || null, { replace: true });
+	lastPages = query ? `/pages?${new URLSearchParams({ q: query })}` : "/pages";
 	const { data } = useResource("pages", (api) => api.listPages({}));
 	const { data: bots } = useBots();
 	const needle = query.trim().toLowerCase();
@@ -53,7 +58,10 @@ export function PagesLibrary() {
 											</span>
 										)}
 										<span className="kb-list__main">
-											<span className="kb-list__title">{page.title}</span>
+											<span className="kb-list__title">
+												{page.icon && <span className="kb-page__icon">{page.icon}</span>}
+												{page.title}
+											</span>
 											<span className="kb-list__meta">
 												{owner?.name ?? "A bot"} · Updated {formatDay(page.updatedAt)}
 											</span>

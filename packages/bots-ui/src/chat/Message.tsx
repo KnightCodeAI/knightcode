@@ -1,5 +1,7 @@
 // One transcript row: a message bubble, a card, a bot-to-bot row, a passed group turn or an event.
-import type { Bot, Entry } from "@knightcode/bots-protocol";
+import { type Bot, type Entry, previewLine } from "@knightcode/bots-protocol";
+import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
+import { navigate } from "../shell/routes.ts";
 import { BotMessageRow } from "./BotMessageRow.tsx";
 import { type CardActions, CardView } from "./cards/CardView.tsx";
 import { FileList } from "./FilePreview.tsx";
@@ -20,6 +22,10 @@ export interface MessageProps {
 	botId?: string;
 	botName?: string;
 	actions: ChatActions;
+	/** The text of the message this one replies to. */
+	replyText?: string;
+	/** A page card whose page has a newer card further down. */
+	updatedBelow?: boolean;
 }
 
 const BUBBLE_PLACE: Record<Place, string> = {
@@ -30,7 +36,7 @@ const BUBBLE_PLACE: Record<Place, string> = {
 };
 
 /** Renders one entry as its row. */
-export function Message({ entry, place, bots, botId, botName, actions }: MessageProps) {
+export function Message({ entry, place, bots, botId, botName, actions, replyText, updatedBelow }: MessageProps) {
 	const time = (
 		<time
 			className="kb-time"
@@ -47,25 +53,64 @@ export function Message({ entry, place, bots, botId, botName, actions }: Message
 			const isUser = entry.role === "user";
 			const speaker = isUser ? "your" : (speakerName ?? botName ?? "bot");
 			const link = isUser || entry.streaming ? undefined : firstLink(entry.text);
+			// In a group, a bot's run of messages: its name over the first, its face beside the last.
+			const author = !isUser && entry.botId ? bots.get(entry.botId) : undefined;
+			const opens = place === "first" || place === "single";
+			const closes = place === "last" || place === "single";
 			return (
 				<div
-					className={`kb-entry kb-entry--message${isUser ? " kb-entry--user" : ""}`}
+					className={`kb-entry kb-entry--message${isUser ? " kb-entry--user" : ""}${opens ? " kb-entry--opens" : ""}${author ? " kb-entry--authored" : ""}`}
 					role="article"
 					data-ref="row"
 					data-entry={entry.id}
 				>
+					{replyText && (
+						<button
+							type="button"
+							className="kb-reply-quote"
+							aria-label="Jump to replied message"
+							data-ref="reply-quote"
+							onClick={() =>
+								document
+									.querySelector(`[data-entry="${CSS.escape(entry.replyTo ?? "")}"]`)
+									?.scrollIntoView({ block: "center" })
+							}
+						>
+							<span className="kb-reply-quote__label">{previewLine(replyText, 300)}</span>
+						</button>
+					)}
+					{author && opens && (
+						<button
+							type="button"
+							className="kb-author"
+							data-color={author.avatar.color}
+							onClick={() => navigate({ name: "bot", botId: author.id, pane: "closed" })}
+						>
+							<span className="kb-author__name">{author.name}</span>
+						</button>
+					)}
 					<div className="kb-bubble-row">
+						{author && closes && (
+							<span className="kb-author__avatar" aria-hidden="true">
+								<BotAvatarView
+									shape={author.avatar.shape}
+									color={author.avatar.color}
+									size={22}
+									isInteractive={false}
+									isFollowingPointer={false}
+								/>
+							</span>
+						)}
 						<div
 							className={`kb-bubble${BUBBLE_PLACE[place]}`}
 							data-ref="message"
+							data-bot-color={isUser ? bots.get(botId ?? "")?.avatar.color : undefined}
 							data-streaming={entry.streaming ? "" : undefined}
 						>
 							<span className="kb-visually-hidden">{isUser ? "You" : (speakerName ?? botName ?? "Bot")}</span>
-							{speakerName && place !== "middle" && place !== "last" && (
-								<span className="kb-speaker">{speakerName}</span>
-							)}
 							{entry.quote && <blockquote className="kb-bubble__quote">{entry.quote}</blockquote>}
 							<Markdown className="kb-prose" text={entry.text} />
+							<Reactions entry={entry} onReact={(emoji) => actions.react(entry.id, emoji)} />
 							{entry.streaming && (
 								<span data-testid="streaming" className="kb-typing" aria-label="Replying">
 									<span />
@@ -76,10 +121,11 @@ export function Message({ entry, place, bots, botId, botName, actions }: Message
 						</div>
 						{!entry.streaming && <MessageActions entry={entry} speaker={speaker} handlers={actions} />}
 					</div>
-					{entry.attachments && entry.attachments.length > 0 && <FileList files={entry.attachments} />}
+					{entry.attachments && entry.attachments.length > 0 && (
+						<FileList files={entry.attachments} caption={isUser ? undefined : entry.text} />
+					)}
 					{entry.tools && bots.get(entry.botId ?? botId ?? "")?.showTools && <ToolActivity tools={entry.tools} />}
 					{link && <LinkPreview url={link} />}
-					<Reactions entry={entry} onReact={(emoji) => actions.react(entry.id, emoji)} />
 					{time}
 				</div>
 			);
@@ -87,7 +133,7 @@ export function Message({ entry, place, bots, botId, botName, actions }: Message
 		case "card":
 			return (
 				<div className="kb-entry kb-entry--card" data-ref="row" data-entry={entry.id} data-card={entry.card.type}>
-					<CardView entry={entry} actions={actions} />
+					<CardView entry={entry} actions={actions} updatedBelow={updatedBelow} />
 					{time}
 				</div>
 			);

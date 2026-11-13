@@ -4,10 +4,12 @@ import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarShape } from "../avatars.ts";
 import {
 	type Approval,
 	type Bot,
+	type CatalogEntry,
 	checkName,
 	type ConversationView,
 	type Entry,
 	type InboxItem,
+	type LocalModelServer,
 	type Page,
 	type Run,
 	type Skill,
@@ -60,6 +62,19 @@ const DEFAULT_REPLY = "On it. I'll work through this and report back here with w
 const FEE_RATE = 0.029;
 const FEE_FIXED = 0.3;
 const CREDIT_MARKUP = 1.1;
+/** Where a fake run points on its 1280x800 screen: [x, y, click]. */
+const POINTER_PATH: [number, number, boolean][] = [
+	[640, 400, false],
+	[420, 120, true],
+	[900, 520, true],
+];
+
+/** The files of the fake GitHub repository's skill. */
+const GITHUB_FILES: Record<string, string> = {
+	"references/style.md": "# Release notes style\n\nOne line per change, past tense, no ticket numbers.\n",
+	"scripts/collect.py":
+		"import subprocess\n\nprint(subprocess.run(['gh', 'pr', 'list', '--state', 'merged'], capture_output=True, text=True).stdout)\n",
+};
 
 /** Builds a fake backend from a seed (the default world when omitted). */
 export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clock?: FakeClock } = {}): FakeBackend {
@@ -74,8 +89,32 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 	const enrollments = new Map<string, { provider: string; expiresAt: number }>();
 	const pageHistory = new Map<string, Page[]>();
 	let counter = 0;
+	/** Pages shared by link: page id to token. */
+	const shared = new Map<string, string>();
 	const newId = (prefix: string) => `${prefix}-${++counter}`;
 	const now = () => clock.now();
+	/** Each skill's files: path to its content as sent. */
+	const skillFiles = new Map<string, Map<string, { content: string; encoding?: "utf8" | "base64" }>>();
+	const fileSize = (file: { content: string; encoding?: string }) =>
+		file.encoding === "base64"
+			? Math.floor((file.content.length * 3) / 4) - (file.content.match(/=+$/)?.[0].length ?? 0)
+			: new TextEncoder().encode(file.content).length;
+	/** Adds `files` to the skill's own and lists them on it, as the Worker does. */
+	const withFiles = (
+		skill: Skill,
+		files: { path: string; content: string; encoding?: "utf8" | "base64" }[] = [],
+	): Skill => {
+		const own = skillFiles.get(skill.id) ?? new Map();
+		for (const file of files) own.set(file.path, { content: file.content, encoding: file.encoding });
+		skillFiles.set(skill.id, own);
+		const list = [...own]
+			.map(([path, file]) => ({ path, size: fileSize(file) }))
+			.sort((a, b) => a.path.localeCompare(b.path));
+		if (list.length) skill.files = list;
+		else delete skill.files;
+		skill.updatedAt = now();
+		return skill;
+	};
 
 	// The hub gets its own copy: seed objects shared with `state` must change only through ops.
 	const hub: FakeHub = new FakeHub(structuredClone(state.threads), {
@@ -94,6 +133,11 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			bot.status = running ? "working" : "idle";
 			bot.lastActivityAt = now();
 			hub.emit({ kind: "bot", bot });
+			// A run on an awake computer points and clicks around its screen, so the preview draws the bot's pointer.
+			if (running && state.computer.status === "awake")
+				POINTER_PATH.forEach(([x, y, click], index) =>
+					clock.setTimeout(() => hub.emit({ kind: "cursor", botId, x, y, click }), 300 + index * 700),
+				);
 		},
 		onAnswered: (entryId) => settleInbox((item) => item.entryId === entryId),
 	});
@@ -126,6 +170,25 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		}
 	}
 
+	let backupModels: { provider: string; modelId: string }[] = [];
+	let localServers: LocalModelServer[] = [];
+	const localModels = () => ({ servers: localServers, desktopOnline: true });
+	let codingModel: { provider: string; modelId: string; thinking?: string } | undefined;
+	const codingSettings = () => ({
+		...(codingModel ? { model: codingModel } : {}),
+		signedIn: ["anthropic"],
+		installUrl: "https://github.com/apps/knightcode-bots/installations/new",
+		githubLinked: true,
+		installations: [
+			{
+				id: "1",
+				account: "ada-test",
+				organization: false,
+				repositories: "selected" as const,
+				manageUrl: "https://github.com/settings/installations/1",
+			},
+		],
+	});
 	function slug(name: string, taken: (candidate: string) => boolean): string {
 		const base =
 			name
@@ -301,6 +364,15 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			live.status = "connected";
 			return live;
 		},
+		beginSignIn: ({ provider }) => {
+			const live = state.providers.find((p) => p.provider === provider);
+			if (!live) throw new FakeHttpError(404, "not_found", `no provider ${provider}`);
+			live.status = "connected";
+			return { status: "connected" as const };
+		},
+		readSignIn: () => ({ status: "idle" as const }),
+		answerSignIn: () => ({ status: "idle" as const }),
+		cancelSignIn: () => ({ ok: true }),
 		disconnectProvider: ({ provider }) => {
 			const live = state.providers.find((p) => p.provider === provider);
 			if (live) live.status = "available";
@@ -311,7 +383,10 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		// Bots and the sidebar
 		listBots: ({ archived }) => ({
 			bots: state.bots.filter((b) => b.archived === (archived ?? false)),
-			groups: state.groups,
+			groups: state.groups.map((g) => {
+				const last = threadView(`group:${g.id}`).entries.findLast((e) => e.kind === "message" && !e.streaming);
+				return last?.kind === "message" ? { ...g, preview: last.text } : g;
+			}),
 			sections: state.sections,
 		}),
 		createBot: ({ templateId, ...fields }) => {
@@ -354,6 +429,22 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				needsYou: false,
 				pinned: false,
 			});
+		},
+		stopCodingRun: ({ botId, runId }) => {
+			bot(botId);
+			hub.patchCards(
+				(entry) => entry.kind === "card" && entry.card.type === "coding" && entry.card.runId === runId,
+				(index) => [
+					["s", ["entries", index, "card", "state"], "stopped"],
+					["s", ["entries", index, "card", "finishedAt"], now()],
+				],
+			);
+			return { ok: true };
+		},
+		clearConversation: ({ botId }) => {
+			bot(botId);
+			hub.commit(`bot:${botId}`, [["s", ["entries"], []]]);
+			return { ok: true };
 		},
 		archiveBot: ({ botId }) => updateBot(botId, { archived: true, pinned: false }),
 		restoreBot: ({ botId }) => updateBot(botId, { archived: false }),
@@ -433,8 +524,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				if (note.shared) state.sharedMemory.notes.push(note);
 				else (state.notes[created.id] ??= []).push(note);
 			}
-			for (const skill of ticked(recipe.skills, request.skills))
-				state.skills.push({ id: newId("sk"), ...skill, scope: "user", updatedAt: now() });
+			for (const { files, ...skill } of ticked(recipe.skills, request.skills))
+				state.skills.push(withFiles({ id: newId("sk"), ...skill, scope: "user", updatedAt: now() }, files));
 			for (const routine of ticked(recipe.routines, request.routines))
 				state.routines.push({
 					id: newId("rt"),
@@ -527,17 +618,17 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			);
 			return { ok: true };
 		},
-		answerSecretRequest: ({ botId, entryId, value }) => {
+		answerSecretRequest: ({ botId, entryId, value, once }) => {
 			const card = threadView(`bot:${bot(botId).id}`).entries.find((e) => e.id === entryId);
 			if (card?.kind !== "card" || card.card.type !== "secret-request")
 				throw new FakeHttpError(404, "not_found", `no secret request ${entryId}`);
 			const { name, origin, kind } = card.card;
 			hub.patchCards(
 				(e) => e.id === entryId,
-				(index) => [["s", ["entries", index, "card", "state"], value ? "saved" : "dismissed"]],
+				(index) => [["s", ["entries", index, "card", "state"], !value ? "dismissed" : once ? "once" : "saved"]],
 			);
 			// The value is discarded here; the real backend seals it and never returns it.
-			if (value) state.vault.push({ id: newId("v"), kind, name, origin, createdAt: now() });
+			if (value && !once) state.vault.push({ id: newId("v"), kind, name, origin, createdAt: now() });
 			return { ok: true };
 		},
 		answerSuggestion: ({ id, accept }) => {
@@ -585,6 +676,12 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		deleteFile: ({ id }) => {
 			state.files = state.files.filter((f) => f.id !== id);
 			return { ok: true };
+		},
+		pinFile: ({ id, pinned }) => {
+			const file = find(state.files, id, "file");
+			if (pinned) file.pinned = true;
+			else delete file.pinned;
+			return file;
 		},
 		listApprovals: ({ botId }) => {
 			expireDue();
@@ -638,10 +735,23 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 
 		// The computer
 		getComputer: () => state.computer,
-		getScreen: ({ botId, mode }) => ({
-			url: `/__fake/screen?bot=${encodeURIComponent(botId)}&mode=${mode}`,
-			expiresAt: now() + 60_000,
-		}),
+		getScreen: ({ botId, mode }) => {
+			// Opening a screen wakes an asleep computer, as the real one does: starting, then awake a moment later.
+			if (
+				state.computer.status === "off" ||
+				state.computer.status === "sleeping" ||
+				state.computer.status === "starting"
+			) {
+				state.computer.status = "starting";
+				hub.emit({ kind: "computer", state: state.computer });
+				clock.setTimeout(() => {
+					if (state.computer.status !== "starting") return;
+					state.computer.status = "awake";
+					hub.emit({ kind: "computer", state: state.computer });
+				}, 1200);
+			}
+			return { url: `/__fake/screen?bot=${encodeURIComponent(botId)}&mode=${mode}`, expiresAt: now() + 60_000 };
+		},
 		setControl: ({ botId, take }) => {
 			const screens = state.computer.screens.filter((s) => s.botId !== botId);
 			state.computer.screens = [...screens, { botId, controller: take ? "user" : "bot" }];
@@ -650,8 +760,27 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		},
 		runMaintenance: ({ action }) => {
 			state.computer.status = "maintenance";
-			state.computer.job = { action, progress: 0 };
+			state.computer.job = { action };
 			hub.emit({ kind: "computer", state: state.computer });
+			const steps =
+				action === "stop"
+					? ["Saving the workspace", "Stopping"]
+					: action === "update"
+						? ["Saving the workspace", "Rebuilding on the current image", "Restoring the workspace"]
+						: [
+								action === "recover" ? "Recreating the computer" : "Discarding unsaved changes",
+								"Restoring the last save",
+							];
+			steps.forEach((step, i) =>
+				clock.setTimeout(
+					() => {
+						if (!state.computer.job) return;
+						state.computer.job = { action, step };
+						hub.emit({ kind: "computer", state: state.computer });
+					},
+					(i * 2_000) / steps.length,
+				),
+			);
 			clock.setTimeout(() => {
 				state.computer.job = undefined;
 				state.computer.status = action === "stop" ? "off" : "awake";
@@ -667,12 +796,21 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		},
 		protectedInput: () => ({ ok: true }),
 		startTeaching: ({ botId }) => ({ sessionId: `${bot(botId).id}-teach-${++counter}` }),
-		stopTeaching: () => ({
-			name: "export-weekly-list",
-			description: "Export this week's list from the CRM to the shared folder",
-			content:
-				"1. Open the CRM and sign in with the saved login.\n2. Filter contacts by this week.\n3. Export as CSV.\n4. Save it to shared/exports/.",
-		}),
+		stopTeaching: ({ botId }) => {
+			const draft = {
+				name: "export-weekly-list",
+				description: "Export this week's list from the CRM to the shared folder",
+				content:
+					"1. Open the CRM and sign in with the saved login.\n2. Filter contacts by this week.\n3. Export as CSV.\n4. Save it to shared/exports/.",
+			};
+			// The draft lands in the chat as a card to save, test or discard, as the real backend posts it.
+			const thread = `bot:${bot(botId).id}` as const;
+			const card = { type: "skill-draft" as const, draft, state: "draft" as const };
+			const entry = { kind: "card" as const, id: newId("card"), createdAt: now(), card };
+			hub.commit(thread, [["p", ["entries"], threadView(thread).entries.length, 0, [entry]]]);
+			return draft;
+		},
+		discardTeaching: () => ({ ok: true }),
 
 		// Connectors
 		listCatalog: ({ q, category }) => {
@@ -685,6 +823,12 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				),
 			};
 		},
+		listBotTools: ({ botId }) => ({
+			tools: FAKE_BOT_TOOLS.map((tool) => ({
+				...tool,
+				enabled: !(bot(botId).disabledTools ?? []).includes(tool.name),
+			})),
+		}),
 		getCatalogEntry: ({ appId }) => find(state.catalog, appId, "app"),
 		listAppEvents: ({ appId }) => ({ events: APP_EVENTS[find(state.catalog, appId, "app").id] ?? [] }),
 		connectApp: ({ appId, skills }) => {
@@ -709,23 +853,54 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return { ok: true };
 		},
 		updateConnection: ({ appId, ...patch }) => Object.assign(find(state.catalog, appId, "app"), defined(patch)),
-		addCustomServer: ({ name, url }) => {
-			const entry = {
+		addCustomServer: ({ name, url, auth }) => {
+			const host = safeHost(url);
+			if (!host || !url.startsWith("https://"))
+				throw new FakeHttpError(400, "invalid", "a remote MCP server is reached over https");
+			const entry: CatalogEntry = {
 				id: slug(name, (c) => state.catalog.some((e) => e.id === c)),
 				name,
-				maker: safeHost(url) ?? "Custom",
+				maker: host,
 				category: "developer" as const,
-				icon: "custom",
-				description: url,
-				auth: "oauth" as const,
+				icon: "",
+				description: "Your own MCP server.",
+				auth: auth?.kind === "oauth" ? "oauth" : auth?.kind === "token" || auth?.kind === "header" ? "api_key" : "none",
 				skills: [],
 				permissions: { reads: "auto" as const, writes: "approval" as const, tools: {} },
+				custom: true,
+				url,
+				connection: { status: "connected", connectedAt: now() },
+				health: { status: "ok", checkedAt: now(), toolCount: FAKE_SERVER_TOOLS.length },
+				tools: FAKE_SERVER_TOOLS,
 			};
 			state.catalog.push(entry);
 			return entry;
 		},
+		// A stand-in server: any https address answers with two tools, except hosts that say otherwise by name.
+		testServer: ({ url, auth }) => {
+			const host = safeHost(url);
+			if (!host || !url.startsWith("https://"))
+				return { ok: false, tools: [], error: "A remote MCP server is reached over https." };
+			if (host.startsWith("down.")) return { ok: false, tools: [], error: `${host} did not answer.` };
+			if (host.startsWith("auth.") && (!auth || auth.kind === "none"))
+				return { ok: false, tools: [], needsSignIn: true, error: "This server needs a sign-in." };
+			return { ok: true, tools: FAKE_SERVER_TOOLS.map((tool) => tool.name) };
+		},
+		checkConnection: ({ appId }) => {
+			const entry = find(state.catalog, appId, "app");
+			if (entry.custom) entry.health = { status: "ok", checkedAt: now(), toolCount: entry.tools?.length ?? 0 };
+			return entry;
+		},
+		removeCustomServer: ({ appId }) => {
+			const entry = find(state.catalog, appId, "app");
+			if (!entry.custom) throw new FakeHttpError(400, "invalid", "only your own servers can be removed");
+			state.catalog.splice(state.catalog.indexOf(entry), 1);
+			for (const bot of state.bots) bot.appIds = bot.appIds.filter((id) => id !== appId);
+			return { ok: true };
+		},
 
 		// Skills
+		listHelperPresets: () => ({ presets: [] }),
 		listSkills: ({ scope, botId, q }) => {
 			const needle = q?.toLowerCase();
 			return {
@@ -737,10 +912,28 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				),
 			};
 		},
-		createSkill: ({ botId, ...fields }) => {
-			const skill: Skill = { id: newId("sk"), ...fields, scope: botId ? "bot" : "user", botId, updatedAt: now() };
+		createSkill: ({ botId, files, ...fields }) => {
+			const skill = withFiles(
+				{ id: newId("sk"), ...fields, scope: botId ? "bot" : "user", botId, updatedAt: now() },
+				files,
+			);
 			state.skills.push(skill);
 			return skill;
+		},
+		readSkillFile: ({ id, path }) => {
+			const file = skillFiles.get(id)?.get(path);
+			if (!file) throw new FakeHttpError(404, "not_found", "no such file in that skill");
+			return {
+				path,
+				size: fileSize(file),
+				...(file.encoding === "base64" ? { base64: file.content } : { text: file.content }),
+			};
+		},
+		putSkillFile: ({ id, file }) => withFiles(find(state.skills, id, "skill"), [file]),
+		deleteSkillFile: ({ id, path }) => {
+			const skill = find(state.skills, id, "skill");
+			skillFiles.get(id)?.delete(path);
+			return withFiles(skill, []);
 		},
 		updateSkill: ({ id, ...patch }) =>
 			Object.assign(find(state.skills, id, "skill"), defined(patch), { updatedAt: now() }),
@@ -751,6 +944,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		shareSkill: ({ id }) =>
 			Object.assign(find(state.skills, id, "skill"), { scope: "user" as const, botId: undefined }),
 		previewGitHubSkills: ({ url }) => {
+			const files = Object.entries(GITHUB_FILES).map(([path, content]) => ({ path, size: content.length }));
 			if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+/.test(url))
 				throw new FakeHttpError(400, "not_github", "paste a GitHub repository URL");
 			if (url.endsWith("/empty")) throw new FakeHttpError(404, "no_skills", "that repository has no skills");
@@ -760,19 +954,25 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 						name: "release-notes",
 						description: "Write release notes from merged PRs",
 						content: "Group merged PRs by area and write one line each.",
+						files,
 					},
 				],
 			};
 		},
 		addGitHubSkills: ({ names }) => {
-			const added = names.map((name): Skill => ({
-				id: newId("sk"),
-				name,
-				description: "Write release notes from merged PRs",
-				content: "Group merged PRs by area and write one line each.",
-				scope: "user",
-				updatedAt: now(),
-			}));
+			const added = names.map((name): Skill =>
+				withFiles(
+					{
+						id: newId("sk"),
+						name,
+						description: "Write release notes from merged PRs",
+						content: "Group merged PRs by area and write one line each.",
+						scope: "user",
+						updatedAt: now(),
+					},
+					Object.entries(GITHUB_FILES).map(([path, content]) => ({ path, content })),
+				),
+			);
 			state.skills.push(...added);
 			return { skills: added };
 		},
@@ -828,6 +1028,19 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				.map(({ id, title, ownerBotId, pinned, updatedAt }) => ({ id, title, ownerBotId, pinned, updatedAt })),
 		}),
 		getPage: ({ id }) => find(state.pages, id, "page"),
+		deletePage: ({ id }) => {
+			find(state.pages, id, "page");
+			state.pages = state.pages.filter((p) => p.id !== id);
+			shared.delete(id);
+			hub.emit({ kind: "page", pageId: id, version: 0 });
+			return { ok: true };
+		},
+		pinPage: ({ id, pinned }) => {
+			const page = find(state.pages, id, "page");
+			page.pinned = pinned;
+			hub.emit({ kind: "page", pageId: id, version: page.version });
+			return { ok: true };
+		},
 		updatePage: ({ id, baseVersion, ...patch }) => {
 			const page = find(state.pages, id, "page");
 			if (page.version !== baseVersion)
@@ -866,6 +1079,16 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return { approval };
 		},
 		exportPage: ({ id }) => ({ fileId: `${find(state.pages, id, "page").id}-export-${++counter}` }),
+		getPageShare: ({ id }) => {
+			find(state.pages, id, "page");
+			return shared.has(id) ? { access: "link", url: `https://fake/p/${shared.get(id)}` } : { access: "private" };
+		},
+		setPageShare: ({ id, access }) => {
+			find(state.pages, id, "page");
+			if (access === "private") shared.delete(id);
+			else if (!shared.has(id)) shared.set(id, newId("share"));
+			return shared.has(id) ? { access: "link", url: `https://fake/p/${shared.get(id)}` } : { access: "private" };
+		},
 
 		// Inbox and tasks
 		listInbox: () => ({ items: state.inbox, tasks: state.tasks }),
@@ -914,10 +1137,69 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		// Settings
 		getApprovalSettings: () => state.approvalSettings,
 		updateApprovalSettings: (patch) => Object.assign(state.approvalSettings, defined(patch)),
+		listSecurityEvents: () => ({
+			events: [
+				{
+					id: "3",
+					at: now() - 5 * 60_000,
+					kind: "vault" as const,
+					text: "Finley used the credential Billing API",
+					botId: state.bots[0]?.id,
+				},
+				{ id: "2", at: now() - 2 * 60 * 60_000, kind: "app" as const, text: "Connected Gmail" },
+				{ id: "1", at: now() - 26 * 60 * 60_000, kind: "sign-in" as const, text: "Signed in on the web" },
+			].map(({ botId, ...event }) => ({ ...event, ...(botId ? { botId } : {}) })),
+		}),
+		getCodingSettings: () => codingSettings(),
+		setCodingModel: ({ model }) => {
+			codingModel = model ?? undefined;
+			return codingSettings();
+		},
+		getLocalModels: () => localModels(),
+		findLocalModels: ({ url }) => {
+			if (!/^http:\/\//.test(url))
+				throw new FakeHttpError(400, "local_models", "Use an http:// address, such as http://localhost:11434/v1.");
+			return { models: ["llama3.1:8b", "qwen2.5-coder:14b", "nomic-embed-text"] };
+		},
+		saveLocalServer: ({ id, name, url, key, models, contextWindow }) => {
+			const before = localServers.find((server) => server.id === id);
+			const next: LocalModelServer = {
+				id: before?.id ?? `srv${localServers.length + 1}`,
+				name,
+				url,
+				models,
+				contextWindow: contextWindow ?? before?.contextWindow ?? 32_768,
+				hasKey: Boolean(key) || (before?.hasKey ?? false),
+			};
+			localServers = before
+				? localServers.map((server) => (server.id === next.id ? next : server))
+				: [...localServers, next];
+			return localModels();
+		},
+		removeLocalServer: ({ id }) => {
+			localServers = localServers.filter((server) => server.id !== id);
+			return localModels();
+		},
+		getBackupModels: () => ({ models: backupModels }),
+		setBackupModels: ({ models }) => {
+			backupModels = models;
+			return { models };
+		},
 		listVault: () => ({ items: state.vault }),
 		putVault: ({ value: _value, ...meta }) => {
 			// The value is discarded here; the real backend seals it and never returns it.
-			const item = { id: newId("v"), ...meta, createdAt: now() };
+			const item = {
+				id: newId("v"),
+				...meta,
+				...(meta.kind === "login"
+					? {
+							fields: _value.trim().startsWith("{")
+								? Object.keys(JSON.parse(_value) as object)
+								: ["username", "password"],
+						}
+					: {}),
+				createdAt: now(),
+			};
 			state.vault.push(item);
 			return item;
 		},
@@ -1121,6 +1403,22 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 function defined<T extends object>(value: T): Partial<T> {
 	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<T>;
 }
+
+const FAKE_BOT_TOOLS = [
+	{ name: "web_search", description: "Search the web." },
+	{ name: "web_fetch", description: "Read a web page." },
+	{ name: "send_email", description: "Send an email from the bot's own address." },
+	{ name: "save_page", description: "Build a page shown in the app." },
+	{ name: "save_note", description: "Remember one fact for later chats." },
+	{ name: "message_bot", description: "Message another of your bots." },
+	{ name: "generate_image", description: "Make an image." },
+	{ name: "bash", description: "Run a command on the computer." },
+];
+
+const FAKE_SERVER_TOOLS = [
+	{ name: "search", description: "Search the server's records.", read: true },
+	{ name: "create_record", description: "Create a record.", read: false },
+];
 
 function safeHost(url: string): string | undefined {
 	try {

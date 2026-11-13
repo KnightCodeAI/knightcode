@@ -2,6 +2,10 @@
 import { type ApiClient, type CatchUp as CatchUpData, type WebSocketLike } from "@knightcode/bots-protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BotSettings } from "./bot/BotSettings.tsx";
+import { ClearChat } from "./bot/ClearChat.tsx";
+import { LinkGuard } from "./shell/LinkGuard.tsx";
+import { SharePicker } from "./shell/SharePicker.tsx";
+import { takeShareFromLocation } from "./shell/share.ts";
 import { CreateBot } from "./bot/CreateBot.tsx";
 import { ChatView } from "./chat/ChatView.tsx";
 import { Catalog } from "./connectors/Catalog.tsx";
@@ -16,6 +20,7 @@ import { PageView } from "./pages/PageView.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { SkillsLibrary } from "./skills/Library.tsx";
 import { SandboxOriginContext } from "./chat/McpAppFrame.tsx";
+import { trackScrollHover } from "./primitives/scrollbars.ts";
 import { ToastProvider } from "./primitives/Toast.tsx";
 import { applyThemePreference } from "./theme.ts";
 import { CommandK, useCommandKShortcut } from "./shell/CommandK.tsx";
@@ -53,6 +58,7 @@ export function BotsApp({ api, connect, platform, sandboxOrigin, sidebarHeader, 
 		store.socket.reopen();
 		return () => store.socket.close();
 	}, [store]);
+	useEffect(() => trackScrollHover(), []);
 	// Programmatic focus restoration can match :focus-visible after a mouse click, especially on a fresh page.
 	// Track input on the document so chat controls and portalled menus share the same fallback-ring policy.
 	useEffect(() => {
@@ -94,8 +100,21 @@ export function BotsApp({ api, connect, platform, sandboxOrigin, sidebarHeader, 
 
 /** Dialog routes keep the last chat underneath them. */
 function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
+	// Before the route is read: something shared from another app is taken off the address.
+	const [shared, setShared] = useState(takeShareFromLocation);
 	const route = useRoute();
 	const { data } = useBots();
+	// The installed app's icon carries how many bots wait for the person, else how many messages are unread.
+	const waiting = (data?.bots ?? []).filter((b) => !b.archived && b.needsYou).length;
+	const unread = (data?.bots ?? []).filter((b) => !b.archived).reduce((sum, b) => sum + b.unread, 0);
+	useEffect(() => {
+		const badge = navigator as Navigator & {
+			setAppBadge?: (count?: number) => Promise<void>;
+			clearAppBadge?: () => Promise<void>;
+		};
+		const count = waiting || unread;
+		void (count > 0 ? badge.setAppBadge?.(count) : badge.clearAppBadge?.())?.catch(() => undefined);
+	}, [waiting, unread]);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const openPalette = useCallback(() => setPaletteOpen(true), []);
 	useCommandKShortcut(openPalette);
@@ -103,11 +122,30 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 	if (route.name === "bot") lastBot.current = route.botId;
 
 	const firstBot = data?.bots.find((b) => !b.archived);
+	// Ctrl+Tab and Ctrl+Shift+Tab step through the bots (the desktop app; browsers keep those keys for their own
+	// tabs, so Alt+Down and Alt+Up do the same everywhere).
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			const tab = event.ctrlKey && event.key === "Tab";
+			const arrow =
+				event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
+			if (!tab && !arrow) return;
+			const bots = (data?.bots ?? []).filter((b) => !b.archived);
+			if (bots.length < 2) return;
+			const back = tab ? event.shiftKey : event.key === "ArrowUp";
+			const at = bots.findIndex((b) => b.id === lastBot.current);
+			const next = bots[(at + (back ? -1 : 1) + bots.length) % bots.length]!;
+			event.preventDefault();
+			navigate({ name: "bot", botId: next.id, pane: "closed" });
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [data?.bots]);
 	const catchUp = useCatchUp(route.name === "home");
 	const onboarding = useOnboarding(route.name === "home" && catchUp === null);
 	const toChat = useCallback(
 		(replace = false) =>
-			firstBot && navigate({ name: "bot", botId: lastBot.current ?? firstBot.id, pane: "details" }, { replace }),
+			firstBot && navigate({ name: "bot", botId: lastBot.current ?? firstBot.id, pane: "closed" }, { replace }),
 		[firstBot],
 	);
 	useEffect(() => {
@@ -125,33 +163,26 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 	}, []);
 
 	const view = mainView(route, catchUp, onboarding);
-	// Dialogs and main views keep a bot's details pane beside them, as the pane is open by default.
+	// Dialogs and main views keep the last bot behind them, with its pane closed, as the pane is closed by default.
 	const botId =
 		route.name === "bot" ? route.botId : isOverlay(route) || view ? (lastBot.current ?? firstBot?.id) : undefined;
 	const bot = data?.bots.find((b) => b.id === botId);
 	const group = route.name === "group" ? data?.groups.find((g) => g.id === route.groupId) : undefined;
 	const pane =
-		route.name === "bot"
-			? route.pane
-			: route.name === "page" || route.name === "pages"
-				? "library"
-				: bot
-					? "details"
-					: "closed";
-	// On a phone the chat comes first: the details pane opens only when asked for (?pane=details or a tab).
+		route.name === "bot" ? route.pane : route.name === "page" || route.name === "pages" ? "library" : "closed";
+	// On a phone the chat comes first: only a bot's own pane routes (?pane=details or a tab) open the pane.
 	const phone = useIsPhone();
-	const paneParam = useQueryParam("pane");
-	const shownPane =
-		phone && !(route.name === "bot" && (route.pane !== "details" || paneParam === "details")) ? "closed" : pane;
-	const groupPane = route.name === "group" ? (route.pane ?? (phone ? "closed" : "details")) : "closed";
+	const shownPane = phone && route.name !== "bot" ? "closed" : pane;
+	const groupPane = route.name === "group" ? (route.pane ?? "closed") : "closed";
 	const [navOpen, setNavOpen] = useState(false);
 	const path = formatRoute(route);
 	useEffect(() => setNavOpen(false), [path]);
 	const edit = useQueryParam("edit");
 	const avatar = useQueryParam("avatar");
 	const editing = edit !== null || avatar !== null;
+	const clearing = useQueryParam("clear") !== null;
 	const backToChat = () =>
-		botId ? navigate({ name: "bot", botId, pane: route.name === "bot" ? route.pane : "details" }) : navigate("/");
+		botId ? navigate({ name: "bot", botId, pane: route.name === "bot" ? route.pane : "closed" }) : navigate("/");
 
 	return (
 		<>
@@ -170,7 +201,7 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 					) : view ? (
 						<MainContent view={view} catchUp={catchUp} onboarding={onboarding} onDone={() => toChat()} />
 					) : bot && route.name !== "home" ? (
-						<ChatView bot={bot} paneOpen={shownPane !== "closed"} phone={phone} />
+						<ChatView bot={bot} paneOpen={shownPane !== "closed"} />
 					) : (
 						<MainView route={route} loading={!data} />
 					)}
@@ -182,11 +213,24 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 				)}
 			</div>
 			<CommandK open={paletteOpen} onOpenChange={setPaletteOpen} />
+			<LinkGuard />
+			{shared && (
+				<SharePicker
+					text={shared}
+					bots={(data?.bots ?? []).filter((b) => !b.archived)}
+					onClose={() => setShared(undefined)}
+				/>
+			)}
 			{route.name === "new" && <CreateBot tab={route.tab} onClose={backToChat} />}
 			{route.name === "connectors" && <Catalog appId={route.appId} onClose={backToChat} />}
 			{route.name === "skills" && <SkillsLibrary onClose={backToChat} />}
-			{route.name === "settings" && <SettingsDialog view={route.section} onClose={backToChat} />}
-			{route.name === "activity" && <SettingsDialog view="activity" onClose={backToChat} />}
+			{/* One element for both routes: moving between them must not remount (and re-animate) the dialog. */}
+			{(route.name === "settings" || route.name === "activity") && (
+				<SettingsDialog view={route.name === "activity" ? "activity" : route.section} onClose={backToChat} />
+			)}
+			{route.name === "bot" && clearing && bot && (
+				<ClearChat bot={bot} onClose={() => navigate({ name: "bot", botId: bot.id, pane: route.pane })} />
+			)}
 			{route.name === "bot" && route.pane === "settings" && editing && bot && (
 				<BotSettings bot={bot} onClose={() => navigate({ name: "bot", botId: bot.id, pane: "settings" })} />
 			)}

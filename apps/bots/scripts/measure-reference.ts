@@ -160,16 +160,22 @@ async function setViewport(page: Page, session: CDPSession, width: number, heigh
 	await session.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
 	await page.waitForTimeout(200);
 	const zoom = await page.evaluate(() => window.devicePixelRatio);
-	await session.send("Emulation.setDeviceMetricsOverride", {
-		width: Math.round(width * zoom),
-		height: Math.round(height * zoom),
-		deviceScaleFactor: 1 / zoom,
-		mobile: false,
-	});
-	await page.waitForTimeout(300);
-	const inner = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
-	if (inner[0] !== width || inner[1] !== height)
-		throw new Error(`viewport is ${inner.join("x")}, wanted ${width}x${height}`);
+	// A fractional zoom rounds the window size by a device pixel either way: try the neighbours until it lands exactly.
+	let inner: number[] = [];
+	for (const dw of [0, -1, 1]) {
+		for (const dh of [0, -1, 1]) {
+			await session.send("Emulation.setDeviceMetricsOverride", {
+				width: Math.round(width * zoom) + dw,
+				height: Math.round(height * zoom) + dh,
+				deviceScaleFactor: 1 / zoom,
+				mobile: false,
+			});
+			await page.waitForTimeout(300);
+			inner = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+			if (inner[0] === width && inner[1] === height) return;
+		}
+	}
+	throw new Error(`viewport is ${inner.join("x")}, wanted ${width}x${height}`);
 }
 
 async function run(page: Page, steps: Step[]): Promise<void> {

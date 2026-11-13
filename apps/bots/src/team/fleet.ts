@@ -42,6 +42,29 @@ export interface FleetDeps {
 	scheduleRoutine(botId: string, input: { name: string; prompt: string; cron: string; timeZone: string }): Promise<{ id: string }>;
 }
 
+/** Bots per list_bots page, and how much of each managed bot's instructions a page shows. */
+export const BOTS_PER_PAGE = 25;
+const PREVIEW_CHARS = 300;
+/** Instructions longer than this would be cut when applied: refused instead, so the owner approves exactly what lands. */
+export const INSTRUCTIONS_MAX = 20_000;
+
+/** One page of the owner's bots, saying plainly when there are more and how to get them. */
+export function botsPage(bots: ManagedBot[], offset = 0) {
+	const start = Math.max(0, Math.floor(offset));
+	const page = bots.slice(start, start + BOTS_PER_PAGE).map((bot) =>
+		bot.instructions !== undefined && bot.instructions.length > PREVIEW_CHARS
+			? { ...bot, instructions: `${bot.instructions.slice(0, PREVIEW_CHARS)}…`, instructionsLength: bot.instructions.length }
+			: bot,
+	);
+	const end = start + page.length;
+	return {
+		bots: page,
+		total: bots.length,
+		...(end < bots.length ? { more: `Showing bots ${start + 1}-${end} of ${bots.length}. Call list_bots with offset ${end} for the rest.` } : {}),
+		...(page.some((bot) => "instructionsLength" in bot) ? { note: "Instructions are shortened here; call list_bots with a botId to read one bot's in full before replacing them." } : {}),
+	};
+}
+
 const text = (value: unknown, isError = false) => ({
 	output: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
 	...(isError ? { isError } : {}),
@@ -67,9 +90,19 @@ export function fleetTools(deps: FleetDeps) {
 	return [
 		defineTool({
 			name: "list_bots",
-			description: "List the owner's bots and groups (instructions shown for bots you manage).",
-			parameters: obj({}),
-			execute: () => safely(async () => ({ bots: await deps.listBots(), groups: await deps.listGroups() })),
+			description:
+				"List the owner's bots and groups, 25 bots at a time (offset for more). With a botId: that bot alone, with its full instructions when you manage it.",
+			parameters: obj({ botId: opt(str()), offset: opt(num()) }),
+			execute: (args) =>
+				safely(async () => {
+					const bots = await deps.listBots();
+					if (args.botId) {
+						const bot = bots.find((candidate) => candidate.id === args.botId);
+						if (!bot) throw new Error(`No bot ${args.botId}.`);
+						return bot;
+					}
+					return { ...botsPage(bots, args.offset ?? 0), groups: await deps.listGroups() };
+				}),
 		}),
 		defineTool({
 			name: "create_bot",

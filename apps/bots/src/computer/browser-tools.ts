@@ -9,16 +9,18 @@ import { arr, lit, num, obj, opt, str, union } from "@knightcode/schema";
 export type BrowserRequest =
 	| { action: "snapshot" }
 	| { action: "navigate"; url: string }
-	| { action: "act"; ref: string; do: "click" | "type" | "select" | "press" | "hover"; text?: string }
+	| { action: "act"; ref: string; do: "click" | "type" | "select" | "press" | "hover" | "scroll"; text?: string }
 	/** Types a secret into `ref` and masks the field; the secret never comes back. */
 	| { action: "fill"; ref: string; secret: string }
 	| { action: "location" };
 
-export type BrowserResult = { url?: string; title?: string; snapshot?: string; error?: string };
+/** `pointer`: where a click or hover landed on the screen (1280x800 pixels), for the app's drawing of the bot's pointer. */
+export type BrowserResult = { url?: string; title?: string; snapshot?: string; error?: string; pointer?: { x: number; y: number } };
 
 /** What the bridge's /desktop endpoint takes. */
 export type DesktopRequest =
-	| { action: "screenshot" }
+	/** `always`: send the image even when the screen has not changed (to show the owner). */
+	| { action: "screenshot"; always?: boolean }
 	| { action: "click" | "double_click" | "move"; x: number; y: number }
 	| { action: "type"; text: string }
 	| { action: "key"; keys: string[] }
@@ -31,7 +33,9 @@ export interface ComputerAccess {
 	browser(request: BrowserRequest): Promise<BrowserResult>;
 	desktop(request: DesktopRequest): Promise<DesktopResult>;
 	/** Fills a login field from vault item `item`, checking the page's origin against the item's. */
-	fillLogin(ref: string, item: string, field: "username" | "password"): Promise<BrowserResult>;
+	fillLogin(ref: string, item: string, field: string): Promise<BrowserResult>;
+	/** Posts the screen in the bot's chat with a caption; resolves with the saved file's name. */
+	showScreen(caption: string): Promise<string>;
 }
 
 const text = (value: unknown, isError = false) => ({
@@ -59,39 +63,51 @@ export function computerTools(computer: ComputerAccess) {
 		}),
 		defineTool({
 			name: "browser_navigate",
-			description: "Open a URL in your browser.",
+			description: 'Open a URL in your browser ("back" goes back).',
 			parameters: obj({ url: str() }),
 			execute: async ({ url }) => browserOutput(await computer.browser({ action: "navigate", url })),
 		}),
 		defineTool({
 			name: "browser_act",
 			description:
-				"Act on an element from browser_snapshot by its ref: click, type text, select an option, press a key or hover. To sign in, use vaultItem with field username or password; the value is filled for you and never shown.",
+				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). Sign-ins: vaultItem + field fills from the vault, unseen.',
 			parameters: obj({
 				ref: str(),
-				do: union([lit("click"), lit("type"), lit("select"), lit("press"), lit("hover")]),
+				do: union([lit("click"), lit("type"), lit("select"), lit("press"), lit("hover"), lit("scroll")]),
 				text: opt(str()),
-				vaultItem: opt(str({ description: "A login's vault item id" })),
-				field: opt(union([lit("username"), lit("password")])),
+				vaultItem: opt(str({ description: "A login's vault item id (list_secrets shows them)" })),
+				field: opt(str({ description: "The login's field to fill: username, password, or another it has" })),
 			}),
 			execute: async (args) => {
 				if (args.vaultItem) {
-					if (!args.field) return text("Say which field (username or password) to fill from the vault.", true);
+					if (!args.field) return text("Say which field (username, password, or another the login has) to fill from the vault.", true);
 					return browserOutput(await computer.fillLogin(args.ref, args.vaultItem, args.field));
 				}
 				return browserOutput(await computer.browser({ action: "act", ref: args.ref, do: args.do, ...(args.text === undefined ? {} : { text: args.text }) }));
 			},
 		}),
 		defineTool({
-			name: "computer_observe",
-			description: "Take a screenshot of your desktop, for apps other than the browser.",
-			deferred: true,
+			name: "computer_screenshot",
+			description: "See your whole desktop (1280x800): apps other than the browser, or anything browser_snapshot misses.",
 			parameters: obj({}),
 			execute: async () => desktopOutput(await computer.desktop({ action: "screenshot" })),
 		}),
 		defineTool({
+			name: "show_screen",
+			description: "Post a screenshot of your screen in the chat for the owner, with a one-line caption.",
+			parameters: obj({ caption: str() }),
+			execute: async ({ caption }) => {
+				try {
+					return text(`Posted the screen in the chat (${await computer.showScreen(caption)}).`);
+				} catch (error) {
+					return text(error instanceof Error ? error.message : String(error), true);
+				}
+			},
+		}),
+		defineTool({
 			name: "computer_act",
-			description: "Click, type, press keys or scroll on your desktop, at screenshot coordinates.",
+			description: 'Click, double-click, type, press keys (xdotool names, e.g. ["ctrl+l"]) or scroll on your desktop, at computer_screenshot coordinates.',
+			// The desktop fallback; most work is in the browser, so it loads through tool_search.
 			deferred: true,
 			parameters: obj({
 				action: union([lit("click"), lit("double_click"), lit("move"), lit("type"), lit("key"), lit("scroll")]),
@@ -124,15 +140,23 @@ export function computerTools(computer: ComputerAccess) {
 	];
 }
 
-/** The login a vault item holds: JSON {username, password}, or just the password. */
-export function loginField(value: string, field: "username" | "password"): string | undefined {
+/** One field of the login a vault item holds: JSON of named fields, the older "user:password" line, or just a password. */
+export function loginField(value: string, field: string): string | undefined {
 	try {
-		const parsed = JSON.parse(value) as { username?: unknown; password?: unknown };
-		const found = parsed[field];
-		return typeof found === "string" ? found : undefined;
+		const parsed = JSON.parse(value) as unknown;
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			const fields = parsed as Record<string, unknown>;
+			// Field names are matched as people write them: "Member ID" and "member id" are the same field.
+			const name = Object.keys(fields).find((key) => key.toLowerCase() === field.toLowerCase());
+			const found = name === undefined ? undefined : fields[name];
+			return typeof found === "string" ? found : undefined;
+		}
 	} catch {
-		return field === "password" ? value : undefined;
+		// Not JSON: the older single-line form.
 	}
+	const colon = value.indexOf(":");
+	if (field === "password") return colon >= 0 ? value.slice(colon + 1) : value;
+	return field === "username" && colon >= 0 ? value.slice(0, colon) : undefined;
 }
 
 /** Whether the page at `pageUrl` may receive a login saved for `itemOrigin` (same scheme, host and port). */

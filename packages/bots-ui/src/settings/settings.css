@@ -71,7 +71,6 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-	scrollbar-width: thin;
 }
 .kb-settings-panel__content {
 	display: flex;
@@ -454,6 +453,17 @@
 	align-items: center;
 	gap: var(--kb-space-8);
 }
+.kb-set-signin {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: var(--kb-space-8);
+}
+.kb-set-inline--wrap {
+	flex: 0 1 400px;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
 .kb-set-inline .kb-input {
 	width: 160px;
 	height: 32px;
@@ -655,4 +665,175 @@
 	height: 14px;
 	border: 1.5px solid var(--kb-color-border-strong);
 	border-radius: var(--kb-radius-full);
+}
+
+/* A login's named fields in the vault editor. */
+.kb-vault-fields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+}
+.kb-vault-fields__row {
+	display: grid;
+	grid-template-columns: 2fr 3fr 20px;
+	align-items: center;
+	gap: var(--kb-space-8);
+}
+.kb-vault-fields__row .kb-chip__remove:disabled {
+	visibility: hidden;
+}
+.kb-vault-fields__add {
+	align-self: flex-start;
+}
+
+/* Backup models: order number and the row's move / remove buttons. */
+.kb-backup__rank {
+	display: inline-block;
+	min-width: 14px;
+	color: var(--kb-color-text-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+.kb-backup__actions {
+	display: flex;
+	gap: var(--kb-space-2);
+}
+.kb-backup__actions button:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
+
+/* Coding: the page's opening line, and an installation's account with GitHub's mark. */
+.kb-coding-settings__intro {
+	margin: 0 0 var(--kb-space-16);
+}
+.kb-coding-settings__account {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+}
+.kb-set-row__control .kb-pill {
+	text-decoration: none;
+}
+
+/* The security log's rows: a small mark for the kind, then what happened. */
+.kb-security__title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+}
+.kb-security__icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--kb-color-text-tertiary);
+}
+
+/* Local models: the models a server has, ticked when bots may use them. */
+.kb-local-models {
+	display: grid;
+	gap: 2px;
+	max-height: 168px;
+	margin: 0;
+	padding: 4px;
+	overflow-y: auto;
+	list-style: none;
+	border: 1px solid var(--kb-color-border);
+	border-radius: var(--kb-radius-md);
+}
+.kb-local-models label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 8px;
+	border-radius: var(--kb-radius-sm);
+	cursor: pointer;
+}
+.kb-local-models label:hover {
+	background: var(--kb-color-fill-hover);
+}
+.kb-local-models span {
+	overflow-wrap: anywhere;
+	font-size: var(--kb-font-size-sm);
+}
+/* In a dialog the name box takes the row's width beside its button. */
+.kb-add-server .kb-set-inline {
+	display: flex;
+	gap: 8px;
+}
+.kb-add-server .kb-set-inline .kb-input {
+	flex: 1;
+	width: auto;
+	min-width: 0;
+}
+
+/* Providers: a small initial tile before each name, the search in the section head, and the connect dialog. */
+.kb-providers__name {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-10);
+}
+.kb-providers__name[data-dim] {
+	color: var(--kb-color-text-tertiary);
+}
+.kb-providers__mark {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 7px;
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-providers__search {
+	flex: 0 1 200px;
+	height: 28px;
+}
+.kb-providers__dialog {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-16);
+}
+.kb-providers__block,
+.kb-providers__steps {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--kb-space-8);
+}
+.kb-providers__row .kb-input {
+	flex: 1;
+	width: auto;
+	min-width: 0;
+}
+.kb-providers__link {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-4);
+	width: fit-content;
+}
+.kb-providers__code {
+	align-self: flex-start;
+	padding: var(--kb-space-6) var(--kb-space-10);
+	border-radius: var(--kb-radius-sm);
+	background-color: var(--kb-color-fill);
+	font-size: var(--kb-font-size-md);
+	letter-spacing: 0.12em;
+	user-select: all;
+}
+.kb-providers__or {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-10);
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-providers__or::before,
+.kb-providers__or::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	background-color: var(--kb-color-border);
 }

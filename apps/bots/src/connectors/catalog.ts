@@ -65,6 +65,21 @@ export function mergeCatalog(sources: CatalogSource[]): CatalogEntry[] {
 	return [...chosen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * The apps most people connect first, in the order they are offered. The catalog is otherwise alphabetical, which put
+ * names starting with a digit at the top of "Recommended for you".
+ */
+const FEATURED = ["gmail", "googlecalendar", "googledrive", "slack", "github", "notion", "linear", "googlesheets", "googledocs", "outlook", "atlassian", "stripe", "figma", "hubspot", "airtable", "asana"];
+
+/** `entries` with the featured apps first (in their order), the rest as they were. */
+export function featuredFirst(entries: CatalogEntry[]): CatalogEntry[] {
+	const rank = (entry: CatalogEntry) => {
+		const at = FEATURED.indexOf(appKey(entry.id));
+		return at < 0 ? FEATURED.length : at;
+	};
+	return entries.map((entry, index) => ({ entry, index })).sort((a, b) => rank(a.entry) - rank(b.entry) || a.index - b.index).map((item) => item.entry);
+}
+
 /** Which source serves an app, for the server's connect path. */
 export function sourceOf(sources: CatalogSource[], appId: string): CatalogSource["kind"] | undefined {
 	const key = appKey(appId);

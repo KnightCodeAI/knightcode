@@ -1,10 +1,11 @@
 // The sidebar: search and new bot, every bot and group by section, and the account footer.
-import type { Bot, Group, Section } from "@knightcode/bots-protocol";
+import { type Bot, type Group, previewLine, type Section } from "@knightcode/bots-protocol";
 import {
 	Archive,
 	BookOpen,
 	ChevronRight,
 	Copy,
+	Eraser,
 	FileText,
 	Gauge,
 	Inbox,
@@ -17,21 +18,23 @@ import {
 	Settings,
 	Settings2,
 	Smartphone,
+	Sparkles,
 	SquarePen,
 	Undo2,
 	Users,
 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useState } from "react";
-import { BotAvatar } from "../avatar/BotAvatar.tsx";
+import { BotAvatar, threadState } from "../avatar/BotAvatar.tsx";
 import { StarBadge } from "../avatar/StarBadge.tsx";
 import { GroupAvatar } from "../groups/GroupAvatar.tsx";
+import { AppTile } from "../connectors/Catalog.tsx";
 import { IconButton } from "../primitives/IconButton.tsx";
 import { Menu, MenuItem, MenuSeparator, MenuSub } from "../primitives/Menu.tsx";
 import { usePlatform } from "../platform.ts";
 import { MobileApp } from "./MobileApp.tsx";
 import { signOut } from "./signOut.ts";
 import { useToast } from "../primitives/Toast.tsx";
-import { BOTS, type BotList, useBots, useResource, useStore } from "../state/store.ts";
+import { BOTS, type BotList, useBots, useConversation, useResource, useStore } from "../state/store.ts";
 import { navigate, type Route } from "./routes.ts";
 
 /** The archived bots, fetched while the archive is open. */
@@ -125,6 +128,10 @@ function byPinnedThenRecent(a: Bot | Group, b: Bot | Group): number {
 
 function BotRow({ bot, active, sections }: { bot: Bot; active: boolean; sections: Section[] }) {
 	const store = useStore();
+	// The open chat shows what its header shows (approval, question, reply, helper, thinking); other rows follow the
+	// status the server pushes, with work shown as the thinking dots the chat's working row first shows.
+	const view = useConversation(active ? { botId: bot.id } : undefined);
+	const state = (view && threadState(view)) ?? (bot.status === "working" && !bot.needsYou ? "thinking" : undefined);
 	const toast = useToast();
 	const patch = async (update: Promise<Bot>) => {
 		const next = await update;
@@ -153,11 +160,12 @@ function BotRow({ bot, active, sections }: { bot: Bot; active: boolean; sections
 				onClick={(event) => {
 					if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
 					event.preventDefault();
-					navigate({ name: "bot", botId: bot.id, pane: "details" });
+					navigate({ name: "bot", botId: bot.id, pane: "closed" });
 				}}
 			>
 				<span className="kb-row__avatar" data-ref="row-avatar" data-avatar-box="">
-					<BotAvatar bot={bot} size={36} pointerArea=".kb-row-wrap" />
+					{/* Without a live state the avatar shows the bot's own: asleep, waiting on you, or at rest. */}
+					<BotAvatar bot={bot} size={36} pointerArea=".kb-row-wrap" state={state} />
 					<StarBadge of={bot} data-ref="row-badge" />
 				</span>
 				<span className="kb-row__body">
@@ -169,7 +177,7 @@ function BotRow({ bot, active, sections }: { bot: Bot; active: boolean; sections
 					</span>
 					<span className="kb-row__preview-row">
 						<span className="kb-row__preview" data-ref="row-preview">
-							{bot.purpose}
+							{bot.preview || bot.purpose}
 						</span>
 						{bot.needsYou ? (
 							<span className="kb-row__needs-you" data-testid="needs-you" role="img" aria-label="Needs you" />
@@ -234,12 +242,20 @@ function BotRow({ bot, active, sections }: { bot: Bot; active: boolean; sections
 					onSelect={async () => {
 						const copy = await store.api.duplicateBot({ botId: bot.id });
 						store.reload(BOTS);
-						navigate({ name: "bot", botId: copy.id, pane: "details" });
+						navigate({ name: "bot", botId: copy.id, pane: "closed" });
 					}}
 				>
 					Duplicate
 				</MenuItem>
 				<MenuSeparator />
+				{!bot.archived && (
+					<MenuItem
+						icon={<Eraser size={14} />}
+						onSelect={() => navigate(`/bots/${encodeURIComponent(bot.id)}?clear=1`)}
+					>
+						Clear chat…
+					</MenuItem>
+				)}
 				{bot.archived ? (
 					<MenuItem icon={<Undo2 size={14} />} onSelect={() => void patch(store.api.restoreBot({ botId: bot.id }))}>
 						Restore
@@ -287,7 +303,8 @@ function GroupRow({ group, active, bots }: { group: Group; active: boolean; bots
 					{group.pinned && <Pin size={12} color="var(--kb-color-text-tertiary)" aria-label="Pinned" />}
 				</span>
 				<span className="kb-row__preview-row">
-					<span className="kb-row__preview">{members.map((b) => b.name).join(", ")}</span>
+					{/* The latest message; a new group has none (measured: one line). */}
+					{group.preview && <span className="kb-row__preview">{previewLine(group.preview)}</span>}
 					{group.needsYou ? (
 						<span className="kb-row__needs-you" data-testid="needs-you" role="img" aria-label="Needs you" />
 					) : group.unread > 0 ? (
@@ -308,7 +325,7 @@ function Footer({ onShowArchived }: { onShowArchived: () => void }) {
 	const entries = catalog?.entries ?? [];
 	const isConnected = (entry: (typeof entries)[number]) => entry.connection?.status === "connected";
 	const shown = [...entries.filter(isConnected), ...entries.filter((entry) => !isConnected(entry))].slice(0, 3);
-	const initial = (account?.name || account?.email || "?").slice(0, 1).toUpperCase();
+	const initial = account ? (account.name || account.email || "?").slice(0, 1).toUpperCase() : "";
 	const { data: billing } = useResource("billing", (api) => api.getBilling({}));
 	const used = billing?.computerHours.used ?? 0;
 	const included = billing?.computerHours.included ?? 0;
@@ -320,10 +337,12 @@ function Footer({ onShowArchived }: { onShowArchived: () => void }) {
 	return (
 		<div className="kb-sidebar__footer" data-ref="sidebar-footer">
 			<div>
+				{/* Hidden until the account loads, so a named account never flashes the empty prompt. */}
 				<button
 					type="button"
 					className="kb-account-name"
 					data-ref="account-name"
+					style={account ? undefined : { visibility: "hidden" }}
 					onClick={() => navigate({ name: "settings", section: "account" })}
 				>
 					<span className={account?.name ? undefined : "kb-account-name__text--empty"}>
@@ -376,6 +395,16 @@ function Footer({ onShowArchived }: { onShowArchived: () => void }) {
 						Settings
 					</MenuItem>
 					<MenuSeparator />
+					{/* Otherwise these screens open only from the Ctrl+K palette. */}
+					<MenuItem icon={<Inbox size={14} />} onSelect={() => navigate({ name: "inbox" })}>
+						Inbox
+					</MenuItem>
+					<MenuItem icon={<FileText size={14} />} onSelect={() => navigate({ name: "pages" })}>
+						Pages
+					</MenuItem>
+					<MenuItem icon={<Sparkles size={14} />} onSelect={() => navigate({ name: "skills" })}>
+						Skills
+					</MenuItem>
 					<MenuItem icon={<Archive size={14} />} onSelect={onShowArchived}>
 						Archived bots
 					</MenuItem>
@@ -396,7 +425,7 @@ function Footer({ onShowArchived }: { onShowArchived: () => void }) {
 					<span className="kb-app-logos" aria-hidden>
 						{shown.map((entry) => (
 							<span key={entry.id} className="kb-app-logo">
-								<span className="kb-app-logo__inner">{entry.name.slice(0, 1)}</span>
+								<AppTile entry={entry} size={16} />
 							</span>
 						))}
 					</span>

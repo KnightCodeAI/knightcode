@@ -66,7 +66,18 @@ export class DesktopLink {
 		return this.#linked().length > 0;
 	}
 
-	async message(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+	/**
+	 * Frames are handled in the order they came: a session re-check that waits on the database must not let the next
+	 * frames of a connection's bytes overtake the one it holds.
+	 */
+	#order: Promise<void> = Promise.resolve();
+	message(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+		const next = this.#order.then(() => this.#handle(socket, message));
+		this.#order = next.catch(() => undefined);
+		return next;
+	}
+
+	async #handle(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
 		let frame: DesktopFrame;
 		try {
 			frame = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message)) as DesktopFrame;

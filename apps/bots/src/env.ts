@@ -20,7 +20,12 @@ export interface Env {
 	/** Tests supply the key as a plain binding because the pool does not emulate Secrets Store. */
 	TEST_KEK?: string;
 	/** "fake" in the Workers test pool, which runs no containers; the computer is a Cloudflare container otherwise. */
+	/** "e2b" (the default), "cloudflare" (this Worker's containers) or "fake" (in memory, for tests). */
 	BOTS_COMPUTER_PROVIDER?: string;
+	/** E2B: the API key (a secret), the computer template's name or id, and the API's address when not E2B's own. */
+	E2B_API_KEY?: string;
+	E2B_TEMPLATE?: string;
+	E2B_API_URL?: string;
 	/** This site's origin; https://bots.knightcode.dev unless set (local development). */
 	APP_ORIGIN?: string;
 	/** OAuth apps for sign-in (secrets). */
@@ -83,7 +88,16 @@ export interface Env {
 	/** Tests only: the emulated remote MCP server. */
 	EMULATE_MCP_URL?: string;
 	/** Outbound mail (Email Service). */
-	EMAIL?: { send(message: { to: string; from: string; subject: string; text: string; headers?: Record<string, string> }): Promise<unknown> };
+	EMAIL?: {
+		send(message: {
+			to: string;
+			from: string;
+			subject: string;
+			text: string;
+			headers?: Record<string, string>;
+			attachments?: { disposition: "attachment"; filename: string; type: string; content: ArrayBuffer | ArrayBufferView }[];
+		}): Promise<unknown>;
+	};
 	/** The KnightCode Bots Telegram bot: its token, the webhook's secret token, and (tests) the emulated Bot API. */
 	TELEGRAM_BOT_TOKEN?: string;
 	TELEGRAM_WEBHOOK_SECRET?: string;

@@ -42,12 +42,15 @@ test("an archived bot stays findable after the list reloads", async ({ page }) =
 	await expect(nav.getByRole("link", { name: "Social" })).toHaveCount(1);
 });
 
-test("closing Teach a task mid-recording stops it and hands control back", async ({ page }) => {
+test("discarding a recording mid-way stops it and hands control back", async ({ page }) => {
 	await page.goto("/bots/reviewer/computer?teach=1");
 	await page.getByRole("button", { name: "Start recording" }).click();
-	await expect(page.getByText("You have control")).toBeVisible();
-	await page.getByRole("region", { name: "Teach a task" }).getByRole("button", { name: "Close" }).click();
-	await expect(page.getByText("You have control")).toHaveCount(0);
+	await expect(page.getByText("You're in control")).toBeVisible();
+	await page.getByRole("button", { name: "Discard recording" }).click();
+	await expect(page.getByText("You're in control")).toHaveCount(0);
+	await expect(page.getByText("Watching")).toBeVisible();
+	// Discarding drafts nothing: no skill card lands in the chat.
+	await expect(page.getByText("export-weekly-list")).toHaveCount(0);
 });
 
 test.describe("with the reference world", () => {

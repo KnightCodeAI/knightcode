@@ -3,12 +3,6 @@ import type { Bot } from "@knightcode/bots-protocol";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { useResource } from "../state/store.ts";
 
-/** The group header's stack: bots first, then a "+N" cell when they do not all fit. */
-export function clusterCells(count: number): { bots: number; more: number } {
-	if (count <= 4) return { bots: count, more: 0 };
-	return { bots: 3, more: count - 3 };
-}
-
 /** Includes the owner in a group; larger groups keep a 2×2 cluster rather than shrinking the faces. */
 export function GroupAvatar({ members, size }: { members: Bot[]; size: number }) {
 	const { data: account } = useResource("account", (api) => api.getAccount({}));

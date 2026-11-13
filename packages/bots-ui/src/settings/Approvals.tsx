@@ -1,9 +1,9 @@
 // Approvals: the mode (Ask by default, Auto review with a reviewer model you choose, or Never ask), the Always allow
 // and Block lists of exact tools or sites, and a preview of what happens to an action.
-import type { ApprovalSettings, Rule } from "@knightcode/bots-protocol";
+import { type ApprovalSettings, type Rule, ruleApplies } from "@knightcode/bots-protocol";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
-import { modelKey, useModels } from "../bot/ModelPicker.tsx";
+import { modelKey, modelLabel, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
@@ -15,7 +15,9 @@ import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 export function previewAction(settings: Pick<ApprovalSettings, "mode" | "allow" | "block">, target: string): string {
 	const value = target.trim();
 	if (!value) return "";
-	const matches = (rule: Rule) => (rule.kind === "site" ? value.startsWith(rule.value) : value === rule.value);
+	// The server's own matcher, given the text as both: a tool rule compares the name, a site rule the host.
+	const action = { tool: value, target: value };
+	const matches = (rule: Rule) => ruleApplies(rule, action);
 	if (settings.block.some(matches)) return "Refused: it is on the Block list, in every mode.";
 	if (settings.allow.some(matches)) return "Runs without asking: it is on the Always allow list.";
 	if (settings.mode === "never")
@@ -77,11 +79,35 @@ export function Approvals() {
 									value={data.reviewer ? modelKey(data.reviewer) : " "}
 									options={[
 										...(data.reviewer ? [] : [{ value: " ", label: "Choose" }]),
-										...models.map((m) => ({ value: modelKey(m), label: m.name })),
+										...models.map((m) => ({ value: modelKey(m), label: modelLabel(m) })),
 									]}
 									onValueChange={(key) => {
 										const m = models.find((x) => modelKey(x) === key);
 										if (m) save({ reviewer: { provider: m.provider, modelId: m.modelId } });
+									}}
+								/>
+							}
+						/>
+					)}
+					{data.mode === "auto" && models.length > 1 && (
+						<SettingsRow
+							title="Backup reviewer"
+							hint="Decides when the reviewer model does not answer. Without one, those actions ask you."
+							control={
+								<Select
+									label="Backup reviewer"
+									value={data.reviewerBackup ? modelKey(data.reviewerBackup) : "none"}
+									options={[
+										{ value: "none", label: "None" },
+										...models.map((m) => ({ value: modelKey(m), label: modelLabel(m) })),
+									]}
+									onValueChange={(key) => {
+										const m = models.find((x) => modelKey(x) === key);
+										void store.api
+											.updateApprovalSettings(
+												m ? { reviewerBackup: { provider: m.provider, modelId: m.modelId } } : { reviewerBackup: null },
+											)
+											.then(() => store.reload("approval-settings"));
 									}}
 								/>
 							}

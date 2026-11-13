@@ -1,5 +1,7 @@
 // The message box: Enter sends (or steers a running reply), Shift+Enter breaks the line, Stop ends a run. Typing "@"
 // lists what can be mentioned, "/" lists skills, and files attach from the "+" menu or by dropping them.
+import { onShareSent, takeDraftFor } from "../shell/share.ts";
+import { getPrefs } from "../prefs.ts";
 import { ArrowUp, FileText, Paperclip, Plus, Slash, Square, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
@@ -34,6 +36,10 @@ export interface ComposerProps {
 	onTeach?: () => void;
 	/** Called on every keystroke in the message box. */
 	onType?: () => void;
+	/** Shown just above the message box (what the bot is doing while a page is open). */
+	above?: ReactNode;
+	/** The bot this composer writes to: text shared from another app for it lands in the message box. */
+	shareFor?: string;
 }
 
 type Trigger = { char: "@" | "/"; start: number; query: string };
@@ -49,8 +55,19 @@ export function Composer({
 	context,
 	onTeach,
 	onType,
+	above,
+	shareFor,
 }: ComposerProps) {
-	const [text, setText] = useState("");
+	const [text, setText] = useState(() => takeDraftFor(shareFor) ?? "");
+	// Shared while this chat was already open: added to what is typed, not sent.
+	useEffect(
+		() =>
+			onShareSent(() => {
+				const shared = takeDraftFor(shareFor);
+				if (shared !== undefined) setText((current) => (current ? `${current}\n${shared}` : shared));
+			}),
+		[shareFor],
+	);
 	const [files, setFiles] = useState<File[]>([]);
 	const [replyTo, setReplyTo] = useState<Draft["replyTo"]>();
 	const [quote, setQuote] = useState<string>();
@@ -136,9 +153,10 @@ export function Composer({
 
 	return (
 		<div className="kb-composer-dock" data-ref="composer-dock">
+			{above}
 			<form
 				ref={form}
-				className="kb-composer"
+				className={`kb-composer${replyTo ? " kb-composer--replying" : ""}`}
 				data-ref="composer"
 				onSubmit={(event) => {
 					event.preventDefault();
@@ -182,7 +200,7 @@ export function Composer({
 				)}
 				{(replyTo || quote || files.length > 0) && (
 					<div className="kb-composer__context">
-						{replyTo && <Chip label={`Replying to: ${replyTo.text}`} onRemove={() => setReplyTo(undefined)} />}
+						{replyTo && <ReplyPill reply={replyTo} onCancel={() => setReplyTo(undefined)} />}
 						{quote && <Chip label={`“${quote}”`} onRemove={() => setQuote(undefined)} />}
 						{files.map((file, i) => (
 							<Chip
@@ -203,7 +221,7 @@ export function Composer({
 						aria-label="Message"
 						aria-autocomplete="list"
 						aria-expanded={Boolean(open)}
-						placeholder={placeholder}
+						placeholder={replyTo ? "Reply…" : placeholder}
 						rows={1}
 						value={text}
 						onChange={(event) => {
@@ -237,7 +255,13 @@ export function Composer({
 								setDismissed(open.start);
 								return;
 							}
-							if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+							// Enter sends unless the person chose otherwise; Ctrl/Cmd+Enter always does.
+							const chord = event.ctrlKey || event.metaKey;
+							if (
+								event.key === "Enter" &&
+								!event.nativeEvent.isComposing &&
+								(chord || (getPrefs().sendWithEnter && !event.shiftKey))
+							) {
 								event.preventDefault();
 								send();
 							}
@@ -347,8 +371,29 @@ function Chip({
 	);
 }
 
+/** The message being answered, as a bordered strip above the field; clicking it scrolls to that message. */
+function ReplyPill({ reply, onCancel }: { reply: { id: string; text: string }; onCancel: () => void }) {
+	return (
+		<div className="kb-reply-pill" data-ref="reply-pill">
+			<button
+				type="button"
+				className="kb-reply-pill__quote"
+				aria-label="Jump to replied message"
+				onClick={() =>
+					document.querySelector(`[data-entry="${CSS.escape(reply.id)}"]`)?.scrollIntoView({ block: "center" })
+				}
+			>
+				<span className="kb-reply-pill__label">{reply.text}</span>
+			</button>
+			<button type="button" className="kb-reply-pill__cancel" aria-label="Cancel reply" onClick={onCancel}>
+				<X size={12} strokeWidth={1.75} />
+			</button>
+		</div>
+	);
+}
+
 /** Teach a task's mark: a record button, a solid dot in a ring. */
-function RecordMark() {
+export function RecordMark() {
 	return (
 		<svg width={14} height={14} viewBox="0 0 14 14" className="kb-record-icon" aria-hidden>
 			<circle cx={7} cy={7} r={5.75} fill="none" stroke="currentColor" strokeWidth={1.5} />

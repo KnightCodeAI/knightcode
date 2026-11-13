@@ -3,9 +3,12 @@
 import type { Credential, CredentialInfo, CredentialStore, Models } from "@knightcode/ai";
 import { builtinModels } from "@knightcode/ai/providers/all";
 import { withDevModels } from "../dev/model.ts";
+import type { LocalModelServer } from "@knightcode/bots-protocol";
 import type { Env } from "../env.ts";
+import { withLocalModels } from "./local-models.ts";
 
-export type ModelsFactory = (input: { env: Env; accountId: string }) => Models;
+/** `local`: the account's local model servers, offered next to its providers. */
+export type ModelsFactory = (input: { env: Env; accountId: string; local?: readonly LocalModelServer[] }) => Models;
 
 /** The account's credentials over RPC; `modify` runs in the user object, serialized per provider there. */
 function userCredentials(env: Env, accountId: string): CredentialStore {
@@ -18,7 +21,8 @@ function userCredentials(env: Env, accountId: string): CredentialStore {
 	};
 }
 
-const defaultFactory: ModelsFactory = ({ env, accountId }) => withDevModels(env, builtinModels({ credentials: userCredentials(env, accountId) }));
+const defaultFactory: ModelsFactory = ({ env, accountId, local }) =>
+	withLocalModels(env, accountId, local, withDevModels(env, builtinModels({ credentials: userCredentials(env, accountId) })));
 
 let factory: ModelsFactory = defaultFactory;
 

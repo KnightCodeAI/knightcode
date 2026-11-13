@@ -29,6 +29,8 @@ export interface RoutineRun {
 	title: string;
 	startedBy: "routine" | "email" | "webhook" | "channel";
 	lateMs: number;
+	/** The run ended without an answer (the model failed, or the run broke). */
+	failed?: boolean;
 }
 
 type Row = {
@@ -101,6 +103,8 @@ export class RoutineStore {
 			started_by TEXT NOT NULL,
 			late_ms INTEGER NOT NULL
 		)`);
+		// Added later: whether the run failed.
+		if (!sql.exec<{ name: string }>("PRAGMA table_info(routine_runs)").toArray().some((column) => column.name === "failed")) sql.exec("ALTER TABLE routine_runs ADD COLUMN failed INTEGER NOT NULL DEFAULT 0");
 	}
 
 	get(id: string): Routine | undefined {
@@ -209,14 +213,21 @@ export class RoutineStore {
 		return { id, routineId: routine.id, ...run };
 	}
 
+	/** Marks the routine's newest run as failed. */
+	markFailed(routineId: string): Promise<void> {
+		return this.#write(
+			(sql) => void sql.exec("UPDATE routine_runs SET failed = 1 WHERE id = (SELECT id FROM routine_runs WHERE routine_id = ? ORDER BY fired_at DESC LIMIT 1)", routineId),
+		);
+	}
+
 	runs(routineId: string): RoutineRun[] {
 		return this.#sql
-			.exec<{ id: string; routine_id: string; fired_at: number; title: string; started_by: RoutineRun["startedBy"]; late_ms: number }>(
+			.exec<{ id: string; routine_id: string; fired_at: number; title: string; started_by: RoutineRun["startedBy"]; late_ms: number; failed: number }>(
 				"SELECT * FROM routine_runs WHERE routine_id = ? ORDER BY fired_at DESC",
 				routineId,
 			)
 			.toArray()
-			.map((row) => ({ id: row.id, routineId: row.routine_id, firedAt: row.fired_at, title: row.title, startedBy: row.started_by, lateMs: row.late_ms }));
+			.map((row) => ({ id: row.id, routineId: row.routine_id, firedAt: row.fired_at, title: row.title, startedBy: row.started_by, lateMs: row.late_ms, ...(row.failed ? { failed: true } : {}) }));
 	}
 }
 

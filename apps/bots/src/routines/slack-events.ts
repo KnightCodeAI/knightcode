@@ -21,7 +21,18 @@ type SlackBody = {
 	challenge?: string;
 	team_id?: string;
 	authorizations?: { user_id?: string }[];
-	event?: { type: string; text?: string; channel?: string; user?: string; reaction?: string; item?: { channel?: string } };
+	event?: {
+		type: string;
+		text?: string;
+		channel?: string;
+		user?: string;
+		reaction?: string;
+		item?: { channel?: string };
+		bot_id?: string;
+		subtype?: string;
+		username?: string;
+		bot_profile?: { name?: string };
+	};
 };
 
 export const slackAdapter: TriggerAdapter<"slack"> = {
@@ -35,19 +46,27 @@ export const slackAdapter: TriggerAdapter<"slack"> = {
 		const channel = event.channel ?? event.item?.channel ?? "";
 		const kind = event.type === "app_mention" ? "mention" : event.type === "reaction_added" ? "reaction" : event.type === "message" ? "message" : undefined;
 		if (!kind) return [];
+		// The app's own posts (a bot answering in the channel) never fire a routine: that is how loops start.
+		const ownUsers = new Set((body.authorizations ?? []).map((authorization) => authorization.user_id).filter(Boolean));
+		if (event.user && ownUsers.has(event.user)) return [];
+		// Edits, joins and the like are not messages; a bot's post is (subtype bot_message, or a bot_id).
+		if (event.subtype && event.subtype !== "bot_message") return [];
+		const fromBot = !!event.bot_id || event.subtype === "bot_message";
+		const author = fromBot ? `the bot ${event.bot_profile?.name ?? event.username ?? event.bot_id ?? "unknown"}` : (event.user ?? "someone");
 		const result: TriggerEvent = {
 			kind: "slack",
 			// Routines index by team; a channel filter is checked in `matches`.
 			routeKey: body.team_id,
 			title: `Slack ${kind} in ${channel}`,
-			text: asOutsideText("Slack", [`${kind} by ${event.user ?? "someone"} in ${channel}`, event.text ?? (event.reaction ? `:${event.reaction}:` : "")].join("\n")),
-			fields: { type: kind, channel, user: event.user, text: event.text, reaction: event.reaction },
+			text: asOutsideText("Slack", [`${kind} by ${author} in ${channel}`, event.text ?? (event.reaction ? `:${event.reaction}:` : "")].join("\n")),
+			fields: { type: kind, channel, user: event.user, text: event.text, reaction: event.reaction, ...(fromBot ? { fromBot: "1", author } : {}) },
 		};
 		return result;
 	},
 	matches(trigger: Extract<Trigger, { kind: "slack" }>, event) {
-		const { type, channel, text, reaction, user, owner } = event.fields as Record<string, string | undefined>;
+		const { type, channel, text, reaction, user, owner, fromBot } = event.fields as Record<string, string | undefined>;
 		if (trigger.channel && trigger.channel !== channel) return false;
+		if (fromBot && (trigger.bots ?? "ignore") === "ignore") return false;
 		switch (trigger.match) {
 			case "mention":
 				return type === "mention";

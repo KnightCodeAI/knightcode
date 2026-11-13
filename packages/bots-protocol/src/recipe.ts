@@ -18,7 +18,23 @@ export const RecipeSchema = Type.Object({
 			content: Type.String(),
 		}),
 	),
-	skills: Type.Array(Type.Object({ name: Type.String(), description: Type.String(), content: Type.String() })),
+	skills: Type.Array(
+		Type.Object({
+			name: Type.String(),
+			description: Type.String(),
+			content: Type.String(),
+			/** The skill's other files (references, scripts, assets): text as is, anything else base64. */
+			files: Type.Optional(
+				Type.Array(
+					Type.Object({
+						path: Type.String(),
+						content: Type.String(),
+						encoding: Type.Optional(Type.Union([Type.Literal("utf8"), Type.Literal("base64")])),
+					}),
+				),
+			),
+		}),
+	),
 	/** `content` is the prompt; recipes carry no triggers. */
 	routines: Type.Array(
 		Type.Object({ name: Type.String(), slug: Type.String(), description: Type.String(), content: Type.String() }),

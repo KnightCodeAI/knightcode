@@ -1,0 +1,193 @@
+/* A skill's files: the Files section of the skill editor, one file's view, and the skill upload preview. */
+
+/* The body scrolls; the fields keep their size however many files there are. */
+.kb-skill-editor {
+	overflow-y: auto;
+}
+.kb-skill-editor > * {
+	flex: none;
+}
+
+.kb-skill-files {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+	padding-top: var(--kb-space-4);
+}
+.kb-skill-files__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-8);
+	min-height: 28px;
+}
+.kb-skill-files__title {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--kb-space-8);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-skill-files__count {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	font-weight: normal;
+	font-variant-numeric: tabular-nums;
+}
+.kb-skill-files__group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-2);
+}
+.kb-skill-files__group-title {
+	display: flex;
+	align-items: baseline;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-4) 0 var(--kb-space-2);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+}
+.kb-skill-files__group-hint {
+	color: var(--kb-color-text-tertiary);
+}
+.kb-skill-files__list {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-sm);
+	overflow: hidden;
+}
+.kb-skill-files__item {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-4);
+	padding-right: var(--kb-space-8);
+}
+.kb-skill-files__item + .kb-skill-files__item {
+	border-top: 1px solid var(--kb-color-border-subtle);
+}
+.kb-skill-files__item:hover {
+	background-color: var(--kb-color-fill-hover);
+}
+.kb-skill-files__open {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--kb-space-8);
+	min-width: 0;
+	min-height: 36px;
+	padding: var(--kb-space-6) var(--kb-space-10);
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.kb-skill-files__open:focus-visible {
+	outline-offset: -2px;
+}
+.kb-skill-files__icon {
+	flex: none;
+	color: var(--kb-color-text-tertiary);
+}
+.kb-skill-files__name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-family: var(--kb-font-mono);
+	font-size: var(--kb-font-size-xs);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.kb-skill-files__badge {
+	flex: none;
+	padding: 1px var(--kb-space-6);
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-fill-strong);
+	color: var(--kb-color-text-secondary);
+	font-size: 11px;
+	line-height: 16px;
+}
+.kb-skill-files__size {
+	flex: none;
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	font-variant-numeric: tabular-nums;
+}
+.kb-skill-files__remove {
+	color: var(--kb-color-text-tertiary);
+}
+
+/* One file */
+.kb-skill-file__meta {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--kb-space-8);
+	margin: 0;
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-skill-file__path {
+	overflow: hidden;
+	font-family: var(--kb-font-mono);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.kb-skill-file__text {
+	min-height: 320px;
+}
+.kb-skill-file__text--code {
+	font-family: var(--kb-font-mono);
+	font-size: var(--kb-font-size-xs);
+	letter-spacing: 0;
+	tab-size: 4;
+	white-space: pre;
+}
+.kb-skill-file__image {
+	display: block;
+	max-width: 100%;
+	max-height: 50vh;
+	margin: 0 auto;
+	border-radius: var(--kb-radius-sm);
+	background: repeating-conic-gradient(var(--kb-color-fill-strong) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.kb-skill-file__binary {
+	margin: 0;
+	padding: var(--kb-space-24) var(--kb-space-16);
+	border: 1px dashed var(--kb-color-border);
+	border-radius: var(--kb-radius-sm);
+	color: var(--kb-color-text-secondary);
+	text-align: center;
+}
+.kb-skill-file__problem {
+	text-align: left;
+}
+
+/* Upload a skill: what the folder or zip holds */
+.kb-skill-upload__drop {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-24) var(--kb-space-16);
+	border: 1px dashed var(--kb-color-border-strong);
+	border-radius: var(--kb-radius-md);
+	color: var(--kb-color-text-secondary);
+	text-align: center;
+}
+.kb-skill-upload__drop[data-over="true"] {
+	border-color: var(--kb-color-accent);
+	background-color: var(--kb-color-fill);
+}
+.kb-skill-upload__buttons {
+	display: flex;
+	gap: var(--kb-space-8);
+}
+.kb-skill-upload__files {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}

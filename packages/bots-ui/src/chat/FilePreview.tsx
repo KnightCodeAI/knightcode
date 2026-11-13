@@ -5,21 +5,35 @@ import { useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { useStore } from "../state/store.ts";
+import { InlineImage } from "./ImageView.tsx";
 
-/** A row of file chips; each opens a preview. */
-export function FileList({ files }: { files: FileRef[] }) {
+/** Images inline (they open full screen with `caption`), then a row of file chips, each opening a preview. */
+export function FileList({ files, caption }: { files: FileRef[]; caption?: string }) {
 	const [open, setOpen] = useState<FileRef>();
+	const images = files.filter((file) => file.mime.startsWith("image/"));
+	const others = files.filter((file) => !file.mime.startsWith("image/"));
 	return (
-		<div className="kb-files">
-			{files.map((file) => (
-				<button key={file.id} type="button" className="kb-chip kb-chip--file" onClick={() => setOpen(file)}>
-					{file.mime.startsWith("image/") ? <ImageIcon size={12} /> : <FileText size={12} />}
-					<span className="kb-chip__label">{file.name}</span>
-					<span className="kb-chip__meta">{formatSize(file.size)}</span>
-				</button>
-			))}
-			{open && <FilePreview file={open} onClose={() => setOpen(undefined)} />}
-		</div>
+		<>
+			{images.length > 0 && (
+				<div className="kb-shots">
+					{images.map((file) => (
+						<InlineImage key={file.id} file={file} caption={caption} />
+					))}
+				</div>
+			)}
+			{others.length > 0 && (
+				<div className="kb-files">
+					{others.map((file) => (
+						<button key={file.id} type="button" className="kb-chip kb-chip--file" onClick={() => setOpen(file)}>
+							{file.mime.startsWith("image/") ? <ImageIcon size={12} /> : <FileText size={12} />}
+							<span className="kb-chip__label">{file.name}</span>
+							<span className="kb-chip__meta">{formatSize(file.size)}</span>
+						</button>
+					))}
+					{open && <FilePreview file={open} onClose={() => setOpen(undefined)} />}
+				</div>
+			)}
+		</>
 	);
 }
 

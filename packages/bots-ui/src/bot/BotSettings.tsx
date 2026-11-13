@@ -4,12 +4,13 @@
 import type { Bot, Notify } from "@knightcode/bots-protocol";
 import { useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
+import { AppTile } from "../connectors/Catalog.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { navigate } from "../shell/routes.ts";
-import { BOTS, type BotList, useStore } from "../state/store.ts";
+import { BOTS, type BotList, useResource, useStore } from "../state/store.ts";
 import { AvatarPicker } from "./CreateBot.tsx";
 import { ExportBot } from "./ExportBot.tsx";
 import { InstructionsHistory } from "./InstructionsHistory.tsx";
@@ -20,17 +21,31 @@ import { ModelPicker } from "./ModelPicker.tsx";
 type Patch = Partial<
 	Pick<
 		Bot,
-		"name" | "purpose" | "instructions" | "model" | "avatar" | "notify" | "showTools" | "suggestions" | "computerAccess"
+		| "name"
+		| "purpose"
+		| "instructions"
+		| "model"
+		| "avatar"
+		| "notify"
+		| "showTools"
+		| "suggestions"
+		| "computerAccess"
+		| "privateComputer"
+		| "appIds"
+		| "disabledTools"
 	>
 >;
 
 /** The dialog. Each field saves when it changes; instructions save as a new version. */
 export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void }) {
 	const store = useStore();
+	const { data: catalog } = useResource("catalog", (api) => api.listCatalog({}));
+	const connectedApps = (catalog?.entries ?? []).filter((entry) => entry.connection?.status === "connected");
 	const [name, setName] = useState(bot.name);
 	const [purpose, setPurpose] = useState(bot.purpose);
 	const [instructions, setInstructions] = useState(bot.instructions);
 	const [history, setHistory] = useState(false);
+	const [computerError, setComputerError] = useState<string>();
 	useEffect(() => setInstructions(bot.instructions), [bot.instructions]);
 	const update = async (patch: Patch) => {
 		const next = await store.api.updateBot({ botId: bot.id, ...patch });
@@ -99,6 +114,34 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 				<Field label="Knowledge files" hint="Reference documents this bot reads when they are relevant.">
 					<KnowledgeFiles bot={bot} />
 				</Field>
+				<Field
+					label="Connected apps"
+					hint="Choose which connected apps this bot may use. App permissions and approvals still apply."
+				>
+					<ul className="kb-knowledge__list">
+						{connectedApps.map((entry) => (
+							<li key={entry.id} className="kb-knowledge__item">
+								<AppTile entry={entry} size={24} />
+								<span className="kb-knowledge__name">{entry.name}</span>
+								<Toggle
+									label={`Use ${entry.name}`}
+									checked={bot.appIds.includes(entry.id)}
+									onCheckedChange={(enabled) =>
+										void update({
+											appIds: enabled ? [...bot.appIds, entry.id] : bot.appIds.filter((id) => id !== entry.id),
+										})
+									}
+								/>
+							</li>
+						))}
+					</ul>
+					<Button variant="subtle" size="sm" onClick={() => navigate({ name: "connectors" })}>
+						Connect apps
+					</Button>
+				</Field>
+				<Field label="Tools" hint="Turn off what this bot should never use. Connected apps have their own permissions.">
+					<BotTools bot={bot} onChange={(disabledTools) => void update({ disabledTools })} />
+				</Field>
 				<Field label="Notifications">
 					<Select
 						label="Notifications"
@@ -135,6 +178,27 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 						onCheckedChange={(computerAccess) => void update({ computerAccess })}
 					/>
 				</Field>
+				{bot.computerAccess && (
+					<Field
+						label="Its own computer"
+						hint={
+							computerError ??
+							"A separate cloud computer only this bot uses, instead of its own user on your shared one. It starts empty, and its running time is billed like another computer."
+						}
+					>
+						<Toggle
+							label="Its own computer"
+							checked={bot.privateComputer ?? false}
+							onCheckedChange={(privateComputer) =>
+								void update({ privateComputer }).then(
+									() => setComputerError(undefined),
+									(error: unknown) =>
+										setComputerError(error instanceof Error ? error.message : "Could not change the computer."),
+								)
+							}
+						/>
+					</Field>
+				)}
 				<Field label="Manages" hint="Bots this one may change (a Chief of Staff).">
 					<ManagedBots bot={bot} />
 				</Field>
@@ -148,6 +212,45 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 				</Field>
 			</div>
 		</Dialog>
+	);
+}
+
+/** The bot's own tools, each with a switch; folded until asked for, with how many are off. */
+function BotTools({ bot, onChange }: { bot: Bot; onChange: (disabled: string[]) => void }) {
+	// The list depends on the bot's powers (computer access adds the shell and browser).
+	const { data } = useResource(`bot-tools:${bot.id}:${bot.computerAccess}`, (api) =>
+		api.listBotTools({ botId: bot.id }),
+	);
+	const tools = data?.tools ?? [];
+	const off = new Set(bot.disabledTools ?? []);
+	const count = tools.filter((tool) => off.has(tool.name)).length;
+	if (tools.length === 0) return null;
+	return (
+		<details className="kb-tool-list kb-bot-tools" data-ref="bot-tools">
+			<summary>
+				{tools.length} tools{count > 0 ? ` · ${count} off` : ""}
+			</summary>
+			<ul className="kb-knowledge__list">
+				{tools.map((tool) => (
+					<li key={tool.name} className="kb-knowledge__item kb-bot-tools__item">
+						<span className="kb-tool-list__main">
+							<span className="kb-tool-list__name">{tool.name}</span>
+							{tool.description && <span className="kb-tool-list__detail">{tool.description}</span>}
+						</span>
+						<Toggle
+							label={`Use ${tool.name}`}
+							checked={!off.has(tool.name)}
+							onCheckedChange={(enabled) => {
+								const next = new Set(off);
+								if (enabled) next.delete(tool.name);
+								else next.add(tool.name);
+								onChange([...next]);
+							}}
+						/>
+					</li>
+				))}
+			</ul>
+		</details>
 	);
 }
 

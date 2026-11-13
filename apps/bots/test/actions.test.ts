@@ -6,7 +6,7 @@ import type { Principal } from "../src/auth/session.ts";
 import { type ActionIntent, getAction, recordAction, type WriteAdapter } from "../src/bot/actions.ts";
 import { consumeApproval, createApproval, digestOf } from "../src/bot/approvals.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
-import { decide } from "../src/bot/policy.ts";
+import { decide, modelReviewer } from "../src/bot/policy.ts";
 import { inherit, isOutside, markOutside } from "../src/bot/provenance.ts";
 import { deliverWithRetries, registerAdapter } from "../src/delivery/queue.ts";
 
@@ -70,6 +70,26 @@ it("decides by mode, lists, grant and provenance", async () => {
 	expect(
 		await decide({ action: post, mode: "never", allow: [], block: [], outside: true, grant: limited, used: { day: 20, run: 0 } }),
 	).toBe("ask");
+});
+it("blocks and allows sites written the way the settings page saves them (a full address)", async () => {
+	const visit = { tool: "browser.navigate", title: "Open the bank", target: "https://bank.example.com/pay?x=1", args: {} };
+	const site = (value: string) => ({ id: "r", kind: "site" as const, value });
+	expect(await decide({ action: visit, mode: "never", allow: [], block: [site("https://bank.example.com")], outside: false })).toBe("refuse");
+	expect(await decide({ action: visit, mode: "ask", allow: [site("https://bank.example.com/")], block: [], outside: false })).toBe("run");
+	expect(await decide({ action: visit, mode: "never", allow: [], block: [site("https://example.com")], outside: false })).toBe("run");
+});
+it("asks the backup reviewer when the reviewer model fails, and the owner when both do", async () => {
+	const post = commentOnPr("owner/repo");
+	const reply = (text: string) => ({ stopReason: "stop", content: [{ type: "text", text }] });
+	const models = {
+		getModel: (provider: string, modelId: string) => ({ provider, id: modelId }),
+		completeSimple: async (model: { id: string }) => (model.id === "down" ? { stopReason: "error", errorMessage: "503", content: [] } : reply("PASS")),
+	} as never;
+	const ref = (modelId: string) => ({ provider: "fake", modelId });
+	const ask = (reviewer: ReturnType<typeof modelReviewer>) => decide({ action: post, mode: "auto", allow: [], block: [], outside: false, reviewer });
+	expect(await ask(modelReviewer(models, ref("down"), "post the review"))).toBe("ask");
+	expect(await ask(modelReviewer(models, ref("down"), "post the review", ref("up")))).toBe("run");
+	expect(await ask(modelReviewer(models, ref("down"), "post the review", ref("down")))).toBe("ask");
 });
 it("keeps the outside mark through a helper and a bot message", async () => {
 	await withSql((sql) => markOutside(sql, "run1", "email"));

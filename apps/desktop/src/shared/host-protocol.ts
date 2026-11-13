@@ -225,6 +225,8 @@ export const HostMethods = {
 	/** Signs in through the system browser; resolves once the browser hands the app back its one-time code. */
 	"host/bots/signIn": { params: Obj({}), result: BotsStatus },
 	"host/bots/signOut": { params: Obj({}), result: Obj({}) },
+	/** Runs a provider's own sign-in in the browser for the cloud; the local credentials are not touched. */
+	"host/bots/connectProvider": { params: Obj({ provider: Type.String() }), result: Obj({}) },
 	/** A short-lived ticket: "api" for API calls, "socket" for the realtime socket's first frame, "screen" for screens. */
 	"host/bots/ticket": {
 		params: Obj({ scope: Type.Union([Type.Literal("socket"), Type.Literal("screen"), Type.Literal("api")]) }),

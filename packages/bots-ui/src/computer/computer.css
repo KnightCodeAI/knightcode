@@ -1,4 +1,4 @@
-/* The Computer tab. */
+/* The Computer tab, measured from the reference. */
 
 .kb-computer {
 	display: flex;
@@ -9,6 +9,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-6);
+	user-select: none;
 }
 .kb-computer__caption {
 	display: flex;
@@ -35,6 +36,8 @@
 	box-shadow: inset 0 0 0 1.5px var(--kb-color-accent);
 }
 .kb-screen__frame {
+	position: absolute;
+	inset: 0;
 	display: block;
 	width: 100%;
 	height: 100%;
@@ -42,26 +45,20 @@
 	background-color: var(--kb-color-screen);
 }
 .kb-screen__status {
+	position: absolute;
+	inset: 0;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
 	gap: var(--kb-space-6);
-	height: 100%;
-}
-.kb-screen__mark {
-	display: flex;
-	width: 32px;
-	height: 32px;
+	padding: var(--kb-space-16);
+	text-align: center;
 }
 .kb-screen__label {
 	font-size: var(--kb-font-size-sm);
 	line-height: var(--kb-line-height-sm);
 	letter-spacing: var(--kb-tracking-wide);
-}
-.kb-screen__hint {
-	color: var(--kb-color-text-tertiary);
-	font-size: var(--kb-font-size-xs);
 }
 .kb-shimmer {
 	background-image: linear-gradient(
@@ -85,25 +82,6 @@
 	}
 }
 
-/* Tools over the screen, shown on hover or keyboard focus */
-.kb-screen__tools {
-	position: absolute;
-	right: var(--kb-space-8);
-	bottom: var(--kb-space-8);
-	display: flex;
-	gap: var(--kb-space-4);
-	opacity: 0;
-	transform: translateY(2px);
-	transition:
-		opacity var(--kb-duration-hover) var(--kb-ease-hover),
-		transform var(--kb-duration-hover) var(--kb-ease-out);
-}
-.kb-screen:hover .kb-screen__tools,
-.kb-screen__tools:focus-within,
-.kb-screen__tools:has([data-state="open"], [aria-pressed="true"]) {
-	opacity: 1;
-	transform: none;
-}
 .kb-screen__tool {
 	display: inline-flex;
 	align-items: center;
@@ -130,38 +108,11 @@
 	transform: scale(0.94);
 }
 
-/* Control */
-.kb-control {
+/* Our tools under the caption (the reference has none): terminal, files, maintenance, and their docks. */
+.kb-computer__tools {
 	display: flex;
-	flex-direction: column;
+	justify-content: center;
 	gap: var(--kb-space-8);
-}
-.kb-control__banner {
-	display: flex;
-	align-items: center;
-	gap: var(--kb-space-8);
-	padding: var(--kb-space-8) var(--kb-space-8) var(--kb-space-8) var(--kb-space-12);
-	border-radius: var(--kb-radius-lg);
-	background-color: var(--kb-color-fill-active);
-	font-size: var(--kb-font-size-sm);
-	line-height: var(--kb-line-height-sm);
-}
-.kb-control__banner .kb-button {
-	margin-left: auto;
-}
-.kb-control__dot {
-	display: inline-block;
-	flex: none;
-	width: 8px;
-	height: 8px;
-	border-radius: var(--kb-radius-full);
-	background-color: var(--kb-color-danger);
-	animation: kb-pulse 1.6s ease-in-out infinite;
-}
-@keyframes kb-pulse {
-	50% {
-		opacity: 0.4;
-	}
 }
 .kb-protected {
 	display: flex;
@@ -175,8 +126,6 @@
 .kb-protected .kb-input {
 	height: 32px;
 }
-
-/* Docks under the screen */
 .kb-dock {
 	display: flex;
 	flex-direction: column;
@@ -213,12 +162,6 @@
 .kb-dock .kb-screen {
 	border-radius: 0;
 }
-.kb-teach__live {
-	display: flex;
-	align-items: center;
-	gap: var(--kb-space-8);
-	margin: 0;
-}
 .kb-dialog__text {
 	margin: 0;
 	font-size: var(--kb-font-size-sm);
@@ -229,9 +172,735 @@
 	font-size: var(--kb-font-size-xs);
 }
 
+/*
+ * The frame in the pane: asleep it shows the bot's mark (gray) and "Computer is asleep"; awake the live screen sits
+ * at 75% of the frame (the reference's 1440x900 desktop in its 1920x1200 viewer) on a darker frame. The whole frame
+ * is one button: Wake computer, or Open computer (an "Open" pill on hover).
+ */
+.kb-computer__preview .kb-screen[data-live] {
+	background-color: var(--kb-color-screen-awake);
+}
+.kb-screen-layer .kb-screen__frame,
+.kb-computer__cursor-box {
+	inset: 12.5%;
+	width: 75%;
+	height: 75%;
+	background-color: transparent;
+}
+
+/*
+ * The tab's one screen, over whichever frame shows it (ComputerPane's ScreenLayer sets its box): the frame draws the
+ * background and edge, the layer the screen and what lies over it. Above the pane (and the phone's pane) but below the
+ * phone's sidebar and scrim, menus and dialogs; over the full view, below its secret field.
+ */
+.kb-screen-layer {
+	position: fixed;
+	z-index: 21;
+	user-select: none;
+}
+.kb-screen-layer[data-slot="full"] {
+	z-index: 41;
+}
+.kb-screen-layer > .kb-screen {
+	height: 100%;
+	aspect-ratio: auto;
+	background-color: transparent;
+	box-shadow: none;
+}
+.kb-screen-layer[data-slot="full"] > .kb-screen {
+	border-radius: var(--kb-radius-xs);
+	color: var(--kb-color-text);
+}
+.kb-screen-layer[data-recording] > .kb-screen {
+	border-radius: 0;
+}
+.kb-screen__overlay {
+	display: contents;
+}
+
+/* The stage over the frame while it is not the live screen: the mark above the middle, the words below it. */
+.kb-stage {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	overflow: hidden;
+	background-color: var(--kb-color-screen);
+	box-shadow: inset 0 0 0 0.5px var(--kb-color-border-subtle);
+	color: var(--kb-color-text-secondary);
+	text-align: center;
+}
+.kb-stage__avatar {
+	position: absolute;
+	top: calc(50% - 28px);
+	left: 50%;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	margin-left: -16px;
+}
+/* Asleep: the mark breathes and three z's drift up from its top right. */
+.kb-stage__mark {
+	display: inline-flex;
+	will-change: transform, opacity;
+}
+.kb-stage__mark[data-asleep] {
+	animation: kb-breathe 2.4s ease-in-out infinite;
+}
+@keyframes kb-breathe {
+	0%,
+	to {
+		opacity: 0.85;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 1;
+		transform: scale(1.04);
+	}
+}
+.kb-stage__zs {
+	position: absolute;
+	top: var(--kb-space-4);
+	left: calc(100% - var(--kb-space-4));
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.16s ease-out;
+}
+.kb-stage__zs[data-shown] {
+	opacity: 1;
+}
+.kb-stage__zs > span {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	display: block;
+	color: var(--kb-color-text-tertiary);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+	opacity: 0;
+	animation: kb-z-drift 2.4s ease-out infinite;
+}
+.kb-stage__zs > span::before {
+	content: "z";
+}
+.kb-stage__zs > span:nth-child(2) {
+	left: var(--kb-space-4);
+	animation-delay: -800ms;
+}
+.kb-stage__zs > span:nth-child(3) {
+	left: var(--kb-space-8);
+	animation-delay: -1600ms;
+}
+@keyframes kb-z-drift {
+	0% {
+		opacity: 0;
+		transform: translateY(0) scale(0.6);
+	}
+	25% {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+		transform: translateY(-12px) scale(1);
+	}
+}
+.kb-stage__words {
+	position: absolute;
+	top: calc(50% + 10px);
+	right: var(--kb-space-8);
+	left: var(--kb-space-8);
+	display: grid;
+}
+.kb-stage__lines {
+	grid-area: 1 / 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--kb-space-4);
+	min-width: 0;
+	animation: kb-stage-in 0.16s ease-out;
+}
+.kb-stage__lines[data-out] {
+	pointer-events: none;
+	animation: kb-stage-out 0.16s ease-out forwards;
+}
+@keyframes kb-stage-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes kb-stage-out {
+	to {
+		opacity: 0;
+	}
+}
+.kb-stage__title {
+	display: block;
+	max-width: 100%;
+	min-width: 0;
+	height: 18px;
+	overflow: hidden;
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-wide);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-stage__title[data-still] {
+	color: var(--kb-color-text);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-stage__second {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	max-width: 100%;
+	min-width: 0;
+	height: 24px;
+}
+.kb-stage__retry {
+	position: relative;
+	z-index: 5;
+	height: 24px;
+	padding: var(--kb-space-4) var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	letter-spacing: 0.01em;
+	cursor: pointer;
+}
+.kb-stage__retry:hover {
+	background-color: var(--kb-color-fill-active);
+}
+
+.kb-computer__open {
+	position: absolute;
+	z-index: 2;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-lg);
+	background: transparent;
+	cursor: pointer;
+}
+.kb-computer__open[data-over-stage] {
+	z-index: 4;
+}
+.kb-computer__open[aria-disabled="true"] {
+	cursor: default;
+}
+.kb-computer__pill {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	padding: var(--kb-space-8) var(--kb-space-10);
+	border-radius: var(--kb-radius-full);
+	background: rgba(0, 0, 0, 0.95);
+	color: rgb(245, 245, 245);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	opacity: 0;
+	transition: opacity var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-computer__open:hover .kb-computer__pill,
+.kb-computer__open:focus-visible .kb-computer__pill {
+	opacity: 1;
+}
+
+/* The bot's pointer over the live screen. */
+.kb-computer__cursor-box {
+	position: absolute;
+}
+.kb-bot-cursor {
+	position: absolute;
+	z-index: 5;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+.kb-bot-cursor__pointer {
+	position: absolute;
+	top: 0;
+	left: 0;
+	opacity: 0;
+	transform-origin: 0 0;
+	transition: opacity 90ms ease;
+	will-change: transform, opacity;
+}
+.kb-bot-cursor__pointer[data-visible] {
+	opacity: 1;
+}
+.kb-bot-cursor__pointer[data-gliding] {
+	transition:
+		transform 0.5s cubic-bezier(0.19, 1, 0.22, 1),
+		opacity 90ms ease;
+}
+.kb-bot-cursor__glyph {
+	position: absolute;
+	top: -4.32px;
+	left: -4.32px;
+	display: block;
+	width: 24px;
+	height: 24px;
+	filter: drop-shadow(0 1px 1.2px rgba(0, 0, 0, 0.35));
+	transform: scale(0.85);
+}
+.kb-bot-cursor__glyph[data-pressed] {
+	animation: kb-cursor-press 0.28s both;
+}
+@keyframes kb-cursor-press {
+	0% {
+		animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333);
+		transform: scale(0.85);
+	}
+	17.8571% {
+		animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1);
+		transform: scale(0.74375);
+	}
+	46.4286% {
+		animation-timing-function: cubic-bezier(0.333, 1, 0.667, 1);
+		transform: scale(0.6375);
+	}
+	to {
+		transform: scale(0.85);
+	}
+}
+
+/* Recording a task, as the pane shows it: a red frame, the elapsed time, Stop & save. */
+.kb-computer__recording {
+	position: absolute;
+	z-index: 3;
+	inset: 0;
+	border: 2px solid rgb(170, 18, 46);
+	border-radius: var(--kb-radius-lg);
+	pointer-events: none;
+}
+.kb-computer__rec {
+	position: absolute;
+	z-index: 3;
+	top: var(--kb-space-8);
+	left: var(--kb-space-8);
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	padding: 2px var(--kb-space-8);
+	border-radius: var(--kb-radius-xs);
+	background-color: rgba(28, 28, 30, 0.85);
+	color: rgb(229, 72, 77);
+	font-size: 11px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+.kb-computer__rec-stop {
+	position: absolute;
+	z-index: 5;
+	bottom: 10px;
+	left: 50%;
+	transform: translateX(-50%);
+}
+/* The reference's small primary button: 24px, 12/16. */
+.kb-computer__rec-stop .kb-computer-full__take {
+	height: 24px;
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	letter-spacing: 0.01em;
+}
+
+/*
+ * The full view: it covers the window and stays dark in both themes; a 44px top bar with Exit fullscreen, the screen
+ * frame as large as fits at 16:10 over a 52px row holding the Watching / Take control bar, which follows the theme.
+ */
+.kb-computer-full {
+	position: fixed;
+	z-index: 40;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background-color: rgb(20, 20, 20);
+	color: var(--kb-color-text);
+}
+.kb-computer-full__bar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--kb-space-8);
+	height: 44px;
+	padding: 0 calc(var(--kb-space-8) + var(--kb-window-controls-inset, 0px)) 0 var(--kb-space-8);
+}
+.kb-computer-full__title {
+	flex: 1;
+	align-self: stretch;
+	-webkit-app-region: drag;
+}
+.kb-computer-full__actions {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+	-webkit-app-region: no-drag;
+}
+.kb-computer-full__tool {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-xs);
+	background: transparent;
+	color: rgba(255, 255, 255, 0.85);
+	cursor: pointer;
+	transition:
+		background-color 0.12s ease-out,
+		color 0.12s ease-out;
+}
+.kb-computer-full__tool:hover {
+	background: rgba(245, 245, 245, 0.04);
+	color: rgb(255, 255, 255);
+}
+.kb-computer-full__body {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	padding: var(--kb-space-8);
+}
+.kb-computer-full__body[data-recording] {
+	padding: 0 0 var(--kb-space-16);
+}
+.kb-computer-full__stage {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	min-height: 0;
+	container-type: size;
+}
+.kb-computer-full__stage .kb-screen {
+	width: min(100cqw, 160cqh);
+	border-radius: var(--kb-radius-xs);
+	background-color: rgba(245, 245, 245, 0.04);
+	box-shadow: inset 0 0 0 0.5px rgba(252, 252, 252, 0.1);
+	color: var(--kb-color-text);
+}
+.kb-computer-full__body[data-recording] .kb-screen {
+	border-radius: 0;
+	box-shadow: none;
+}
+.kb-computer-full__stage .kb-screen.kb-computer-full__frame--empty {
+	background-color: transparent;
+	box-shadow: none;
+}
+/* Pressing the screen while only watching: caught here, since the screen itself takes no input then. */
+.kb-computer-full__press {
+	position: absolute;
+	z-index: 2;
+	inset: 0;
+}
+.kb-computer-full__recording {
+	position: absolute;
+	z-index: 5;
+	inset: 0;
+	border: 2px solid rgb(170, 18, 46);
+	pointer-events: none;
+}
+/* The line in place of the screen (starting, saving, failed), white on the dark window. */
+.kb-computer-full__placeholder,
+.kb-computer-full__connecting {
+	--kb-color-text: rgb(245, 245, 245);
+	--kb-color-text-secondary: rgba(245, 245, 245, 0.66);
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	color-scheme: dark;
+}
+.kb-computer-full__connecting {
+	pointer-events: none;
+}
+.kb-computer-full__placeholder {
+	--kb-color-text-secondary: rgba(252, 252, 252, 0.6);
+	gap: var(--kb-space-12);
+	padding: var(--kb-space-24);
+	color: rgb(255, 255, 255);
+	text-align: center;
+}
+.kb-computer-full__message {
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-wide);
+}
+.kb-computer-full__retry {
+	height: 26px;
+	padding: var(--kb-space-4) var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: rgba(247, 234, 234, 0.05);
+	box-shadow: inset 0 0 0 0.5px rgba(252, 252, 252, 0.1);
+	color: rgb(252, 252, 252);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	cursor: pointer;
+}
+.kb-computer-full__retry:hover {
+	background-color: rgba(247, 234, 234, 0.1);
+}
+.kb-busy {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--kb-space-8);
+}
+.kb-busy__label {
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+}
+.kb-computer-full__controls {
+	display: flex;
+	flex: none;
+	justify-content: center;
+	height: 52px;
+	padding-top: var(--kb-space-8);
+}
+.kb-computer-full__control {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-10);
+	height: 36px;
+	padding: 0 var(--kb-space-4) 0 var(--kb-space-12);
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-surface);
+	box-shadow: var(--kb-shadow-menu);
+	white-space: nowrap;
+}
+.kb-computer-full__state {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	font-weight: var(--kb-font-weight-medium);
+	line-height: var(--kb-line-height-sm);
+}
+.kb-computer-full__state svg {
+	margin: 1px;
+}
+.kb-computer-full__state[data-on] {
+	color: var(--kb-color-text);
+}
+.kb-computer-full__state[data-on] svg {
+	margin: 0;
+}
+.kb-computer-full__take,
+.kb-computer-full__stop,
+.kb-computer-full__done {
+	height: 26px;
+	padding: var(--kb-space-4) var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	cursor: pointer;
+}
+.kb-computer-full__take {
+	background-color: var(--kb-color-inverse);
+	color: var(--kb-color-text-inverted);
+}
+.kb-computer-full__take:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.kb-computer-full__stop {
+	background-color: var(--kb-color-fill-active);
+	color: var(--kb-color-text);
+}
+/* The top bar's I'm done (a takeover with no screen up yet): white on the dark window in both themes. */
+.kb-computer-full__done {
+	background-color: rgb(253, 253, 253);
+	color: rgb(20, 20, 20);
+}
+.kb-computer-full__done:hover {
+	background-color: rgb(255, 255, 255);
+}
+/* Pressing the screen while watching: Take control glows twice. */
+.kb-computer-full__offer {
+	position: relative;
+	display: inline-flex;
+}
+.kb-computer-full__hint {
+	position: absolute;
+	inset: 0;
+	border-radius: var(--kb-radius-full);
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--kb-color-inverse) 22%, transparent),
+		0 0 14px 3px color-mix(in srgb, var(--kb-color-inverse) 18%, transparent);
+	opacity: 0;
+	pointer-events: none;
+}
+.kb-computer-full__hint[data-shown] {
+	animation: kb-take-hint 2.4s ease-in-out both;
+}
+@keyframes kb-take-hint {
+	0% {
+		opacity: 0;
+		transform: scale(1);
+	}
+	20% {
+		opacity: 1;
+		transform: scale(1.02, 1.06);
+	}
+	50% {
+		opacity: 0;
+		transform: scale(1.06, 1.2);
+	}
+	70% {
+		opacity: 0.8;
+		transform: scale(1.02, 1.06);
+	}
+	to {
+		opacity: 0;
+		transform: scale(1.06, 1.2);
+	}
+}
+/*
+ * The secret field floats over the stage's bottom right while the user has control, clear of the teach bar, and
+ * above the screen's layer.
+ */
+.kb-computer-full__docks {
+	position: fixed;
+	z-index: 42;
+	right: var(--kb-space-16);
+	bottom: 60px;
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+	width: min(360px, calc(100% - 32px));
+	padding: var(--kb-space-12);
+	border-radius: var(--kb-radius-lg);
+	background-color: var(--kb-color-surface);
+	box-shadow: var(--kb-shadow-card);
+}
+
+/* Teach a task: the banner before recording and the bar while recording, at the top of the full view. */
+.kb-teach-banner,
+.kb-teach-recording__bar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	width: 100%;
+	padding: 10px 10px 10px var(--kb-space-12);
+	border-radius: 10px;
+	backdrop-filter: blur(12px);
+	color: rgb(252, 252, 252);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+}
+.kb-teach-banner {
+	gap: var(--kb-space-12);
+	margin-bottom: var(--kb-space-8);
+	background-color: rgba(20, 20, 20, 0.72);
+}
+.kb-teach-recording {
+	display: flex;
+	flex: none;
+	align-items: flex-start;
+	width: 100%;
+	padding: 0 var(--kb-space-8);
+}
+.kb-teach-recording__bar {
+	gap: var(--kb-space-16);
+	background-color: rgba(119, 119, 119, 0.17);
+}
+.kb-teach-banner__text,
+.kb-teach-recording__text {
+	flex: 1;
+	min-width: 0;
+}
+.kb-teach-record,
+.kb-teach-stop {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--kb-space-4);
+	padding: var(--kb-space-4) var(--kb-space-6);
+	border: 0;
+	border-radius: var(--kb-radius-xs);
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	cursor: pointer;
+}
+.kb-teach-record {
+	background-color: rgb(255, 38, 60);
+	color: rgb(255, 255, 255);
+}
+.kb-teach-record:hover:not(:disabled) {
+	background-color: rgb(194, 29, 46);
+}
+.kb-teach-stop {
+	background-color: rgba(221, 34, 41, 0.17);
+	color: rgb(253, 92, 106);
+	font-variant-numeric: tabular-nums;
+}
+.kb-teach-stop:hover {
+	background-color: rgba(221, 34, 41, 0.25);
+}
+.kb-teach-dismiss,
+.kb-teach-discard {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-xs);
+	background: transparent;
+	color: rgba(252, 252, 252, 0.6);
+	cursor: pointer;
+}
+.kb-teach-dismiss:hover {
+	color: rgb(252, 252, 252);
+}
+.kb-teach-discard {
+	color: rgb(253, 92, 106);
+}
+.kb-teach-discard:hover {
+	color: rgb(252, 252, 252);
+}
+
 @media (prefers-reduced-motion: reduce) {
+	.kb-stage__zs > span {
+		display: none;
+	}
+	.kb-stage__mark[data-asleep],
 	.kb-shimmer,
-	.kb-control__dot {
+	.kb-bot-cursor__glyph[data-pressed] {
 		animation: none;
+	}
+	.kb-stage__lines,
+	.kb-stage__lines[data-out] {
+		animation-duration: 1ms;
+	}
+	.kb-computer-full__hint[data-shown] {
+		animation: none;
+		opacity: 0.7;
 	}
 }

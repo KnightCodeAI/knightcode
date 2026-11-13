@@ -1,0 +1,56 @@
+// Clear conversation: a fresh start for one bot. The chat empties and the bot's context begins again; what it has
+// learned (notes, skills, files) and how it is set up stay.
+import type { Bot } from "@knightcode/bots-protocol";
+import { useState } from "react";
+import { Button } from "../primitives/Button.tsx";
+import { Dialog } from "../primitives/Dialog.tsx";
+import { BOTS, useStore } from "../state/store.ts";
+
+export function ClearChat({ bot, onClose }: { bot: Bot; onClose: () => void }) {
+	const store = useStore();
+	const [busy, setBusy] = useState(false);
+	const [problem, setProblem] = useState<string>();
+	const clear = async () => {
+		setBusy(true);
+		setProblem(undefined);
+		try {
+			await store.api.clearConversation({ botId: bot.id });
+			store.reload(BOTS);
+			onClose();
+		} catch (cause) {
+			setProblem(cause instanceof Error ? cause.message : "Could not clear the chat.");
+			setBusy(false);
+		}
+	};
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => !open && onClose()}
+			title={`Clear the chat with ${bot.name}?`}
+			width={420}
+			dataRef="clear-chat"
+			footer={
+				<>
+					<Button variant="secondary" onClick={onClose}>
+						Cancel
+					</Button>
+					<Button variant="primary" disabled={busy} onClick={() => void clear()}>
+						{busy ? "Clearing…" : "Clear chat"}
+					</Button>
+				</>
+			}
+		>
+			<div className="kb-dialog__body kb-settings">
+				<p className="kb-clear-chat__text">
+					{bot.name} starts fresh: the messages leave this chat and it no longer has them in mind. Its memory notes,
+					skills, files, routines and settings stay.
+				</p>
+				{problem && (
+					<p className="kb-server-status" data-state="error" role="alert">
+						{problem}
+					</p>
+				)}
+			</div>
+		</Dialog>
+	);
+}

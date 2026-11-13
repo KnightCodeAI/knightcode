@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCESS_WARNING, ComputerLink, connectComputerLink, LocalComputerPolicy, runInShell } from "../../../desktop/src/main/bots/computer-link.ts";
-import { connectProviders, providerRules } from "../../../desktop/src/main/bots/connect.ts";
+import { connectProviders } from "../../../desktop/src/main/bots/connect.ts";
 import { expect, REAL, test } from "./fixtures.ts";
 import { apiOf, fakeServiceOrigin, installSlack, killWorker, modelRequests, modelSaw, postGitHub, postSlack, postTelegram, script, sendMailToBot, sentMail, telegramSent, threadTexts, until, WEB } from "./stop-helpers.ts";
 
@@ -26,7 +26,6 @@ test("A KnightCode desktop user signs up, connects their providers with Connect 
 				{ id: "anthropic", kind: "oauth" },
 				{ id: "openai", kind: "api_key" },
 			],
-			providerRules(),
 			{
 				// The provider's own sign-in again, into a sink of its own (the browser step is the provider's).
 				login: async (sink, providerId) => {
@@ -205,31 +204,56 @@ test("A bot replies to an email sent to its address, in the same mail thread", a
 	expect(await threadTexts(api, bot.id)).toEqual(expect.arrayContaining([expect.stringContaining("Can we meet Thursday at 3?"), "Thursday at 3 works. See you then."]));
 });
 
-test("A user connects Gmail, HubSpot and Notion from one catalog in which no entry names a marketplace or where it came from", async ({ context, page }) => {
+test("A user connects Gmail and their own server from one catalog in which no entry names a marketplace or where it came from", async ({ context, page }) => {
 	const api = apiOf(context.request);
-	// One catalog, three sources behind it (Composio for Gmail, the makers' own servers for HubSpot and Notion).
+	// One catalog, several sources behind it (Composio for Gmail, the makers' own servers for Linear and Notion).
 	const { entries } = await api.listCatalog({});
-	for (const name of ["Gmail", "HubSpot", "Notion"]) expect(entries.map((entry) => entry.name)).toContain(name);
+	for (const name of ["Gmail", "Linear", "Notion"]) expect(entries.map((entry) => entry.name)).toContain(name);
 	// The seeded account may hold some of them already; start from none.
-	for (const entry of entries) if (["Gmail", "HubSpot", "Notion"].includes(entry.name) && entry.connection) await api.disconnectApp({ appId: entry.id });
-	for (const name of ["Gmail", "HubSpot", "Notion"]) {
-		await page.goto("/connectors");
-		await expect(page.getByRole("main")).not.toContainText(/Claude|xAI|Anthropic|Composio|marketplace|imported from/i);
-		await page.getByRole("link", { name }).click();
-		await page.getByRole("button", { name: "Connect", exact: true }).click();
-		const popup = name === "Gmail" ? page.waitForEvent("popup") : undefined;
-		await page.getByRole("button", { name: `Connect ${name}` }).click();
-		// Gmail signs in on the hosted page of the service holding its tokens, which sends the user back.
-		if (popup) {
-			const signIn = await popup;
-			await signIn.getByRole("link", { name: "Allow" }).click();
-			await signIn.waitForURL(/\/connectors\/gmail/);
-			await signIn.close();
-		}
-		await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
+	for (const entry of entries) {
+		if (entry.custom) await api.removeCustomServer({ appId: entry.id });
+		else if (entry.name === "Gmail" && entry.connection) await api.disconnectApp({ appId: entry.id });
 	}
+	await page.goto("/connectors");
+	await expect(page.getByRole("main")).not.toContainText(/Claude|xAI|Anthropic|Composio|marketplace|imported from/i);
+	await page.getByRole("link", { name: "Gmail" }).click();
+	await page.getByRole("button", { name: "Connect", exact: true }).click();
+	const popup = page.waitForEvent("popup");
+	await page.getByRole("button", { name: "Connect Gmail" }).click();
+	// Gmail signs in on the hosted page of the service holding its tokens, which sends the user back.
+	const signIn = await popup;
+	await signIn.getByRole("link", { name: "Allow" }).click();
+	await signIn.waitForURL(/\/connectors\/gmail/);
+	await signIn.close();
+	await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
+
+	// Their own server: a wrong token is caught by the test, the right one connects and lists its tools.
+	await page.goto("/connectors");
+	await page.getByRole("button", { name: "Add your own" }).click();
+	const form = page.getByRole("dialog", { name: "Add your own server" });
+	await form.getByLabel("Server address").fill(process.env.E2E_MCP_URL!);
+	await form.getByLabel("Server name").fill("Issue tracker");
+	await form.getByRole("button", { name: "Test connection" }).click();
+	await expect(form.getByRole("alert")).toContainText("needs a sign-in");
+	await form.getByLabel("Sign-in").click();
+	await page.getByRole("option", { name: "API token" }).click();
+	await form.getByLabel("API token").fill("not-the-token");
+	await form.getByRole("button", { name: "Test connection" }).click();
+	await expect(form.getByRole("alert")).toContainText("refused");
+	await form.getByLabel("API token").fill("mcp-test-token");
+	await form.getByRole("button", { name: "Test connection" }).click();
+	await expect(form.getByRole("status")).toContainText("2 tools: list_issues, create_issue");
+	await form.getByRole("button", { name: "Add server" }).click();
+	await expect(page.getByRole("heading", { name: "Issue tracker" })).toBeVisible();
+	await expect(page.locator("[data-ref=server-health]")).toContainText("Working · 2 tools");
+	await expect(page.getByRole("button", { name: "Disconnect" })).toBeVisible();
+	await page.getByText("2 tools", { exact: true }).click();
+	await expect(page.getByText("create_issue")).toBeVisible();
+
 	const connected = (await api.listCatalog({})).entries.filter((entry) => entry.connection?.status === "connected").map((entry) => entry.name);
-	expect(connected).toEqual(expect.arrayContaining(["Gmail", "HubSpot", "Notion"]));
+	expect(connected).toEqual(expect.arrayContaining(["Gmail", "Issue tracker"]));
+	// The token went in once and comes back in no response.
+	expect(JSON.stringify(await api.listCatalog({}))).not.toContain("mcp-test-token");
 });
 
 test("The user talks to a bot from Telegram and from Slack, and sees the same thread in the web app on a phone", async ({ context, page }) => {
@@ -340,7 +364,7 @@ test("A Chief of Staff bot creates a bot and edits its instructions only after a
 	// Nothing changes before the owner answers the card, which shows the full change.
 	expect((await api.getBot({ botId: scribe.id })).instructions).toBe("Take notes.");
 	await expect(page.getByText("Take notes as short bullet points.").first()).toBeVisible();
-	await page.getByRole("button", { name: "Allow once" }).first().click();
+	await page.getByRole("button", { name: "Allow", exact: true }).first().click();
 	await until(async () => (await api.getBot({ botId: scribe.id })).instructions === "Take notes as short bullet points.", "the approved change");
 	expect((await api.listApprovals({})).approvals.find((candidate) => candidate.id === approval.id)?.state).not.toBe("pending");
 
@@ -498,7 +522,7 @@ test("A bot uses the computer's browser, the computer sleeps after idling, and o
 	await page.goto(`/bots/${bot.id}`);
 	await send("Sign in to the news site, then open the docs");
 	await expect(page.getByText("I asked to keep using the computer.")).toBeVisible({ timeout: 60_000 });
-	await page.getByRole("button", { name: "Allow once" }).first().click();
+	await page.getByRole("button", { name: "Allow", exact: true }).first().click();
 	await expect(page.getByText("Signed in to the news site and opened the docs.")).toBeVisible({ timeout: 60_000 });
 	// Idle: the computer saves and sleeps (this server's idle time is 15 seconds).
 	await until(async () => (await api.getComputer({})).status === "sleeping", "the computer asleep", 90_000);
@@ -536,7 +560,7 @@ test("A bot signs in to a site with a saved login and calls an API with a vault 
 	await page.getByRole("textbox", { name: "Message" }).fill("Call the echo API, then sign in to the news site");
 	await page.getByRole("textbox", { name: "Message" }).press("Enter");
 	await expect(page.getByText("I asked to keep using the computer.")).toBeVisible({ timeout: 60_000 });
-	await page.getByRole("button", { name: "Allow once" }).first().click();
+	await page.getByRole("button", { name: "Allow", exact: true }).first().click();
 	await expect(page.getByText("Signed in and called the API.")).toBeVisible({ timeout: 60_000 });
 	const results = (await modelRequests(context.request)).filter((request) => request.bot === bot.name && request.tool !== undefined).map((request) => request.tool!);
 	// The call went out with the key, and what came back had it removed.
@@ -702,7 +726,7 @@ test("A bot builds a page whose chart refreshes when its routine runs, and a but
 	await expect(page.getByText("That needs your approval first.").first()).toBeVisible();
 	expect((await executed()).length).toBe(before);
 	await page.goto(`/bots/${bot.id}`);
-	await page.getByRole("button", { name: "Allow once" }).first().click();
+	await page.getByRole("button", { name: "Allow", exact: true }).first().click();
 	await until(async () => (await executed()).length === before + 1, "the connector action");
 	expect((await executed()).at(-1)!.arguments).toEqual({ to: "team@example.com", subject: "Signups" });
 });
@@ -719,12 +743,20 @@ test("A user teaches a task by recording it, saves the drafted skill, and a rout
 	await context.request.post(`${process.env.BOTS_FAKE_MODEL_URL!.replace(/\/v1$/, "")}/__script`, {
 		data: { replies: [JSON.stringify({ name: skillName, description: "Export this week's list", content: steps })] },
 	});
+	// The fake computer serves no noVNC: a stand-in connects once the page's own screen socket opens, so the full view
+	// is live and offers Start recording, as it does over a real screen.
+	await page.route("**/assets/core/rfb-bundle.js", (route) =>
+		route.fulfill({
+			contentType: "text/javascript",
+			body: "export default class extends EventTarget { constructor(_, channel) { super(); channel.addEventListener('open', () => this.dispatchEvent(new Event('connect'))); } disconnect() {} }",
+		}),
+	);
 	await page.goto(`/bots/${bot.id}/computer?teach=1`);
-	await page.getByRole("textbox", { name: "What are you teaching?" }).fill("export this week's list");
 	await page.getByRole("button", { name: "Start recording" }).click();
 	await until(async () => (await api.getComputer({})).screens.some((screen) => screen.botId === bot.id && screen.controller === "user"), "control of the screen");
-	// The owner's demonstration, as their screen viewer sends it: a click, "Q3" typed, Enter.
-	const { url } = await api.getScreen({ botId: bot.id, mode: "control" });
+	// The owner's demonstration, as their screen viewer sends it: a click, "Q3" typed, Enter. The app's one view
+	// connection takes input while the owner holds control.
+	const { url } = await api.getScreen({ botId: bot.id, mode: "view" });
 	const screen = new WebSocket(url.replace(/^http/, "ws"));
 	screen.binaryType = "arraybuffer";
 	await new Promise((resolve, reject) => {
@@ -739,14 +771,16 @@ test("A user teaches a task by recording it, saves the drafted skill, and a rout
 	for (const char of "Q3") send([4, 1, 0, 0, 0, 0, 0, char.charCodeAt(0)]);
 	send([4, 1, 0, 0, 0, 0, 0xff, 0x0d]);
 	await new Promise((resolve) => setTimeout(resolve, 500));
-	await page.getByRole("button", { name: "Stop recording" }).click();
-	await expect(page.getByRole("textbox", { name: "Skill name" })).toHaveValue(skillName);
+	// Stop & save drafts the skill into the chat, as a card to save.
+	await page.getByRole("button", { name: "Stop and save recording" }).click();
+	const card = page.getByRole("group", { name: `Skill draft: ${skillName}` });
+	await expect(card).toBeVisible();
 	screen.close();
-	const drafted = (await modelRequests(context.request)).find((request) => request.user.startsWith("Result shown: export this week's list"));
+	const drafted = (await modelRequests(context.request)).find((request) => request.user.startsWith("Result shown: A task the owner showed"));
 	expect(drafted?.user).toContain("click at 300,80");
 	expect(drafted?.user).toContain('type "Q3"');
 	expect(drafted?.user).toContain("press Enter");
-	await page.getByRole("button", { name: "Save skill" }).click();
+	await card.getByRole("button", { name: "Save", exact: true }).click();
 	await until(async () => (await api.listSkills({ botId: bot.id })).skills.some((skill) => skill.name === skillName), "the saved skill");
 	// A routine that does the task: its run reads the skill and follows it.
 	const routine = await api.createRoutine({ botId: bot.id, name: "Weekly export", prompt: "Do this week's export.", triggers: [], grant: { actions: [], targets: [], limits: {} }, active: true });
@@ -792,8 +826,8 @@ test("A US user approves a purchase with a passkey and the bot pays with a singl
 	await expect(page.getByText("Approve the purchase with your passkey and I will pay.")).toBeVisible({ timeout: 60_000 });
 	const approval = await until(async () => (await api.listApprovals({})).approvals.find((candidate) => candidate.botId === bot.id && candidate.state === "pending"), "the purchase approval");
 	expect(approval.action.spend).toEqual({ merchant: "Lamp Shop", amount: 25, currency: "USD", item: "Desk lamp" });
-	// Allow once asks the passkey to sign this exact purchase.
-	await page.getByRole("button", { name: "Allow once" }).first().click();
+	// Allow asks the passkey to sign this exact purchase.
+	await page.getByRole("button", { name: "Allow", exact: true }).first().click();
 	await until(async () => (await api.listApprovals({})).approvals.find((candidate) => candidate.id === approval.id)?.state !== "pending", "the approved purchase");
 	const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
 	expect(credentials[0]!.signCount).toBeGreaterThan(0);

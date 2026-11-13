@@ -1,6 +1,14 @@
 import type { Entry } from "@knightcode/bots-protocol";
 import { describe, expect, it } from "vitest";
-import { formatDay, formatTime, layoutEntries } from "../src/chat/layout.ts";
+import {
+	formatAge,
+	formatDay,
+	formatStamp,
+	formatTime,
+	layoutEntries,
+	libraryGroup,
+	STAMP_GAP_MS,
+} from "../src/chat/layout.ts";
 
 const at = (iso: string) => Date.parse(iso);
 const msg = (id: string, createdAt: number, role: "user" | "assistant" = "assistant"): Entry => ({
@@ -49,5 +57,41 @@ describe("formatDay", () => {
 	it("spells the day stamp like the transcript shows it", () => {
 		expect(formatDay(at("2026-10-18T08:55:14+05:30"), "Asia/Kolkata")).toBe("Sun, Oct 18 8:55 AM");
 		expect(formatTime(at("2026-10-19T21:24:58+05:30"), "Asia/Kolkata")).toBe("9:24 PM");
+	});
+});
+
+describe("stamps", () => {
+	const at = (iso: string) => Date.parse(iso);
+	it("stamps a long quiet spell within a day, and runs do not join across it", () => {
+		const t = at("2026-11-08T10:00:00Z");
+		const rows = layoutEntries(
+			[msg("a", t), msg("b", t + 13 * 60_000), msg("c", t + 13 * 60_000 + STAMP_GAP_MS + 1)],
+			"UTC",
+		);
+		expect(rows.map((row) => (row.kind === "day" ? "day" : `${row.entry.id}:${row.place}`))).toEqual([
+			"day",
+			"a:first",
+			"b:last",
+			"day",
+			"c:single",
+		]);
+	});
+	it("says Today for today's stamps", () => {
+		const now = at("2026-11-08T12:00:00Z");
+		expect(formatStamp(at("2026-11-08T08:42:00Z"), now, "UTC")).toBe("Today 8:42 AM");
+		expect(formatStamp(at("2026-11-07T23:59:00Z"), now, "UTC")).toBe("Yesterday 11:59 PM");
+		expect(formatStamp(at("2026-11-04T03:12:00Z"), now, "UTC")).toBe("Wed, Nov 4 3:12 AM");
+	});
+	it("shows Library ages and day groups as the reference does", () => {
+		const now = new Date(2026, 10, 8, 15, 0).getTime();
+		expect(
+			[30_000, 5 * 60_000, 3 * 3_600_000, 2 * 86_400_000, 65 * 86_400_000, 400 * 86_400_000].map((ago) =>
+				formatAge(now - ago, now),
+			),
+		).toEqual(["now", "5m", "3h", "2d", "2mo", "1y"]);
+		expect(libraryGroup(new Date(2026, 10, 8, 0, 1).getTime(), now)).toBe("today");
+		expect(libraryGroup(new Date(2026, 10, 7, 23, 59).getTime(), now)).toBe("week");
+		expect(libraryGroup(new Date(2026, 10, 2, 0, 0).getTime(), now)).toBe("week");
+		expect(libraryGroup(new Date(2026, 10, 1, 23, 59).getTime(), now)).toBe("older");
 	});
 });

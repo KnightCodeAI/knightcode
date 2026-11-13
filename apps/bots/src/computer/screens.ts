@@ -8,6 +8,8 @@ export interface ScreenGrant {
 	accountId: string;
 	botId: string;
 	mode: ScreenMode;
+	/** The computer object's name, when it is a bot's own computer; absent for the account's shared one. */
+	computer?: string;
 	expiresAt: number;
 	nonce: string;
 }
@@ -45,15 +47,18 @@ export async function verifyScreenToken(secret: string, token: string, now = Dat
  * Parses a viewer's byte stream to the VNC server, whatever the WebSocket framing (messages split across frames, or
  * several in one). The RFB handshake passes: the 12-byte version, the security type (None, or VNC auth with its 16-byte
  * response) and the 1-byte ClientInit. After it only whole pixel requests pass: SetPixelFormat (0, 20 bytes),
- * SetEncodings (2, 4 + 4 per encoding) and FramebufferUpdateRequest (3, 10 bytes). Any other message (keys, pointer,
- * clipboard, unknown) is a violation: the connection is closed, so a view connection cannot control.
+ * SetEncodings (2, 4 + 4 per encoding) and FramebufferUpdateRequest (3, 10 bytes). Encodings requiring clipboard,
+ * fence or continuous-update replies are removed from the offer. Input (keys 4, pointer 5, clipboard text 6) passes
+ * only while `allowInput` (the owner holds control) and is dropped otherwise, never closing the connection: taking and
+ * handing back control flips it on one live screen, and a click sent just after Stop must not end the stream. Any
+ * other message is a violation: the connection is closed.
  */
 export class ViewOnlyFilter {
 	#buffer = new Uint8Array(0);
 	#stage: "version" | "security" | "auth" | "init" | "messages" = "version";
 
 	/** The complete messages to forward from these bytes, or undefined when the viewer sent something it may not. */
-	feed(bytes: Uint8Array): Uint8Array | undefined {
+	feed(bytes: Uint8Array, allowInput = false): Uint8Array | undefined {
 		const joined = new Uint8Array(this.#buffer.length + bytes.length);
 		joined.set(this.#buffer, 0);
 		joined.set(bytes, this.#buffer.length);
@@ -90,8 +95,19 @@ export class ViewOnlyFilter {
 				else if (type === 2) {
 					if (joined.length - offset < 4) break;
 					length = 4 + 4 * ((joined[offset + 2]! << 8) | joined[offset + 3]!);
+				} else if (type === 4) length = 8;
+				else if (type === 5) length = 6;
+				else if (type === 6) {
+					if (joined.length - offset < 8) break;
+					length = 8 + Math.abs(new DataView(joined.buffer, joined.byteOffset + offset + 4, 4).getInt32(0));
 				} else return undefined;
+				if (type >= 4 && !allowInput) {
+					if (joined.length - offset < length) break;
+					offset += length;
+					continue;
+				}
 				if (!take(length)) break;
+				if (type === 2) passed[passed.length - 1] = pixelEncodings(passed[passed.length - 1]!);
 			}
 		}
 		this.#buffer = joined.slice(offset);
@@ -104,6 +120,23 @@ export class ViewOnlyFilter {
 		}
 		return out;
 	}
+}
+
+// noVNC negotiates ExtendedClipboard even with viewOnly=true. Do not offer exchanges our input policy forbids.
+const NON_PIXEL_ENCODINGS = new Set([0xc0a1e5ce, 0xfffffec8, 0xfffffec7]);
+
+function pixelEncodings(message: Uint8Array): Uint8Array {
+	const filtered = new Uint8Array(message.length);
+	filtered.set(message.subarray(0, 4));
+	const source = new DataView(message.buffer, message.byteOffset, message.length);
+	let length = 4;
+	for (let offset = 4; offset < message.length; offset += 4) {
+		if (NON_PIXEL_ENCODINGS.has(source.getUint32(offset))) continue;
+		filtered.set(message.subarray(offset, offset + 4), length);
+		length += 4;
+	}
+	new DataView(filtered.buffer).setUint16(2, (length - 4) / 4);
+	return filtered.subarray(0, length);
 }
 
 /** A demonstrated step, as the teaching session records it (skills/teach.ts). */
@@ -157,7 +190,12 @@ export class InputRecorder {
 				else if (type === 5) length = 6;
 				else if (type === 2 || type === 6) {
 					if (!have(8)) break;
-					length = type === 2 ? 4 + 4 * ((joined[offset + 2]! << 8) | joined[offset + 3]!) : 8 + new DataView(joined.buffer, joined.byteOffset + offset + 4, 4).getUint32(0);
+					// ClientCutText's length is signed: negative is the extended clipboard format, |length| bytes long. Read
+					// unsigned, the caps message noVNC sends on connecting looked 4 GB long and stalled every recording.
+					length =
+						type === 2
+							? 4 + 4 * ((joined[offset + 2]! << 8) | joined[offset + 3]!)
+							: 8 + Math.abs(new DataView(joined.buffer, joined.byteOffset + offset + 4, 4).getInt32(0));
 				} else {
 					// A message this reader does not know: it cannot tell where the next one starts, so it stops reading.
 					this.#stage = "lost";

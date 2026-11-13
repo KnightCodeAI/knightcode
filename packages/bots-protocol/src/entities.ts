@@ -36,6 +36,8 @@ export const FileRefSchema = Type.Object({
 	kind: FileKindSchema,
 	botId: Opt(Id),
 	createdAt: Time,
+	/** Pinned to the top of its bot's Library. */
+	pinned: Opt(Type.Boolean()),
 });
 export type FileRef = Static<typeof FileRefSchema>;
 
@@ -106,16 +108,37 @@ export type SignInMethod = Static<typeof SignInMethodSchema>;
 export const PasskeySchema = Type.Object({ id: Id, name: Type.String(), createdAt: Time, lastUsedAt: Opt(Time) });
 export type Passkey = Static<typeof PasskeySchema>;
 
+/** A setting a provider needs beside its API key; `name` is the env value it reaches the provider as. */
+export const ProviderFieldSchema = Type.Object({ name: Id, label: Type.String(), optional: Opt(Type.Boolean()) });
+export type ProviderField = Static<typeof ProviderFieldSchema>;
+
 /** A model provider the user can connect, and whether the cloud holds a working credential for it. */
 export const ProviderConnectionSchema = Type.Object({
 	provider: Id,
 	name: Type.String(),
 	kind: Lit(["oauth", "api_key"] as const),
 	status: Lit(["connected", "reconnect", "available", "unavailable"] as const),
+	/** The provider also has its own sign-in, in the desktop app. */
+	signIn: Opt(Type.Boolean()),
+	/** That sign-in also works from the website. */
+	webSignIn: Opt(Type.Boolean()),
+	/** What it needs beside the API key. */
+	fields: Opt(Type.Array(ProviderFieldSchema)),
 	/** One line shown under the provider, such as how its usage is billed. */
 	note: Opt(Type.String()),
 });
 export type ProviderConnection = Static<typeof ProviderConnectionSchema>;
+
+/** A sign-in running from the website: where to go, what to type there, and whether a code comes back to paste. */
+export const SignInStateSchema = Type.Object({
+	status: Lit(["idle", "waiting", "connected", "failed"] as const),
+	url: Opt(Type.String()),
+	code: Opt(Type.String()),
+	instructions: Opt(Type.String()),
+	needsCode: Opt(Type.Boolean()),
+	error: Opt(Type.String()),
+});
+export type SignInState = Static<typeof SignInStateSchema>;
 
 /** A model the user's connected providers offer. */
 export const ModelOptionSchema = Type.Object({
@@ -155,6 +178,10 @@ export const BotSchema = Type.Object({
 	suggestions: Type.Boolean(),
 	showTools: Type.Boolean(),
 	appIds: Type.Array(Id),
+	/** Tools the owner turned off for this bot, by name. */
+	disabledTools: Opt(Type.Array(Type.String())),
+	/** The bot has a computer of its own instead of its own user on the account's shared computer. */
+	privateComputer: Opt(Type.Boolean()),
 	status: BotStatusSchema,
 	pinned: Type.Boolean(),
 	archived: Type.Boolean(),
@@ -168,6 +195,8 @@ export const BotSchema = Type.Object({
 	/** The account's main bot (its first), marked in the sidebar. */
 	main: Opt(Type.Boolean()),
 	email: Opt(Type.String()),
+	/** The bot's latest reply as one plain line, under its name in the sidebar. */
+	preview: Opt(Type.String()),
 	lastActivityAt: Opt(Time),
 	createdAt: Time,
 });
@@ -183,6 +212,8 @@ export const GroupSchema = Type.Object({
 	unread: Type.Number(),
 	needsYou: Type.Boolean(),
 	createdAt: Time,
+	/** The latest message's text, for the sidebar row. */
+	preview: Opt(Type.String()),
 });
 export type Group = Static<typeof GroupSchema>;
 
@@ -260,6 +291,11 @@ export const TriggerSchema = Type.Union([
 		keyword: Opt(Type.String()),
 		emoji: Opt(Type.String()),
 		ownReactionsOnly: Opt(Type.Boolean()),
+		/**
+		 * Posts by other bots (alerts, CI, other apps): ignored (the default), handed over with the next person's message,
+		 * or each one acted on. The app's own posts never fire anything.
+		 */
+		bots: Opt(Lit(["ignore", "include", "act"] as const)),
 	}),
 	Type.Object({ kind: Type.Literal("email"), from: Opt(Type.String()), allowUnauthenticated: Opt(Type.Boolean()) }),
 	Type.Object({ kind: Type.Literal("composio"), appId: Id, event: Type.String() }),
@@ -335,6 +371,27 @@ export const ConnectorPermissionsSchema = Type.Object({
 });
 export type ConnectorPermissions = Static<typeof ConnectorPermissionsSchema>;
 
+export const ServerHealthSchema = Type.Object({
+	status: Lit(["ok", "error", "signin"] as const),
+	checkedAt: Time,
+	toolCount: Opt(Type.Number()),
+	error: Opt(Type.String()),
+});
+export type ServerHealth = Static<typeof ServerHealthSchema>;
+
+/** How KnightCode signs in to a server the user adds. Secrets are write-only: they appear in no response. */
+export const ServerAuthSchema = Type.Object({
+	kind: Lit(["none", "token", "header", "oauth"] as const),
+	/** The bearer token, or the header's value. */
+	token: Opt(Type.String({ maxLength: 4000 })),
+	/** The header's name, for `header`. */
+	header: Opt(Type.String({ maxLength: 100 })),
+	/** For servers that do not register clients themselves. */
+	clientId: Opt(Type.String({ maxLength: 500 })),
+	clientSecret: Opt(Type.String({ maxLength: 2000 })),
+});
+export type ServerAuth = Static<typeof ServerAuthSchema>;
+
 /** One app in the catalog. Deliberately has no field for where the entry came from. */
 export const CatalogEntrySchema = Type.Object({
 	id: Id,
@@ -351,11 +408,33 @@ export const CatalogEntrySchema = Type.Object({
 	/** One line naming a third party that processes this app's data, when one does. */
 	notice: Opt(Type.String()),
 	connection: Opt(Type.Object({ status: Lit(["connected", "reconnect", "off"] as const), connectedAt: Time })),
+	/** A server the user added themselves: it can be removed, and its address is shown to them. */
+	custom: Opt(Type.Boolean()),
+	url: Opt(Type.String()),
+	/** The newest check of a server KnightCode reaches directly: whether it answered, and with how many tools. */
+	health: Opt(ServerHealthSchema),
+	/** The server's tools as last listed, so each can get its own permission. */
+	tools: Opt(Type.Array(Type.Object({ name: Type.String(), description: Type.String(), read: Type.Boolean() }))),
 });
 export type CatalogEntry = Static<typeof CatalogEntrySchema>;
 
 export const SkillScopeSchema = Lit(["user", "bot", "app", "catalog"] as const);
 export type SkillScope = Static<typeof SkillScopeSchema>;
+
+/**
+ * A file kept beside a skill's steps, as in an Agent Skills folder: `references/` the bot reads when it needs them,
+ * `scripts/` it runs on its computer, `assets/` it copies or fills in. `path` is relative to the skill's folder.
+ */
+export const SkillFileSchema = Type.Object({ path: Type.String(), size: Type.Number() });
+export type SkillFile = Static<typeof SkillFileSchema>;
+
+/** A file as sent: text as is, anything else base64 (`encoding: "base64"`). */
+export const SkillFileUploadSchema = Type.Object({
+	path: Type.String(),
+	content: Type.String(),
+	encoding: Opt(Lit(["utf8", "base64"] as const)),
+});
+export type SkillFileUpload = Static<typeof SkillFileUploadSchema>;
 
 export const SkillSchema = Type.Object({
 	id: Id,
@@ -366,6 +445,8 @@ export const SkillSchema = Type.Object({
 	scope: SkillScopeSchema,
 	botId: Opt(Id),
 	appId: Opt(Id),
+	/** The skill's other files, sorted by path; absent when it is only its steps. */
+	files: Opt(Type.Array(SkillFileSchema)),
 	updatedAt: Time,
 });
 export type Skill = Static<typeof SkillSchema>;
@@ -374,6 +455,8 @@ export const SkillDraftSchema = Type.Object({
 	name: Type.String(),
 	description: Type.String(),
 	content: Type.String(),
+	/** The files that come with it, listed before they are fetched (a GitHub preview). */
+	files: Opt(Type.Array(SkillFileSchema)),
 });
 export type SkillDraft = Static<typeof SkillDraftSchema>;
 
@@ -390,7 +473,24 @@ export type ChartSpec = Static<typeof ChartSpecSchema>;
 
 const Cell = Type.Union([Type.String(), Type.Number(), Type.Null()]);
 
+/** What a page button, or a code page's `page.runRoutine` / `page.runAction`, does when pressed. */
+export const PageActionSchema = Type.Union([
+	Type.Object({ kind: Type.Literal("routine"), routineId: Id }),
+	Type.Object({
+		kind: Type.Literal("connector"),
+		appId: Id,
+		tool: Type.String(),
+		args: Type.Record(Type.String(), Json),
+	}),
+]);
+export type PageAction = Static<typeof PageActionSchema>;
+
 export const PageBlockSchema = Type.Union([
+	/**
+	 * A whole page as the bot's own HTML (styles and scripts inline) with its data snapshot. The client runs it in a
+	 * sandboxed frame with no network, so it can draw anything but reach nothing; actions go through the app.
+	 */
+	Type.Object({ type: Type.Literal("html"), id: Id, html: Type.String({ maxLength: 400_000 }), data: Opt(Json) }),
 	/** Rich text as Markdown; rendered without raw HTML. */
 	Type.Object({ type: Type.Literal("text"), id: Id, text: Type.String() }),
 	Type.Object({
@@ -411,26 +511,15 @@ export const PageBlockSchema = Type.Union([
 		data: Opt(Json),
 		refreshedAt: Opt(Time),
 	}),
-	Type.Object({
-		type: Type.Literal("button"),
-		id: Id,
-		label: Type.String(),
-		action: Type.Union([
-			Type.Object({ kind: Type.Literal("routine"), routineId: Id }),
-			Type.Object({
-				kind: Type.Literal("connector"),
-				appId: Id,
-				tool: Type.String(),
-				args: Type.Record(Type.String(), Json),
-			}),
-		]),
-	}),
+	Type.Object({ type: Type.Literal("button"), id: Id, label: Type.String(), action: PageActionSchema }),
 ]);
 export type PageBlock = Static<typeof PageBlockSchema>;
 
 export const PageSummarySchema = Type.Object({
 	id: Id,
 	title: Type.String(),
+	/** One emoji the bot picked for the page. */
+	icon: Opt(Type.String()),
 	ownerBotId: Id,
 	pinned: Type.Boolean(),
 	updatedAt: Time,
@@ -528,6 +617,8 @@ export const ApprovalSettingsSchema = Type.Object({
 	allow: Type.Array(RuleSchema),
 	block: Type.Array(RuleSchema),
 	reviewer: Opt(ModelRefSchema),
+	/** Asked when the reviewer model errors (an outage, a rate limit); without it, such an action asks the owner. */
+	reviewerBackup: Opt(Type.Union([ModelRefSchema, Type.Null()])),
 });
 export type ApprovalSettings = Static<typeof ApprovalSettingsSchema>;
 
@@ -541,6 +632,8 @@ export const VaultItemSchema = Type.Object({
 	origin: Opt(Type.String()),
 	injection: Opt(Lit(["bearer", "header", "basic"] as const)),
 	header: Opt(Type.String()),
+	/** A login's field names (never their values), so a bot knows what it can fill: "username", "password", "member id". */
+	fields: Opt(Type.Array(Type.String())),
 	createdAt: Time,
 });
 export type VaultItem = Static<typeof VaultItemSchema>;
@@ -566,7 +659,7 @@ export const ComputerStateSchema = Type.Object({
 	lastSavedAt: Opt(Time),
 	generation: Opt(Type.Number()),
 	screens: Type.Array(Type.Object({ botId: Id, controller: Lit(["bot", "user", "none"] as const) })),
-	job: Opt(Type.Object({ action: MaintenanceActionSchema, progress: Type.Number() })),
+	job: Opt(Type.Object({ action: MaintenanceActionSchema, step: Opt(Type.String()) })),
 	hoursUsed: Type.Number(),
 	hoursIncluded: Type.Number(),
 });
@@ -657,6 +750,60 @@ export const TailscaleSchema = Type.Object({
 });
 export type Tailscale = Static<typeof TailscaleSchema>;
 
+/** One line of the account's security log. Never holds a secret's value. */
+export const SecurityEventSchema = Type.Object({
+	id: Id,
+	at: Time,
+	kind: Lit(["sign-in", "vault", "app", "approvals", "provider", "coding", "data"] as const),
+	text: Type.String(),
+	botId: Opt(Id),
+});
+export type SecurityEvent = Static<typeof SecurityEventSchema>;
+
+/** An OpenAI-compatible model server on the owner's own computer, reached through the desktop app. */
+export const LocalModelServerSchema = Type.Object({
+	id: Id,
+	name: Type.String({ minLength: 1 }),
+	/** Its address as the owner's computer reaches it, such as http://localhost:11434/v1. */
+	url: Type.String({ minLength: 1 }),
+	/** The models the owner chose to offer to bots. */
+	models: Type.Array(Type.String({ minLength: 1 })),
+	/** How much text a model here can take at once, in tokens. */
+	contextWindow: Type.Number(),
+	hasKey: Type.Boolean(),
+});
+export type LocalModelServer = Static<typeof LocalModelServerSchema>;
+
+export const LocalModelsSchema = Type.Object({
+	servers: Type.Array(LocalModelServerSchema),
+	/** Whether the desktop app is open and linked right now: local models answer only while it is. */
+	desktopOnline: Type.Boolean(),
+});
+export type LocalModels = Static<typeof LocalModelsSchema>;
+
+/** Coding runs: the model they use, and the GitHub App's installations on this account. */
+export const CodingSettingsSchema = Type.Object({
+	/** The model coding runs use; unset, each bot's own model. */
+	model: Opt(ModelRefSchema),
+	/** Providers this account signed in to (subscriptions): the ones a coding run can use. */
+	signedIn: Type.Array(Type.String()),
+	/** Where to install the GitHub App; absent when this server has no app. */
+	installUrl: Opt(Type.String()),
+	/** Whether this account signed in with GitHub, which is how an installation finds its account. */
+	githubLinked: Type.Boolean(),
+	installations: Type.Array(
+		Type.Object({
+			id: Type.String(),
+			account: Type.String(),
+			organization: Type.Boolean(),
+			/** Every repository, or the ones chosen on GitHub. */
+			repositories: Lit(["all", "selected"] as const),
+			manageUrl: Type.String(),
+		}),
+	),
+});
+export type CodingSettings = Static<typeof CodingSettingsSchema>;
+
 export const OnePasswordSchema = Type.Object({ connected: Type.Boolean(), account: Opt(Type.String()) });
 export type OnePassword = Static<typeof OnePasswordSchema>;
 
@@ -673,10 +820,31 @@ export const CardSchema = Type.Union([
 		answer: Opt(Type.String()),
 	}),
 	Type.Object({ type: Type.Literal("approval"), approval: ApprovalSchema }),
+	/**
+	 * A coding task KnightCode runs on the bot's computer: it clones the repository, makes the change, and the bot opens
+	 * a pull request under its own name. `opened` carries the pull request.
+	 */
+	Type.Object({
+		type: Type.Literal("coding"),
+		runId: Id,
+		repo: Type.String(),
+		task: Type.String(),
+		state: Lit(["starting", "running", "opened", "no_changes", "failed", "stopped"] as const),
+		branch: Opt(Type.String()),
+		base: Opt(Type.String()),
+		prUrl: Opt(Type.String()),
+		prNumber: Opt(Type.Number()),
+		/** KnightCode's own closing summary. */
+		summary: Opt(Type.String()),
+		error: Opt(Type.String()),
+		startedAt: Time,
+		finishedAt: Opt(Time),
+	}),
 	Type.Object({
 		type: Type.Literal("takeover"),
 		reason: Type.String(),
-		state: Lit(["requested", "active", "released"] as const),
+		/** `released`: the owner is done with the screen; `skipped`: they declined. */
+		state: Lit(["requested", "active", "released", "skipped"] as const),
 	}),
 	Type.Object({
 		type: Type.Literal("suggestion"),
@@ -707,7 +875,8 @@ export const CardSchema = Type.Union([
 		name: Type.String(),
 		origin: Type.String(),
 		kind: Lit(["api", "login", "env"] as const),
-		state: Lit(["open", "saved", "dismissed"] as const),
+		/** `once`: kept for the task it was asked for, then deleted. */
+		state: Lit(["open", "saved", "once", "dismissed"] as const),
 	}),
 	Type.Object({ type: Type.Literal("run-setup"), skill: Type.String() }),
 	/** An offer to connect an app, with a one-line promise under it. */
@@ -721,6 +890,14 @@ export const CardSchema = Type.Union([
 	}),
 	/** An interactive panel from an MCP server, served from the sandbox origin. */
 	Type.Object({ type: Type.Literal("app-panel"), appId: Id, title: Type.String(), appUrl: Type.String() }),
+	/** A page the bot made or changed: a live preview that opens the page. */
+	Type.Object({
+		type: Type.Literal("page"),
+		pageId: Id,
+		title: Type.String(),
+		icon: Opt(Type.String()),
+		version: Type.Number(),
+	}),
 ]);
 export type Card = Static<typeof CardSchema>;
 
@@ -741,6 +918,8 @@ export const EntrySchema = Type.Union([
 		reactions: Opt(Type.Array(ReactionSchema)),
 		/** Present only when the bot's "Show tools used" setting is on. */
 		tools: Opt(Type.Array(Type.String())),
+		/** The model provider's id for the response that wrote this reply ("Copy request ID"), when it gave one. */
+		requestId: Opt(Type.String()),
 	}),
 	Type.Object({ kind: Type.Literal("card"), id: Id, botId: Opt(Id), createdAt: Time, card: CardSchema }),
 	/** "Messaged <bot>" or "Message from <bot>"; opening it shows the exchange read-only. */
@@ -769,6 +948,8 @@ export type Entry = Static<typeof EntrySchema>;
 export const ConversationViewSchema = Type.Object({
 	entries: Type.Array(EntrySchema),
 	running: Type.Boolean(),
+	/** What the bot is doing right now, in a few words ("Searching the web for Rust"); absent when nothing specific. */
+	activity: Opt(Type.String()),
 	/** Entries before the first one here exist and are paged through the history route. */
 	hasEarlier: Type.Boolean(),
 });

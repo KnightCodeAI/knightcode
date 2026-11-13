@@ -11,7 +11,7 @@ import {
 	LocalComputerPolicy,
 	runInShell,
 } from "../../src/main/bots/computer-link.ts";
-import { connectProviders, providerRules } from "../../src/main/bots/connect.ts";
+import { browserInteraction, connectProviders } from "../../src/main/bots/connect.ts";
 import { egressAllowed, routeFor } from "../../src/main/bots/egress-proxy.ts";
 import { createPasskeyRelay } from "../../src/main/bots/passkey-relay.ts";
 import { BotsSession } from "../../src/main/bots/session.ts";
@@ -41,7 +41,6 @@ test("connecting providers to the cloud leaves the local credential store byte-i
 			{ id: "github-copilot", kind: "oauth" },
 			{ id: "xai-broken", kind: "oauth" },
 		],
-		providerRules(),
 		{
 			login: async (sink, providerId) => {
 				if (providerId === "xai-broken") throw new Error("cancelled in the browser");
@@ -59,18 +58,38 @@ test("connecting providers to the cloud leaves the local credential store byte-i
 	expect(results).toEqual([
 		{ provider: "anthropic", status: "connected" },
 		{ provider: "openai", status: "connected" },
-		{ provider: "github-copilot", status: "disabled" },
+		{ provider: "github-copilot", status: "connected" },
 		{ provider: "xai-broken", status: "failed", error: "cancelled in the browser" },
 	]);
 	// The cloud got fresh sign-in tokens, never the local ones; the API key went as it is.
 	expect(JSON.stringify(uploads)).not.toContain("local-access");
-	expect(uploads.map((upload) => upload.token)).toEqual(["enroll-anthropic", "enroll-openai"]);
-	expect(providerRules().find((rule) => rule.id === "anthropic")!.note).toMatch(/extra usage/);
-	expect(
-		providerRules()
-			.filter((rule) => rule.enabled)
-			.map((rule) => rule.id),
-	).toEqual(["anthropic"]);
+	expect(uploads.map((upload) => upload.token)).toEqual(["enroll-anthropic", "enroll-openai", "enroll-github-copilot"]);
+});
+
+test("a cloud sign-in runs in the browser with nothing to answer in the app", async () => {
+	const opened: string[] = [];
+	const codes: string[] = [];
+	const controller = new AbortController();
+	const interaction = browserInteraction({
+		open: (url) => opened.push(url),
+		showCode: (code) => codes.push(code),
+		signal: controller.signal,
+	});
+	interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
+	interaction.notify({ type: "device_code", userCode: "ABCD-1234", verificationUri: "https://example.com/device" });
+	expect(opened).toEqual(["https://example.com/authorize", "https://example.com/device"]);
+	expect(codes).toEqual(["ABCD-1234"]);
+	const options = [
+		{ id: "browser", label: "Browser" },
+		{ id: "device", label: "Device code" },
+	];
+	await expect(interaction.prompt({ type: "select", message: "How?", options })).resolves.toBe("browser");
+	await expect(interaction.prompt({ type: "text", message: "Enterprise domain" })).resolves.toBe("");
+	await expect(interaction.prompt({ type: "secret", message: "Key" })).rejects.toThrow(/cannot be answered/);
+	// A pasted-code fallback waits behind the browser callback until the flow ends.
+	const pasted = interaction.prompt({ type: "manual_code", message: "Paste the code" });
+	controller.abort(new Error("timed out"));
+	await expect(pasted).rejects.toThrow("timed out");
 });
 
 test("the egress proxy reaches public hosts only, unless a private host is authorized", () => {
@@ -184,6 +203,7 @@ test("signs in to KnightCode Bots through the browser, keeping the session encry
 		dir: root,
 		keychain,
 		openExternal: async (url) => void opened.push(url),
+		showCode: () => undefined,
 		fetch: fakeFetch,
 	});
 	expect(bots.status().signedIn).toBe(false);

@@ -42,6 +42,21 @@ code="$(curl -s -w '
 [ "$code" = "403" ] || fail "the bridge answered $code without its token"
 pass "the bridge needs its token"
 
+# Only noVNC's JavaScript modules are served, behind the same bridge credential.
+code="$(curl -s -o /dev/null -w '%{http_code}' "$base/screen/core/rfb.js")"
+[ "$code" = "403" ] || fail "noVNC assets were public ($code)"
+module="$(bridge -f "$base/screen/core/rfb.js")" || fail "the noVNC client is missing"
+grep -q 'export default class RFB' <<< "$module" || fail "the screen asset is not the noVNC client"
+for path in etc/passwd core/%2e%2e%2f%2e%2e%2fetc/passwd.js; do
+	code="$(bridge -o /dev/null -w '%{http_code}' "$base/screen/$path")"
+	[ "$code" = "404" ] || fail "a screen asset escaped the module directory ($code)"
+done
+pass "noVNC modules are available and private"
+
+# The first viewer must wait for the new bot's VNC listener, not just its X11 socket.
+(cd "$app" && bun computer/test/vnc-check.ts "$base" "$token" "$user_a") || fail "the first VNC connection did not receive its greeting"
+pass "a fresh bot's VNC display answers on the first connection"
+
 # knightcode-env answers over the bridge, through the real client.
 hello="$(cd "$app" && bun computer/test/bridge-check.ts "$base" "$token" "$user_a")" || fail "knightcode-env did not answer"
 echo "$hello" | grep -q '"protocol"' || fail "unexpected hello: $hello"

@@ -184,6 +184,9 @@ async function run(
 		case "host/bots/signOut":
 			bots.signOut();
 			return {};
+		case "host/bots/connectProvider":
+			await bots.connectProvider(params.provider as string);
+			return {};
 		case "host/bots/computer":
 			return { enabled: computerLink.enabled };
 		case "host/bots/setComputer":

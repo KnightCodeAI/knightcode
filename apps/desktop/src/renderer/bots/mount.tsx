@@ -7,8 +7,9 @@ import { type ReactNode, useState } from "react";
 import { client } from "../client.ts";
 import { signInToBots, useBotsState } from "./backend.ts";
 
-/** "Let bots use this computer", kept and enforced in the main process. */
+/** "Let bots use this computer", kept and enforced in the main process, and provider sign-ins run from there. */
 const desktop: DesktopHost = {
+	connectProvider: async (provider) => void (await client.host("host/bots/connectProvider", { provider })),
 	computerAccess: {
 		enabled: async () => (await client.host("host/bots/computer", {})).enabled,
 		set: async (enabled) => (await client.host("host/bots/setComputer", { enabled })).enabled,

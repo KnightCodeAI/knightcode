@@ -1,13 +1,14 @@
 // Connect Apps: one searchable catalog grouped by category, with what is recommended first. Entries show the app's
 // name, icon and maker only; which source supplies an entry is internal and never shown.
 import { CATALOG_CATEGORIES, type CatalogCategory, type CatalogEntry } from "@knightcode/bots-protocol";
-import { ArrowUpRight, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, CircleAlert, Plus, Search } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
-import { navigate, useQueryParam } from "../shell/routes.ts";
+import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
+import { AddServer } from "./AddServer.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
 
 export const CATEGORY_LABELS: Record<CatalogCategory, string> = {
@@ -34,7 +35,7 @@ export function Catalog({ appId, onClose }: { appId?: string; onClose: () => voi
 	const { data } = useResource("catalog", (api) => api.listCatalog({}));
 	const entries = data?.entries ?? [];
 	return (
-		<BrowserDialog title="Connect Apps" onClose={onClose} side={<ConnectedButton entries={entries} />}>
+		<BrowserDialog title="Connect Apps" onClose={onClose} side={data && <ConnectedButton entries={entries} />}>
 			{appId ? <ConnectorPage appId={appId} /> : <CatalogBrowser entries={entries} />}
 		</BrowserDialog>
 	);
@@ -94,15 +95,35 @@ export function catalogSections(
 	].filter((section) => section.entries.length > 0);
 }
 
+/** The catalog as last shown (search and filter), for an app page's back button. */
+let lastCatalog = "/connectors";
+export const catalogHref = () => lastCatalog;
+
 function CatalogBrowser({ entries }: { entries: CatalogEntry[] }) {
-	const [query, setQuery] = useState("");
+	// The search and filter live in the address, so going back from an app's page (or the browser's Back) returns to them.
+	const query = useQueryParam("q") ?? "";
 	const view = useQueryParam("view");
-	const [filter, setFilter] = useState<Filter>(view === "connected" ? "connected" : "all");
+	const setQuery = (value: string) => setQueryParam("q", value || null, { replace: true });
+	const setFilter = (next: Filter) => setQueryParam("view", next === "all" ? null : next);
+	const [adding, setAdding] = useState(false);
+	// A sign-in that did not finish comes back here with what went wrong.
+	const problem = useQueryParam("problem");
 	const needle = query.trim().toLowerCase();
 	const matches = (e: CatalogEntry) =>
 		!needle || `${e.name} ${e.maker} ${e.description}`.toLowerCase().includes(needle);
 	const categories = CATALOG_CATEGORIES.filter((c) => entries.some((e) => e.category === c));
-	const sections = catalogSections(entries.filter(matches), categories, filter);
+	const filter: Filter =
+		view === "connected" || view === "recommended" || categories.includes(view as CatalogCategory)
+			? (view as Filter)
+			: "all";
+	const params = new URLSearchParams({ ...(query && { q: query }), ...(filter !== "all" && { view: filter }) });
+	lastCatalog = `/connectors${params.size ? `?${params}` : ""}`;
+	const found = entries.filter(matches);
+	// A search in All shows one list of matches: "Recommended for you" over search results would mislabel them.
+	const sections =
+		needle && filter === "all"
+			? [{ id: "results", title: "Results", entries: found, more: false }]
+			: catalogSections(found, categories, filter);
 	return (
 		<>
 			<SearchRow
@@ -111,19 +132,36 @@ function CatalogBrowser({ entries }: { entries: CatalogEntry[] }) {
 				value={query}
 				onChange={setQuery}
 				side={
-					<button
-						type="button"
-						className="kb-browser__side"
-						onClick={() => navigate({ name: "new", tab: "templates" })}
-					>
-						<span className="kb-browser__side-mark" aria-hidden>
-							<BotAvatarView shape="blob" color="black" size={18} />
-						</span>
-						Bot templates
-						<ArrowUpRight size={16} className="kb-browser__side-arrow" />
-					</button>
+					<>
+						<button
+							type="button"
+							className="kb-browser__side kb-browser__side--plain"
+							onClick={() => setAdding(true)}
+							data-ref="add-server-open"
+						>
+							<Plus size={16} aria-hidden />
+							Add your own
+						</button>
+						<button
+							type="button"
+							className="kb-browser__side"
+							onClick={() => navigate({ name: "new", tab: "templates" })}
+						>
+							<span className="kb-browser__side-mark" aria-hidden>
+								<BotAvatarView shape="blob" color="black" size={18} />
+							</span>
+							Bot templates
+							<ArrowUpRight size={16} className="kb-browser__side-arrow" />
+						</button>
+					</>
 				}
 			/>
+			{problem && (
+				<p className="kb-server-status kb-browser__problem" data-state="error" role="alert">
+					<CircleAlert size={14} aria-hidden />
+					<span>{problem}</span>
+				</p>
+			)}
 			<Chips
 				label="Categories"
 				value={filter}
@@ -144,9 +182,15 @@ function CatalogBrowser({ entries }: { entries: CatalogEntry[] }) {
 					</Section>
 				))}
 				{needle && sections.every((s) => s.entries.length === 0) && (
-					<p className="kb-browser__empty">No apps match "{query}".</p>
+					<div className="kb-browser__empty kb-browser__empty--action">
+						<p>No apps match "{query}".</p>
+						<button type="button" className="kb-pill" onClick={() => setAdding(true)}>
+							<Plus size={14} aria-hidden /> Add your own server
+						</button>
+					</div>
 				)}
 			</div>
+			{adding && <AddServer onClose={() => setAdding(false)} />}
 		</>
 	);
 }
@@ -161,7 +205,9 @@ function AppRow({ entry }: { entry: CatalogEntry }) {
 			title={entry.name}
 			detail={
 				state === "connected"
-					? "Connected"
+					? entry.health?.status === "error"
+						? "Not responding"
+						: "Connected"
 					: state === "reconnect"
 						? "Needs sign-in"
 						: // The maker only adds something when it is not the app's own name.
@@ -184,19 +230,32 @@ function AppRow({ entry }: { entry: CatalogEntry }) {
 	);
 }
 
-/** The app's tile: its icon, or its initial until icons arrive. */
+/** The app's tile: its logo, or its initial if the logo is missing or cannot load. */
 export function AppTile({ entry, size = 40 }: { entry: Pick<CatalogEntry, "name" | "icon">; size?: number }) {
+	const [failedIcon, setFailedIcon] = useState<string>();
 	// Marked like an avatar so screenshot comparisons leave the artwork out.
 	return (
 		<span
 			className="kb-app-tile"
 			data-app-icon={entry.icon}
-			style={{ width: size, height: size, borderRadius: size * 0.275 }}
+			style={{ width: size, height: size, borderRadius: Math.round(size * 0.275) }}
 			aria-hidden
 		>
-			<span className="kb-app-tile__glyph" style={{ fontSize: size * 0.42 }}>
-				{entry.name.slice(0, 1)}
-			</span>
+			{entry.icon && failedIcon !== entry.icon ? (
+				<img
+					className="kb-app-tile__image"
+					src={entry.icon}
+					alt=""
+					width={size}
+					height={size}
+					referrerPolicy="no-referrer"
+					onError={() => setFailedIcon(entry.icon)}
+				/>
+			) : (
+				<span className="kb-app-tile__glyph" style={{ fontSize: size * 0.42 }}>
+					{entry.name.slice(0, 1)}
+				</span>
+			)}
 		</span>
 	);
 }

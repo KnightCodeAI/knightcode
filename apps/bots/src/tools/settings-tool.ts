@@ -19,6 +19,10 @@ export interface BotSettings {
 	avatar?: { shape: string; color: string };
 	showTools?: boolean;
 	appIds?: string[];
+	/** Tools the owner turned off for this bot, by name. */
+	disabledTools?: string[];
+	/** The bot has a computer of its own (billed like another computer) instead of a user on the shared one. */
+	privateComputer?: boolean;
 	/** Proactive suggestions: off until the owner turns them on. */
 	suggestions?: boolean;
 	/** A Chief of Staff: it gets the management tools (in runs the owner started). */
@@ -35,7 +39,8 @@ const DEFAULTS: BotSettings = {
 	purpose: "",
 	instructions: "",
 	instructionsVersion: 1,
-	computerAccess: false,
+	// Every bot has its computer unless the owner turns it off.
+	computerAccess: true,
 	approvals: "default",
 };
 

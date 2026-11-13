@@ -16,6 +16,12 @@ describe("sign-in", () => {
 		const response = await SELF.fetch("https://bots.knightcode.dev/api/bots", { method: "POST", headers: { origin: "https://evil.example", cookie: await sessionCookie() }, body: "{}" });
 		expect(response.status).toBe(403);
 	});
+	it("accepts the site's own origin when a proxy or tunnel changed the request's address", async () => {
+		const post = async (origin: string) =>
+			(await SELF.fetch("http://localhost:5173/api/tickets", { method: "POST", headers: { origin, cookie: await sessionCookie() }, body: "{}" })).status;
+		expect(await post("https://bots.knightcode.dev")).not.toBe(403);
+		expect(await post("https://evil.example")).toBe(403);
+	});
 	it("validates handles", async () => {
 		expect(await claimHandle(env.DB, "a1", "Raghav")).toBe("invalid");
 		expect(await claimHandle(env.DB, "a1", "admin")).toBe("reserved");

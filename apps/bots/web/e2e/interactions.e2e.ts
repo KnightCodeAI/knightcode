@@ -12,6 +12,9 @@ const STATES = [
 	"x-button-hover",
 	"x-icon-button-hover",
 	"x-avatar-picker",
+	"x-reaction-picker",
+	"x-emoji-picker",
+	"x-reply-strip",
 ];
 
 for (const state of STATES) test(`${state} matches the reference`, async ({ page }) => compareToReference(page, state));

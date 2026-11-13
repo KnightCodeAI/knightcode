@@ -217,6 +217,20 @@ function TriggerFields({
 							{ value: "any", label: "Any message" },
 						]}
 					/>
+					{trigger.match !== "reaction" && (
+						<Select
+							label="Posts by other bots"
+							value={trigger.bots ?? "ignore"}
+							onValueChange={(bots) =>
+								onChange({ ...trigger, bots: bots === "ignore" ? undefined : (bots as "include" | "act") })
+							}
+							options={[
+								{ value: "ignore", label: "Ignore posts by other bots" },
+								{ value: "include", label: "Hand them over with the next person's message" },
+								{ value: "act", label: "Act on each post by another bot" },
+							]}
+						/>
+					)}
 					{trigger.match === "keyword" && (
 						<Input
 							aria-label="Keyword"

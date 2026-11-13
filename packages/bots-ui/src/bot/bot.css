@@ -39,6 +39,13 @@
 	margin: -25.5px 0;
 	line-height: 0;
 }
+.kb-create__avatar {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 148px;
+	height: 147px;
+}
 .kb-create__name:focus-visible {
 	outline: none;
 }
@@ -100,12 +107,12 @@
 	padding: 0;
 	border: 0;
 	background: transparent;
-	color: var(--kb-color-text);
+	color: var(--kb-color-text-strong);
 	font: inherit;
 	cursor: pointer;
 }
 .kb-avatar-picker__shape [data-avatar-outline] {
-	color: var(--kb-color-text);
+	color: var(--kb-color-text-strong);
 	opacity: 0;
 	transition: opacity var(--kb-duration-hover) var(--kb-ease-hover);
 }
@@ -261,6 +268,7 @@
 }
 .kb-import__actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--kb-space-8);
 }
 .kb-import__paste {
@@ -486,4 +494,25 @@
 .kb-memory__body {
 	margin: var(--kb-space-4) 0 0 22px;
 	white-space: pre-wrap;
+}
+.kb-clear-chat__text {
+	margin: 0;
+	color: var(--kb-color-text-secondary);
+}
+
+/* What a picked folder held, and what is left to do after importing it. */
+.kb-import__found {
+	padding: var(--kb-space-8) 12px;
+	border: 1px solid var(--kb-color-border);
+	border-radius: var(--kb-radius-md);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+}
+.kb-import__found p {
+	margin: 0 0 4px;
+}
+.kb-import__found ul {
+	margin: 0;
+	padding-left: 18px;
+	color: var(--kb-color-text-secondary, inherit);
 }

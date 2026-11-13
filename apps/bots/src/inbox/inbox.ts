@@ -31,6 +31,9 @@ const toItem = (row: ItemRow): InboxItem => ({
 	read: row.read === 1,
 });
 
+/** The kinds a bot cannot go on without: while one is open, the bot waits on the owner. */
+const WAITING_KINDS = "('approval', 'question', 'takeover')";
+
 export class Inbox {
 	readonly #sql: SqlStorage;
 
@@ -82,9 +85,23 @@ export class Inbox {
 			.map(toItem);
 	}
 
-	/** Answering a card anywhere (chat, inbox, phone) clears its item. */
-	resolveApproval(approvalId: string): void {
-		this.#sql.exec("UPDATE inbox SET done = 1, read = 1 WHERE approval_id = ?", approvalId);
+	/** Answering a card anywhere (chat, inbox, phone) clears its item; returns the bots whose items it cleared. */
+	resolveApproval(approvalId: string): string[] {
+		return this.#botIds(this.#sql.exec<{ bot_id: string }>("UPDATE inbox SET done = 1, read = 1 WHERE approval_id = ? RETURNING bot_id", approvalId));
+	}
+
+	/** The same for a card that is not an approval (a question, a takeover request). */
+	resolveEntry(entryId: string): string[] {
+		return this.#botIds(this.#sql.exec<{ bot_id: string }>("UPDATE inbox SET done = 1, read = 1 WHERE entry_id = ? RETURNING bot_id", entryId));
+	}
+
+	/** Bots with an open approval, question or takeover request: they wait on the owner. */
+	waiting(): Set<string> {
+		return new Set(this.#botIds(this.#sql.exec<{ bot_id: string }>(`SELECT DISTINCT bot_id FROM inbox WHERE done = 0 AND kind IN ${WAITING_KINDS}`)));
+	}
+
+	#botIds(cursor: SqlStorageCursor<{ bot_id: string }>): string[] {
+		return cursor.toArray().map((row) => row.bot_id);
 	}
 
 	mark(id: string, patch: { pinned?: boolean; done?: boolean; read?: boolean }): void {

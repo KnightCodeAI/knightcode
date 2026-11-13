@@ -1,6 +1,8 @@
 import type { CatalogEntry } from "@knightcode/bots-protocol";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { catalogSections } from "../src/connectors/Catalog.tsx";
+import { AppTile, catalogSections } from "../src/connectors/Catalog.tsx";
 
 const app = (id: string, category: CatalogEntry["category"], connected = false): CatalogEntry => ({
 	id,
@@ -13,6 +15,24 @@ const app = (id: string, category: CatalogEntry["category"], connected = false):
 	skills: [],
 	permissions: { reads: "auto", writes: "approval", tools: {} },
 	...(connected ? { connection: { status: "connected" as const, connectedAt: 0 } } : {}),
+});
+
+describe("AppTile", () => {
+	it("renders the supplied app logo rather than only its initial", () => {
+		const html = renderToStaticMarkup(
+			createElement(AppTile, {
+				entry: { name: "Gmail", icon: "https://logos.composio.dev/api/gmail" },
+			}),
+		);
+		expect(html).toContain("<img");
+		expect(html).toContain('src="https://logos.composio.dev/api/gmail"');
+	});
+
+	it("keeps an initial when the app has no logo", () => {
+		const html = renderToStaticMarkup(createElement(AppTile, { entry: { name: "Custom", icon: "" } }));
+		expect(html).not.toContain("<img");
+		expect(html).toContain(">C</span>");
+	});
 });
 
 describe("catalogSections", () => {

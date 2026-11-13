@@ -202,6 +202,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 	process.env.E2E_TELEGRAM_URL = bindings.TELEGRAM_API_URL;
 	process.env.E2E_COMPOSIO_URL = bindings.COMPOSIO_BASE_URL;
 	process.env.E2E_COMPOSIO_KEY = bindings.COMPOSIO_API_KEY;
+	process.env.E2E_MCP_URL = bindings.EMULATE_MCP_URL;
 	process.env.E2E_TELEGRAM_SECRET = bindings.TELEGRAM_WEBHOOK_SECRET;
 	process.env.E2E_DEV_LOG = logFile;
 	return async () => {

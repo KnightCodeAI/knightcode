@@ -16,7 +16,7 @@ const { core, toolSearch } = botExtensions({
 	knowledge: { list: async () => [], read: async () => undefined },
 	help: {},
 	// The largest set: a bot with computer access.
-	computer: { browser: async () => ({}), desktop: async () => ({}), fillLogin: async () => ({}) },
+	computer: { browser: async () => ({}), desktop: async () => ({}), fillLogin: async () => ({}), showScreen: async () => "" },
 	gate: async () => ({ decision: "refuse", reason: "budget" }),
 	// A manager bot: messaging, helpers and the management tools too.
 	extraTools: [

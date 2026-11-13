@@ -1,6 +1,6 @@
 // apps/bots/test/bot.test.ts
 import { applyImmutable, type Op } from "@knightcode/chord/delta";
-import type { ConversationView, ServerFrame } from "@knightcode/bots-protocol";
+import { type ConversationView, previewLine, type ServerFrame } from "@knightcode/bots-protocol";
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import type { Principal } from "../src/auth/session.ts";
@@ -15,6 +15,12 @@ let other: Principal;
 beforeAll(async () => {
 	principal = await signedInPrincipal();
 	other = await signedInPrincipal();
+});
+
+it("turns a reply into the sidebar's one-line preview", () => {
+	expect(previewLine("## Done\n\n- **Total:** 195.9 miles, see [the page](https://x.test)\n- `ok`")).toBe("Done Total: 195.9 miles, see the page ok");
+	expect(previewLine("  \n ")).toBe("");
+	expect(previewLine("a".repeat(300))).toHaveLength(200);
 });
 
 beforeEach(async () => {
@@ -33,6 +39,22 @@ it("resumes a dropped stream with no gap and no duplicate text", async () => {
 	expect(text).toBe("one two three four five");
 	// It caught up from the version it held, never from a whole new view.
 	expect(second.views).toBe(0);
+});
+it("keeps what a message replied to and quoted, shows only the person's own words, and tells the model", async () => {
+	setModelsFactory(fakeTo([{ text: "first answer" }, { text: "second answer" }]));
+	await botStub("b1").submit(principal, "start", "r-first");
+	await lastAssistantText("b1");
+	const answer = (await botStub("b1").history(principal)).entries.find((entry) => entry.kind === "message" && entry.role === "assistant");
+	await botStub("b1").submit(principal, "Sounds good", "r-reply", { replyTo: answer!.id, quote: "first" });
+	const socket = await openSocket("b1");
+	try {
+		await socket.untilDone();
+	} finally {
+		socket.drop();
+	}
+	const entries = (await botStub("b1").history(principal)).entries;
+	const sent = entries.find((entry) => entry.kind === "message" && entry.role === "user" && entry.text === "Sounds good");
+	expect(sent).toMatchObject({ replyTo: answer!.id, quote: "first" });
 });
 it("resumes work after eviction with no client connected", async () => {
 	setModelsFactory(fakeTo([{ text: "done", delayMs: 50 }]));

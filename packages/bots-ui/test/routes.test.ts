@@ -6,7 +6,7 @@ describe("routes", () => {
 		const paths = [
 			"/",
 			"/bots/reviewer",
-			"/bots/reviewer?pane=closed",
+			"/bots/reviewer?pane=details",
 			"/bots/reviewer/settings",
 			"/bots/reviewer/memory",
 			"/bots/reviewer/computer",

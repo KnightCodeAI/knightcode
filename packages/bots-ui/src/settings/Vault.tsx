@@ -1,7 +1,7 @@
 // The vault: API credentials, website logins and command variables. Values are write-only: never shown, never returned
 // by the API, never given to the model. Items can be renamed only by replacing them.
 import type { VaultItem } from "@knightcode/bots-protocol";
-import { ChevronDown, KeyRound, LogIn, Search, Terminal, Trash2 } from "lucide-react";
+import { ChevronDown, KeyRound, LogIn, Plus, Search, Terminal, Trash2, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { formatDay } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";
@@ -106,7 +106,12 @@ export function Vault() {
 						<SettingsRow
 							key={item.id}
 							title={item.name}
-							hint={[KINDS.find((k) => k.value === item.kind)?.label, item.origin, `added ${formatDay(item.createdAt)}`]
+							hint={[
+								KINDS.find((k) => k.value === item.kind)?.label,
+								item.origin,
+								item.fields && item.fields.length > 2 ? `${item.fields.length} fields` : undefined,
+								`added ${formatDay(item.createdAt)}`,
+							]
 								.filter(Boolean)
 								.join(" · ")}
 							control={
@@ -149,25 +154,45 @@ function VaultEditor({ initialKind, onClose }: { initialKind: VaultItem["kind"];
 	const [injection, setInjection] = useState<NonNullable<VaultItem["injection"]>>("bearer");
 	const [header, setHeader] = useState("");
 	const [value, setValue] = useState("");
+	// A login is named fields: most sites want two, some want more (a member id, a phone number).
+	const [fields, setFields] = useState<{ name: string; value: string }[]>([
+		{ name: "username", value: "" },
+		{ name: "password", value: "" },
+	]);
+	const [problem, setProblem] = useState<string>();
 	const needsOrigin = kind !== "env";
+	const login = kind === "login";
+	const names = fields.map((field) => field.name.trim().toLowerCase());
+	const fieldsValid = fields.every((field) => field.name.trim() && field.value) && new Set(names).size === names.length;
 	const valid =
 		name.trim() &&
-		value &&
+		(login ? fieldsValid : value) &&
 		(!needsOrigin || /^https:\/\//.test(origin.trim())) &&
 		(kind !== "api" || injection !== "header" || header.trim());
 	const save = async () => {
-		await store.api.putVault({
-			kind,
-			name: name.trim(),
-			origin: needsOrigin ? origin.trim() : undefined,
-			injection: kind === "api" ? injection : undefined,
-			header: kind === "api" && injection === "header" ? header.trim() : undefined,
-			value,
-		});
+		setProblem(undefined);
+		try {
+			await store.api.putVault({
+				kind,
+				name: name.trim(),
+				origin: needsOrigin ? origin.trim() : undefined,
+				injection: kind === "api" ? injection : undefined,
+				header: kind === "api" && injection === "header" ? header.trim() : undefined,
+				value: login
+					? JSON.stringify(Object.fromEntries(fields.map((field) => [field.name.trim(), field.value])))
+					: value,
+			});
+		} catch (cause) {
+			setProblem(cause instanceof Error ? cause.message : "Could not save.");
+			return;
+		}
 		setValue("");
+		setFields([]);
 		store.reload("vault");
 		onClose();
 	};
+	const setField = (index: number, patch: Partial<{ name: string; value: string }>) =>
+		setFields(fields.map((field, i) => (i === index ? { ...field, ...patch } : field)));
 	return (
 		<Dialog
 			open
@@ -230,19 +255,70 @@ function VaultEditor({ initialKind, onClose }: { initialKind: VaultItem["kind"];
 						onChange={(e) => setHeader(e.target.value)}
 					/>
 				)}
-				<Input
-					type="password"
-					autoComplete="new-password"
-					aria-label="Value"
-					placeholder={kind === "login" ? "username:password" : "Value"}
-					value={value}
-					onChange={(e) => setValue(e.target.value)}
-				/>
+				{login ? (
+					<div className="kb-vault-fields" data-ref="login-fields">
+						{fields.map((field, index) => (
+							<div className="kb-vault-fields__row" key={index}>
+								<Input
+									aria-label={`Field ${index + 1} name`}
+									placeholder="Field name"
+									maxLength={40}
+									autoComplete="off"
+									value={field.name}
+									onChange={(e) => setField(index, { name: e.target.value })}
+								/>
+								<Input
+									// Only what is called a password (or a code, a pin) is hidden while typing.
+									type={/pass|secret|pin|code|token/i.test(field.name) ? "password" : "text"}
+									autoComplete="new-password"
+									aria-label={`${field.name.trim() || `Field ${index + 1}`} value`}
+									placeholder="Value"
+									value={field.value}
+									onChange={(e) => setField(index, { value: e.target.value })}
+								/>
+								<button
+									type="button"
+									className="kb-chip__remove"
+									aria-label={`Remove ${field.name.trim() || `field ${index + 1}`}`}
+									disabled={fields.length === 1}
+									onClick={() => setFields(fields.filter((_, i) => i !== index))}
+								>
+									<X size={12} />
+								</button>
+							</div>
+						))}
+						{fields.length < 8 && (
+							<button
+								type="button"
+								className="kb-pill kb-vault-fields__add"
+								onClick={() => setFields([...fields, { name: "", value: "" }])}
+							>
+								<Plus size={12} aria-hidden /> Add a field
+							</button>
+						)}
+					</div>
+				) : (
+					<Input
+						type="password"
+						autoComplete="new-password"
+						aria-label="Value"
+						placeholder="Value"
+						value={value}
+						onChange={(e) => setValue(e.target.value)}
+					/>
+				)}
 				<p className="kb-set-row__hint">
 					{kind === "env"
 						? "The bot's own commands can read this variable."
-						: "Sent only to this origin. The value is never shown again, and the bot never sees it."}
+						: login
+							? "Filled only into pages on this origin. Values are never shown again, and the bot never sees them."
+							: "Sent only to this origin. The value is never shown again, and the bot never sees it."}
 				</p>
+				{problem && (
+					<p className="kb-server-status" data-state="error" role="alert">
+						{problem}
+					</p>
+				)}
 			</div>
 		</Dialog>
 	);

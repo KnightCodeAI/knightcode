@@ -20,6 +20,11 @@ export interface ComputerProvider {
 	provision(id: string): Promise<void>;
 	/** True when the computer is still running and answering. */
 	reconnect(id: string): Promise<boolean>;
+	/**
+	 * Moves a deadline the provider stops the machine at however busy it is (E2B's sandbox timeout); the computer
+	 * object calls it at every alarm while awake. False when the machine is no longer running.
+	 */
+	keepAlive?(id: string): Promise<boolean>;
 	stop(id: string): Promise<void>;
 	destroy(id: string): Promise<void>;
 	/** A knightcode-env connection running as `botUser`. */
@@ -83,6 +88,11 @@ export class FakeComputerProvider implements ComputerProvider {
 	}
 	async reconnect(id: string) {
 		this.calls.push(`reconnect:${id}`);
+		return this.running;
+	}
+	/** Models E2B's deadline: a test stops the machine underneath (`running = false`), as E2B does at it. */
+	async keepAlive(id: string) {
+		this.calls.push(`keep-alive:${id}`);
 		return this.running;
 	}
 	async stop(id: string) {
@@ -259,7 +269,9 @@ export class FakeComputerProvider implements ComputerProvider {
 		if (loaded) return { url, title: loaded };
 		if (request.action === "snapshot")
 			return { url, title: new URL(url).host, snapshot: `Tabs: ${session.tabs.join(", ") || "none"}. Signed in to: ${session.signedIn.join(", ") || "nothing"}.` };
-		return { url, title: url === "https://shop.example/checkout" ? "Checkout" : new URL(url).host };
+		// A click or hover lands on the element's centre; the ref stands in for where that is on the screen.
+		const pointer = request.action === "act" && (request.do === "click" || request.do === "hover") ? { pointer: { x: Number(request.ref) || 0, y: 100 } } : {};
+		return { url, title: url === "https://shop.example/checkout" ? "Checkout" : new URL(url).host, ...pointer };
 	}
 
 	async runSetup(id: string, script: string) {

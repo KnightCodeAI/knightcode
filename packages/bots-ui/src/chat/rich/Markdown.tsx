@@ -1,7 +1,7 @@
 // Markdown to React elements. Uses marked's lexer only: nothing is ever injected as HTML, and raw HTML in the
 // source is shown as text.
 import { type Token, type Tokens, lexer } from "marked";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Chart, parseChartSpec } from "./Chart.tsx";
 import { Mermaid } from "./Mermaid.tsx";
 
@@ -123,9 +123,17 @@ function inline(tokens: Token[] | undefined): ReactNode[] {
 				return <br key={key} />;
 			case "link": {
 				const link = token as Tokens.Link;
+				const host = namedLinkHost(link.href, link.text);
 				return safeHref(link.href) ? (
-					<a key={key} href={link.href} target="_blank" rel="noreferrer noopener">
-						{inline(link.tokens)}
+					<a
+						key={key}
+						href={link.href}
+						target="_blank"
+						rel="noreferrer noopener"
+						className={host ? "kb-link kb-link--named" : "kb-link"}
+					>
+						{host && <SiteIcon host={host} />}
+						{host ? <span className="kb-link__text">{inline(link.tokens)}</span> : inline(link.tokens)}
 					</a>
 				) : (
 					<span key={key}>{inline(link.tokens)}</span>
@@ -141,6 +149,39 @@ function inline(tokens: Token[] | undefined): ReactNode[] {
 				return "raw" in token ? token.raw : "";
 		}
 	});
+}
+
+/** A link named in words (not its own URL) to a web page: its host, for the site's icon. */
+export function namedLinkHost(href: string, text: string): string | undefined {
+	const bare = (value: string) =>
+		value
+			.trim()
+			.replace(/^https?:\/\//i, "")
+			.replace(/\/$/, "")
+			.toLowerCase();
+	if (!/^https?:/i.test(href.trim()) || bare(href) === bare(text)) return undefined;
+	try {
+		return new URL(href).hostname;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The site's icon, fetched by the server; nothing when it has none. */
+function SiteIcon({ host }: { host: string }) {
+	const [failed, setFailed] = useState(false);
+	if (failed) return null;
+	return (
+		<span className="kb-link__icon" aria-hidden="true">
+			<img
+				src={`/api/favicon/${encodeURIComponent(host)}`}
+				alt=""
+				width={14}
+				height={14}
+				onError={() => setFailed(true)}
+			/>
+		</span>
+	);
 }
 
 /** Only web and mail links open; `javascript:` and data URLs never do. */

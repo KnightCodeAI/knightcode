@@ -18,8 +18,8 @@ export const threadHandlers: Handlers = {
 		await botOf(env, await ownedBot(env, principal, botId)).answerCard(principal, entryId, { type: "discard-skill" });
 		return { ok: true };
 	},
-	answerSecretRequest: async (env, principal, { botId, entryId, value }) => {
-		await botOf(env, await ownedBot(env, principal, botId)).answerCard(principal, entryId, { type: "secret", ...(value ? { value } : {}) });
+	answerSecretRequest: async (env, principal, { botId, entryId, value, once }) => {
+		await botOf(env, await ownedBot(env, principal, botId)).answerCard(principal, entryId, { type: "secret", ...(value ? { value } : {}), ...(once ? { once } : {}) });
 		return { ok: true };
 	},
 	answerSuggestion: async (env, principal, { id, accept }) => {
@@ -46,8 +46,10 @@ export const threadHandlers: Handlers = {
 			const html = (await response.text()).slice(0, 200_000);
 			const meta = (name: string) =>
 				new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i").exec(html)?.[1];
-			const title = meta("og:title") ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim();
-			const description = meta("og:description") ?? meta("description");
+			const rawTitle = meta("og:title") ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim();
+			const rawDescription = meta("og:description") ?? meta("description");
+			const title = rawTitle && decodeEntities(rawTitle);
+			const description = rawDescription && decodeEntities(rawDescription);
 			return { ...(title ? { title } : {}), site: host, ...(description ? { description } : {}) };
 		} catch {
 			return { site: host };
@@ -67,6 +69,11 @@ export const threadHandlers: Handlers = {
 	deleteFile: async (env, principal, { id }) => {
 		await userOf(env, principal).deleteFile(id);
 		return { ok: true };
+	},
+	pinFile: async (env, principal, { id, pinned }) => {
+		const file = await userOf(env, principal).pinFile(id, pinned);
+		if (!file) throw notFound(`file ${id}`);
+		return file;
 	},
 	listApprovals: async (env, principal, { botId }) => {
 		const ids = botId ? [await ownedBot(env, principal, botId)] : await accountBotIds(env, principal);
@@ -110,3 +117,15 @@ export const threadHandlers: Handlers = {
 		return { ok: true };
 	},
 };
+
+const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/** A page's title or description as text: `&#39;` and `&amp;` become the characters they stand for. */
+export function decodeEntities(text: string): string {
+	return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
+		const lower = entity.toLowerCase();
+		if (lower in NAMED_ENTITIES) return NAMED_ENTITIES[lower]!;
+		const code = lower.startsWith("#x") ? Number.parseInt(lower.slice(2), 16) : lower.startsWith("#") ? Number.parseInt(lower.slice(1), 10) : NaN;
+		return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+	});
+}

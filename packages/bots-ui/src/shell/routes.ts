@@ -7,7 +7,7 @@ export type PaneView = "details" | "library" | "computer" | "settings" | "memory
 export type GroupPaneView = "details" | "library" | "members";
 
 export type SettingsSection =
-	"account" | "approvals" | "vault" | "payments" | "channels" | "billing" | "usage" | "computer";
+	"account" | "approvals" | "vault" | "payments" | "channels" | "billing" | "usage" | "computer" | "coding";
 
 export type Route =
 	| { name: "home" }
@@ -33,6 +33,7 @@ const SECTIONS = new Set<string>([
 	"billing",
 	"usage",
 	"computer",
+	"coding",
 ]);
 
 /** The route a path and query describe. Unknown paths become `not-found`. */
@@ -45,7 +46,7 @@ export function parseRoute(pathname: string, search = ""): Route {
 		if (third === "routines" && fourth === "new") return { name: "bot", botId: second, pane: "routine-new" };
 		if (third === "routines" && fourth) return { name: "bot", botId: second, pane: "routines", routineId: fourth };
 		if (third && PANES.has(third)) return { name: "bot", botId: second, pane: third as PaneView };
-		if (!third) return { name: "bot", botId: second, pane: query.get("pane") === "closed" ? "closed" : "details" };
+		if (!third) return { name: "bot", botId: second, pane: query.get("pane") === "details" ? "details" : "closed" };
 	}
 	if (first === "groups" && second && !third) {
 		const pane = query.get("pane");
@@ -76,8 +77,8 @@ export function formatRoute(route: Route): string {
 		case "home":
 			return "/";
 		case "bot":
-			if (route.pane === "closed") return `/bots/${enc(route.botId)}?pane=closed`;
-			if (route.pane === "details") return `/bots/${enc(route.botId)}`;
+			if (route.pane === "closed") return `/bots/${enc(route.botId)}`;
+			if (route.pane === "details") return `/bots/${enc(route.botId)}?pane=details`;
 			if (route.pane === "routine-new") return `/bots/${enc(route.botId)}/routines/new`;
 			if (route.pane === "routines" && route.routineId)
 				return `/bots/${enc(route.botId)}/routines/${enc(route.routineId)}`;
@@ -147,6 +148,14 @@ export function useRoute(): Route {
 	const href = useSyncExternalStore(subscribe, snapshot, snapshot);
 	const url = new URL(href, "http://local");
 	return parseRoute(url.pathname, url.search);
+}
+
+/** Stays on the current screen with one query parameter set, or removed when `value` is null. */
+export function setQueryParam(name: string, value: string | null, options: { replace?: boolean } = {}): void {
+	const url = new URL(snapshot(), "http://local");
+	if (value === null) url.searchParams.delete(name);
+	else url.searchParams.set(name, value);
+	navigate(`${url.pathname}${url.search}`, options);
 }
 
 /** A query parameter of the current location; re-renders on navigation. */

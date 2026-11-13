@@ -14,6 +14,8 @@ export async function groupEntries(db: D1Database, groupId: string, reactions: R
 	const entries: Entry[] = [
 		...messages.results.map((row): Entry => {
 			const id = `${groupId}-${row.seq}`;
+			// The group's own note (a handoff) is a line in the thread, not anyone's message.
+			if (row.author === "event") return { kind: "event", id, text: row.text, createdAt: row.at };
 			return {
 				kind: "message",
 				id,

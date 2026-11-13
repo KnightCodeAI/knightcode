@@ -1,34 +1,59 @@
-// Add skills from a GitHub repository: preview what it holds, tick the ones to add. The server fetches the repository;
-// skill scripts never run.
-import type { SkillDraft } from "@knightcode/bots-protocol";
+// Add skills from a GitHub repository: preview what it holds, tick the ones to add. The server fetches the repository,
+// each skill's SKILL.md and the files of its folder (references, scripts, assets); nothing it fetches ever runs there.
+import { ApiError, type SkillDraft } from "@knightcode/bots-protocol";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
+import { useToast } from "../primitives/Toast.tsx";
 import { useStore } from "../state/store.ts";
+import { sizeText } from "./skill-files.ts";
+
+const said = (error: unknown, fallback: string) =>
+	error instanceof ApiError && error.message ? error.message : error instanceof Error ? error.message : fallback;
 
 /** The preview-then-add dialog. */
 export function FromGitHub({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
 	const store = useStore();
+	const toast = useToast();
 	const [url, setUrl] = useState("");
 	const [found, setFound] = useState<SkillDraft[]>();
 	const [chosen, setChosen] = useState<string[]>([]);
 	const [problem, setProblem] = useState<string>();
+	const [busy, setBusy] = useState<"reading" | "adding">();
 	const preview = async () => {
 		setProblem(undefined);
+		setBusy("reading");
 		try {
 			const { skills } = await store.api.previewGitHubSkills({ url: url.trim() });
 			setFound(skills);
 			setChosen(skills.map((s) => s.name));
 		} catch (cause) {
-			setProblem(cause instanceof Error ? cause.message : "Could not read that repository.");
+			setProblem(said(cause, "Could not read that repository."));
+		} finally {
+			setBusy(undefined);
 		}
 	};
 	const add = async () => {
-		await store.api.addGitHubSkills({ url: url.trim(), names: chosen });
-		onAdded();
-		onClose();
+		setProblem(undefined);
+		setBusy("adding");
+		try {
+			const { skills, missing } = await store.api.addGitHubSkills({ url: url.trim(), names: chosen });
+			onAdded();
+			if (missing)
+				toast({
+					text: `${missing === 1 ? "1 file" : `${missing} files`} could not be brought from GitHub; the skills were added without ${missing === 1 ? "it" : "them"}.`,
+				});
+			else toast({ text: `Added ${skills.length === 1 ? "1 skill" : `${skills.length} skills`}.` });
+			onClose();
+		} catch (cause) {
+			setProblem(said(cause, "The skills were not added."));
+			setBusy(undefined);
+		}
 	};
+	const files =
+		found?.filter((skill) => chosen.includes(skill.name)).reduce((sum, skill) => sum + (skill.files?.length ?? 0), 0) ??
+		0;
 	return (
 		<Dialog
 			open
@@ -37,20 +62,24 @@ export function FromGitHub({ onClose, onAdded }: { onClose: () => void; onAdded:
 			width={560}
 			footer={
 				<>
+					{busy === "adding" && files > 0 && (
+						<span className="kb-settings__hint">Bringing {files === 1 ? "1 file" : `${files} files`}…</span>
+					)}
+					<span className="kb-create__spacer" />
 					<Button variant="secondary" onClick={onClose}>
 						Cancel
 					</Button>
 					{found ? (
-						<Button variant="primary" disabled={chosen.length === 0} onClick={() => void add()}>
-							Add {chosen.length === 1 ? "1 skill" : `${chosen.length} skills`}
+						<Button variant="primary" disabled={chosen.length === 0 || busy !== undefined} onClick={() => void add()}>
+							{busy === "adding" ? "Adding…" : `Add ${chosen.length === 1 ? "1 skill" : `${chosen.length} skills`}`}
 						</Button>
 					) : (
 						<Button
 							variant="primary"
-							disabled={!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/.test(url.trim())}
+							disabled={!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/.test(url.trim()) || busy !== undefined}
 							onClick={() => void preview()}
 						>
-							Preview
+							{busy === "reading" ? "Reading…" : "Preview"}
 						</Button>
 					)}
 				</>
@@ -63,26 +92,42 @@ export function FromGitHub({ onClose, onAdded }: { onClose: () => void; onAdded:
 					value={url}
 					onChange={(e) => (setUrl(e.target.value), setFound(undefined))}
 				/>
+				{!found && !problem && (
+					<p className="kb-settings__hint">
+						A repository, or a folder in one (…/tree/main/skills). Each skill's references, scripts and assets come with
+						it.
+					</p>
+				)}
 				{problem && (
-					<p className="kb-create__error" role="alert">
+					<p className="kb-create__error kb-skill-file__problem" role="alert">
 						{problem}
 					</p>
 				)}
 				{found && found.length === 0 && <p className="kb-settings__hint">No skills found in that repository.</p>}
-				{found?.map((skill) => (
-					<label key={skill.name} className="kb-recipe__check">
-						<input
-							type="checkbox"
-							checked={chosen.includes(skill.name)}
-							onChange={(e) =>
-								setChosen((list) => (e.target.checked ? [...list, skill.name] : list.filter((n) => n !== skill.name)))
-							}
-						/>
-						<span>
-							{skill.name}: {skill.description}
-						</span>
-					</label>
-				))}
+				{found?.map((skill) => {
+					const size = skill.files?.reduce((sum, file) => sum + file.size, 0) ?? 0;
+					return (
+						<label key={skill.name} className="kb-recipe__check">
+							<input
+								type="checkbox"
+								checked={chosen.includes(skill.name)}
+								onChange={(e) =>
+									setChosen((list) => (e.target.checked ? [...list, skill.name] : list.filter((n) => n !== skill.name)))
+								}
+							/>
+							<span>
+								{skill.name}
+								{skill.description && `: ${skill.description}`}
+								<br />
+								<span className="kb-skill-upload__files">
+									{skill.files?.length
+										? `${skill.files.length === 1 ? "1 file" : `${skill.files.length} files`} · ${sizeText(size)}`
+										: "Steps only"}
+								</span>
+							</span>
+						</label>
+					);
+				})}
 			</div>
 		</Dialog>
 	);

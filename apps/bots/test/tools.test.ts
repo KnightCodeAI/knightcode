@@ -19,11 +19,13 @@ afterEach(() => setModelsFactory(undefined));
 
 it("keeps the visible tool list under budget", async () => {
 	await claim("b1");
-	expect(await visibleToolBytes("b1")).toBeLessThan(6 * 1024);
-	expect(TOOL_BUDGET_BYTES).toBe(6 * 1024);
+	expect(await visibleToolBytes("b1")).toBeLessThan(9 * 1024);
+	expect(TOOL_BUDGET_BYTES).toBe(9 * 1024);
 });
 it("refuses to widen powers from chat", async () => {
 	await claim("b1");
+	// Bots have their computer by default; chat may turn it off, never back on.
+	expect(await callTool("b1", "update_bot", { computerAccess: false })).toMatchObject({ computerAccess: false });
 	await expect(callTool("b1", "update_bot", { computerAccess: true })).rejects.toThrow(/settings/);
 	await expect(callTool("b1", "update_bot", { approvals: "never" })).rejects.toThrow(/settings/);
 	expect(await callTool("b1", "update_bot", { name: "Rex" })).toMatchObject({ name: "Rex" });
@@ -44,17 +46,20 @@ it("offers image generation, deferred, when a provider has an image model", asyn
 	// Deferred: behind tool_search, so it costs nothing until loaded.
 	expect(await toolNames("b1-with-image", { visibleOnly: true })).not.toContain("generate_image");
 });
-it("offers computer tools only once the owner grants computer access, within budget", async () => {
+it("offers the computer's tools by default, within budget, until computer access is turned off", async () => {
 	await claim("b1-computer");
-	expect(await toolNames("b1-computer")).not.toContain("bash");
-	await botStub("b1-computer").updateSettings(principal, { computerAccess: true });
 	const names = await toolNames("b1-computer");
-	expect(names).toEqual(expect.arrayContaining(["bash", "read", "write", "edit", "browser_snapshot", "browser_act", "computer_observe"]));
-	expect(await visibleToolBytes("b1-computer")).toBeLessThan(6 * 1024);
-	// Chat can turn it back off, never on.
+	expect(names).toEqual(
+		expect.arrayContaining(["bash", "read", "write", "edit", "browser_snapshot", "browser_act", "computer_screenshot", "show_screen", "save_page"]),
+	);
+	expect(await toolNames("b1-computer", { visibleOnly: true })).toEqual(expect.arrayContaining(["show_screen", "save_page", "browser_navigate"]));
+	expect(await visibleToolBytes("b1-computer")).toBeLessThan(9 * 1024);
+	// Chat can turn it off, never back on; the owner can.
 	await callTool("b1-computer", "update_bot", { computerAccess: false });
 	expect(await toolNames("b1-computer")).not.toContain("bash");
 	await expect(callTool("b1-computer", "update_bot", { computerAccess: true })).rejects.toThrow(/settings/);
+	await botStub("b1-computer").updateSettings(principal, { computerAccess: true });
+	expect(await toolNames("b1-computer")).toContain("bash");
 });
 it("answers product questions from the bundled help documents", async () => {
 	await claim("b1");

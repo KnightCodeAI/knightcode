@@ -66,10 +66,19 @@
 		</div>
 		<script>
 			// A stand-in for the noVNC page the real computer serves: shows view or control, and a terminal on #terminal.
+			// Connected at once: the real page says so when noVNC connects.
+			parent.postMessage({ kind: "computer-screen-ready" }, "*");
 			const params = new URLSearchParams(location.search);
 			const control = params.get("mode") === "control";
 			const terminal = location.hash === "#terminal";
-			document.getElementById("mode").textContent = `${params.get("bot") ?? "bot"} · ${control ? "you have control" : "view only"}`;
+			const label = (on) => {
+				document.getElementById("mode").textContent = `${params.get("bot") ?? "bot"} · ${on ? "you have control" : "view only"}`;
+			};
+			label(control);
+			// Taking control turns input on in place, as the real page does.
+			addEventListener("message", (event) => {
+				if (event.source === parent && event.data?.kind === "computer-screen-input") label(event.data.on === true);
+			});
 			const content = document.getElementById("content");
 			if (terminal) {
 				document.getElementById("window").classList.add("terminal");

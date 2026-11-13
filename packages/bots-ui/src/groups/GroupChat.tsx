@@ -3,12 +3,11 @@
 import type { Group } from "@knightcode/bots-protocol";
 import { ChevronRight } from "lucide-react";
 import { useMemo } from "react";
-import { BotAvatar, threadState } from "../avatar/BotAvatar.tsx";
 import { Thread } from "../chat/ChatView.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useBots, useConversation } from "../state/store.ts";
-import { clusterCells } from "./GroupAvatar.tsx";
-import { TurnIndicator } from "./TurnIndicator.tsx";
+import { GroupAvatar } from "./GroupAvatar.tsx";
+import { GroupWorking } from "./TurnIndicator.tsx";
 
 /** The middle column for one group. */
 export function GroupChat({ group, paneOpen }: { group: Group; paneOpen: boolean }) {
@@ -17,9 +16,6 @@ export function GroupChat({ group, paneOpen }: { group: Group; paneOpen: boolean
 	const { data } = useBots();
 	const bots = useMemo(() => new Map((data?.bots ?? []).map((b) => [b.id, b])), [data]);
 	const members = group.memberIds.map((id) => bots.get(id)).filter((b) => b !== undefined);
-	const { bots: faces, more } = clusterCells(members.length);
-	const cells = faces + (more ? 1 : 0);
-	const avatarSize = cells === 1 ? 28 : cells === 2 ? 17 : 14;
 	return (
 		<>
 			<header className="kb-toolbar" data-ref="toolbar">
@@ -33,17 +29,8 @@ export function GroupChat({ group, paneOpen }: { group: Group; paneOpen: boolean
 							title={members.map((b) => b.name).join(", ")}
 							onClick={() => navigate({ name: "group", groupId: group.id, pane: paneOpen ? "closed" : "details" })}
 						>
-							<span className="kb-group-avatar kb-identity__stack" data-cells={cells} data-avatar-box="">
-								{members.slice(0, faces).map((bot) => (
-									<span key={bot.id} className="kb-group-avatar__cell kb-identity__stack-item">
-										<BotAvatar bot={bot} state={threadState(view, bot.id)} size={avatarSize} pointerArea=".kb-chat" />
-									</span>
-								))}
-								{more > 0 && (
-									<span className="kb-group-avatar__cell kb-group-avatar__more kb-identity__stack-item" aria-hidden>
-										<span>+{more}</span>
-									</span>
-								)}
+							<span className="kb-identity__group" data-avatar-box="">
+								<GroupAvatar members={members} size={24} />
 							</span>
 							<span className="kb-identity__name">{group.name}</span>
 							<span className="kb-identity__chevron" aria-hidden="true">
@@ -58,7 +45,7 @@ export function GroupChat({ group, paneOpen }: { group: Group; paneOpen: boolean
 				target={target}
 				view={view}
 				name={group.name}
-				below={<TurnIndicator view={view} bots={bots} />}
+				tail={<GroupWorking view={view} bots={bots} lead={bots.get(group.leadId)} />}
 			/>
 		</>
 	);

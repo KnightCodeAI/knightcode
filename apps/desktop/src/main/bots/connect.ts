@@ -2,36 +2,12 @@
 // again into an in-memory credential sink, upload the result against a one-time enrollment the cloud issued for that
 // account and provider, and drop the sink. The desktop's local credential store is never read for tokens and never
 // written: only API keys are copied as they are. A provider that fails midway leaves the others connected.
-import type { Credential, CredentialStore } from "@knightcode/ai";
+import type { AuthInteraction, Credential, CredentialStore } from "@knightcode/ai";
 import { InMemoryCredentialStore } from "@knightcode/ai/auth/credential-store";
 
 export type ProviderKind = "oauth" | "api_key";
 
-export interface ProviderRule {
-	id: string;
-	label: string;
-	kind: ProviderKind;
-	/** Off until its human task (terms or a sign-in program) is settled. */
-	enabled: boolean;
-	/** One line shown on the provider's row. */
-	note?: string;
-}
-
-/** Provider rules of spec section 4. API keys always work; subscription sign-ins wait for their terms. */
-export function providerRules(flags: { chatgpt?: boolean; copilot?: boolean; xai?: boolean } = {}): ProviderRule[] {
-	return [
-		{
-			id: "anthropic",
-			label: "Claude",
-			kind: "oauth",
-			enabled: true,
-			note: "Bots' usage bills to your Claude extra usage, not your plan's included limits.",
-		},
-		{ id: "openai-codex", label: "ChatGPT", kind: "oauth", enabled: flags.chatgpt === true },
-		{ id: "github-copilot", label: "GitHub Copilot", kind: "oauth", enabled: flags.copilot === true },
-		{ id: "xai", label: "xAI", kind: "oauth", enabled: flags.xai === true },
-	];
-}
+const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 
 export interface ConnectDeps {
 	/** A provider login that writes only to `sink` (the app passes `builtinModels({ credentials: sink }).login`). */
@@ -44,21 +20,49 @@ export interface ConnectDeps {
 	localApiKey(providerId: string): Promise<string | undefined>;
 }
 
-export type ConnectResult = { provider: string; status: "connected" | "failed" | "disabled"; error?: string };
+export type ConnectResult = { provider: string; status: "connected" | "failed"; error?: string };
+
+/**
+ * A provider sign-in with no dialog of its own: everything happens in the browser. Each flow lists its browser method
+ * first, and a pasted-code fallback just waits behind the browser's callback until the flow ends.
+ */
+export function browserInteraction(input: {
+	open(url: string): void;
+	/** Shows a device code the user types into the provider's page. */
+	showCode(code: string): void;
+	signal?: AbortSignal;
+}): AuthInteraction {
+	const signal = input.signal ?? AbortSignal.timeout(SIGN_IN_TIMEOUT_MS);
+	return {
+		signal,
+		notify(event) {
+			if (event.type === "auth_url") input.open(event.url);
+			if (event.type === "device_code") {
+				input.showCode(event.userCode);
+				input.open(event.verificationUri);
+			}
+		},
+		prompt(prompt) {
+			if (prompt.type === "select") return Promise.resolve(prompt.options[0]?.id ?? "");
+			// ponytail: blank is GitHub Copilot's github.com; a GitHub Enterprise domain would need a real prompt.
+			if (prompt.type === "text") return Promise.resolve("");
+			if (prompt.type === "secret") return Promise.reject(new Error(`"${prompt.message}" cannot be answered here`));
+			return new Promise((_, reject) => {
+				for (const source of [prompt.signal, signal]) {
+					source?.addEventListener("abort", () => reject(source.reason), { once: true });
+				}
+			});
+		},
+	};
+}
 
 /** Connects each provider in turn; one failing does not stop the others. */
 export async function connectProviders(
 	providers: { id: string; kind: ProviderKind }[],
-	rules: ProviderRule[],
 	deps: ConnectDeps,
 ): Promise<ConnectResult[]> {
 	const results: ConnectResult[] = [];
 	for (const provider of providers) {
-		const rule = rules.find((candidate) => candidate.id === provider.id);
-		if (provider.kind === "oauth" && rule && !rule.enabled) {
-			results.push({ provider: provider.id, status: "disabled" });
-			continue;
-		}
 		try {
 			let credential: Credential;
 			if (provider.kind === "api_key") {

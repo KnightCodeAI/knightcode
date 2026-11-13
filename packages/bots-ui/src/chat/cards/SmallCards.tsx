@@ -46,9 +46,10 @@ export function SecretRequestCard({
 	onAnswer,
 }: {
 	card: Extract<Card, { type: "secret-request" }>;
-	onAnswer: (value: string | undefined) => void;
+	onAnswer: (value: string | undefined, once?: boolean) => void;
 }) {
 	const [value, setValue] = useState("");
+	const [once, setOnce] = useState(false);
 	const open = card.state === "open";
 	return (
 		<div className="kb-msg-card" role="group" aria-label={`Secret request: ${card.name}`}>
@@ -60,7 +61,13 @@ export function SecretRequestCard({
 					<div className="kb-connect-card__text">
 						<p className="kb-connect-card__name">{card.name}</p>
 						<div className="kb-connect-card__description">
-							{open ? `For ${card.origin}` : card.state === "saved" ? "Saved to your vault" : "Dismissed"}
+							{open
+								? `For ${card.origin}`
+								: card.state === "saved"
+									? "Saved to your vault"
+									: card.state === "once"
+										? "For this task only"
+										: "Dismissed"}
 						</div>
 					</div>
 				</div>
@@ -69,7 +76,7 @@ export function SecretRequestCard({
 						className="kb-card-actions"
 						onSubmit={(event) => {
 							event.preventDefault();
-							if (value) onAnswer(value);
+							if (value) onAnswer(value, once);
 						}}
 					>
 						<Input
@@ -87,6 +94,12 @@ export function SecretRequestCard({
 							Save
 						</Button>
 					</form>
+				)}
+				{open && (
+					<label className="kb-recipe__check kb-secret-once">
+						<input type="checkbox" checked={once} onChange={(event) => setOnce(event.target.checked)} />
+						<span>For this task only: deleted from the vault when the task ends</span>
+					</label>
 				)}
 			</section>
 		</div>

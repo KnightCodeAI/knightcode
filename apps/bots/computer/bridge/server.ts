@@ -5,11 +5,18 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 import { hostsBlock, netguardConfig } from "../../src/computer/abuse.ts";
-import { browserAction, type BrowserRequest, quiesceBrowsers } from "./browser.ts";
+import { isScreenModule } from "../../src/computer/screen-assets.ts";
+import { browserAction, type BrowserRequest, ensureChrome, quiesceBrowsers } from "./browser.ts";
 import { BOT_USER, desktopAction, type DesktopRequest, ensureSession, knownSessions, run, RUNUSER } from "./desktop.ts";
 
 const PORT = 8080;
-const TOKEN = process.env.BRIDGE_TOKEN ?? "";
+/** Root-only: the token the first request handed over, kept across a restart of the bridge on the same disk. */
+const TOKEN_FILE = "/var/lib/kb/token";
+/** The token every request must carry: from the container's environment, or handed over once (an E2B template's
+ * bridge starts before any sandbox exists, and its sandbox takes traffic only from the computer object). */
+let TOKEN = process.env.BRIDGE_TOKEN || (existsSync(TOKEN_FILE) ? readFileSync(TOKEN_FILE, "utf8").trim() : "");
+/** Settings the computer object may hand over with the token. */
+const BOOT_ENV = new Set(["KB_LANGUAGE", "KB_PROXY", "TZ"]);
 const MARKER_PREFIX = "PI-ENV ";
 const MAX_FRAME = 16 * 1024 * 1024;
 
@@ -137,6 +144,8 @@ async function openSocket(socket: import("bun").ServerWebSocket<SocketData>): Pr
 			return;
 		}
 		const session = await ensureSession(data.user);
+		// The screen shows the bot's browser from the start, as a person's desktop would.
+		void ensureChrome(data.user).catch((error: unknown) => console.error("chrome", error));
 		data.tcp = await Bun.connect({
 			hostname: "127.0.0.1",
 			port: session.vncPort,
@@ -159,7 +168,26 @@ Bun.serve<SocketData, never>({
 	async fetch(request, server) {
 		const url = new URL(request.url);
 		if (url.pathname === "/health") return new Response("ok");
+		if (url.pathname === "/bootstrap" && request.method === "POST") {
+			const given = request.headers.get("x-bridge-token") ?? "";
+			if (!TOKEN && given.length >= 24) {
+				TOKEN = given;
+				mkdirSync("/var/lib/kb", { recursive: true });
+				writeFileSync(TOKEN_FILE, given, { mode: 0o600 });
+			}
+			if (!authorized(request)) return new Response("forbidden", { status: 403 });
+			const body = (await request.json().catch(() => ({}))) as { env?: Record<string, unknown> };
+			for (const [name, value] of Object.entries(body.env ?? {})) if (BOOT_ENV.has(name) && typeof value === "string") process.env[name] = value;
+			return new Response("ok");
+		}
 		if (!authorized(request)) return new Response("forbidden", { status: 403 });
+		if (url.pathname.startsWith("/screen/") && request.method === "GET") {
+			const path = url.pathname.slice("/screen/".length);
+			if (!isScreenModule(path)) return new Response("not found", { status: 404 });
+			const file = Bun.file(`/usr/share/novnc/${path}`);
+			if (!(await file.exists())) return new Response("not found", { status: 404 });
+			return new Response(file, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } });
+		}
 		const user = url.searchParams.get("user") ?? "";
 		const needsUser = ["/env", "/vnc", "/browser", "/desktop"].includes(url.pathname);
 		if (needsUser && !BOT_USER.test(user)) return new Response("bad user", { status: 400 });

@@ -7,7 +7,7 @@ import type { Principal } from "../auth/session.ts";
 import { issueTicket, verifyTicket } from "../auth/tickets.ts";
 import type { Env } from "../env.ts";
 import { groupEntries, pageOf } from "../team/group-view.ts";
-import { addressees, GroupTurns } from "../team/groups.ts";
+import { addressees, GroupTurns, GROUP_EVENT, GROUP_TURN_BUDGET, handoffTarget } from "../team/groups.ts";
 
 type Attachment = { principal?: Principal; bots?: string[]; groups?: string[] };
 
@@ -51,7 +51,14 @@ export class ThreadHub {
 	}
 
 	async message(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
-		const send = (frame: ServerFrame) => socket.send(encodeFrame(frame));
+		// A reply to a socket that closed meanwhile is dropped.
+		const send = (frame: ServerFrame) => {
+			try {
+				socket.send(encodeFrame(frame));
+			} catch {
+				// Closing.
+			}
+		};
 		let frame: ClientFrame;
 		try {
 			frame = decodeFrame(typeof data === "string" ? data : new TextDecoder().decode(data)) as ClientFrame;
@@ -108,11 +115,16 @@ export class ThreadHub {
 		this.#running.add(group.id);
 		await this.#sendGroup(group.id);
 		try {
-			for (const member of addressees(frame.text, memberIds.map((id) => ({ id, name: names.get(id) ?? id })), group.lead_bot)) {
-				await turns.requestTurn(
+			const members = memberIds.map((id) => ({ id, name: names.get(id) ?? id }));
+			// Those the owner addressed, then whoever a member hands the next step to, within the group's turn budget.
+			const queue = addressees(frame.text, members, group.lead_bot);
+			for (let taken = 0; queue.length > 0 && taken < GROUP_TURN_BUDGET; taken++) {
+				const member = queue.shift()!;
+				const windingDown = taken >= GROUP_TURN_BUDGET - 2;
+				const turn = await turns.requestTurn(
 					group.id,
 					member,
-					{ since: 0, peers: memberIds.filter((id) => id !== member).map((id) => names.get(id) ?? id), deadline: Date.now() + 120_000, windingDown: false },
+					{ since: 0, peers: memberIds.filter((id) => id !== member).map((id) => names.get(id) ?? id), deadline: Date.now() + 120_000, windingDown },
 					(asked, request) =>
 						this.#env.BOT.get(this.#env.BOT.idFromName(asked)).groupTurn(this.#accountId(), {
 							group: group.name,
@@ -121,6 +133,12 @@ export class ThreadHub {
 							windingDown: request.windingDown,
 						}),
 				);
+				const next = turn.handoff ? handoffTarget(turn.handoff, member, members) : undefined;
+				if (next && !windingDown) {
+					// The marker the owner sees, and the next member's turn.
+					await turns.post(group.id, GROUP_EVENT, `${names.get(member) ?? member} handed the next step to ${names.get(next) ?? next}`);
+					queue.unshift(next);
+				}
 				await this.#sendGroup(group.id);
 			}
 		} finally {

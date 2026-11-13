@@ -4,6 +4,7 @@
 !packages/env/daemon
 packages/env/daemon/target
 !apps/bots/src/computer/abuse.ts
+!apps/bots/src/computer/screen-assets.ts
 !apps/bots/computer/bridge
 !apps/bots/computer/desktop
 !apps/bots/computer/netguard

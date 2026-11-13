@@ -11,6 +11,7 @@ import type { Message } from "@knightcode/app-server-protocol";
 import {
 	app,
 	BrowserWindow,
+	clipboard,
 	dialog,
 	MessageChannelMain,
 	type MessagePortMain,
@@ -112,6 +113,14 @@ const bots = new DesktopBots({
 	dir: app.getPath("userData"),
 	keychain: safeStorage,
 	openExternal: (url) => shell.openExternal(url),
+	// A device code the user types into the provider's page.
+	showCode: (code) => {
+		clipboard.writeText(code);
+		void dialog.showMessageBox({
+			message: `Enter this code in your browser: ${code}`,
+			detail: "It is on your clipboard.",
+		});
+	},
 });
 /** "Let bots use this computer": native questions, commands in the user's own shell from their home folder. */
 const computerLink = bots.computerLink({

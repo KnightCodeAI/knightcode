@@ -56,11 +56,18 @@ interface ScreenRoute {
 	pixels?: boolean;
 }
 
+/** Hovers the third message and opens its reaction picker. */
+async function openReactions(page: Page): Promise<void> {
+	await page.locator('[data-ref="message"]').nth(2).hover();
+	await page.locator('.kb-entry:hover [data-ref="message-actions"] button[aria-label="Add reaction"]').click();
+	await page.locator(".kb-reaction-picker").waitFor();
+}
+
 /** The picker's measured refs, found by the buttons' names: shape-<name>, color-<name>-button and its swatch. */
 function pickerRefs(): Record<string, string> {
 	const shapes = ["blob", "cloud", "square", "sparkle", "clover", "heart", "flower", "teardrop", "tablet", "wedge", "house", "star", "hex"];
 	const colors = ["black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray"];
-	const refs: Record<string, string> = { "avatar-preview": ".kb-create__preview" };
+	const refs: Record<string, string> = { "avatar-preview": ".kb-create__avatar" };
 	for (const shape of shapes) refs[`shape-${shape}`] = `button[aria-label="${shape} character shape"]`;
 	for (const color of colors) {
 		const button = `button[aria-label="${color[0]!.toUpperCase()}${color.slice(1)} character color"]`;
@@ -103,9 +110,28 @@ export const SCREENS: Record<string, ScreenRoute> = {
 	templates: { path: "/new?tab=templates", referenceMask: true },
 	"bot-settings": { path: "/bots/finley/settings", textSized: ["settings-control"] },
 	memory: { path: "/bots/finley/memory", referenceMask: true },
-	computer: { path: "/bots/finley/computer" },
-	"computer-takeover": { path: "/bots/finley/computer?control=1", referenceMask: true },
-	teach: { path: "/bots/finley/computer?teach=1", referenceMask: true },
+	// The live screen is a native view in the reference, so both sides mask the frame that holds it.
+	computer: {
+		path: "/bots/finley/computer",
+		referenceMask: true,
+		// Our terminal, files and maintenance tools sit under the caption (the reference has none), so the panel is taller.
+		ignore: ["info-tabpanel"],
+	},
+	"computer-full": {
+		path: "/bots/finley/computer?full=1",
+		referenceMask: true,
+		// The reference was captured on its live screen: wait until the computer is awake and the bar shows.
+		steps: async (page) => {
+			await page.locator(".kb-computer-full__control").waitFor();
+		},
+		refs: {
+			"computer-full": ".kb-computer-full",
+			"stage-frame": ".kb-computer-full__stage .kb-screen",
+			"control-bar": ".kb-computer-full__control",
+		},
+		// Centred, so its width follows the label's font (an accepted difference) on both sides at once.
+		ignore: ["control-bar"],
+	},
 	catalog: {
 		path: "/connectors",
 		referenceMask: true,
@@ -121,7 +147,12 @@ export const SCREENS: Record<string, ScreenRoute> = {
 	page: { path: "/pages/weekly", referenceMask: true },
 	inbox: { path: "/inbox", referenceMask: true },
 	"catch-up": { path: "/?away=5h", referenceMask: true },
-	group: { path: "/groups/launch", seed: "group", referenceMask: true },
+	group: {
+		path: "/groups/newfinley?pane=closed",
+		seed: "newfinley",
+		referenceMask: true,
+		refs: { author: ".kb-author", "author-avatar": ".kb-author__avatar" },
+	},
 	"settings-account": { path: "/settings/account", referenceMask: true, scope: SETTINGS_LAYER, textSized: ["settings-control", "kit-button", "settings-copy"] },
 	"settings-approvals": { path: "/settings/approvals", referenceMask: true, scope: SETTINGS_LAYER, textSized: ["add-rule"] },
 	"settings-vault": { path: "/settings/vault", referenceMask: true, scope: SETTINGS_LAYER, textSized: ["type-tabs", "type-tab", "type-tab-active"] },
@@ -193,6 +224,54 @@ export const SCREENS: Record<string, ScreenRoute> = {
 	},
 	// The create dialog as bot-create shows it, whose capture masks the avatars and compares the pixels; this capture
 	// keeps the avatars to look at by eye, so here only the shape and colour buttons' boxes are compared.
+	// The reactions and reply states, opened on the third message. Their sidebars differ (the reference account has other
+	// bots), so these compare the named parts only.
+	"x-reaction-picker": {
+		path: "/bots/finley?pane=closed",
+		interact: (page) => openReactions(page),
+		refs: {
+			"reaction-picker": ".kb-reaction-picker",
+			"reaction-cell": ".kb-reaction-picker .kb-emoji-cell >> nth=0",
+			"reaction-more": ".kb-reaction-picker__more",
+		},
+		pixels: false,
+	},
+	"x-emoji-picker": {
+		path: "/bots/finley?pane=closed",
+		interact: async (page) => {
+			await openReactions(page);
+			await page.getByRole("button", { name: "More emoji" }).click();
+			await page.locator(".kb-emoji-picker__grid .kb-emoji-cell").first().waitFor();
+		},
+		refs: {
+			"emoji-search": ".kb-emoji-picker__search",
+			"emoji-grid": ".kb-emoji-picker__grid",
+			"emoji-cell": ".kb-emoji-picker__grid .kb-emoji-cell >> nth=0",
+			"emoji-label": ".kb-emoji-picker__label >> nth=0",
+			"emoji-footer": ".kb-emoji-picker__foot",
+		},
+		// The reference's grid ref is one section's first row and its label ref the label's 34px wrapper; ours name the
+		// whole grid and the label text, so only the other parts compare.
+		ignore: ["emoji-grid", "emoji-label"],
+		pixels: false,
+	},
+	"x-reply-strip": {
+		path: "/bots/finley?pane=closed",
+		interact: async (page) => {
+			await page.locator('[data-ref="message"]').nth(2).hover();
+			await page.locator('.kb-entry:hover [data-ref="message-actions"] button[aria-label^="Reply to"]').click();
+		},
+		refs: {
+			"reply-pill": ".kb-reply-pill",
+			"reply-quote": ".kb-reply-pill__quote",
+			"reply-label": ".kb-reply-pill__label",
+			"reply-cancel": ".kb-reply-pill__cancel",
+			composer: ".kb-composer",
+		},
+		// The quoted text's width follows the font, which differs by design.
+		textSized: ["reply-label"],
+		pixels: false,
+	},
 	"x-avatar-picker": {
 		path: "/bots/finley",
 		interact: async (page, measurement) => {

@@ -7,10 +7,13 @@ import type { Env } from "../env.ts";
 import { MAX_MEMBERS, MIN_MEMBERS } from "../team/groups.ts";
 import { defined, type Handlers, HttpError, notFound, ownedBot, userOf } from "./http.ts";
 
-type Row = { id: string; name: string; lead_bot: string; members: string; turn_budget: number; created_at: number };
+type Row = { id: string; name: string; lead_bot: string; members: string; turn_budget: number; created_at: number; preview: string | null };
+
+/** The group's columns and its latest message's text. */
+const COLUMNS = "id, name, lead_bot, members, turn_budget, created_at, (SELECT text FROM group_messages m WHERE m.group_id = groups.id ORDER BY seq DESC LIMIT 1) AS preview";
 
 async function groupRow(env: Env, principal: Principal, groupId: string): Promise<Row> {
-	const row = await env.DB.prepare("SELECT id, name, lead_bot, members, turn_budget, created_at FROM groups WHERE id = ? AND account_id = ?")
+	const row = await env.DB.prepare(`SELECT ${COLUMNS} FROM groups WHERE id = ? AND account_id = ?`)
 		.bind(groupId, principal.accountId)
 		.first<Row>();
 	if (!row) throw notFound(`group ${groupId}`);
@@ -28,12 +31,13 @@ function toGroup(row: Row, flags: { pinned?: boolean; unread?: number; needsYou?
 		unread: flags.unread ?? 0,
 		needsYou: flags.needsYou ?? false,
 		createdAt: row.created_at,
+		...(row.preview ? { preview: row.preview } : {}),
 	};
 }
 
 export async function listGroups(env: Env, principal: Principal): Promise<Group[]> {
 	const sidebar = await userOf(env, principal).sidebar();
-	const rows = await env.DB.prepare("SELECT id, name, lead_bot, members, turn_budget, created_at FROM groups WHERE account_id = ? ORDER BY created_at")
+	const rows = await env.DB.prepare(`SELECT ${COLUMNS} FROM groups WHERE account_id = ? ORDER BY created_at`)
 		.bind(principal.accountId)
 		.all<Row>();
 	return rows.results.map((row) => toGroup(row, sidebar.groups[row.id]));

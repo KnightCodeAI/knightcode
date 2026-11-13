@@ -7,7 +7,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 			test.use({ colorScheme, deviceScaleFactor, viewport: { width: 1440, height: 420 } });
 
 			test("stays continuous across tabs before and after scrolling", async ({ page }) => {
-				await page.goto("/bots/reviewer");
+				await page.goto("/bots/reviewer?pane=details");
 				const pane = page.getByRole("complementary", { name: "Conversation details" });
 				const scroll = pane.locator(".kb-pane__scroll");
 				await expect(pane.getByRole("button", { name: "New routine", exact: true })).toBeVisible();

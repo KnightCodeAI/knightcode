@@ -65,8 +65,9 @@ it("reads Composio's toolkits page by page, with its notice on every entry, and 
 	expect(entries.map((e) => e.id)).toEqual(["gmail", "workday", "xero"]);
 	expect(entries.every((e) => e.notice === COMPOSIO_NOTICE)).toBe(true);
 	expect(entries.find((e) => e.id === "workday")?.category).toBe("hr");
-	const started = await client.connect("ac_gmail", "acct-a", "https://bots.knightcode.dev/connected");
+	const started = await client.connect("gmail", "acct-a", "https://bots.knightcode.dev/connected");
 	expect(started.redirectUrl).toContain(started.connectionId);
+	await realFetch(`${started.redirectUrl}&allow=1`, { redirect: "manual" });
 	expect(await client.execute("GMAIL_LIST_THREADS", { connectionId: started.connectionId, userId: "acct-a", args: { max: 5 } })).toMatchObject({
 		tool: "GMAIL_LIST_THREADS",
 	});
@@ -166,19 +167,21 @@ const curated = (ids: string[]): CatalogSource => ({ kind: "curated", entries: i
 const plugins = (ids: string[]): CatalogSource => ({ kind: "plugins", entries: ids.map((id) => entry(id, "from plugins")) });
 const composio = (ids: string[]): CatalogSource => ({ kind: "composio", entries: ids.map((id) => entry(id, "from composio")) });
 
-it("lists Gmail (Composio), HubSpot and Notion in one catalog; a Composio app connects on Composio's page and is revoked on disconnect", async () => {
+it("lists Gmail (Composio), Linear and Notion in one catalog; a Composio app connects on Composio's page and is revoked on disconnect", async () => {
 	const user = env.USER.get(env.USER.idFromName("acct-catalog"));
 	await runInDurableObject(user, async (instance) => {
 		const object = instance as unknown as UserObject;
 		const catalog = await object.catalog();
-		for (const id of ["gmail", "hubspot", "notion"]) expect(catalog.map((entry) => entry.id)).toContain(id);
+		for (const id of ["gmail", "linear", "notion"]) expect(catalog.map((entry) => entry.id)).toContain(id);
 		const connected = await object.connectApp("gmail", { skills: false });
 		expect(connected.authorizeUrl).toMatch(/\/connect\/ca_\d+\?next=/);
-		expect(connected.entry.connection?.status).toBe("connected");
+		expect(connected.entry.connection?.status).toBe("reconnect");
+		// Merely opening OAuth must not advertise a usable connection.
+		expect((await object.catalog()).find((entry) => entry.id === "gmail")?.connection?.status).toBe("reconnect");
+		await realFetch(`${connected.authorizeUrl}&allow=1`, { redirect: "manual" });
+		expect((await object.catalog()).find((entry) => entry.id === "gmail")?.connection?.status).toBe("connected");
 		const held = () => env.DB.prepare("SELECT app_id FROM composio_accounts WHERE account_id = ?").bind("acct-catalog").all<{ app_id: string }>();
 		expect((await held()).results).toEqual([{ app_id: "gmail" }]);
-		// An app with its own server connects without Composio.
-		expect((await object.connectApp("notion", { skills: false })).authorizeUrl).toBeUndefined();
 		await object.disconnectApp("gmail");
 		expect((await held()).results).toEqual([]);
 	});

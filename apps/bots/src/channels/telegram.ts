@@ -41,7 +41,8 @@ export const telegramChannel: ChannelAdapter = {
 	async send(env: Env, link: ChannelLink, message: ChannelOutbound): Promise<ChannelDelivery> {
 		if (!env.TELEGRAM_BOT_TOKEN) return { ok: false, error: "Telegram is not set up", retryable: false };
 		let first: string | undefined;
-		for (const [index, text] of chunks(message.text).entries()) {
+		// A reply that is only a picture has no text to send first.
+		for (const [index, text] of (message.text.trim() ? chunks(message.text) : []).entries()) {
 			const response = await fetch(api(env, "sendMessage"), {
 				method: "POST",
 				headers: { "content-type": "application/json" },
@@ -53,6 +54,19 @@ export const telegramChannel: ChannelAdapter = {
 			});
 			if (!response.ok) return { ok: false, error: `Telegram answered ${response.status}`, retryable: response.status >= 500 || response.status === 429 };
 			first ??= String(((await response.json()) as { result?: { message_id?: number } }).result?.message_id ?? "");
+		}
+		for (const image of message.images ?? []) {
+			const form = new FormData();
+			form.set("chat_id", link.externalChat);
+			form.set("caption", image.alt.slice(0, 1_000));
+			form.set("photo", new Blob([image.png], { type: "image/png" }), image.name);
+			const sent = await fetch(api(env, "sendPhoto"), { method: "POST", body: form }).catch(() => undefined);
+			if (sent?.ok) {
+				first ??= String(((await sent.json()) as { result?: { message_id?: number } }).result?.message_id ?? "");
+				continue;
+			}
+			// The picture did not go: its data goes as text instead.
+			await fetch(api(env, "sendMessage"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: link.externalChat, text: image.fallback.slice(0, LIMIT) }) }).catch(() => undefined);
 		}
 		return { ok: true, ...(first ? { messageId: first } : {}) };
 	},

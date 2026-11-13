@@ -1,0 +1,9 @@
+#!/bin/bash
+# The bot's Chrome as its tools expect it: started with the flags the bridge chose for this bot (its debugging port,
+# profile, language and proxy, in ~/.config/kb-chrome.args), so a Chrome reopened from the desktop's panel is the same
+# browser the bot drives.
+args=()
+if [ -f "${HOME}/.config/kb-chrome.args" ]; then
+	mapfile -t args < "${HOME}/.config/kb-chrome.args"
+fi
+exec google-chrome "${args[@]}" "$@"

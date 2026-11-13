@@ -79,7 +79,11 @@ test("profile and bots use diagonal, triangle and square layouts without overflo
 			"aria-label", `Avatar layout ${count}, group of ${count === 1 ? 2 : count} bots`,
 		);
 	}
-	await expect(page.locator("header .kb-group-avatar__more")).toHaveText("+4");
+	// The header draws the same cluster (measured in the reference): the owner and three faces, no count.
+	const header = page.locator("header .kb-group-avatar");
+	await expect(header.locator(".kb-group-avatar__profile")).toHaveText("R");
+	await expect(header.locator("[data-avatar]")).toHaveCount(3);
+	expect((await header.boundingBox())!.width).toBe(24);
 });
 
 test("normal one-to-one chats show only a full-size bot avatar", async ({ page }) => {

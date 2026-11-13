@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createApiClient } from "@knightcode/bots-protocol";
 import {
 	ComputerLink,
 	connectComputerLink,
@@ -11,6 +12,7 @@ import {
 	LocalComputerPolicy,
 	runInShell,
 } from "./computer-link.ts";
+import { browserInteraction, connectProviders } from "./connect.ts";
 import { BotsSession, type Keychain } from "./session.ts";
 
 export const BOTS_ORIGIN = process.env.KNIGHTCODE_BOTS_ORIGIN ?? "https://bots.knightcode.dev";
@@ -27,6 +29,7 @@ export class DesktopBots {
 	readonly #accountFile: string;
 	readonly #dir: string;
 	readonly #openExternal: (url: string) => Promise<void>;
+	readonly #showCode: (code: string) => void;
 	readonly #fetch: typeof fetch;
 	#pending: { state: string; resolve: (status: BotsStatus) => void; reject: (error: Error) => void } | undefined;
 
@@ -34,6 +37,7 @@ export class DesktopBots {
 		dir: string;
 		keychain: Keychain;
 		openExternal: (url: string) => Promise<void>;
+		showCode: (code: string) => void;
 		fetch?: typeof fetch;
 	}) {
 		this.#fetch = input.fetch ?? fetch;
@@ -46,6 +50,7 @@ export class DesktopBots {
 		this.#accountFile = join(input.dir, "bots-account");
 		this.#dir = input.dir;
 		this.#openExternal = input.openExternal;
+		this.#showCode = input.showCode;
 	}
 
 	status(): BotsStatus {
@@ -95,6 +100,34 @@ export class DesktopBots {
 		} catch (error) {
 			pending.reject(error instanceof Error ? error : new Error(String(error)));
 		}
+	}
+
+	/** Connects `provider` to the cloud with a sign-in of its own (spec section 4), in the browser. */
+	async connectProvider(provider: string): Promise<void> {
+		const { builtinModels } = await import("@knightcode/ai/providers/all");
+		const api = createApiClient(
+			async (input, init) =>
+				this.#fetch(input, {
+					...init,
+					headers: {
+						...Object.fromEntries(new Headers(init?.headers)),
+						authorization: `Ticket ${(await this.ticket("api")).ticket}`,
+					},
+				}),
+			BOTS_ORIGIN,
+		);
+		const [result] = await connectProviders([{ id: provider, kind: "oauth" }], {
+			login: (sink, id) =>
+				builtinModels({ credentials: sink }).login(
+					id,
+					"oauth",
+					browserInteraction({ open: (url) => void this.#openExternal(url), showCode: this.#showCode }),
+				),
+			enroll: (id) => api.beginEnrollment({ provider: id }),
+			upload: async (token, credential) => void (await api.completeEnrollment({ provider, token, credential })),
+			localApiKey: async () => undefined,
+		});
+		if (result?.status !== "connected") throw new Error(result?.error ?? "The sign-in did not finish.");
 	}
 
 	ticket(scope: "socket" | "screen" | "api") {

@@ -7,8 +7,9 @@ export const PlatformContext = createContext<Platform>("web");
 
 export const usePlatform = () => useContext(PlatformContext);
 
-/** What only the desktop app can do, handed in by it: "Let bots use this computer". */
+/** What only the desktop app can do, handed in by it: "Let bots use this computer" and provider sign-ins. */
 export interface DesktopHost {
+	connectProvider(provider: string): Promise<void>;
 	computerAccess: { enabled(): Promise<boolean>; set(enabled: boolean): Promise<boolean> };
 }
 

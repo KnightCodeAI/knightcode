@@ -42,7 +42,7 @@ export interface BotSnapshot {
 	instructions: string;
 	avatar?: { color?: string; shape?: string };
 	notes: { body: string; type: string; updatedAt: number }[];
-	skills: { name: string; description: string; content: string }[];
+	skills: Recipe["skills"];
 	routines: { name: string; prompt: string }[];
 	appIds: string[];
 }
@@ -66,7 +66,7 @@ export function exportRecipe(bot: BotSnapshot): Recipe {
 			createdAt: new Date(note.updatedAt).toISOString(),
 			content: note.body,
 		})),
-		skills: bot.skills.map((skill) => ({ name: skill.name, description: skill.description, content: skill.content })),
+		skills: bot.skills.map((skill) => ({ name: skill.name, description: skill.description, content: skill.content, ...(skill.files?.length ? { files: skill.files } : {}) })),
 		routines: bot.routines.map((routine) => ({ name: routine.name, slug: slug(routine.name), description: routine.name, content: routine.prompt })),
 		plugins: bot.appIds.map((id) => ({ name: id, pluginId: id })),
 	});

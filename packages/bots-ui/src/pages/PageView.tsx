@@ -9,7 +9,9 @@ import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useBots, useResource, useStore } from "../state/store.ts";
 import { ErrorBoundary } from "../primitives/ErrorBoundary.tsx";
+import { pagesHref } from "./Library.tsx";
 import { BlockView } from "./blocks/BlockView.tsx";
+import { PageFrame, pageCode } from "./PageFrame.tsx";
 
 /** The previewed version, but only on the page it came from. */
 export function shownVersion(preview: { pageId: string; page: Page } | undefined, pageId: string): Page | undefined {
@@ -46,11 +48,15 @@ export function PageView({ pageId }: { pageId: string }) {
 	return (
 		<div className="kb-view kb-page">
 			<div className="kb-view__inner">
-				<button type="button" className="kb-browser__back" onClick={() => navigate({ name: "pages" })}>
-					<ChevronLeft size={14} /> Pages
+				<button type="button" className="kb-browser__back" onClick={() => navigate(pagesHref())}>
+					<ChevronLeft size={14} />
+					<span>Pages</span>
 				</button>
 				<header className="kb-page__head">
-					<h1 className="kb-view__title">{shown.title}</h1>
+					<h1 className="kb-view__title">
+						{shown.icon && <span className="kb-page__icon">{shown.icon}</span>}
+						{shown.title}
+					</h1>
 					<div className="kb-page__actions">
 						<IconButton
 							label={page.pinned ? "Unpin" : "Pin"}
@@ -112,16 +118,20 @@ export function PageView({ pageId }: { pageId: string }) {
 						</button>
 					</div>
 				)}
-				<div className="kb-page__blocks">
-					{shown.blocks.map((block) => (
-						<ErrorBoundary
-							key={block.id}
-							fallback={<p className="kb-settings__hint">This block could not be shown.</p>}
-						>
-							<BlockView block={block} pageId={page.id} />
-						</ErrorBoundary>
-					))}
-				</div>
+				{pageCode(shown) ? (
+					<PageFrame page={shown} className="kb-page__frame" />
+				) : (
+					<div className="kb-page__blocks">
+						{shown.blocks.map((block) => (
+							<ErrorBoundary
+								key={block.id}
+								fallback={<p className="kb-settings__hint">This block could not be shown.</p>}
+							>
+								<BlockView block={block} pageId={page.id} />
+							</ErrorBoundary>
+						))}
+					</div>
+				)}
 			</div>
 		</div>
 	);

@@ -42,6 +42,14 @@ export const colors = {
 		/** Ink on small accent marks (the main bot dot, an answered key cap). */
 		markInk: "rgb(245, 245, 245)",
 		onAccent: "rgb(255, 255, 255)",
+		/** The small page drawing on page cards: its sheet and its text lines. */
+		pageGlyph: "rgb(52, 52, 52)",
+		pageGlyphLine: "rgba(245, 245, 245, 0.24)",
+		/** The quiet box an approval card shows the exact action in, and the action's text. */
+		fillCode: "rgba(245, 245, 245, 0.02)",
+		textCommand: "rgb(0, 186, 105)",
+		/** A bot's screen frame around a live screen (measured as rendered). */
+		screenAwake: "rgb(40, 40, 40)",
 	},
 	light: {
 		page: "rgb(252, 252, 252)",
@@ -81,6 +89,14 @@ export const colors = {
 		/** Ink on small accent marks (the main bot dot, an answered key cap). */
 		markInk: "rgb(255, 255, 255)",
 		onAccent: "rgb(255, 255, 255)",
+		/** The small page drawing on page cards: its sheet and its text lines. */
+		pageGlyph: "rgb(255, 255, 255)",
+		pageGlyphLine: "rgba(28, 28, 28, 0.18)",
+		/** The quiet box an approval card shows the exact action in, and the action's text. */
+		fillCode: "rgba(28, 28, 28, 0.04)",
+		textCommand: "rgb(0, 133, 74)",
+		/** A bot's screen frame around a live screen (measured as rendered). */
+		screenAwake: "rgb(37, 37, 37)",
 	},
 } as const satisfies Record<Theme, Record<string, string>>;
 
@@ -118,6 +134,62 @@ export const avatarColors = {
 
 export type AvatarColor = keyof (typeof avatarColors)["dark"];
 
+/** Your message bubbles: the plain fill, and one per bot colour (a bot's colour tints the bubbles you send it). */
+export const userBubbleColors = {
+	dark: {
+		text: "rgb(245, 245, 245)",
+		default: "rgba(245, 245, 245, 0.18)",
+		brown: "rgb(140, 93, 49)",
+		red: "rgb(207, 43, 53)",
+		orange: "rgb(205, 83, 9)",
+		yellow: "rgb(200, 119, 12)",
+		green: "rgb(14, 159, 90)",
+		cyan: "rgb(14, 152, 134)",
+		blue: "rgb(17, 109, 210)",
+		violet: "rgb(120, 69, 215)",
+		magenta: "rgb(207, 41, 126)",
+	},
+	light: {
+		text: "rgb(255, 255, 255)",
+		default: "rgb(28, 28, 28)",
+		brown: "rgb(134, 89, 46)",
+		red: "rgb(200, 37, 50)",
+		orange: "rgb(210, 85, 10)",
+		yellow: "rgb(194, 115, 11)",
+		green: "rgb(13, 150, 85)",
+		cyan: "rgb(13, 147, 129)",
+		blue: "rgb(18, 111, 212)",
+		violet: "rgb(116, 66, 209)",
+		magenta: "rgb(200, 39, 121)",
+	},
+} as const satisfies Record<Theme, Record<string, string>>;
+
+/** A bot's name over its messages in a group, in its colour (black, white and gray bots use secondary text). */
+export const authorColors = {
+	dark: {
+		brown: "#c59e7d",
+		red: "#ff6463",
+		orange: "#fe6600",
+		yellow: "#e28600",
+		green: "#00ba69",
+		cyan: "#00b7a2",
+		blue: "#4d9bff",
+		violet: "#a582ff",
+		magenta: "#ff55a4",
+	},
+	light: {
+		brown: "#996b42",
+		red: "#cd2834",
+		orange: "#c14c00",
+		yellow: "#aa6300",
+		green: "#00854a",
+		cyan: "#008273",
+		blue: "#0b6dd3",
+		violet: "#7547d0",
+		magenta: "#c62378",
+	},
+} as const satisfies Record<Theme, Record<string, string>>;
+
 /** Spacing steps in pixels, keyed by their value. */
 export const space = {
 	0: "0px",
@@ -149,6 +221,8 @@ export const radii = {
 	bubble: "18px",
 	composer: "22px",
 	card: "24px",
+	/** Page cards in the chat (measured: a little tighter than other cards). */
+	pageCard: "22px",
 	full: "9999px",
 	circle: "50%",
 	/** A message bubble's corner next to the speaker. */
@@ -228,6 +302,9 @@ export const shadows = {
 		composer:
 			"rgba(0, 0, 0, 0.05) 0px 2px 8px -1px, rgba(0, 0, 0, 0.03) 0px 1px 2px 0px, rgba(228, 228, 228, 0.04) 0px 0px 0px 1px",
 		card: "rgba(245, 245, 245, 0.1) 0px 0px 0px 0.5px, rgba(245, 245, 245, 0) 0px 2px 8px 0px",
+		pageCard:
+			"rgba(245, 245, 245, 0.12) 0px 0px 0px 0.5px, rgba(245, 245, 245, 0) 0px 1px 4px 0px, rgba(245, 245, 245, 0) 0px 6px 12px 0px",
+		pageGlyph: "rgba(245, 245, 245, 0.16) 0px 0px 0px 0.5px, rgba(245, 245, 245, 0) 0px 2px 6px 0px",
 		control: "rgba(245, 245, 245, 0.06) 0px 0px 0px 0.5px inset",
 		controlFaint: "rgba(245, 245, 245, 0.04) 0px 0px 0px 0.5px inset",
 		button: "rgba(245, 245, 245, 0.15) 0px 0px 0px 0.5px inset",
@@ -244,6 +321,9 @@ export const shadows = {
 		composer:
 			"rgba(0, 0, 0, 0.05) 0px 2px 8px -1px, rgba(0, 0, 0, 0.03) 0px 1px 2px 0px, rgba(228, 228, 228, 0.04) 0px 0px 0px 1px",
 		card: "rgba(28, 28, 28, 0.12) 0px 0px 0px 0.5px, rgba(28, 28, 28, 0.035) 0px 2px 8px 0px",
+		pageCard:
+			"rgba(28, 28, 28, 0.08) 0px 0px 0px 0.5px, rgba(28, 28, 28, 0.07) 0px 1px 4px 0px, rgba(28, 28, 28, 0.035) 0px 6px 12px 0px",
+		pageGlyph: "rgba(28, 28, 28, 0.12) 0px 0px 0px 0.5px, rgba(28, 28, 28, 0.06) 0px 2px 6px 0px",
 		control: "rgba(28, 28, 28, 0.08) 0px 0px 0px 0.5px inset",
 		controlFaint: "rgba(28, 28, 28, 0.06) 0px 0px 0px 0.5px inset",
 		button: "rgba(28, 28, 28, 0.15) 0px 0px 0px 0.5px inset",

@@ -1,13 +1,22 @@
 // Import an agent from another app: copy a prompt to the old assistant, paste its answer (or pick the file it made),
-// review every item, then create. Only pasted or picked text is read; nothing is fetched from anywhere.
+// or pick an OpenClaw or Hermes folder (or a zip of one), review every item, then create. Only pasted or picked
+// text is read, on this device; nothing is fetched from anywhere.
 import { parseRecipe, type Recipe } from "@knightcode/bots-protocol";
-import { Check, Copy, FileUp } from "lucide-react";
+import { Check, Copy, FileUp, FolderUp } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Textarea } from "../primitives/Input.tsx";
 import { useToast } from "../primitives/Toast.tsx";
 import { navigate } from "../shell/routes.ts";
 import { BOTS, useStore } from "../state/store.ts";
+import {
+	type FolderImport,
+	isEmptyImport,
+	type ReadAgent,
+	readFolder,
+	readZip,
+	recipeFromFiles,
+} from "./agent-folder.ts";
 import { describeError } from "./CreateBot.tsx";
 import { cleanRecipe, defaultSelection, RecipePreview, type RecipeSelection } from "./RecipePreview.tsx";
 
@@ -43,8 +52,34 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 	const [copied, setCopied] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const file = useRef<HTMLInputElement>(null);
+	const folder = useRef<HTMLInputElement>(null);
+	// What a picked folder or zip held, for the note above the preview.
+	const [found, setFound] = useState<FolderImport & { name: string }>();
 
+	/** A picked folder or zip: read here, turned into a recipe, and shown in the same preview. */
+	const readAgent = async (work: Promise<ReadAgent>) => {
+		try {
+			const picked = await work;
+			const next = recipeFromFiles(picked.files, picked.paths, picked.name, picked.skillFiles);
+			if (isEmptyImport(next)) {
+				setProblem(
+					"Nothing to import was found there. Pick the agent's own folder: the OpenClaw workspace (or all of .openclaw), or .hermes.",
+				);
+				return;
+			}
+			setText("");
+			setRecipe(next.recipe);
+			setSelection(defaultSelection(next.recipe));
+			setFound({ ...next, name: picked.name });
+			setProblem(undefined);
+			// Their own agent's folder: its memory is about them.
+			setOwn(true);
+		} catch (cause) {
+			setProblem(cause instanceof Error ? cause.message : "That could not be read.");
+		}
+	};
 	const read = (value: string) => {
+		setFound(undefined);
 		setText(value);
 		if (!value.trim()) {
 			setRecipe(undefined);
@@ -83,7 +118,7 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 			});
 			store.reload(BOTS);
 			if (unmatchedPlugins.length) toast({ text: `Not in the catalog yet: ${unmatchedPlugins.join(", ")}` });
-			navigate({ name: "bot", botId: bot.id, pane: "details" });
+			navigate({ name: "bot", botId: bot.id, pane: "closed" });
 		} catch (cause) {
 			setProblem(describeError(cause));
 		} finally {
@@ -95,7 +130,8 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 		<>
 			<div className="kb-dialog__body kb-create__body kb-import">
 				<p className="kb-import__intro">
-					Send this prompt to the assistant or bot you are leaving, then paste its answer here.
+					Send this prompt to the assistant or bot you are leaving, then paste its answer here. Coming from OpenClaw or
+					Hermes? Choose its folder, or a zip of it: it is read on this device.
 				</p>
 				<div className="kb-import__actions">
 					<Button variant="secondary" size="sm" onClick={() => void copy()}>
@@ -107,12 +143,34 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 					<input
 						ref={file}
 						type="file"
-						accept=".json,application/json"
+						accept=".json,application/json,.zip,application/zip"
 						hidden
 						onChange={async (event) => {
 							const picked = event.target.files?.[0];
 							event.target.value = "";
-							if (picked) read(await picked.text());
+							if (!picked) return;
+							if (/\.zip$/i.test(picked.name))
+								await readAgent(picked.arrayBuffer().then((buffer) => readZip(new Uint8Array(buffer), picked.name)));
+							else read(await picked.text());
+						}}
+					/>
+					<Button variant="secondary" size="sm" onClick={() => folder.current?.click()}>
+						<FolderUp size={14} /> Choose a folder
+					</Button>
+					<input
+						ref={(node) => {
+							folder.current = node;
+							// Not a React prop: it makes the picker choose a folder.
+							node?.setAttribute("webkitdirectory", "");
+						}}
+						type="file"
+						multiple
+						hidden
+						aria-label="Agent folder"
+						onChange={async (event) => {
+							const picked = [...(event.target.files ?? [])];
+							event.target.value = "";
+							if (picked.length > 0) await readAgent(readFolder(picked));
 						}}
 					/>
 				</div>
@@ -129,6 +187,20 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 					<p className="kb-create__error" role="alert">
 						{problem}
 					</p>
+				)}
+				{found && recipe && (
+					<div className="kb-import__found" role="status">
+						<p>
+							Read from {found.name || "the folder"}
+							{found.source === "another app" ? "" : ` (${found.source})`}. Tick what to bring over. After creating the
+							bot:
+						</p>
+						<ul>
+							{found.checklist.map((item) => (
+								<li key={item}>{item}</li>
+							))}
+						</ul>
+					</div>
 				)}
 				{recipe && selection && (
 					<RecipePreview recipe={recipe} selection={selection} onChange={setSelection} own={own} />

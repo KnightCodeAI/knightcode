@@ -31,7 +31,7 @@ for (const width of [1280, 390]) {
 				}
 			}
 
-			const chip = composer.locator(".kb-chip");
+			const chip = composer.locator(action === "reply" ? ".kb-reply-pill" : ".kb-chip");
 			await expect(chip).toBeVisible();
 			expect(await controlPositions()).toEqual(before);
 			const chipBox = (await chip.boundingBox())!;
@@ -42,7 +42,7 @@ for (const width of [1280, 390]) {
 			expect(chipBox.x).toBeLessThan(leadingBox.x + leadingBox.width);
 			expect(chipBox.x + chipBox.width).toBeLessThan(composerBox.x + composerBox.width);
 			expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(fieldRowBox.y);
-			const remove = chip.getByRole("button", { name: /^Remove / });
+			const remove = chip.getByRole("button", { name: action === "reply" ? "Cancel reply" : /^Remove / });
 			await expect(remove).toBeInViewport();
 			await remove.click();
 			await expect(chip).toHaveCount(0);
@@ -57,7 +57,7 @@ for (const width of [1280, 390]) {
 					buffer: Buffer.from("x"),
 				})),
 			);
-			await expect(chip).toHaveCount(3);
+			await expect(composer.locator(".kb-chip")).toHaveCount(3);
 			expect(await controlPositions()).toEqual(before);
 			await field.fill("First line\nSecond line\nThird line");
 			expect(await controlPositions()).toEqual(before);

@@ -2,7 +2,7 @@
 import { expect, test } from "./fixtures.ts";
 
 test("edits the group name, lead and turn budget in Details without opening a dialog", async ({ page }) => {
-	await page.goto("/groups/launch");
+	await page.goto("/groups/launch?pane=details");
 	const pane = page.getByRole("complementary", { name: "Group details" });
 	const name = pane.getByRole("textbox", { name: "Group name", exact: true });
 	await name.fill("Release team");
@@ -26,7 +26,7 @@ test("edits the group name, lead and turn budget in Details without opening a di
 });
 
 test("rejects an empty name and cancels a draft name with Escape", async ({ page }) => {
-	await page.goto("/groups/launch");
+	await page.goto("/groups/launch?pane=details");
 	const name = page.getByRole("textbox", { name: "Group name", exact: true });
 	await name.fill("   ");
 	await name.press("Enter");
@@ -39,7 +39,7 @@ test("rejects an empty name and cancels a draft name with Escape", async ({ page
 });
 
 test("does not offer group deletion in the pane", async ({ page }) => {
-	await page.goto("/groups/launch");
+	await page.goto("/groups/launch?pane=details");
 	const pane = page.getByRole("complementary", { name: "Group details" });
 	await expect(pane.getByRole("combobox", { name: "Lead", exact: true })).toBeVisible();
 	await expect(pane.getByRole("button", { name: "Delete group", exact: true })).toHaveCount(0);
@@ -66,6 +66,8 @@ test("still creates a group from a bot's menu", async ({ page }) => {
 	await picker.press("Enter");
 	await expect(picker).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "View group details" })).toContainText("Reviewer and Social");
+	// The pane is closed by default; the header opens it.
+	await page.getByRole("button", { name: "View group details" }).click();
 	const pane = page.getByRole("complementary", { name: "Group details" });
 	await expect(pane.getByRole("combobox", { name: "Lead", exact: true })).toHaveText("Reviewer");
 });

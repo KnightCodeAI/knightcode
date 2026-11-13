@@ -1,12 +1,13 @@
 // One app's page inside Connect Apps: what it is, and either the connect step or, once connected, its usage note,
 // permissions, skills (removable without disconnecting) and Disconnect.
 import type { CatalogEntry } from "@knightcode/bots-protocol";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronLeft, CircleAlert, CircleCheck, KeyRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { formatAge } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";
 import { navigate, useQueryParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
-import { AppTile } from "./Catalog.tsx";
+import { AppTile, catalogHref } from "./Catalog.tsx";
 import { ConnectFlow } from "./ConnectFlow.tsx";
 import { ConnectorPermissions } from "./ConnectorPermissions.tsx";
 import { USAGE_NOTE_MAX, UsageNote } from "./UsageNote.tsx";
@@ -22,18 +23,27 @@ export function ConnectorPage({ appId }: { appId: string }) {
 		store.reload("catalog");
 		store.reload("skills:all");
 	};
+	// The sign-in happens in another window: coming back to this one shows where it got to.
+	const waiting = entry?.connection?.status === "reconnect";
+	useEffect(() => {
+		if (!waiting) return;
+		const onFocus = () => refresh();
+		window.addEventListener("focus", onFocus);
+		return () => window.removeEventListener("focus", onFocus);
+	});
 	if (!entry) return <div className="kb-browser__scroll" />;
 	const connected = entry.connection?.status === "connected";
 	return (
 		<div className="kb-browser__scroll kb-connector">
-			<button type="button" className="kb-browser__back" onClick={() => navigate("/connectors")}>
-				<ChevronLeft size={14} /> All apps
+			<button type="button" className="kb-browser__back" onClick={() => navigate(catalogHref())}>
+				<ChevronLeft size={14} />
+				<span>All apps</span>
 			</button>
 			<div className="kb-connector__head">
 				<AppTile entry={entry} size={56} />
 				<div className="kb-connector__title">
 					<h3 className="kb-connector__name">{entry.name}</h3>
-					<p className="kb-connector__maker">{entry.maker}</p>
+					{entry.maker !== entry.name && <p className="kb-connector__maker">{entry.maker}</p>}
 				</div>
 				{!connected && !connecting && (
 					<Button variant="primary" onClick={() => setConnecting(true)}>
@@ -47,6 +57,26 @@ export function ConnectorPage({ appId }: { appId: string }) {
 				)}
 			</div>
 			<p className="kb-connector__description">{entry.description}</p>
+			{entry.url && (
+				<p className="kb-connector__address" data-ref="server-address">
+					{entry.url}
+				</p>
+			)}
+			{!connected && !connecting && entry.skills.length > 0 && (
+				<section className="kb-settings__field" data-ref="app-adds">
+					<div className="kb-settings__label">What it adds</div>
+					<ul className="kb-knowledge__list">
+						{entry.skills.map((skill) => (
+							<li key={`${skill.description}:${skill.name}`} className="kb-knowledge__item">
+								<span className="kb-knowledge__name">{skill.description || skill.name}</span>
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
+			{(connected || entry.custom) && (entry.health || entry.custom) && (
+				<ServerHealth entry={entry} onChange={refresh} />
+			)}
 			{connecting && !connected && (
 				<ConnectFlow
 					entry={entry}
@@ -62,12 +92,98 @@ export function ConnectorPage({ appId }: { appId: string }) {
 	);
 }
 
+/** A directly reached server's newest check, Check now, and (for the user's own) Remove. */
+function ServerHealth({ entry, onChange }: { entry: CatalogEntry; onChange: () => void }) {
+	const store = useStore();
+	const [busy, setBusy] = useState(false);
+	const [confirming, setConfirming] = useState(false);
+	const health = entry.health;
+	const connected = entry.connection?.status === "connected";
+	const check = async () => {
+		setBusy(true);
+		try {
+			await store.api.checkConnection({ appId: entry.id });
+		} finally {
+			setBusy(false);
+			onChange();
+		}
+	};
+	const state = !connected ? "idle" : busy ? "checking" : (health?.status ?? "idle");
+	return (
+		<div className="kb-server-health" data-ref="server-health">
+			<p
+				className="kb-server-status"
+				data-state={state === "ok" ? "ok" : state === "signin" ? "signin" : state === "error" ? "error" : undefined}
+				role="status"
+			>
+				{state === "ok" ? (
+					<CircleCheck size={14} aria-hidden />
+				) : state === "signin" ? (
+					<KeyRound size={14} aria-hidden />
+				) : state === "error" ? (
+					<CircleAlert size={14} aria-hidden />
+				) : null}
+				<span>
+					{state === "checking"
+						? "Checking…"
+						: state === "ok"
+							? `Working · ${health?.toolCount ?? 0} ${health?.toolCount === 1 ? "tool" : "tools"} · checked ${age(health!.checkedAt)}`
+							: state === "signin"
+								? "Needs a new sign-in. Disconnect, then connect again."
+								: state === "error"
+									? `${health?.error ?? "Not responding."} Checked ${age(health!.checkedAt)}.`
+									: "Not connected yet."}
+				</span>
+			</p>
+			<span className="kb-server-health__actions">
+				{connected && (
+					<button type="button" className="kb-pill" disabled={busy} onClick={() => void check()}>
+						Check now
+					</button>
+				)}
+				{entry.custom &&
+					(confirming ? (
+						<>
+							<button
+								type="button"
+								className="kb-pill kb-pill--danger"
+								onClick={() =>
+									void store.api.removeCustomServer({ appId: entry.id }).then(() => {
+										store.reload("catalog");
+										navigate("/connectors");
+									})
+								}
+							>
+								Remove for good
+							</button>
+							<button type="button" className="kb-pill" onClick={() => setConfirming(false)}>
+								Keep
+							</button>
+						</>
+					) : (
+						<button type="button" className="kb-pill" onClick={() => setConfirming(true)}>
+							Remove server
+						</button>
+					))}
+			</span>
+		</div>
+	);
+}
+
+const age = (at: number) => {
+	const text = formatAge(at);
+	return text === "now" ? "just now" : `${text} ago`;
+};
+
 function Connected({ entry, onChange }: { entry: CatalogEntry; onChange: () => void }) {
 	const store = useStore();
 	const [note, setNote] = useState(entry.usageNote ?? "");
 	useEffect(() => setNote(entry.usageNote ?? ""), [entry.usageNote]);
 	const { data } = useResource("skills:all", (api) => api.listSkills({}));
 	const skills = (data?.skills ?? []).filter((s) => s.appId === entry.id);
+	// Helper presets a plugin brought; the key carries the app so a newly connected plugin's are asked for.
+	const { data: helpers } = useResource(`helper-presets:${entry.id}`, (api) => api.listHelperPresets({}));
+	const presets = (helpers?.presets ?? []).filter((preset) => preset.appId === entry.id);
 	return (
 		<>
 			<section className="kb-settings__field">
@@ -85,6 +201,7 @@ function Connected({ entry, onChange }: { entry: CatalogEntry; onChange: () => v
 				<div className="kb-settings__label">Permissions</div>
 				<ConnectorPermissions
 					value={entry.permissions}
+					tools={entry.tools}
 					onChange={(permissions) => void store.api.updateConnection({ appId: entry.id, permissions }).then(onChange)}
 				/>
 			</section>
@@ -105,6 +222,22 @@ function Connected({ entry, onChange }: { entry: CatalogEntry; onChange: () => v
 								>
 									<X size={12} />
 								</button>
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
+			{presets.length > 0 && (
+				<section className="kb-settings__field" data-ref="helper-presets">
+					<div className="kb-settings__label">Helper presets</div>
+					<p className="kb-settings__hint">Roles your bots can give a helper they start for a task.</p>
+					<ul className="kb-knowledge__list">
+						{presets.map((preset) => (
+							<li key={preset.name} className="kb-knowledge__item">
+								<span className="kb-knowledge__name">
+									{preset.name}
+									{preset.description ? `: ${preset.description}` : ""}
+								</span>
 							</li>
 						))}
 					</ul>

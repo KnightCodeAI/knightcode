@@ -41,7 +41,7 @@ export function threadState(view: ConversationView | undefined, botId?: string):
 		const card = entry.card;
 		if (card.type === "approval" && card.approval.state === "pending") seen.add("waiting");
 		if (card.type === "question" && card.answer === undefined) seen.add("waiting");
-		if (card.type === "takeover" && card.state !== "released")
+		if (card.type === "takeover" && (card.state === "requested" || card.state === "active"))
 			seen.add(card.state === "requested" ? "blocked" : "waiting");
 		if (card.type === "secret-request" && card.state === "open") seen.add("blocked");
 		if (card.type === "helper" && card.state === "running") seen.add("spawning");

@@ -2,7 +2,7 @@
 // Failed). A helper is a child conversation owned by the tool call, with no memory or chat of its own and none of the
 // bot-management or bot-messaging tools; it inherits the parent's provenance (section 24).
 import { type Conversation, configure, defineTool, type ToolRegistration } from "@knightcode/durable";
-import { obj, str } from "@knightcode/schema";
+import { obj, opt, str } from "@knightcode/schema";
 import { FLEET_TOOL_NAMES } from "./fleet.ts";
 
 /** Tools a helper never gets: management, messaging other bots, starting more helpers, and memory writes. */
@@ -11,13 +11,35 @@ export const HELPER_EXCLUDED = new Set([...FLEET_TOOL_NAMES, "message_bot", "sta
 /** The parent's tools a helper keeps. */
 export const helperTools = (tools: readonly ToolRegistration[]) => tools.filter((tool) => !HELPER_EXCLUDED.has(tool.name));
 
-export function startHelperTool(deps: { tools: () => readonly ToolRegistration[]; inherit(childKey: string): Promise<void> }) {
+export interface HelperRole {
+	name: string;
+	description: string;
+	instructions: string;
+}
+
+/** The task as the helper gets it: with the named preset's instructions in front, or a refusal naming the presets there are. */
+export function helperTask(task: string, presetName: string | undefined, presets: readonly HelperRole[]): { task: string } | { error: string } {
+	if (!presetName?.trim()) return { task };
+	const preset = presets.find((candidate) => candidate.name.toLowerCase() === presetName.trim().toLowerCase());
+	if (!preset)
+		return {
+			error: presets.length
+				? `There is no helper preset "${presetName}". The presets are: ${presets.map((candidate) => candidate.name).join(", ")}.`
+				: "There are no helper presets. Start the helper with a task alone.",
+		};
+	return { task: `You are working as the "${preset.name}" helper. Follow these instructions for the task below.\n\n${preset.instructions}\n\nYour task:\n${task}` };
+}
+
+export function startHelperTool(deps: { tools: () => readonly ToolRegistration[]; inherit(childKey: string): Promise<void>; presets?: () => Promise<readonly HelperRole[]> }) {
 	return defineTool({
 		name: "start_helper",
-		description: "Hand a self-contained task to a short-lived helper and get its answer back.",
-		parameters: obj({ task: str() }),
+		description:
+			"Hand a self-contained task to a short-lived helper and get its answer back. `preset` gives the helper one of the owner's helper presets as its role (list_abilities names them).",
+		parameters: obj({ task: str(), preset: opt(str({ description: "The name of a helper preset" })) }),
 		replay: "safe",
 		execute: async (args, api, context) => {
+			const given = helperTask(args.task, args.preset, args.preset ? ((await deps.presets?.()) ?? []) : []);
+			if ("error" in given) return { output: [{ type: "text" as const, text: given.error }], isError: true };
 			const removed = deps.tools().filter((tool) => HELPER_EXCLUDED.has(tool.name));
 			const childId = await api.commit(async (tx) => {
 				// The ownership index remembers the child, so a rerun reuses it.
@@ -30,7 +52,7 @@ export function startHelperTool(deps: { tools: () => readonly ToolRegistration[]
 			await deps.inherit(String(childId));
 			await api.details({ helper: String(childId), status: "running" }, context);
 			const child = (await api.conversation(childId, context)) as Conversation;
-			const submission = await child.submit({ type: "input", content: args.task, requestId: `helper:${api.taskId}` }, context);
+			const submission = await child.submit({ type: "input", content: given.task, requestId: `helper:${api.taskId}` }, context);
 			const settled = await submission.wait(context);
 			await api.details({ helper: String(childId), status: settled.status === "done" ? "completed" : "failed" }, context);
 			if (settled.status !== "done" || settled.type !== "input")

@@ -36,6 +36,8 @@ export interface VaultAccess {
 	/** The value, server-side only. */
 	reveal(id: string): Promise<string>;
 	forget(id: string): Promise<void>;
+	/** Saves a new item (a login the bot made for a new account). The value never reaches the model. */
+	put?(input: { kind: "login"; name: string; origin: string; value: string }): Promise<VaultItem>;
 	/** Shows the owner a protected card to enter a credential. */
 	request(input: { name: string; origin: string; kind: VaultItem["kind"] }): Promise<void>;
 	/** Development only: local origins reachable over plain HTTP (the browser tests' fake services). */
@@ -56,6 +58,26 @@ export function injection(item: VaultItem, value: string): { headers: Record<str
 	return { headers: { authorization: `Bearer ${value}` }, secrets: [value] };
 }
 
+/** 24 characters from letters, digits and symbols every site accepts, with at least one of each kind. */
+export function generatePassword(): string {
+	const sets = ["abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@#$%^&*-_"];
+	const all = sets.join("");
+	// Rejection sampling, so every character is equally likely.
+	const pick = (alphabet: string) => {
+		const limit = 256 - (256 % alphabet.length);
+		for (;;) {
+			const byte = crypto.getRandomValues(new Uint8Array(1))[0]!;
+			if (byte < limit) return alphabet[byte % alphabet.length]!;
+		}
+	};
+	const chars = [...sets.map(pick), ...Array.from({ length: 20 }, () => pick(all))];
+	for (let i = chars.length - 1; i > 0; i--) {
+		const j = crypto.getRandomValues(new Uint8Array(1))[0]! % (i + 1);
+		[chars[i], chars[j]] = [chars[j]!, chars[i]!];
+	}
+	return chars.join("");
+}
+
 const text = (value: string, isError = false) => ({ output: [{ type: "text" as const, text: value }], ...(isError ? { isError } : {}) });
 
 /** Sends one credentialed request to the item's own origin and returns its scrubbed text. */
@@ -73,8 +95,10 @@ export async function callWithSecret(
 			{ allowPrivate: localOrigins.includes(new URL(request.url).origin) ? [new URL(request.url).host] : [], sameOrigin: true },
 		);
 		const body = (await response.text()).slice(0, RESPONSE_MAX);
-		const headerText = [...response.headers].map(([name, headerValue]) => `${name}: ${headerValue}`).join("\n");
-		return { ok: response.ok, text: scrub(`HTTP ${response.status}\n${headerText}\n\n${body}`, secrets) };
+		// Status, content type and body only: response headers carry session cookies and tokens the service just
+		// issued for this credential, which the model must not see any more than the credential itself.
+		const type = response.headers.get("content-type");
+		return { ok: response.ok, text: scrub(`HTTP ${response.status}${type ? `\ncontent-type: ${type}` : ""}\n\n${body}`, secrets) };
 	} catch (error) {
 		return { ok: false, text: scrub(error instanceof Error ? error.message : String(error), secrets) };
 	}
@@ -116,6 +140,47 @@ export function vaultTools(vault: VaultAccess) {
 				return text(result.text, !result.ok);
 			},
 		}),
+		defineTool({
+			name: "list_secrets",
+			description: "List the owner's vault items you can use: names, kinds, sites, ids and a login's field names. Never values.",
+			deferred: true,
+			parameters: obj({}),
+			execute: async () => {
+				const items = await vault.list();
+				if (items.length === 0) return text("The vault is empty. Ask the owner with request_secret, or make a login for a new account with create_login.");
+				return text(
+					items
+						.map((item) => `- ${item.name} (${item.kind}${item.origin ? `, ${item.origin}` : ""}) id ${item.id}${item.fields ? `, fields: ${item.fields.join(", ")}` : ""}`)
+						.join("\n"),
+				);
+			},
+		}),
+		...(vault.put
+			? [
+					defineTool({
+						name: "create_login",
+						description:
+							"When you sign up for a new account on a site: makes a strong password you never see and saves it in the vault with the username. Fill it with browser_act (vaultItem + field).",
+						deferred: true,
+						parameters: obj({ name: str(), origin: str({ description: "https://site.example" }), username: str() }),
+						execute: async (args) => {
+							let origin: string;
+							try {
+								origin = new URL(args.origin).origin;
+							} catch {
+								return text("That is not a site address.", true);
+							}
+							if ((await vault.list()).some((item) => item.name === args.name)) return text(`The vault already has an item named ${args.name}. Use it, or pick another name.`, true);
+							try {
+								const item = await vault.put!({ kind: "login", name: args.name, origin, value: JSON.stringify({ username: args.username, password: generatePassword() }) });
+								return text(`Saved "${item.name}" (id ${item.id}) for ${origin} with fields username and password. Fill both from the vault; you cannot read the password.`);
+							} catch (error) {
+								return text(error instanceof Error ? error.message : String(error), true);
+							}
+						},
+					}),
+				]
+			: []),
 		defineTool({
 			name: "request_secret",
 			description: "Ask the owner to add a credential (API key, login or variable) for an origin, in a protected card.",

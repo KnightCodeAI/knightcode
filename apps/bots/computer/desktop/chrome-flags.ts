@@ -20,6 +20,8 @@ export function chromeFlags(options: ChromeOptions): string[] {
 		// The container is the sandbox: user namespaces are not available inside it. Each bot's Chrome still runs as
 		// that bot's own OS user, so profiles and processes stay apart.
 		"--no-sandbox",
+		// Without it Chrome shows a warning bar about --no-sandbox on every window the owner watches.
+		"--test-type",
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--disable-dev-shm-usage",

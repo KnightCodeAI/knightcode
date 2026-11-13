@@ -1,8 +1,9 @@
 // A thread's transcript: day stamps and rows, scrolled to the latest entry as it grows.
+import type { ReactNode, RefObject } from "react";
 import type { Bot, ConversationView } from "@knightcode/bots-protocol";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { ErrorBoundary } from "../primitives/ErrorBoundary.tsx";
-import { formatDay, layoutEntries } from "./layout.ts";
+import { formatStamp, layoutEntries } from "./layout.ts";
 import { type ChatActions, Message } from "./Message.tsx";
 
 export interface TranscriptProps {
@@ -13,6 +14,12 @@ export interface TranscriptProps {
 	actions: ChatActions;
 	/** An entry to open at (from an inbox, catch-up or search link): scrolled to the middle and highlighted once. */
 	focus?: string | null;
+	/** What follows the last row inside the scroll, such as the bot's activity line while it works. */
+	tail?: ReactNode;
+	/** The scrolling element, for a jump to the latest entry from outside. */
+	scrollerRef?: RefObject<HTMLDivElement | null>;
+	/** Called as the reader scrolls to or away from the bottom. */
+	onAtBottom?: (atBottom: boolean) => void;
 }
 
 /**
@@ -24,12 +31,41 @@ export function stayPinned(previousScrollHeight: number, scrollTop: number, clie
 }
 
 /** The scrolling transcript. Stays pinned to the bottom unless the reader scrolled up. */
-export function Transcript({ view, bots, botId, botName, actions, focus }: TranscriptProps) {
-	const scroller = useRef<HTMLDivElement>(null);
+export function Transcript({
+	view,
+	bots,
+	botId,
+	botName,
+	actions,
+	focus,
+	tail,
+	scrollerRef,
+	onAtBottom,
+}: TranscriptProps) {
+	const ownScroller = useRef<HTMLDivElement>(null);
+	const scroller = scrollerRef ?? ownScroller;
 	const pinned = useRef(true);
 	const previousHeight = useRef(0);
 	const focused = useRef<string | null | undefined>(undefined);
 	const rows = useMemo(() => layoutEntries(view?.entries ?? []), [view?.entries]);
+	const texts = useMemo(
+		() =>
+			new Map(
+				(view?.entries ?? []).flatMap((entry) => (entry.kind === "message" ? [[entry.id, entry.text] as const] : [])),
+			),
+		[view?.entries],
+	);
+	// Page cards with a newer card for the same page further down.
+	const updatedBelow = useMemo(() => {
+		const seen = new Set<string>();
+		const older = new Set<string>();
+		for (const entry of [...(view?.entries ?? [])].reverse()) {
+			if (entry.kind !== "card" || entry.card.type !== "page") continue;
+			if (seen.has(entry.card.pageId)) older.add(entry.id);
+			seen.add(entry.card.pageId);
+		}
+		return older;
+	}, [view?.entries]);
 	useLayoutEffect(() => {
 		const el = scroller.current;
 		if (!el) return;
@@ -59,6 +95,7 @@ export function Transcript({ view, bots, botId, botName, actions, focus }: Trans
 			onScroll={(event) => {
 				const el = event.currentTarget;
 				pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+				onAtBottom?.(pinned.current);
 			}}
 		>
 			<div className="kb-transcript__inner">
@@ -67,7 +104,7 @@ export function Transcript({ view, bots, botId, botName, actions, focus }: Trans
 						<div key={row.key} className="kb-entry">
 							<div className="kb-day">
 								<time data-ref="day-stamp" dateTime={new Date(row.at).toISOString()}>
-									{formatDay(row.at)}
+									{formatStamp(row.at)}
 								</time>
 							</div>
 						</div>
@@ -83,10 +120,13 @@ export function Transcript({ view, bots, botId, botName, actions, focus }: Trans
 								botId={botId}
 								botName={botName}
 								actions={actions}
+								replyText={row.entry.kind === "message" && row.entry.replyTo ? texts.get(row.entry.replyTo) : undefined}
+								updatedBelow={updatedBelow.has(row.entry.id)}
 							/>
 						</ErrorBoundary>
 					),
 				)}
+				{tail}
 			</div>
 		</div>
 	);

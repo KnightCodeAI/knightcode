@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-pool-workers";
@@ -39,6 +40,9 @@ export default defineConfig({
 					// Trigger sources' signing secrets, for tests that sign events as the sources do.
 					GITHUB_APP_WEBHOOK_SECRET: "test-github-webhook-secret",
 					SLACK_SIGNING_SECRET: "test-slack-signing-secret",
+					// A throwaway GitHub App for tests that open pull requests against a stand-in GitHub.
+					GITHUB_APP_ID: "4242",
+					GITHUB_APP_PRIVATE_KEY: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
 					STRIPE_WEBHOOK_SECRET: "test-stripe-webhook-secret",
 					// A throwaway pair for tests only.
 					VAPID_PUBLIC_KEY: "BLtNfT_HbYjlAJeSSN1IjVrICQmZ2Znziz4jjHPJpULIhKlS0_2uTcl_iSQdIerJOcTmWH4658kCIXfzeNvIiWI",

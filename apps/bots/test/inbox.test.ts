@@ -29,7 +29,10 @@ it("clears an approval's inbox item when it is answered in chat", async () => {
 		await waitFor(async () => (await user().inboxList()).some((item) => item.kind === "approval"));
 		const [item] = (await user().inboxList()).filter((i) => i.kind === "approval");
 		expect(item).toMatchObject({ botId: "inbox-b1", done: false, approvalId: expect.any(String) });
+		// The open approval puts the bot's sidebar row in needs-you, and answering it takes it out.
+		expect((await user().sidebar()).bots["inbox-b1"]?.needsYou).toBe(true);
 		expect(await bot("inbox-b1").answerApproval(owner, item!.approvalId!, "deny")).toBe("revoked");
+		expect((await user().sidebar()).bots["inbox-b1"]?.needsYou).toBeFalsy();
 		expect((await user().inboxList()).some((i) => i.id === item!.id)).toBe(false);
 		expect((await user().inboxList({ includeDone: true })).find((i) => i.id === item!.id)).toMatchObject({ done: true });
 	} finally {

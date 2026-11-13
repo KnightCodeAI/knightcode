@@ -2,7 +2,7 @@
 // sign-in methods and passkeys, and your data (export, delete).
 import { Copy, KeyRound, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { modelKey, useModels } from "../bot/ModelPicker.tsx";
+import { modelKey, modelLabel, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
@@ -14,9 +14,13 @@ import { getThemePreference, setThemePreference, type ThemePreference } from "..
 import { PlanCard } from "../usage/Usage.tsx";
 import { formatDay } from "../chat/layout.ts";
 import { usePlatform } from "../platform.ts";
+import { type Prefs, setPref, usePref } from "../prefs.ts";
+import { Toggle } from "../primitives/Toggle.tsx";
 import { signOut } from "../shell/signOut.ts";
+import { BackupModels } from "./BackupModels.tsx";
 import { ConnectProviders } from "./ConnectProviders.tsx";
 import { DevicePush } from "./DevicePush.tsx";
+import { LocalModels } from "./LocalModels.tsx";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 const ZONES = [
@@ -158,7 +162,7 @@ export function Account() {
 									value={account?.defaultModel ? modelKey(account.defaultModel) : " "}
 									options={[
 										...(account?.defaultModel ? [] : [{ value: " ", label: "Choose" }]),
-										...models.map((m) => ({ value: modelKey(m), label: m.name })),
+										...models.map((m) => ({ value: modelKey(m), label: modelLabel(m) })),
 									]}
 									onValueChange={(key) => {
 										const picked = models.find((m) => modelKey(m) === key);
@@ -171,6 +175,27 @@ export function Account() {
 				</SettingsCard>
 			</SettingsSection>
 			<ConnectProviders />
+			<LocalModels />
+			<BackupModels />
+			<SettingsSection title="Chat">
+				<SettingsCard>
+					<PrefRow
+						name="sendWithEnter"
+						title="Send with Enter"
+						hint="Off: Enter starts a new line and Ctrl+Enter sends."
+					/>
+					<PrefRow
+						name="streamReplies"
+						title="Stream replies"
+						hint="Show a reply as it is written. Off: it appears when it is finished."
+					/>
+					<PrefRow
+						name="confirmLinks"
+						title="Ask before opening links"
+						hint="Show where a link to another site goes before it opens."
+					/>
+				</SettingsCard>
+			</SettingsSection>
 			<SettingsSection title="Sign-in">
 				<SettingsCard>
 					{(signIn?.methods ?? []).map((method) => (
@@ -272,5 +297,17 @@ function DeleteAccount({ email, onClose }: { email: string; onClose: () => void 
 				<Input aria-label="Confirm email" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
 			</div>
 		</Dialog>
+	);
+}
+
+/** One of this browser's preferences as a switch. */
+function PrefRow({ name, title, hint }: { name: keyof Prefs; title: string; hint: string }) {
+	const value = usePref(name);
+	return (
+		<SettingsRow
+			title={title}
+			hint={hint}
+			control={<Toggle label={title} checked={value} onCheckedChange={(next) => setPref(name, next)} />}
+		/>
 	);
 }

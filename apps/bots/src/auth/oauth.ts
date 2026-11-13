@@ -134,6 +134,9 @@ export async function completeOAuth(env: Env, request: Request): Promise<Respons
 
 	const account = await accountForIdentity(env.DB, { provider, ...identity });
 	const session = await issueSession(env, account.accountId, "web");
+	await env.USER.get(env.USER.idFromName(account.accountId))
+		.recordSecurityEvent({ kind: "sign-in", text: `Signed in on the web with ${provider === "github" ? "GitHub" : provider === "google" ? "Google" : provider}` })
+		.catch((error: unknown) => console.error("security log", error));
 	const handle = await handleOf(env.DB, account.accountId);
 	const next = handle ? stored.next : `/handle?next=${encodeURIComponent(stored.next)}`;
 	const headers = new Headers({ location: next });

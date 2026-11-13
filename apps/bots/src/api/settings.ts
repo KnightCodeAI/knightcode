@@ -1,9 +1,22 @@
 // Settings (approvals, 1Password, payments, finance, home routing, Tailscale), channels, billing and recipe import.
+import type { LocalModels } from "@knightcode/bots-protocol";
 import { StripeBilling, TopUpTooSmall } from "../billing/stripe.ts";
 import { appOrigin } from "../auth/oauth.ts";
 import { slackInstallUrl } from "../channels/slack-install.ts";
-import { createBot } from "./bots.ts";
+import { accountBotIds, createBot } from "./bots.ts";
 import { botOf, defined, type Handlers, HttpError, notFound, ownedBot, userOf } from "./http.ts";
+
+/** A refusal the owner can act on, said as it is. */
+const told = <T>(work: Promise<T>): Promise<T> =>
+	work.catch((error: unknown) => {
+		throw new HttpError(400, "local_models", (error instanceof Error ? error.message : String(error)).slice(0, 300));
+	});
+
+/** Every bot keeps the account's server list, so it knows its models without asking. */
+async function shareLocalModels(env: Parameters<typeof userOf>[0], principal: Parameters<typeof userOf>[1], state: LocalModels): Promise<LocalModels> {
+	for (const id of await accountBotIds(env, principal)) await botOf(env, id).setLocalModels(state.servers);
+	return state;
+}
 
 const stripeFor = (env: Parameters<typeof userOf>[0]) => {
 	if (!env.STRIPE_SECRET_KEY) throw new HttpError(503, "billing_unavailable", "billing is not set up");
@@ -11,6 +24,16 @@ const stripeFor = (env: Parameters<typeof userOf>[0]) => {
 };
 
 export const settingsHandlers: Handlers = {
+	listSecurityEvents: async (env, principal) => ({ events: await userOf(env, principal).securityEvents() }),
+	getCodingSettings: async (env, principal) => userOf(env, principal).codingSettings(),
+	setCodingModel: async (env, principal, { model }) =>
+		userOf(env, principal)
+			.setCodingModel(model)
+			.catch((error: unknown) => {
+				throw new HttpError(400, "invalid", (error instanceof Error ? error.message : String(error)).slice(0, 200));
+			}),
+	getBackupModels: async (env, principal) => ({ models: await userOf(env, principal).backupModels() }),
+	setBackupModels: async (env, principal, { models }) => ({ models: await userOf(env, principal).setBackupModels(models) }),
 	getApprovalSettings: async (env, principal) => userOf(env, principal).approvalSettings(),
 	updateApprovalSettings: async (env, principal, patch) => userOf(env, principal).updateApprovalSettings(defined(patch)),
 	// 1Password's agent sign-in is not built until its integration is settled (a human task).
@@ -33,7 +56,12 @@ export const settingsHandlers: Handlers = {
 		await userOf(env, principal).unlinkBank(id);
 		return { ok: true };
 	},
-	getHomeRouting: async (env, principal) => userOf(env, principal).homeRouting(),
+	// The desktop app reads this to decide which private addresses it may connect to.
+	getHomeRouting: async (env, principal) => (principal.client === "desktop" ? userOf(env, principal).homeRoutingForDesktop() : userOf(env, principal).homeRouting()),
+	getLocalModels: async (env, principal) => userOf(env, principal).localModels(),
+	findLocalModels: async (env, principal, { url, key, id }) => ({ models: await told(userOf(env, principal).findLocalModels(url, key, id)) }),
+	saveLocalServer: async (env, principal, input) => shareLocalModels(env, principal, await told(userOf(env, principal).saveLocalServer(input))),
+	removeLocalServer: async (env, principal, { id }) => shareLocalModels(env, principal, await userOf(env, principal).removeLocalServer(id)),
 	updateHomeRouting: async (env, principal, patch) => userOf(env, principal).updateHomeRouting(defined(patch)),
 	getTailscale: async (env, principal) => userOf(env, principal).tailscale(),
 	joinTailscale: async (env, principal, { authKey, exitNode }) => userOf(env, principal).joinTailscale(authKey, exitNode),
@@ -68,7 +96,12 @@ export const settingsHandlers: Handlers = {
 			throw error;
 		}
 	},
-	setSpendingLimit: async (env, principal, { limit }) => userOf(env, principal).setSpendingLimitDollars(limit),
+	setSpendingLimit: async (env, principal, { limit }) => {
+		const billing = await userOf(env, principal).setSpendingLimitDollars(limit);
+		// The shared computer heard from the account; bots with a computer of their own tell theirs.
+		for (const id of await accountBotIds(env, principal)) await botOf(env, id).computerBudgetChanged();
+		return billing;
+	},
 	setAutoTopUp: async (env, principal, autoTopUp) => userOf(env, principal).setAutoTopUp(autoTopUp),
 
 	importRecipe: async (env, principal, request) => {

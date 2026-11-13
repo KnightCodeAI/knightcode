@@ -28,6 +28,8 @@ test("Enter creates a named group from the selected bots in selection order", as
 	await page.getByRole("combobox", { name: "Start a chat with", exact: true }).press("Enter");
 	await expect(page.getByRole("button", { name: "View group details" })).toContainText("Social, Reviewer, and Inbox");
 	await expect(page.getByRole("link", { name: "Social, Reviewer, and Inbox, group of 3 bots", exact: true })).toBeVisible();
+	// The pane is closed by default; the header opens it.
+	await page.getByRole("button", { name: "View group details" }).click();
 	await expect(page.getByRole("complementary", { name: "Group details" }).getByRole("combobox", { name: "Lead", exact: true })).toHaveText("Social");
 	await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
 });

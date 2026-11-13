@@ -17,7 +17,9 @@ const withPages = <T>(name: string, fn: (pages: PageStore) => T | Promise<T>) =>
 it("rejects a block carrying HTML or script", () => {
 	expect(() => validateBlocks([{ type: "text", id: "t1", text: "Hi <script>alert(1)</script>" }])).toThrow(PageRefused);
 	expect(() => validateBlocks([{ type: "text", id: "t1", text: '<img src=x onerror="alert(1)">' }])).toThrow(/HTML or script/);
-	expect(() => validateBlocks([{ type: "html", id: "h1", html: "<b>x</b>" }])).toThrow(PageRefused);
+	// A code page's own HTML is allowed (it runs only in the client's sandboxed frame); its data is still scanned.
+	expect(validateBlocks([{ type: "html", id: "h1", html: "<b>x</b><script>page.data</script>" }])).toHaveLength(1);
+	expect(() => validateBlocks([{ type: "html", id: "h1", html: "<b>x</b>", data: { note: "<script>x</script>" } }])).toThrow(PageRefused);
 	expect(() => validateBlocks([{ type: "table", id: "t2", columns: ["a"], rows: [["javascript:alert(1)"]] }])).toThrow(PageRefused);
 	// Markdown and structured blocks are fine.
 	expect(validateBlocks([{ type: "text", id: "t1", text: "# Report\n\n**Revenue** is up 3% (a < b)." }])).toHaveLength(1);
@@ -90,7 +92,10 @@ it("a chart widget refreshes when its routine runs, and a button's connector act
 	expect(await chart()).toEqual(spec);
 
 	// A button running a Composio-backed app's action: asked first, run once allowed.
-	await runInDurableObject(user, (instance) => (instance as unknown as UserObject).connectApp("gmail", { skills: false }));
+	const connected = await runInDurableObject(user, (instance) => (instance as unknown as UserObject).connectApp("gmail", { skills: false }));
+	await fetch(`${connected.authorizeUrl}&allow=1`, { redirect: "manual" });
+	await user.catalog();
+	await bot.updateSettings(owner, { appIds: ["gmail"] });
 	const pressed = (await bot.pressButton(owner, { kind: "connector", appId: "gmail", tool: "GMAIL_SEND_EMAIL", args: { to: "team@example.com" } }, "Send the report")) as { approval?: { id: string } };
 	const executed = async () => ((await (await fetch(`${env.COMPOSIO_BASE_URL}/__executed`, { headers: { "x-api-key": env.COMPOSIO_API_KEY! } })).json()) as { executed: { tool: string; arguments: unknown }[] }).executed;
 	expect((await executed()).some((call) => call.tool === "GMAIL_SEND_EMAIL")).toBe(false);

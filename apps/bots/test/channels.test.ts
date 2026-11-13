@@ -46,6 +46,28 @@ it("links a Telegram chat with a code, then its messages reach the bot and repli
 	expect(reply.reply_parameters?.message_id).toBe(42);
 });
 
+it("sends a chart to Telegram as a picture, and as its data when the picture is refused", async () => {
+	const chart = '```chart\n{"kind":"bar","title":"Sales","labels":["Jan","Feb"],"series":[{"name":"Units","values":[3,5]}]}\n```';
+	answering(`Sales so far:\n\n${chart}\n\nFebruary was better.`);
+	await claim("tg-chart-bot");
+	await setLink(env.DB, { channel: "telegram", externalChat: "5150", accountId: owner.accountId, botId: "tg-chart-bot", mode: "direct" });
+	await postTelegramUpdate(5150, "how are sales?");
+	await waitFor(async () => (await telegramPhotos(5150)).length > 0, 15_000);
+	// The words go first, with the chart named where it stood; then the picture, captioned.
+	expect((await telegramSent(5150)).map((message) => message.text)).toEqual(["Sales so far:\n\n[Chart: Sales]\n\nFebruary was better."]);
+	const [photo] = await telegramPhotos(5150);
+	expect(photo).toMatchObject({ caption: "Sales", name: "chart-1.png", png: true });
+	expect(photo!.bytes).toBeGreaterThan(2_000);
+
+	// A chat that refuses the photo gets the numbers as text.
+	answering(chart);
+	await claim("tg-chart-bot-2");
+	await setLink(env.DB, { channel: "telegram", externalChat: "9999", accountId: owner.accountId, botId: "tg-chart-bot-2", mode: "direct" });
+	await postTelegramUpdate(9999, "chart please");
+	await waitFor(async () => (await telegramSent(9999)).some((message) => message.text.includes("Jan: 3")), 15_000);
+	expect((await telegramSent(9999)).map((message) => message.text)).toEqual(["[Chart: Sales]", "Sales\nJan: 3\nFeb: 5"]);
+});
+
 it("refuses a Telegram update without the webhook's secret", async () => {
 	const response = await SELF.fetch("https://bots.knightcode.dev/hooks/telegram", {
 		method: "POST",
@@ -170,6 +192,11 @@ async function postTelegramUpdate(chatId: number, text: string, messageId = Math
 async function telegramSent(chatId: number): Promise<{ text: string; reply_parameters?: { message_id: number } }[]> {
 	const all = (await (await fetch(`${env.TELEGRAM_API_URL}/test/sent`)).json()) as { chat_id: string | number; text: string }[];
 	return all.filter((message) => String(message.chat_id) === String(chatId));
+}
+
+async function telegramPhotos(chatId: number): Promise<{ caption: string; name: string; bytes: number; png: boolean }[]> {
+	const all = (await (await fetch(`${env.TELEGRAM_API_URL}/test/photos`)).json()) as { chat_id: string; caption: string; name: string; bytes: number; png: boolean }[];
+	return all.filter((photo) => photo.chat_id === String(chatId));
 }
 
 async function postSlack(payload: unknown): Promise<void> {

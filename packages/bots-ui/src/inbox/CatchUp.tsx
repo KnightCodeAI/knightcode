@@ -47,7 +47,7 @@ export function CatchUp({ catchUp, onDone }: { catchUp: CatchUpData; onDone: () 
 		navigate(
 			item.entryId
 				? `/bots/${encodeURIComponent(item.botId)}?entry=${encodeURIComponent(item.entryId)}`
-				: { name: "bot", botId: item.botId, pane: "details" },
+				: { name: "bot", botId: item.botId, pane: "closed" },
 		);
 	};
 	const group = (title: string, items: InboxItem[]) =>

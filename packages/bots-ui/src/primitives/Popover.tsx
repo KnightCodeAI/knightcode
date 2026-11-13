@@ -11,6 +11,8 @@ export interface PopoverProps {
 	onOpenChange?: (open: boolean) => void;
 	align?: "start" | "center" | "end";
 	side?: "top" | "right" | "bottom" | "left";
+	/** Gap between the trigger and the panel, in pixels. */
+	sideOffset?: number;
 	label?: string;
 	className?: string;
 }
@@ -23,6 +25,7 @@ export function Popover({
 	onOpenChange,
 	align = "start",
 	side = "bottom",
+	sideOffset = 6,
 	label,
 	className,
 }: PopoverProps) {
@@ -36,7 +39,7 @@ export function Popover({
 					className={cx("kb-floating", className)}
 					align={align}
 					side={side}
-					sideOffset={6}
+					sideOffset={sideOffset}
 					collisionPadding={8}
 				>
 					{children}

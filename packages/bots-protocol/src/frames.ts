@@ -4,6 +4,7 @@ import { type Static, type TProperties, Type } from "typebox";
 import {
 	ApprovalSchema,
 	BotSchema,
+	BotStatusSchema,
 	ComputerStateSchema,
 	ConversationViewSchema,
 	GroupSchema,
@@ -60,10 +61,24 @@ const OpsSchema = Type.Array(Type.Unsafe<Op>(Type.Array(Type.Unknown(), { minIte
 export const ServerEventSchema = Type.Union([
 	Type.Object({ kind: Type.Literal("bot"), bot: BotSchema }),
 	Type.Object({ kind: Type.Literal("bot-removed"), botId: Id }),
+	/** A bot replied: the sidebar shows the reply under its name and moves it up. */
+	Type.Object({ kind: Type.Literal("bot-activity"), botId: Id, preview: Type.String(), at: Type.Number() }),
+	/** A bot started or finished work, or began or stopped waiting on the owner: the sidebar avatar follows. */
+	Type.Object({
+		kind: Type.Literal("bot-status"),
+		botId: Id,
+		status: Type.Optional(BotStatusSchema),
+		needsYou: Type.Optional(Type.Boolean()),
+	}),
 	Type.Object({ kind: Type.Literal("group"), group: GroupSchema }),
 	Type.Object({ kind: Type.Literal("inbox"), item: InboxItemSchema }),
 	Type.Object({ kind: Type.Literal("approval"), approval: ApprovalSchema }),
-	Type.Object({ kind: Type.Literal("computer"), state: ComputerStateSchema }),
+	/** `botId`: the state is that bot's own computer's; without it, the account's shared computer's. */
+	Type.Object({ kind: Type.Literal("computer"), state: ComputerStateSchema, botId: Type.Optional(Type.String()) }),
+	/** A bot moved or clicked its pointer on its computer, in its 1280x800 screen's pixels: the preview draws it. */
+	Type.Object({ kind: Type.Literal("cursor"), botId: Id, x: Type.Number(), y: Type.Number(), click: Type.Boolean() }),
+	/** A page changed: clients showing it load the new version. */
+	Type.Object({ kind: Type.Literal("page"), pageId: Id, version: Type.Number() }),
 ]);
 export type ServerEvent = Static<typeof ServerEventSchema>;
 

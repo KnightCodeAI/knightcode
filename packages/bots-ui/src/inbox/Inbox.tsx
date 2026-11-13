@@ -2,11 +2,10 @@
 // failed runs, suggestions), grouped by bot in sidebar order with pinned items on top, then tasks.
 import type { Bot, InboxItem } from "@knightcode/bots-protocol";
 import { Check, Circle, Pin, PinOff } from "lucide-react";
-import { useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { formatDay, formatTime } from "../chat/layout.ts";
 import { Chips } from "../connectors/Catalog.tsx";
-import { navigate } from "../shell/routes.ts";
+import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
 import { INBOX, useBots, useResource, useStore } from "../state/store.ts";
 import { TaskList } from "./TaskList.tsx";
 
@@ -47,7 +46,10 @@ export function Inbox() {
 	const store = useStore();
 	const { data } = useResource(INBOX, (api) => api.listInbox({}));
 	const { data: bots } = useBots();
-	const [filter, setFilter] = useState<Filter>("open");
+	// In the address, so Back from an opened item returns to the same filter.
+	const show = useQueryParam("show");
+	const filter: Filter = show === "unread" || show === "done" ? show : "open";
+	const setFilter = (next: Filter) => setQueryParam("show", next === "open" ? null : next, { replace: true });
 	const groups = groupInbox(data?.items ?? [], bots?.bots ?? [], filter);
 	const update = (item: InboxItem, patch: Partial<Pick<InboxItem, "pinned" | "done" | "read">>) =>
 		void store.api.updateInboxItem({ id: item.id, ...patch }).then(() => store.reload(INBOX));
@@ -56,7 +58,7 @@ export function Inbox() {
 		navigate(
 			item.entryId
 				? `/bots/${encodeURIComponent(item.botId)}?entry=${encodeURIComponent(item.entryId)}`
-				: { name: "bot", botId: item.botId, pane: "details" },
+				: { name: "bot", botId: item.botId, pane: "closed" },
 		);
 	};
 	return (

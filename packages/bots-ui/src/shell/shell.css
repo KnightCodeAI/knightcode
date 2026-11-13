@@ -84,7 +84,7 @@
 	transition: background-color var(--kb-duration-hover) var(--kb-ease-hover);
 }
 .kb-row:hover {
-	background-color: var(--kb-color-fill);
+	background-color: var(--kb-color-fill-hover);
 }
 .kb-row[aria-current="page"] {
 	background-color: var(--kb-color-fill-active);
@@ -302,27 +302,39 @@
 }
 .kb-app-logos {
 	display: flex;
+	background: inherit;
 }
 .kb-app-logo {
 	display: inline-flex;
+	flex: none;
 	padding: 1px;
 	border-radius: var(--kb-radius-xs);
-	background-color: var(--kb-color-surface);
+	background: inherit;
+	transition: transform var(--kb-duration-pane) var(--kb-ease-spring);
+}
+.kb-app-logo .kb-app-tile:has(.kb-app-tile__image),
+.kb-app-logo .kb-app-tile__image {
+	padding: 0;
+	background: none;
 }
 .kb-app-logo + .kb-app-logo {
 	margin-inline-start: -6px;
 }
-.kb-app-logo__inner {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 16px;
-	height: 16px;
-	border: 1px solid var(--kb-color-border-subtle);
-	border-radius: 4px;
-	font-size: 9px;
-	font-weight: var(--kb-font-weight-semibold);
-	line-height: 1;
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.kb-connect-apps:hover .kb-app-logo:nth-child(1) {
+		transform: translateX(-3px) rotate(-8deg);
+	}
+	.kb-connect-apps:hover .kb-app-logo:nth-child(2) {
+		transform: translateY(-1px);
+	}
+	.kb-connect-apps:hover .kb-app-logo:nth-child(3) {
+		transform: translateX(3px) rotate(8deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-app-logo {
+		transition: none;
+	}
 }
 
 /* Chat column */
@@ -605,6 +617,230 @@
 	letter-spacing: var(--kb-tracking-wide);
 }
 
+/* The Library tab's rows, as measured: 36px, a 24px lead (a page's mark, an image's 20px thumbnail), the title, and on
+   hover the item's age and a "···" button for its menu. */
+.kb-library__row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	border-radius: var(--kb-radius-sm);
+}
+.kb-library__row:hover,
+.kb-library__row:focus-within,
+.kb-library__row[data-menu-open] {
+	background-color: var(--kb-color-fill);
+}
+.kb-library__item {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--kb-space-6);
+	min-width: 0;
+	height: 36px;
+	padding: var(--kb-space-6) var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-sm);
+	background: none;
+	color: var(--kb-color-text);
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-wide);
+	text-align: start;
+	cursor: pointer;
+}
+.kb-library__lead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	color: var(--kb-color-text-secondary);
+}
+.kb-library__thumb {
+	width: 20px;
+	height: 20px;
+	overflow: hidden;
+	border-radius: 4px;
+	background-color: var(--kb-color-page);
+}
+.kb-library__thumb img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.kb-page-mark__line {
+	fill: color-mix(in srgb, var(--kb-color-text) 30%, transparent);
+}
+.kb-library__title {
+	display: flex;
+	flex: 1;
+	align-items: baseline;
+	min-width: 0;
+}
+.kb-library__name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.kb-library__age {
+	display: none;
+	flex: none;
+	margin-left: var(--kb-space-8);
+	color: var(--kb-color-text-tertiary);
+}
+.kb-library__accessory {
+	display: flex;
+	flex: none;
+	color: var(--kb-color-text-tertiary);
+}
+/* The "···" button takes no room until the row is hovered, focused, or its menu is open. */
+.kb-library__actions {
+	display: flex;
+	flex: none;
+	align-items: center;
+	width: 0;
+	overflow: hidden;
+	opacity: 0;
+}
+.kb-library__row:is(:hover, :focus-within, [data-menu-open]) .kb-library__actions {
+	width: auto;
+	padding-right: var(--kb-space-4);
+	opacity: 1;
+}
+.kb-library__row:is(:hover, :focus-within, [data-menu-open]) .kb-library__age {
+	display: inline;
+}
+.kb-library__more-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background: none;
+	color: var(--kb-color-text-close);
+	cursor: pointer;
+	transition: background-color var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-library__more-button:hover,
+.kb-library__more-button[data-state="open"] {
+	background-color: var(--kb-color-fill-hover);
+	color: var(--kb-color-text);
+}
+.kb-library__menu {
+	min-width: 160px;
+}
+/* The share panel's anchor: the row's right edge. */
+.kb-library__anchor {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	pointer-events: none;
+}
+/* "Show more": the group's next five. */
+.kb-library__more {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 32px;
+	padding: 0 var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-sm);
+	background: none;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-wide);
+	cursor: pointer;
+}
+.kb-library__more:hover {
+	background-color: var(--kb-color-fill-hover);
+	color: var(--kb-color-text);
+}
+
+/* A Library row's preview, above it: 272px, an image's picture, the kind and title, then the bot and when. */
+.kb-library-card {
+	width: 272px;
+	overflow: hidden;
+	border-radius: var(--kb-radius-lg);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-tight);
+}
+.kb-library-card__media {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	max-height: 200px;
+	overflow: hidden;
+	background-color: color-mix(in srgb, var(--kb-color-text) 7.35%, transparent);
+}
+.kb-library-card__media img {
+	display: block;
+	width: 100%;
+}
+.kb-library-card__head {
+	padding: var(--kb-space-10) var(--kb-space-12) 0;
+}
+.kb-library-card__kind {
+	margin-bottom: var(--kb-space-4);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	letter-spacing: normal;
+}
+.kb-library-card__title {
+	display: -webkit-box;
+	margin: 0;
+	overflow: hidden;
+	font-weight: var(--kb-font-weight-medium);
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+}
+.kb-library-card__meta {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	padding: var(--kb-space-10) var(--kb-space-12);
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	letter-spacing: normal;
+}
+.kb-library-card__avatar {
+	display: flex;
+	flex: none;
+	width: 14px;
+	height: 14px;
+}
+.kb-library-card__from {
+	display: flex;
+	flex: 1;
+	align-items: baseline;
+	min-width: 0;
+	margin: 0;
+	white-space: nowrap;
+}
+.kb-library-card__bot {
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	text-overflow: ellipsis;
+}
+.kb-library-card__privacy {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--kb-space-4);
+}
+
 /* Main views that replace the chat (inbox, activity, pages) */
 .kb-view {
 	height: 100%;
@@ -847,7 +1083,7 @@
 		padding: calc(10px + env(safe-area-inset-top)) 52px 10px;
 	}
 	.kb-composer-dock {
-		padding: 0 var(--kb-space-8) calc(var(--kb-space-8) + env(safe-area-inset-bottom));
+		padding: var(--kb-space-8) var(--kb-space-8) calc(var(--kb-space-8) + env(safe-area-inset-bottom));
 	}
 	/* Dialogs fill the screen less a margin; their fixed desktop sizes are inline. */
 	.kb-dialog {
@@ -893,4 +1129,81 @@
 	border-radius: var(--kb-radius-md);
 	background-color: var(--kb-color-fill);
 	font-family: var(--kb-font-mono);
+}
+
+/* Ask before opening links: the site, then the whole address. */
+.kb-link-guard__host {
+	margin: 0;
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-link-guard__url {
+	margin: 0;
+	color: var(--kb-color-text-secondary);
+	font-family: var(--kb-font-mono);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	overflow-wrap: anywhere;
+}
+
+/* Send to a bot (something shared from another app): the shared text, then the bots to pick from. */
+.kb-share__text {
+	margin: 0;
+	padding: var(--kb-space-8) var(--kb-space-10);
+	border-radius: var(--kb-radius-sm);
+	background-color: var(--kb-color-fill-code);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 96px;
+	overflow: auto;
+}
+.kb-share__list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.kb-share__bot {
+	display: grid;
+	grid-template-columns: 28px 1fr;
+	align-items: center;
+	column-gap: var(--kb-space-10);
+	width: 100%;
+	padding: var(--kb-space-6) var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-md);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+.kb-share__bot:hover {
+	background-color: var(--kb-color-fill-hover);
+}
+.kb-share__avatar {
+	display: flex;
+	grid-row: span 2;
+	width: 28px;
+	height: 28px;
+}
+.kb-share__name {
+	font-weight: var(--kb-font-weight-medium);
+}
+/* A bot with no purpose line: its name sits level with its face. */
+.kb-share__name:last-child {
+	grid-row: span 2;
+}
+.kb-share__purpose {
+	grid-column: 2;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }

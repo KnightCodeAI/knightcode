@@ -4,6 +4,7 @@
 import type { Env } from "../env.ts";
 import { verifySlack } from "../routines/slack-events.ts";
 import type { ChannelAdapter, ChannelDelivery, ChannelLink, ChannelOutbound, InboundMessage } from "./contract.ts";
+import type { OutboundImage } from "../charts/render.ts";
 
 type SlackEventBody = {
 	type?: string;
@@ -30,6 +31,26 @@ export function slackDirectMessages(raw: string): InboundMessage[] {
 	];
 }
 
+/** Slack's upload in three steps: ask for an upload address, send the bytes there, then share the file in the conversation. */
+async function uploadToSlack(api: string, token: string, channel: string, image: OutboundImage): Promise<boolean> {
+	const headers = { authorization: `Bearer ${token}` };
+	const asked = await fetch(`${api}/files.getUploadURLExternal`, {
+		method: "POST",
+		headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
+		body: new URLSearchParams({ filename: image.name, length: String(image.png.length) }),
+	});
+	const slot = (await asked.json().catch(() => ({}))) as { ok?: boolean; upload_url?: string; file_id?: string };
+	if (!slot.ok || !slot.upload_url || !slot.file_id) return false;
+	const stored = await fetch(slot.upload_url, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: image.png as BodyInit });
+	if (!stored.ok) return false;
+	const shared = await fetch(`${api}/files.completeUploadExternal`, {
+		method: "POST",
+		headers: { ...headers, "content-type": "application/json; charset=utf-8" },
+		body: JSON.stringify({ files: [{ id: slot.file_id, title: image.alt.slice(0, 200) }], channel_id: channel }),
+	});
+	return ((await shared.json().catch(() => ({}))) as { ok?: boolean }).ok === true;
+}
+
 export const slackChannel: ChannelAdapter = {
 	id: "slack",
 	async verify(request, env) {
@@ -42,13 +63,26 @@ export const slackChannel: ChannelAdapter = {
 		const credential = (await user.credentialRead(`slack:${team}`)) as { type: string; key?: string } | undefined;
 		if (!credential?.key) return { ok: false, error: "the Slack app is not installed for this workspace", retryable: false };
 		const [channel] = (message.replyTo ?? "").split(":");
-		const response = await fetch(`${env.SLACK_API_URL ?? "https://slack.com/api"}/chat.postMessage`, {
-			method: "POST",
-			headers: { authorization: `Bearer ${credential.key}`, "content-type": "application/json; charset=utf-8" },
-			body: JSON.stringify({ channel: channel || link.externalChat.split(":")[1], text: message.text }),
-		});
-		const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string; ts?: string };
-		if (!body.ok) return { ok: false, error: `Slack: ${body.error ?? response.status}`, retryable: response.status >= 500 || response.status === 429 };
-		return { ok: true, ...(body.ts ? { messageId: body.ts } : {}) };
+		const target = channel || link.externalChat.split(":")[1]!;
+		const api = env.SLACK_API_URL ?? "https://slack.com/api";
+		const post = async (text: string) => {
+			const response = await fetch(`${api}/chat.postMessage`, {
+				method: "POST",
+				headers: { authorization: `Bearer ${credential.key}`, "content-type": "application/json; charset=utf-8" },
+				body: JSON.stringify({ channel: target, text }),
+			});
+			return { status: response.status, body: (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string; ts?: string } };
+		};
+		let ts: string | undefined;
+		// A reply that is only a picture has no text to post first.
+		if (message.text.trim()) {
+			const { status, body } = await post(message.text);
+			if (!body.ok) return { ok: false, error: `Slack: ${body.error ?? status}`, retryable: status >= 500 || status === 429 };
+			ts = body.ts;
+		}
+		for (const image of message.images ?? [])
+			// An app installed before pictures were sent lacks the files:write permission: the data goes as text.
+			if (!(await uploadToSlack(api, credential.key, target, image).catch(() => false))) await post(image.fallback);
+		return { ok: true, ...(ts ? { messageId: ts } : {}) };
 	},
 };

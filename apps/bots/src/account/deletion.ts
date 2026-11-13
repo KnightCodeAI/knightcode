@@ -27,6 +27,7 @@ const ACCOUNT_TABLES = [
 	"passkeys",
 	"routine_triggers",
 	"sessions",
+	"shared_pages",
 	"slack_teams",
 ] as const;
 

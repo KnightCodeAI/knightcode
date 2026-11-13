@@ -1,6 +1,7 @@
 // Routines, runs and usage; pages; the inbox and tasks.
 import type { Page } from "@knightcode/bots-protocol";
 import type { Principal } from "../auth/session.ts";
+import { randomToken } from "../auth/util.ts";
 import type { Env } from "../env.ts";
 import { accountBotIds } from "./bots.ts";
 import { botOf, defined, type Handlers, notFound, ownedBot, userOf } from "./http.ts";
@@ -9,6 +10,12 @@ import { botOf, defined, type Handlers, notFound, ownedBot, userOf } from "./htt
 async function routineBot(env: Env, principal: Principal, id: string): Promise<string> {
 	for (const botId of await accountBotIds(env, principal)) if (await botOf(env, botId).hasRoutine(principal, id)) return botId;
 	throw notFound(`routine ${id}`);
+}
+
+/** Whether a page is shared by link, and its public address. */
+async function pageShare(env: Env, accountId: string, pageId: string): Promise<{ access: "private" | "link"; url?: string }> {
+	const row = await env.DB.prepare("SELECT token FROM shared_pages WHERE account_id = ? AND page_id = ?").bind(accountId, pageId).first<{ token: string }>();
+	return row ? { access: "link", url: `${env.APP_ORIGIN ?? "https://bots.knightcode.dev"}/p/${row.token}` } : { access: "private" };
 }
 
 export const workHandlers: Handlers = {
@@ -60,6 +67,14 @@ export const workHandlers: Handlers = {
 	},
 	updatePage: async (env, principal, { id, baseVersion, ...patch }) =>
 		userOf(env, principal).pageUpdate(id, { kind: "user" }, { ...defined(patch), baseVersion }),
+	deletePage: async (env, principal, { id }) => {
+		if (!(await userOf(env, principal).pageDelete(id))) throw notFound(`page ${id}`);
+		return { ok: true };
+	},
+	pinPage: async (env, principal, { id, pinned }) => {
+		if (!(await userOf(env, principal).pagePin(id, pinned))) throw notFound(`page ${id}`);
+		return { ok: true };
+	},
 	getPageVersion: async (env, principal, { id, version }) => {
 		const page = await userOf(env, principal).pageVersion(id, Number(version));
 		if (!page) throw notFound(`version ${version} of ${id}`);
@@ -67,12 +82,25 @@ export const workHandlers: Handlers = {
 	},
 	restorePageVersion: async (env, principal, { id, version }) => userOf(env, principal).pageRestore(id, Number(version)),
 	listPageVersions: async (env, principal, { id }) => ({ versions: await userOf(env, principal).pageVersions(id) }),
-	pressPageButton: async (env, principal, { id, blockId }) => {
+	pressPageButton: async (env, principal, { id, blockId, action, label }) => {
 		// The page as the contract types it (the RPC stub's mapped type loses the block union).
 		const page = (await userOf(env, principal).pageGet(id)) as Page | undefined;
 		const block = page?.blocks.find((candidate) => candidate.id === blockId);
-		if (!page || block?.type !== "button") throw notFound(`button ${blockId}`);
-		return botOf(env, page.ownerBotId).pressButton(principal, block.action, block.label);
+		if (page && block?.type === "button") return botOf(env, page.ownerBotId).pressButton(principal, block.action, block.label);
+		// A code page's own control: the owner pressed it, so it runs as their run under the same rules as a button.
+		if (page && block?.type === "html" && action)
+			return botOf(env, page.ownerBotId).pressButton(principal, action, label ?? (action.kind === "routine" ? "Run routine" : action.tool));
+		throw notFound(`button ${blockId}`);
+	},
+	getPageShare: async (env, principal, { id }) => pageShare(env, principal.accountId, id),
+	setPageShare: async (env, principal, { id, access }) => {
+		if (!(await userOf(env, principal).pageGet(id))) throw notFound(`page ${id}`);
+		if (access === "private") await env.DB.prepare("DELETE FROM shared_pages WHERE account_id = ? AND page_id = ?").bind(principal.accountId, id).run();
+		else
+			await env.DB.prepare("INSERT OR IGNORE INTO shared_pages (token, account_id, page_id, created_at) VALUES (?, ?, ?, ?)")
+				.bind(randomToken(18), principal.accountId, id, Date.now())
+				.run();
+		return pageShare(env, principal.accountId, id);
 	},
 	exportPage: async (env, principal, { id, format }) => ({ fileId: await userOf(env, principal).pageExport(id, format) }),
 

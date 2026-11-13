@@ -137,7 +137,7 @@ export class FakeHub {
 		const key = keyOf(frame);
 		if (frame.type === "subscribe") this.subscribe(socket, key, frame.since);
 		else if (frame.type === "unsubscribe") socket.subscribed.delete(key);
-		else if (frame.type === "submit") this.submit(key, frame.text);
+		else if (frame.type === "submit") this.submit(key, frame.text, frame.replyTo, frame.quote);
 		else if (frame.type === "stop") this.thread(key).run?.stop();
 		else this.answer(key, frame.entryId, frame.value);
 	}
@@ -154,9 +154,17 @@ export class FakeHub {
 		else socket.deliver({ type: "view", ...thread.target, version: thread.version, view: thread.view });
 	}
 
-	private submit(key: ThreadKey, text: string): void {
+	private submit(key: ThreadKey, text: string, replyTo?: string, quote?: string): void {
 		const thread = this.thread(key);
-		this.append(key, { kind: "message", id: this.entryId(), role: "user", text, createdAt: this.ctx.clock.now() });
+		this.append(key, {
+			kind: "message",
+			id: this.entryId(),
+			role: "user",
+			text,
+			createdAt: this.ctx.clock.now(),
+			...(replyTo ? { replyTo } : {}),
+			...(quote ? { quote } : {}),
+		});
 		// A message sent during a run steers it; the run keeps going.
 		if (thread.run) return;
 		const turns =
@@ -203,9 +211,11 @@ export class FakeHub {
 				return next(index + 1);
 			}
 			const at = thread.view.entries.length;
+			const id = this.entryId();
 			this.append(thread.key, {
 				kind: "message",
-				id: this.entryId(),
+				id,
+				requestId: `resp_${id}`,
 				role: "assistant",
 				...(group ? { botId: turn.botId } : {}),
 				text: "",
@@ -232,10 +242,16 @@ export class FakeHub {
 	}
 
 	private answer(key: ThreadKey, entryId: string, value: string): void {
-		const index = this.thread(key).view.entries.findIndex(
-			(entry) => entry.id === entryId && entry.kind === "card" && entry.card.type === "question",
-		);
-		if (index < 0) return;
+		const entries = this.thread(key).view.entries;
+		const index = entries.findIndex((entry) => entry.id === entryId && entry.kind === "card");
+		const card = entries[index]?.kind === "card" ? entries[index].card : undefined;
+		// A takeover's answer: "done" hands the screen back, "skip" declines it.
+		if (card?.type === "takeover") {
+			this.commit(key, [["s", ["entries", index, "card", "state"], value === "skip" ? "skipped" : "released"]]);
+			this.ctx.onAnswered(entryId);
+			return;
+		}
+		if (card?.type !== "question") return;
 		this.commit(key, [["s", ["entries", index, "card", "answer"], value]]);
 		this.ctx.onAnswered(entryId);
 	}

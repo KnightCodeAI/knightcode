@@ -90,9 +90,28 @@ export function ensureSession(user: string): Promise<Session> {
 		if (!existsSync(`/tmp/.X11-unix/X${session.display}`)) {
 			Bun.spawn([RUNUSER, "-u", user, "--", "/opt/computer/desktop/session.sh", String(session.display), String(session.vncPort)], {
 				stdio: ["ignore", "ignore", "ignore"],
-				env: { HOME: `/home/${user}`, USER: user, XAUTHORITY: `/home/${user}/.Xauthority`, PATH: process.env.PATH ?? "/usr/bin:/bin" },
+				// The owner's time zone and language, so the panel's clock and the desktop's apps match theirs.
+				env: {
+					HOME: `/home/${user}`,
+					USER: user,
+					XAUTHORITY: `/home/${user}/.Xauthority`,
+					PATH: process.env.PATH ?? "/usr/bin:/bin",
+					...(process.env.TZ ? { TZ: process.env.TZ } : {}),
+					...(process.env.KB_LANGUAGE ? { LANGUAGE: process.env.KB_LANGUAGE.replace("-", "_") } : {}),
+				},
 			});
 			for (let i = 0; i < 100 && !existsSync(`/tmp/.X11-unix/X${session.display}`); i++) await Bun.sleep(100);
+		}
+		// X11's socket appears before x11vnc listens; upgrading a viewer earlier loses its first connection.
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const probe = await Bun.connect({ hostname: "127.0.0.1", port: session.vncPort, socket: { data() {} } });
+				probe.end();
+				break;
+			} catch {
+				if (attempt >= 99) throw new Error("the VNC display did not start");
+				await Bun.sleep(100);
+			}
 		}
 		sessions.set(user, session);
 		return session;

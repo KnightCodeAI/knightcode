@@ -41,7 +41,7 @@ export function CreateBot({ tab, onClose }: { tab: CreateTab; onClose: () => voi
 		try {
 			const bot = await store.api.createBot({ name: name.trim(), avatar, templateId: template?.id });
 			store.reload(BOTS);
-			navigate({ name: "bot", botId: bot.id, pane: "details" });
+			navigate({ name: "bot", botId: bot.id, pane: "closed" });
 		} catch (cause) {
 			setError(describeError(cause));
 			react("confused");
@@ -104,15 +104,17 @@ export function CreateBot({ tab, onClose }: { tab: CreateTab; onClose: () => voi
 			{tab === "create" && (
 				<div className="kb-dialog__body kb-create__body">
 					<div className="kb-create__form">
-						<span className="kb-create__preview" data-avatar-box="">
-							<BotAvatarView
-								shape={avatar.shape}
-								color={avatar.color}
-								state={busy ? "spawning" : isTyping ? "listening" : "idle"}
-								reaction={reaction}
-								size={122}
-								pointerArea=".kb-create__preview"
-							/>
+						<span className="kb-create__preview">
+							<span className="kb-create__avatar" data-avatar-box="">
+								<BotAvatarView
+									shape={avatar.shape}
+									color={avatar.color}
+									state={busy ? "spawning" : isTyping ? "listening" : "idle"}
+									reaction={reaction}
+									size={122}
+									pointerArea=".kb-create__preview"
+								/>
+							</span>
 						</span>
 						<Input
 							ref={nameField}

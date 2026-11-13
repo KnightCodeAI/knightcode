@@ -75,14 +75,14 @@ it("exports every class, then deletes the account completely and revokes its con
 	// Connections: a bank link, a Composio account and a Stripe customer.
 	await user().grantCredits(1_000, `grant-${crypto.randomUUID()}`);
 	expect(await user().linkBank("public-doomed")).not.toBe("insufficient");
-	const composio = (await (
-		await fetch(`${env.COMPOSIO_BASE_URL}/connected_accounts`, {
+	const { connected_account_id: composioId } = (await (
+		await fetch(`${env.COMPOSIO_BASE_URL}/connected_accounts/link`, {
 			method: "POST",
 			headers: { "x-api-key": env.COMPOSIO_API_KEY!, "content-type": "application/json" },
-			body: JSON.stringify({ connection: { callback_url: "https://bots.knightcode.dev/connected" } }),
+			body: JSON.stringify({ auth_config_id: "ac_gmail", user_id: accountId, callback_url: "https://bots.knightcode.dev/connected" }),
 		})
-	).json()) as { id: string };
-	await env.DB.prepare("INSERT INTO composio_accounts (connected_account_id, account_id, app_id) VALUES (?, ?, 'gmail')").bind(composio.id, accountId).run();
+	).json()) as { connected_account_id: string };
+	await env.DB.prepare("INSERT INTO composio_accounts (connected_account_id, account_id, app_id) VALUES (?, ?, 'gmail')").bind(composioId, accountId).run();
 	const stripeCall = (method: string, path: string, form?: Record<string, string>) =>
 		fetch(`${env.STRIPE_API_URL}${path}`, {
 			method,
@@ -116,7 +116,7 @@ it("exports every class, then deletes the account completely and revokes its con
 	for (const prefix of [`files/${accountId}/`, `computers/${accountId}/`]) expect((await env.FILES.list({ prefix })).objects).toEqual([]);
 
 	// The connections are revoked at the providers.
-	expect((await fetch(`${env.COMPOSIO_BASE_URL}/connected_accounts/${composio.id}`, { headers: { "x-api-key": env.COMPOSIO_API_KEY! } })).status).toBe(404);
+	expect((await fetch(`${env.COMPOSIO_BASE_URL}/connected_accounts/${composioId}`, { headers: { "x-api-key": env.COMPOSIO_API_KEY! } })).status).toBe(404);
 	await expect(new PlaidClient({ ...PLAID_TEST, apiUrl: env.PLAID_API_URL }).accounts("access-doomed")).rejects.toThrow(/400/);
 	const deleted = await stripeCall("GET", `/v1/customers/${customer.id}`);
 	expect(deleted.status === 404 || ((await deleted.json()) as { deleted?: boolean }).deleted === true).toBe(true);
