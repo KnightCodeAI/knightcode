@@ -1294,7 +1294,7 @@ export class BotObject extends DurableObject<Env> {
 		const detail = failure.detail ? ` (${failureDetail(failure.detail)})` : "";
 		const say = (text: string) => addHostEntry(this.#write, { kind: "event", id: `event-${crypto.randomUUID()}`, text, createdAt: Date.now() });
 		if (!next) {
-			await say(`${failedName} ${why}${detail}. ${backups.length === 0 ? "Add backup models in Settings so your bots can carry on when this happens." : "The backup models were tried too."}`);
+			await say(`${failedName} ${why}${detail}. ${backups.length === 0 ? "Add backup models in Settings, AI providers, so your bots can carry on when this happens." : "The backup models were tried too."}`);
 			if (primary) await root.commit((tx) => configure(tx, root.id, { model: primary }), context);
 			await this.#setMeta("backup_tried", "");
 			await this.#refreshView();

@@ -52,6 +52,7 @@ const ABOUT: Record<string, string> = {
 	"qwen-token-plan-cn": "Qwen models on an Alibaba Cloud token plan, China endpoint.",
 	"qwen-token-plan-individual": "Qwen models on an individual Alibaba Cloud token plan.",
 	together: "Open-weight models hosted by Together AI.",
+	typesafe: "Safety classifier models, not chat models.",
 	"vercel-ai-gateway": "A gateway: one key for models from many providers, through Vercel.",
 	xai: "Grok models from xAI.",
 	xiaomi: "Xiaomi's MiMo models.",
@@ -65,7 +66,10 @@ const ABOUT: Record<string, string> = {
 /** Whether coding runs can use this provider: they take sign-ins only, never API keys. */
 function codingNote(provider: ProviderConnection, signedIn: Set<string>): string | undefined {
 	if (signedIn.has(provider.provider)) return "Used by your bots and their coding runs.";
-	if (provider.status === "connected") return "Used by your bots. Coding runs need a sign-in, not an API key.";
+	if (provider.status === "connected")
+		return provider.signIn
+			? "Used by your bots. For coding runs, disconnect the API key and sign in instead."
+			: "Used by your bots. API key only, so coding runs cannot use it.";
 	if (provider.signIn) return "Sign in to use it for coding runs too.";
 	return undefined;
 }
@@ -92,7 +96,7 @@ export function ConnectProviders() {
 		{ title: "Connected", items: shown.filter(isConnected) },
 		{
 			title: "Subscription sign-ins",
-			hint: "Use a plan you already pay for. Only sign-ins can run coding tasks.",
+			hint: "Sign in with an account you already have. Only sign-ins can run coding tasks.",
 			items: shown.filter((p) => !isConnected(p) && p.signIn),
 		},
 		{

@@ -107,7 +107,7 @@ it("offers a home model server's chosen models to bots and answers through the d
 	await waitFor(async () => (await rows(bot, owner)).some((row) => row.includes("Your computer is not reachable")));
 	// Said plainly: no error code, no JSON, not cut off mid-word.
 	expect((await rows(bot, owner)).at(-1)).toBe(
-		"event:llama3.1:8b (Ollama) did not answer (Ollama: Your computer is not reachable: open the KnightCode desktop app on the computer that runs this model, signed in to this account). Add backup models in Settings so your bots can carry on when this happens.",
+		"event:llama3.1:8b (Ollama) did not answer (Ollama: Your computer is not reachable: open the KnightCode desktop app on the computer that runs this model, signed in to this account). Add backup models in Settings, AI providers, so your bots can carry on when this happens.",
 	);
 
 	// Removed: its models are gone from the account.
