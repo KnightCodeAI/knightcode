@@ -1,5 +1,5 @@
-// Account: who you are (name, email, handle), appearance and time zone, the model new bots start with, AI providers,
-// sign-in methods and passkeys, and your data (export, delete).
+// Account: who you are (name, email, handle), appearance and time zone, the model new bots start with, sign-in methods
+// and passkeys, and your data (export, delete). AI providers have their own page.
 import { Copy, KeyRound, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { modelKey, modelLabel, useModels } from "../bot/ModelPicker.tsx";
@@ -17,10 +17,7 @@ import { usePlatform } from "../platform.ts";
 import { type Prefs, setPref, usePref } from "../prefs.ts";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { signOut } from "../shell/signOut.ts";
-import { BackupModels } from "./BackupModels.tsx";
-import { ConnectProviders } from "./ConnectProviders.tsx";
 import { DevicePush } from "./DevicePush.tsx";
-import { LocalModels } from "./LocalModels.tsx";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 const ZONES = [
@@ -174,9 +171,6 @@ export function Account() {
 					/>
 				</SettingsCard>
 			</SettingsSection>
-			<ConnectProviders />
-			<LocalModels />
-			<BackupModels />
 			<SettingsSection title="Chat">
 				<SettingsCard>
 					<PrefRow

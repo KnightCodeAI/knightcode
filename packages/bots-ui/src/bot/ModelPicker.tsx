@@ -29,7 +29,7 @@ export function ModelPicker({ value, onChange }: { value: ModelRef; onChange: (m
 				<button
 					type="button"
 					className="kb-link-button"
-					onClick={() => navigate({ name: "settings", section: "account" })}
+					onClick={() => navigate({ name: "settings", section: "providers" })}
 				>
 					Connect a provider
 				</button>

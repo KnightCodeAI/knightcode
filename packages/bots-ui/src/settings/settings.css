@@ -611,6 +611,16 @@
 	padding: 0 14px;
 }
 
+/* Providers: what it is, its status, and whether coding runs can use it, one line each. */
+.kb-provider__about,
+.kb-provider__status,
+.kb-provider__coding {
+	display: block;
+}
+.kb-provider__about {
+	color: var(--kb-color-text);
+}
+
 /* Billing */
 .kb-billing {
 	display: flex;

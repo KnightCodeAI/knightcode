@@ -1,6 +1,7 @@
 // AI providers: the models your bots use come from your own accounts. Sign-ins run in the desktop app (it signs in
 // again for the cloud, never copying local tokens); API keys are entered here and stored in the vault.
 import type { ProviderConnection, SignInState } from "@knightcode/bots-protocol";
+import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useDesktopHost } from "../platform.ts";
 import { Button } from "../primitives/Button.tsx";
@@ -16,29 +17,160 @@ const STATUS: Record<ProviderConnection["status"], string> = {
 	unavailable: "Not available yet",
 };
 
-/** The provider list. */
+/** What each provider is, in a line. Providers missing here (new ones, dev models) show no line. */
+const ABOUT: Record<string, string> = {
+	agentrouter: "A gateway: one key for models from several labs.",
+	"amazon-bedrock": "Models from several labs through your AWS account.",
+	"ant-ling": "Ant Group's Ling models.",
+	anthropic: "Claude models. Sign in with a Claude subscription, or use an API key.",
+	azure: "OpenAI models deployed in your own Azure account.",
+	baseten: "Open-weight models hosted by Baseten.",
+	cerebras: "Open-weight models on Cerebras' fast inference.",
+	"cloudflare-ai-gateway": "Other providers' models, routed through your Cloudflare AI Gateway.",
+	"cloudflare-workers-ai": "Open-weight models running on Cloudflare's network.",
+	deepseek: "DeepSeek's own models.",
+	fireworks: "Open-weight models hosted by Fireworks AI.",
+	"github-copilot": "The models in your GitHub Copilot subscription.",
+	google: "Gemini models through Google AI Studio.",
+	"google-vertex": "Gemini and partner models through your Google Cloud project.",
+	groq: "Open-weight models on Groq's fast inference.",
+	huggingface: "Open models through Hugging Face's inference router.",
+	"kimi-coding": "Kimi models from a Kimi For Coding subscription.",
+	meta: "Meta's Llama models.",
+	minimax: "MiniMax's models.",
+	"minimax-cn": "MiniMax's models, China endpoint.",
+	mistral: "Mistral's models.",
+	moonshotai: "Moonshot AI's Kimi models.",
+	"moonshotai-cn": "Moonshot AI's Kimi models, China endpoint.",
+	nvidia: "Models hosted in NVIDIA's API catalog.",
+	openai: "GPT models. A ChatGPT subscription signs in from the desktop app.",
+	"openai-codex": "The older ChatGPT subscription sign-in, kept for existing setups.",
+	opencode: "OpenCode Zen: hosted models from several labs.",
+	"opencode-go": "OpenCode Go: hosted models from several labs.",
+	openrouter: "A gateway: one key for models from many providers.",
+	"qwen-token-plan": "Qwen models on an Alibaba Cloud token plan.",
+	"qwen-token-plan-cn": "Qwen models on an Alibaba Cloud token plan, China endpoint.",
+	"qwen-token-plan-individual": "Qwen models on an individual Alibaba Cloud token plan.",
+	together: "Open-weight models hosted by Together AI.",
+	"vercel-ai-gateway": "A gateway: one key for models from many providers, through Vercel.",
+	xai: "Grok models from xAI.",
+	xiaomi: "Xiaomi's MiMo models.",
+	"xiaomi-token-plan-ams": "Xiaomi's MiMo models on a token plan, Amsterdam endpoint.",
+	"xiaomi-token-plan-cn": "Xiaomi's MiMo models on a token plan, China endpoint.",
+	"xiaomi-token-plan-sgp": "Xiaomi's MiMo models on a token plan, Singapore endpoint.",
+	zai: "Z.AI's GLM models.",
+	"zai-coding-cn": "Z.AI's GLM models on a coding plan, China endpoint.",
+};
+
+/** Whether coding runs can use this provider: they take sign-ins only, never API keys. */
+function codingNote(provider: ProviderConnection, signedIn: Set<string>): string | undefined {
+	if (signedIn.has(provider.provider)) return "Used by your bots and their coding runs.";
+	if (provider.status === "connected") return "Used by your bots. Coding runs need a sign-in, not an API key.";
+	if (provider.signIn) return "Sign in to use it for coding runs too.";
+	return undefined;
+}
+
+/** The Providers page: how connecting works, then the providers in groups, with a search. */
 export function ConnectProviders() {
 	const store = useStore();
 	const { data } = useResource("providers", (api) => api.listProviders({}));
+	const { data: coding } = useResource("coding-settings", (api) => api.getCodingSettings({}));
+	const [query, setQuery] = useState("");
 	const refresh = () => {
 		store.reload("providers");
 		store.reload("models");
+		store.reload("coding-settings");
 	};
+	// Until coding settings load, say nothing about coding rather than guess.
+	const signedIn = coding && new Set(coding.signedIn);
+	const needle = query.trim().toLowerCase();
+	const shown = (data?.providers ?? []).filter(
+		(p) => !needle || `${p.name} ${ABOUT[p.provider] ?? ""}`.toLowerCase().includes(needle),
+	);
+	const isConnected = (p: ProviderConnection) => p.status === "connected" || p.status === "reconnect";
+	const groups = [
+		{ title: "Connected", items: shown.filter(isConnected) },
+		{
+			title: "Subscription sign-ins",
+			hint: "Use a plan you already pay for. Only sign-ins can run coding tasks.",
+			items: shown.filter((p) => !isConnected(p) && p.signIn),
+		},
+		{
+			title: "API keys",
+			hint: "Pay per use on the provider's own account. Keys are kept in your vault.",
+			items: shown.filter((p) => !isConnected(p) && !p.signIn),
+		},
+	];
+	const row = (provider: ProviderConnection) => (
+		<ProviderRow
+			key={provider.provider}
+			provider={provider}
+			coding={signedIn && codingNote(provider, signedIn)}
+			onChange={refresh}
+		/>
+	);
 	return (
-		<SettingsSection
-			title="AI providers"
-			hint="Your bots run on your own provider accounts. You pay the provider directly."
-		>
-			<SettingsCard>
-				{(data?.providers ?? []).map((provider) => (
-					<ProviderRow key={provider.provider} provider={provider} onChange={refresh} />
-				))}
-			</SettingsCard>
-		</SettingsSection>
+		<>
+			<SettingsSection title="How providers work">
+				<SettingsCard>
+					<SettingsRow
+						first
+						title="Your accounts, your bill"
+						hint="Bots run on the provider accounts you connect here. The provider bills you directly; KnightCode adds nothing to model costs."
+					/>
+					<SettingsRow
+						title="Shared by every bot"
+						hint="A connection belongs to your account, so all your bots use it. Disconnecting stops them all at once, coding runs included."
+					/>
+					<SettingsRow
+						title="Sign-in or API key"
+						hint="A sign-in uses a subscription you have (such as Claude or ChatGPT) and is kept fresh for you. An API key bills per use. Some sign-ins open only in the desktop app."
+					/>
+					<SettingsRow
+						title="Coding runs"
+						hint="Coding runs on the computer use sign-ins only. Each run gets a short-lived pass for one provider; your login itself never leaves KnightCode."
+					/>
+				</SettingsCard>
+			</SettingsSection>
+			<SettingsSection
+				title="AI providers"
+				hint="Connect one or more. Pick models for bots under General and for coding under Coding."
+				action={
+					<label className="kb-vault__search">
+						<Search size={14} aria-hidden />
+						<input
+							type="search"
+							aria-label="Search providers"
+							placeholder="Search providers"
+							value={query}
+							onChange={(e) => setQuery(e.target.value)}
+						/>
+					</label>
+				}
+			>
+				{data && shown.length === 0 && <p className="kb-set-section__hint kb-vault__empty">No providers match.</p>}
+			</SettingsSection>
+			{groups.map(
+				(group) =>
+					group.items.length > 0 && (
+						<SettingsSection key={group.title} title={group.title} hint={group.hint}>
+							<SettingsCard>{group.items.map(row)}</SettingsCard>
+						</SettingsSection>
+					),
+			)}
+		</>
 	);
 }
 
-function ProviderRow({ provider, onChange }: { provider: ProviderConnection; onChange: () => void }) {
+function ProviderRow({
+	provider,
+	coding,
+	onChange,
+}: {
+	provider: ProviderConnection;
+	coding: string | undefined;
+	onChange: () => void;
+}) {
 	const store = useStore();
 	const toast = useToast();
 	const desktop = useDesktopHost();
@@ -66,7 +198,7 @@ function ProviderRow({ provider, onChange }: { provider: ProviderConnection; onC
 		return () => clearInterval(timer);
 	}, [waiting, provider.provider]);
 	const connected = provider.status === "connected";
-	const hint = [
+	const status = [
 		STATUS[provider.status],
 		provider.note,
 		step?.instructions,
@@ -74,6 +206,14 @@ function ProviderRow({ provider, onChange }: { provider: ProviderConnection; onC
 	]
 		.filter(Boolean)
 		.join(" · ");
+	const about = ABOUT[provider.provider];
+	const hint = (
+		<>
+			{about && <span className="kb-provider__about">{about}</span>}
+			<span className="kb-provider__status">{status}</span>
+			{coding && <span className="kb-provider__coding">{coding}</span>}
+		</>
+	);
 	const fields = provider.fields ?? [];
 	const ready = key && fields.every((field) => field.optional || settings[field.name]);
 	const canSignIn = provider.signIn && (desktop || provider.webSignIn);

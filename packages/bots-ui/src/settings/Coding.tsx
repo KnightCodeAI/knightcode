@@ -118,9 +118,9 @@ export function Coding() {
 					{data.signedIn.length === 0 ? (
 						<SettingsRow
 							title="No sign-in yet"
-							hint="Sign in to a provider under Account, AI providers. API keys are not used for coding runs."
+							hint="Sign in to a provider under AI providers. API keys are not used for coding runs."
 							control={
-								<Button variant="subtle" size="sm" onClick={() => navigate({ name: "settings", section: "account" })}>
+								<Button variant="subtle" size="sm" onClick={() => navigate({ name: "settings", section: "providers" })}>
 									Open AI providers
 								</Button>
 							}

@@ -7,7 +7,16 @@ export type PaneView = "details" | "library" | "computer" | "settings" | "memory
 export type GroupPaneView = "details" | "library" | "members";
 
 export type SettingsSection =
-	"account" | "approvals" | "vault" | "payments" | "channels" | "billing" | "usage" | "computer" | "coding";
+	| "account"
+	| "providers"
+	| "approvals"
+	| "vault"
+	| "payments"
+	| "channels"
+	| "billing"
+	| "usage"
+	| "computer"
+	| "coding";
 
 export type Route =
 	| { name: "home" }
@@ -26,6 +35,7 @@ export type Route =
 const PANES = new Set<string>(["details", "library", "computer", "settings", "memory", "routines"]);
 const SECTIONS = new Set<string>([
 	"account",
+	"providers",
 	"approvals",
 	"vault",
 	"payments",

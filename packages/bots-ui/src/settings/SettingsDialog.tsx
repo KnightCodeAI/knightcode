@@ -9,6 +9,7 @@ import {
 	Monitor,
 	Settings,
 	ShieldCheck,
+	Sparkles,
 	Wallet,
 } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
@@ -20,7 +21,10 @@ import { Account } from "./Account.tsx";
 import { Approvals } from "./Approvals.tsx";
 import { Billing } from "./Billing.tsx";
 import { Channels } from "./Channels.tsx";
+import { BackupModels } from "./BackupModels.tsx";
 import { AddGitHubApp, Coding } from "./Coding.tsx";
+import { ConnectProviders } from "./ConnectProviders.tsx";
+import { LocalModels } from "./LocalModels.tsx";
 import { HomeRouting } from "./HomeRouting.tsx";
 import { Payments } from "./Payments.tsx";
 import { Tailscale } from "./Tailscale.tsx";
@@ -57,6 +61,7 @@ export const SETTINGS_NAV: {
 	{ id: "payments", label: "Payments", icon: <Wallet size={15} />, page: () => <Payments /> },
 	{ id: "channels", label: "Chat apps", icon: <MessageCircle size={15} />, page: () => <Channels /> },
 	// After the sections the reference app has, so theirs keep their places.
+	{ id: "providers", label: "AI providers", icon: <Sparkles size={15} />, page: () => <ProviderSettings /> },
 	{
 		id: "coding",
 		label: "Coding",
@@ -130,6 +135,17 @@ export function SettingsDialog({ view, onClose }: { view: SettingsView; onClose:
 				</section>
 			</div>
 		</Dialog>
+	);
+}
+
+/** Where models come from: provider accounts, models on your own computer, and the backups. */
+function ProviderSettings() {
+	return (
+		<>
+			<ConnectProviders />
+			<LocalModels />
+			<BackupModels />
+		</>
 	);
 }
 

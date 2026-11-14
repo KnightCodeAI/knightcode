@@ -12,7 +12,7 @@ const ITEMS: Record<OnboardingItem["id"], { title: string; detail: string; to: R
 	providers: {
 		title: "Connect your AI providers",
 		detail: "Your bots run on your own accounts.",
-		to: { name: "settings", section: "account" },
+		to: { name: "settings", section: "providers" },
 	},
 	bot: {
 		title: "Create your first bot",
