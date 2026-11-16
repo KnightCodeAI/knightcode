@@ -111,6 +111,8 @@ it("in a group of three, a bot that passes posts nothing and a cancelled turn's 
 	// Nothing new since its last turn: skipped.
 	expect((await turns.requestTurn(group, "ada", { since: 2, peers, deadline, windingDown: false }, (m) => answers[m]!())).outcome).toBe("skipped");
 	expect(addressees("@Bea can you?", [{ id: "a", name: "Ada" }, { id: "b", name: "Bea" }], "a")).toEqual(["b"]);
+	for (const all of ["@all look", "@ALL", "大家 @所有人 看看", "@everyone"]) expect(addressees(all, [{ id: "a", name: "Ada" }, { id: "b", name: "Bea" }], "a")).toEqual(["a", "b"]);
+	expect(addressees("@allison hi", [{ id: "a", name: "Ada" }, { id: "b", name: "Bea" }], "a")).toEqual(["a"]);
 	expect(addressees("hello", [{ id: "a", name: "Ada" }, { id: "b", name: "Bea" }], "a")).toEqual(["a"]);
 });
 

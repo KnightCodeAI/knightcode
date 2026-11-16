@@ -27,9 +27,9 @@ export type Asker = (member: string, request: TurnRequest, turnId: string) => Pr
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 10;
 
-/** Who answers a message: those @mentioned, everyone for @everyone, else the lead. */
+/** Who answers a message: those @mentioned, everyone for @everyone (or @all, @所有人), else the lead. */
 export function addressees(text: string, members: { id: string; name: string }[], lead: string): string[] {
-	if (/@everyone\b/i.test(text)) return members.map((member) => member.id);
+	if (/@(?:everyone|all)\b|@所有人/i.test(text)) return members.map((member) => member.id);
 	const named = members.filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
 	return named.length > 0 ? named.map((member) => member.id) : [lead];
 }

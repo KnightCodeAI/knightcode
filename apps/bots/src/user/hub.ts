@@ -118,6 +118,9 @@ export class ThreadHub {
 			const members = memberIds.map((id) => ({ id, name: names.get(id) ?? id }));
 			// Those the owner addressed, then whoever a member hands the next step to, within the group's turn budget.
 			const queue = addressees(frame.text, members, group.lead_bot);
+			// Named by the owner (or everyone), or handed the next step: they answer rather than pass. The lead answering an
+			// unaddressed message may still pass.
+			const addressed = new Set(/@/.test(frame.text) ? queue : []);
 			for (let taken = 0; queue.length > 0 && taken < GROUP_TURN_BUDGET; taken++) {
 				const member = queue.shift()!;
 				const windingDown = taken >= GROUP_TURN_BUDGET - 2;
@@ -131,12 +134,14 @@ export class ThreadHub {
 							peers: request.peers,
 							since: request.since.map((message) => ({ author: message.author === "user" ? "Owner" : (names.get(message.author) ?? message.author), text: message.text })),
 							windingDown: request.windingDown,
+							addressed: addressed.has(asked),
 						}),
 				);
 				const next = turn.handoff ? handoffTarget(turn.handoff, member, members) : undefined;
 				if (next && !windingDown) {
 					// The marker the owner sees, and the next member's turn.
 					await turns.post(group.id, GROUP_EVENT, `${names.get(member) ?? member} handed the next step to ${names.get(next) ?? next}`);
+					addressed.add(next);
 					queue.unshift(next);
 				}
 				await this.#sendGroup(group.id);
