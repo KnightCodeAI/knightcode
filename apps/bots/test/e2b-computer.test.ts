@@ -153,6 +153,20 @@ it("a save the reader abandons stops keeping its sandbox awake", async () => {
 
 type Sandbox = { state: "running" | "paused"; deadline: number };
 
+it("a start that fails removes the machine it made, so the next start begins clean", async () => {
+	const e2b = e2bRuntime();
+	e2b.refuseBootstrap = 403;
+	await expect(e2b.provider.provision("account")).rejects.toThrow("refused its token");
+	// Nothing left running, and nothing stored for a wake to resume as if it held the workspace.
+	expect(e2b.sandboxes.size).toBe(0);
+	expect(e2b.handle()).toBeUndefined();
+	expect(await e2b.provider.resume("account")).toBe(false);
+	e2b.refuseBootstrap = undefined;
+	await e2b.provider.provision("account");
+	expect(e2b.sandboxes.size).toBe(1);
+	expect(e2b.state()).toBe("running");
+});
+
 function e2bRuntime() {
 	const sandboxes = new Map<string, Sandbox>();
 	const held = new Map<string, { response: Promise<Response>; finish(response: Response): void }>();
@@ -164,6 +178,8 @@ function e2bRuntime() {
 		pauseOnRefresh: undefined as number | undefined,
 		/** A status every refresh fails with while its sandbox keeps running (an E2B outage). */
 		failRefresh: undefined as number | undefined,
+		/** A status the bridge refuses its token with (a machine that never comes up properly). */
+		refuseBootstrap: undefined as number | undefined,
 		/** Runs before a sandbox's details are read. */
 		beforeInfo: undefined as (() => Promise<void>) | undefined,
 		handle: () => stored,
@@ -203,6 +219,7 @@ function e2bRuntime() {
 		if (bridge) {
 			const sandbox = sandboxes.get(bridge[1]!);
 			if (!sandbox || settle(sandbox).state !== "running") return new Response("sandbox not running", { status: 502 });
+			if (url.pathname === "/bootstrap" && runtime.refuseBootstrap) return empty(runtime.refuseBootstrap);
 			if (url.pathname === "/health" || url.pathname === "/bootstrap") return empty(200);
 			if (init.body instanceof ReadableStream) await new Response(init.body).arrayBuffer();
 			return held.get(url.pathname)?.response ?? empty(404);

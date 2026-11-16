@@ -143,8 +143,20 @@ export class E2BComputerProvider extends BridgedComputerProvider {
 			}),
 		});
 		if (!response.ok) throw new Error(`the computer did not start (${response.status}): ${(await response.text()).slice(0, 200)}`);
-		this.#adopt((await response.json()) as Sandbox);
-		await this.#ready();
+		const sandbox = (await response.json()) as Sandbox;
+		this.#adopt(sandbox);
+		try {
+			await this.#ready();
+		} catch (error) {
+			// A machine that never came up is removed, not kept: left stored, the next wake would resume it as if the
+			// workspace had been put back into it, and left running it is paid for with nothing using it.
+			await this.#api(`/sandboxes/${sandbox.sandboxID}`, { method: "DELETE" }).then(
+				(removed) => removed.ok || removed.status === 404 || console.error("e2b: a failed start's sandbox was not removed", sandbox.sandboxID, removed.status),
+				(failure: unknown) => console.error("e2b: a failed start's sandbox was not removed", sandbox.sandboxID, failure),
+			);
+			this.#forget(sandbox.sandboxID);
+			throw error;
+		}
 	}
 
 	/**
