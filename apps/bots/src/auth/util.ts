@@ -34,6 +34,17 @@ export async function hmac(secret: string, text: string): Promise<string> {
 	return base64url(new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(text))));
 }
 
+/**
+ * Whether two secrets are equal, in time that tells nothing about either: both are hashed first, so neither a matching
+ * prefix nor the length shows.
+ */
+export async function safeEqual(a: string, b: string): Promise<boolean> {
+	const [x, y] = await Promise.all([a, b].map(async (value) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))));
+	let diff = 0;
+	for (let i = 0; i < x!.length; i++) diff |= x![i]! ^ y![i]!;
+	return diff === 0;
+}
+
 /** Whether `signature` is the HMAC of `text`, checked in constant time by Web Crypto. */
 export async function hmacVerify(secret: string, text: string, signature: string): Promise<boolean> {
 	let bytes: Uint8Array;

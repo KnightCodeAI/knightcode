@@ -4,6 +4,7 @@
 import type { Env } from "../env.ts";
 import type { ChannelAdapter, ChannelDelivery, ChannelLink, ChannelOutbound, InboundMessage } from "./contract.ts";
 import { splitMarkdown, toTelegramHtml } from "./format.ts";
+import { safeEqual } from "../auth/util.ts";
 
 const LIMIT = 4_096;
 
@@ -17,7 +18,7 @@ const MARKDOWN_LIMIT = 3_500;
 export const telegramChannel: ChannelAdapter = {
 	id: "telegram",
 	async verify(request, env) {
-		if (!env.TELEGRAM_WEBHOOK_SECRET || request.headers.get("x-telegram-bot-api-secret-token") !== env.TELEGRAM_WEBHOOK_SECRET) return undefined;
+		if (!env.TELEGRAM_WEBHOOK_SECRET || !(await safeEqual(request.headers.get("x-telegram-bot-api-secret-token") ?? "", env.TELEGRAM_WEBHOOK_SECRET))) return undefined;
 		const update = (await request.json().catch(() => ({}))) as Update;
 		const message = update.message;
 		if (!message?.text || !message.from) return [];
