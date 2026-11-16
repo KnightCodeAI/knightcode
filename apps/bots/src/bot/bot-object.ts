@@ -3343,7 +3343,8 @@ export class BotObject extends DurableObject<Env> {
 		// from the run before must not swallow them.
 		if (this.#runUsage.length > 0 || this.#lastReply !== undefined) {
 			void this.#reportUsage().catch((error: unknown) => console.error("usage", error));
-			void this.#notify("finish", this.#lastReply);
+			// A run another bot's message started is bots talking: the owner is not pinged for each turn of it.
+			if (!this.#meta("chain_hop")) void this.#notify("finish", this.#lastReply);
 			if (this.#lastReply)
 				void this.#recordActivity(this.#lastReply).catch((error: unknown) => console.error("activity", error));
 			// A routine's run: its answer is the routine's latest output, which the owner's page widgets read (no model call).

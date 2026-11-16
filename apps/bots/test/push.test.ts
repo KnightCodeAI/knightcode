@@ -4,6 +4,10 @@ import { afterEach, beforeAll, expect, it } from "vitest";
 import { base64url, fromBase64url } from "../src/auth/util.ts";
 import { ACTIVE_MS } from "../src/push/presence.ts";
 import { setPushTransport } from "../src/push/web-push.ts";
+import type { BotObject } from "../src/bot/bot-object.ts";
+import { setModelsFactory } from "../src/bot/models.ts";
+import { fakeModels } from "./fake-model.ts";
+import { signedInPrincipal } from "./helpers.ts";
 
 type Sent = { endpoint: string; authorization: string; payload: { title: string; body?: string; path?: string } };
 let sent: Sent[] = [];
@@ -124,4 +128,33 @@ it("carries no message content beyond the preview the user allowed", async () =>
 	expect(body.length).toBeLessThanOrEqual(80);
 	expect(body.startsWith("Done. I compared the three quotes")).toBe(true);
 	expect(body).not.toContain("12345678");
+});
+
+it("does not ping the owner for a run another bot started, and still does for their own", async () => {
+	const owner = await signedInPrincipal();
+	const models = fakeModels([{ text: "Done for the other bot." }, { text: "Done for you." }]);
+	setModelsFactory(() => models);
+	const user = env.USER.get(env.USER.idFromName(owner.accountId));
+	await user.subscribePush({ endpoint: "https://push.example/send/bot-chain", keys: { p256dh: base64url(subscriber.publicRaw), auth: base64url(subscriber.auth) } });
+	await user.presence(false);
+	const bot = env.BOT.get(env.BOT.idFromName("push-chain-bot")) as DurableObjectStub<BotObject>;
+	await bot.claim(owner, { provider: "fake", modelId: "fake-model" });
+	await bot.updateSettings(owner, { notify: "finish" });
+	await env.BOT.get(env.BOT.idFromName("push-chain-sender")).claim(owner, { provider: "fake", modelId: "fake-model" });
+	const until = async (check: () => Promise<boolean>) => {
+		const end = Date.now() + 15_000;
+		while (!(await check())) {
+			if (Date.now() > end) throw new Error("timed out");
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+	};
+	await bot.receiveBotMessage({ id: `msg_${crypto.randomUUID()}`, fromBot: "push-chain-sender", fromName: "Sender", toBot: "push-chain-bot", text: "Status?", intent: "question", hop: 1 });
+	// The answer goes back to the asking bot as a bot-message row.
+	await until(async () => (await bot.history(owner)).entries.filter((entry) => entry.kind === "bot-message").length === 2);
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	expect(sent.filter((push) => push.endpoint.endsWith("bot-chain"))).toEqual([]);
+	await bot.submit(owner, "and for me?", "r-push-chain");
+	await until(async () => sent.some((push) => push.endpoint.endsWith("bot-chain")));
+	expect(sent.find((push) => push.endpoint.endsWith("bot-chain"))!.payload).toMatchObject({ path: "/bots/push-chain-bot" });
+	setModelsFactory(undefined);
 });
