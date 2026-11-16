@@ -333,6 +333,10 @@ export const RoutineSchema = Type.Object({
 	note: Opt(Type.String()),
 	lastRunAt: Opt(Time),
 	nextRunAt: Opt(Time),
+	/** When it last changed: a save sends it back as ifUpdatedAt, and a newer copy refuses the save. */
+	updatedAt: Opt(Time),
+	/** The bot scheduled it itself (my_routines); it may change or cancel only these. */
+	madeByBot: Opt(Type.Boolean()),
 });
 export type Routine = Static<typeof RoutineSchema>;
 

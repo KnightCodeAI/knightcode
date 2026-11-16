@@ -88,7 +88,8 @@ import { redactSecrets } from "../memory/redact.ts";
 import { composioAdapter } from "../routines/composio-events.ts";
 import { emailAdapter } from "../routines/email-trigger.ts";
 import { githubAdapter } from "../routines/github-app.ts";
-import { indexRoutine, type RoutineInput, RoutineStore, routineNow } from "../routines/routines.ts";
+import { indexRoutine, RoutineConflict, type RoutineInput, RoutineStore, routineNow } from "../routines/routines.ts";
+import { parseCron } from "../routines/schedule.ts";
 import { slackAdapter } from "../routines/slack-events.ts";
 import type { TriggerAdapter, TriggerEvent } from "../routines/triggers.ts";
 import { webhookAdapter } from "../routines/webhook.ts";
@@ -923,6 +924,7 @@ export class BotObject extends DurableObject<Env> {
 				...this.#skillTools(),
 				...this.#cardTools(),
 				...(this.#settings.read().computerAccess ? [this.#shareFileTool()] : []),
+				this.#myRoutinesTool(),
 				...this.#asAppTools(await composioTools({
 					env: this.env,
 					accountId: owner,
@@ -2240,8 +2242,18 @@ export class BotObject extends DurableObject<Env> {
 	createClientRoutine(principal: Principal, fields: RoutineInput) {
 		return this.createRoutine(principal, fields);
 	}
-	updateClientRoutine(principal: Principal, id: string, patch: Partial<RoutineInput>) {
-		return this.updateRoutine(principal, id, patch);
+	/** The owner's save; `conflict` (with what is stored) when the routine changed since their copy was read. */
+	async updateClientRoutine(principal: Principal, id: string, patch: Partial<RoutineInput>, ifUpdatedAt?: number): Promise<Routine | { conflict: Routine }> {
+		this.#check(principal, this.#id);
+		try {
+			const routine = await this.#routines.update(id, patch, ifUpdatedAt);
+			await this.#index(routine);
+			await this.#arm(this.#harness.wake());
+			return routine;
+		} catch (error) {
+			if (error instanceof RoutineConflict) return { conflict: error.current };
+			throw error;
+		}
 	}
 	/** Runs a routine now, as its schedule would; the run as the client sees it. */
 	async testRoutine(principal: Principal, id: string) {
@@ -2721,6 +2733,110 @@ export class BotObject extends DurableObject<Env> {
 	async setWallet(principal: Principal, customerId: string): Promise<void> {
 		this.#check(principal, this.#id);
 		await this.#setMeta("wallet_customer", customerId);
+	}
+
+	/**
+	 * my_routines: the bot lists its routines and schedules, changes or cancels its own. A routine it makes has no grant
+	 * (it acts as a run the owner started would, asking where it must), and it never changes the owner's routines: their
+	 * grants were the owner's decision. The chat shows every change.
+	 */
+	#myRoutinesTool(): ToolRegistration {
+		const say = (value: string, isError = false) => ({ output: [{ type: "text" as const, text: value }], ...(isError ? { isError } : {}) });
+		const describe = (routine: Routine) => {
+			const when = routine.triggers
+				.map((trigger) => (trigger.kind === "schedule" ? (trigger.cron ? `cron "${trigger.cron}" ${trigger.timeZone}` : `once at ${new Date(trigger.at ?? 0).toISOString()}`) : trigger.kind))
+				.join(", ");
+			const next = routine.nextRunAt ? `; next ${new Date(routine.nextRunAt).toISOString()}` : "";
+			return `- ${routine.id} "${routine.name}" (${routine.active ? "on" : "paused"}; ${when || "no trigger"}${next}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
+		};
+		const note = (text: string) => addHostEntry(this.#write, { kind: "event", id: `event-${crypto.randomUUID()}`, text, createdAt: Date.now() });
+		const schedule = (args: { cron?: string; at?: string; timeZone?: string }): Trigger | string => {
+			const timeZone = args.timeZone?.trim() || "UTC";
+			try {
+				new Intl.DateTimeFormat("en", { timeZone });
+			} catch {
+				return `${timeZone} is not a time zone; use an IANA name such as Europe/London.`;
+			}
+			if (args.cron?.trim()) {
+				try {
+					parseCron(args.cron);
+				} catch (error) {
+					return error instanceof Error ? error.message : String(error);
+				}
+				return { kind: "schedule", cron: args.cron.trim(), timeZone };
+			}
+			const at = args.at ? Date.parse(args.at) : Number.NaN;
+			if (!Number.isFinite(at) || at <= Date.now()) return "Give `cron` (five fields), or `at` as a future ISO time such as 2026-12-01T09:00:00Z.";
+			return { kind: "schedule", at, timeZone };
+		};
+		return defineTool({
+			name: "my_routines",
+			description:
+				"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses). cancel: id. You may change or cancel only routines you made; ask the owner for theirs.",
+			deferred: true,
+			parameters: obj({
+				action: union([lit("list"), lit("create"), lit("update"), lit("cancel")]),
+				id: opt(str()),
+				name: opt(str()),
+				prompt: opt(str()),
+				cron: opt(str()),
+				at: opt(str({ description: "ISO time, for a one-off reminder" })),
+				timeZone: opt(str({ description: "IANA time zone; UTC when left out" })),
+				active: opt(bool()),
+			}),
+			execute: async (args) => {
+				if (args.action === "list") {
+					const routines = this.#routines.list();
+					return say(routines.length ? routines.map(describe).join("\n") : "You have no routines.");
+				}
+				if (args.action === "create") {
+					if (!args.name?.trim() || !args.prompt?.trim()) return say("A routine needs a name and a prompt.", true);
+					if (this.#routines.list().filter((routine) => routine.madeByBot).length >= 20) return say("You already have 20 routines of your own; cancel one first.", true);
+					const trigger = schedule(args);
+					if (typeof trigger === "string") return say(trigger, true);
+					const routine = await this.#routines.create(
+						{ name: args.name, prompt: args.prompt, triggers: [trigger], grant: { actions: [], targets: [], limits: {} } },
+						{ madeByBot: true },
+					);
+					await this.#index(routine);
+					await this.#arm(this.#harness.wake());
+					await note(`Scheduled the routine "${routine.name}"`);
+					await this.#refreshView();
+					return say(`Scheduled.\n${describe(routine)}`);
+				}
+				const routine = args.id ? this.#routines.get(args.id) : undefined;
+				if (!routine) return say(`No routine ${args.id ?? ""}. List them first.`, true);
+				if (!routine.madeByBot) return say(`"${routine.name}" is the owner's routine; ask them to change it.`, true);
+				if (args.action === "cancel") {
+					await this.#routines.delete(routine.id);
+					await this.env.DB.prepare("DELETE FROM routine_triggers WHERE routine_id = ?").bind(routine.id).run();
+					await this.#arm(this.#harness.wake());
+					await note(`Cancelled the routine "${routine.name}"`);
+					await this.#refreshView();
+					return say(`Cancelled "${routine.name}".`);
+				}
+				const patch: Partial<RoutineInput> = {};
+				if (args.name?.trim()) patch.name = args.name.trim().slice(0, 120);
+				if (args.prompt?.trim()) patch.prompt = args.prompt.slice(0, 20_000);
+				if (args.active !== undefined) patch.active = args.active;
+				if (args.cron?.trim() || args.at || args.timeZone) {
+					const current = routine.triggers.find((trigger) => trigger.kind === "schedule");
+					const trigger = schedule({
+						cron: args.cron ?? (args.at ? undefined : current?.cron),
+						at: args.at,
+						timeZone: args.timeZone ?? current?.timeZone,
+					});
+					if (typeof trigger === "string") return say(trigger, true);
+					patch.triggers = [trigger];
+				}
+				const updated = await this.#routines.update(routine.id, patch);
+				await this.#index(updated);
+				await this.#arm(this.#harness.wake());
+				await note(`Changed the routine "${updated.name}"`);
+				await this.#refreshView();
+				return say(`Updated.\n${describe(updated)}`);
+			},
+		}) as ToolRegistration;
 	}
 
 	/** share_file: files from the bot's computer as attachments in the chat, kept in the owner's Library. */

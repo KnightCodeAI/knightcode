@@ -43,6 +43,9 @@ type Row = {
 	model: string | null;
 	next_at: number | null;
 	last_run_at: number | null;
+	created_at: number;
+	updated_at: number | null;
+	made_by_bot: number;
 };
 
 const toRoutine = (botId: string, row: Row): Routine => ({
@@ -56,6 +59,8 @@ const toRoutine = (botId: string, row: Row): Routine => ({
 	...(row.model ? { model: JSON.parse(row.model) as ModelRef } : {}),
 	...(row.next_at ? { nextRunAt: row.next_at } : {}),
 	...(row.last_run_at ? { lastRunAt: row.last_run_at } : {}),
+	updatedAt: row.updated_at ?? row.created_at,
+	...(row.made_by_bot ? { madeByBot: true } : {}),
 });
 
 /** The next time any schedule trigger of `triggers` fires after `after`, or undefined. */
@@ -69,6 +74,15 @@ export function nextScheduledAt(triggers: Trigger[], after: number): number | un
 		return trigger.at !== undefined && trigger.at > after ? [trigger.at] : [];
 	});
 	return times.length ? Math.min(...times) : undefined;
+}
+
+/** A save from a copy older than the stored routine; `current` is what is stored now. */
+export class RoutineConflict extends Error {
+	readonly current: Routine;
+	constructor(current: Routine) {
+		super("This routine was changed since it was read.");
+		this.current = current;
+	}
 }
 
 /** A reminder: only one-off schedule triggers, so the routine ends after its run. */
@@ -105,6 +119,10 @@ export class RoutineStore {
 		)`);
 		// Added later: whether the run failed.
 		if (!sql.exec<{ name: string }>("PRAGMA table_info(routine_runs)").toArray().some((column) => column.name === "failed")) sql.exec("ALTER TABLE routine_runs ADD COLUMN failed INTEGER NOT NULL DEFAULT 0");
+		// Added later: when it last changed (a save from an older copy is refused), and whether the bot made it itself.
+		const columns = new Set(sql.exec<{ name: string }>("PRAGMA table_info(routines)").toArray().map((column) => column.name));
+		if (!columns.has("updated_at")) sql.exec("ALTER TABLE routines ADD COLUMN updated_at INTEGER");
+		if (!columns.has("made_by_bot")) sql.exec("ALTER TABLE routines ADD COLUMN made_by_bot INTEGER NOT NULL DEFAULT 0");
 	}
 
 	get(id: string): Routine | undefined {
@@ -116,12 +134,12 @@ export class RoutineStore {
 		return this.#sql.exec<Row>("SELECT * FROM routines ORDER BY created_at").toArray().map((row) => toRoutine(this.#botId, row));
 	}
 
-	async create(input: RoutineInput): Promise<Routine> {
+	async create(input: RoutineInput, options: { madeByBot?: boolean } = {}): Promise<Routine> {
 		const id = `rt_${crypto.randomUUID()}`;
 		const nextAt = nextScheduledAt(input.triggers, routineNow()) ?? null;
 		await this.#write((sql) =>
 			sql.exec(
-				"INSERT INTO routines (id, name, prompt, triggers, grant_json, active, model, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				"INSERT INTO routines (id, name, prompt, triggers, grant_json, active, model, next_at, created_at, updated_at, made_by_bot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 				id,
 				input.name.trim().slice(0, 120) || "Routine",
 				input.prompt.slice(0, 20_000),
@@ -131,18 +149,22 @@ export class RoutineStore {
 				input.model ? JSON.stringify(input.model) : null,
 				nextAt,
 				routineNow(),
+				routineNow(),
+				options.madeByBot ? 1 : 0,
 			),
 		);
 		return this.get(id)!;
 	}
 
-	async update(id: string, patch: Partial<RoutineInput>): Promise<Routine> {
+	/** Changes a routine; with `ifUpdatedAt`, only when nobody changed it since that copy was read (else `conflict`). */
+	async update(id: string, patch: Partial<RoutineInput>, ifUpdatedAt?: number): Promise<Routine> {
 		const current = this.get(id);
 		if (!current) throw new Error("no such routine");
+		if (ifUpdatedAt !== undefined && current.updatedAt !== ifUpdatedAt) throw new RoutineConflict(current);
 		const next = { ...current, ...patch };
 		await this.#write((sql) =>
 			sql.exec(
-				"UPDATE routines SET name = ?, prompt = ?, triggers = ?, grant_json = ?, active = ?, model = ?, next_at = ? WHERE id = ?",
+				"UPDATE routines SET name = ?, prompt = ?, triggers = ?, grant_json = ?, active = ?, model = ?, next_at = ?, updated_at = ? WHERE id = ?",
 				next.name,
 				next.prompt,
 				JSON.stringify(next.triggers),
@@ -150,6 +172,8 @@ export class RoutineStore {
 				next.active ? 1 : 0,
 				next.model ? JSON.stringify(next.model) : null,
 				nextScheduledAt(next.triggers, routineNow()) ?? null,
+				// Strictly later than the copy it replaces, even within one millisecond.
+				Math.max(routineNow(), (current.updatedAt ?? 0) + 1),
 				id,
 			),
 		);

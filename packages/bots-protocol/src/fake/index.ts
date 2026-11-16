@@ -993,7 +993,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			state.routines.push(routine);
 			return routine;
 		},
-		updateRoutine: ({ id, ...patch }) => Object.assign(find(state.routines, id, "routine"), defined(patch)),
+		updateRoutine: ({ id, ifUpdatedAt: _seen, ...patch }) =>
+			Object.assign(find(state.routines, id, "routine"), defined(patch), { updatedAt: Date.now() }),
 		deleteRoutine: ({ id }) => {
 			state.routines = state.routines.filter((r) => r.id !== id);
 			return { ok: true };

@@ -682,7 +682,8 @@ export const ROUTES = [
 		"updateRoutine",
 		"PATCH",
 		"/api/routines/:id",
-		Obj({ id: Id, ...Type.Partial(Obj(RoutineFields)).properties }),
+		/** ifUpdatedAt: the updatedAt of the copy being saved; 409 conflict when the routine changed since. */
+		Obj({ id: Id, ...Type.Partial(Obj(RoutineFields)).properties, ifUpdatedAt: Opt(Type.Number()) }),
 		RoutineSchema,
 	),
 	route("deleteRoutine", "DELETE", "/api/routines/:id", Obj({ id: Id }), Ok),

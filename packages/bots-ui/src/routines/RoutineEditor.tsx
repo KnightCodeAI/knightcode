@@ -1,6 +1,6 @@
 // A routine: its prompt, triggers (any of which fires it), standing grant, optional model, Active, Test run and run
 // history. Shown in the bot's details pane.
-import type { Bot, Grant, Routine, Trigger } from "@knightcode/bots-protocol";
+import { ApiError, type Bot, type Grant, type Routine, type Trigger } from "@knightcode/bots-protocol";
 import { ChevronLeft } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { ModelPicker } from "../bot/ModelPicker.tsx";
@@ -23,7 +23,8 @@ export function RoutineEditor({ bot, routineId }: { bot: Bot; routineId?: string
 		routineId ? api.getRoutine({ id: routineId }) : Promise.resolve(undefined),
 	);
 	if (routineId && !existing) return null;
-	return <Editor key={routineId ?? "new"} bot={bot} routine={existing} />;
+	// A newer copy (Reload after a refused save) starts the fields over from it.
+	return <Editor key={`${routineId ?? "new"}:${existing?.updatedAt ?? ""}`} bot={bot} routine={existing} />;
 }
 
 function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
@@ -38,6 +39,8 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	const [ownModel, setOwnModel] = useState(routine?.model !== undefined);
 	const [model, setModel] = useState(routine?.model ?? bot.model);
 	const [busy, setBusy] = useState(false);
+	// The copy this editor started from: a save from it is refused once the routine changed elsewhere.
+	const [version, setVersion] = useState(routine?.updatedAt);
 	const runsKey = `runs:routine:${routine?.id}`;
 	const { data: runs } = useResource(runsKey, (api) =>
 		routine ? api.listRuns({ routineId: routine.id }) : Promise.resolve({ runs: [] }),
@@ -49,14 +52,26 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	const save = async () => {
 		setBusy(true);
 		try {
-			if (routine) await store.api.updateRoutine({ id: routine.id, ...fields });
-			else {
+			if (routine) {
+				const saved = await store.api.updateRoutine({
+					id: routine.id,
+					...fields,
+					...(version === undefined ? {} : { ifUpdatedAt: version }),
+				});
+				setVersion(saved.updatedAt);
+			} else {
 				const created = await store.api.createRoutine({ botId: bot.id, ...fields });
 				navigate(`/bots/${encodeURIComponent(bot.id)}/routines/${encodeURIComponent(created.id)}`, { replace: true });
 			}
 			store.reload(`routines:${bot.id}`);
 			store.reload("routines:all");
 			toast({ text: `Saved "${fields.name}"` });
+		} catch (error) {
+			if (!(error instanceof ApiError && error.status === 409) || !routine) throw error;
+			toast({
+				text: error.message,
+				action: { label: "Reload", onAction: () => store.reload(`routine:${routine.id}`) },
+			});
 		} finally {
 			setBusy(false);
 		}

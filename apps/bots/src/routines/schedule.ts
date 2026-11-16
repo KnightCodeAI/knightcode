@@ -55,18 +55,25 @@ export function parseCron(expression: string): Cron {
 	return { minute: minute!, hour: hour!, day: day!, month: month!, weekday: weekday!, dayOr: parts[2] !== "*" && parts[4] !== "*" };
 }
 
+const formats = new Map<string, Intl.DateTimeFormat>();
+
 /** Wall-clock fields of `time` in `timeZone`. */
 function wallClock(time: number, timeZone: string) {
-	const parts = new Intl.DateTimeFormat("en-US", {
-		timeZone,
-		hourCycle: "h23",
-		year: "numeric",
-		month: "numeric",
-		day: "numeric",
-		hour: "numeric",
-		minute: "numeric",
-		weekday: "short",
-	}).formatToParts(new Date(time));
+	let format = formats.get(timeZone);
+	if (!format) {
+		format = new Intl.DateTimeFormat("en-US", {
+			timeZone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "numeric",
+			day: "numeric",
+			hour: "numeric",
+			minute: "numeric",
+			weekday: "short",
+		});
+		formats.set(timeZone, format);
+	}
+	const parts = format.formatToParts(new Date(time));
 	const get = (type: string) => parts.find((part) => part.type === type)!.value;
 	return {
 		minute: Number(get("minute")),
@@ -77,8 +84,9 @@ function wallClock(time: number, timeZone: string) {
 	};
 }
 
-function matches(cron: Cron, time: number, timeZone: string): boolean {
-	const t = wallClock(time, timeZone);
+type Wall = ReturnType<typeof wallClock>;
+
+function matchesWall(cron: Cron, t: Wall): boolean {
 	if (!cron.minute.has(t.minute) || !cron.hour.has(t.hour) || !cron.month.has(t.month)) return false;
 	const day = cron.day.has(t.day);
 	const weekday = cron.weekday.has(t.weekday);
@@ -86,20 +94,38 @@ function matches(cron: Cron, time: number, timeZone: string): boolean {
 }
 
 const MINUTE = 60_000;
+const sameMinute = (a: Wall, b: Wall) => a.minute === b.minute && a.hour === b.hour && a.day === b.day && a.month === b.month;
 
-/** The first firing strictly after `after`, within a year; minute by minute in the zone, so DST is handled. */
+/**
+ * The first firing strictly after `after`, within a year; minute by minute in the zone, so DST is handled: a time the
+ * clocks skip fires once just after the jump (a 02:30 job still runs on the spring-forward day), and a time the clocks
+ * repeat fires only the first time.
+ */
 export function nextFire(expression: string, timeZone: string, after: number): number | undefined {
 	const cron = parseCron(expression);
 	let time = Math.floor(after / MINUTE) * MINUTE + MINUTE;
 	const limit = after + 366 * 24 * 60 * MINUTE;
 	for (; time <= limit; time += MINUTE) {
-		// Skip whole hours that cannot match, so a daily schedule takes a few hundred steps, not thousands.
 		const t = wallClock(time, timeZone);
+		const before = wallClock(time - MINUTE, timeZone);
+		const gap = (t.hour * 60 + t.minute - (before.hour * 60 + before.minute) + 1440) % 1440;
+		// A forward jump is at most a couple of hours; a backward one (fall-back) reads as nearly a day and is not a gap.
+		if (gap > 1 && gap < 180 && t.day === before.day) {
+			// The clocks jumped forward: any skipped wall-clock minute that matches fires now.
+			for (let skipped = 1; skipped < gap; skipped++) {
+				const local = before.hour * 60 + before.minute + skipped;
+				if (matchesWall(cron, { ...before, hour: Math.floor(local / 60), minute: local % 60 })) return time;
+			}
+		}
+		// Skip whole hours that cannot match, so a daily schedule takes a few hundred steps, not thousands.
 		if (!cron.hour.has(t.hour) || !cron.month.has(t.month)) {
 			time += (59 - t.minute) * MINUTE;
 			continue;
 		}
-		if (matches(cron, time, timeZone)) return time;
+		if (!matchesWall(cron, t)) continue;
+		// The clocks went back and this wall-clock minute already happened (an hour or half an hour ago): it fired then.
+		if (sameMinute(wallClock(time - 60 * MINUTE, timeZone), t) || sameMinute(wallClock(time - 30 * MINUTE, timeZone), t)) continue;
+		return time;
 	}
 	return undefined;
 }

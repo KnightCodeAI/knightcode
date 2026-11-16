@@ -4,7 +4,7 @@ import type { Principal } from "../auth/session.ts";
 import { randomToken } from "../auth/util.ts";
 import type { Env } from "../env.ts";
 import { accountBotIds } from "./bots.ts";
-import { botOf, defined, type Handlers, notFound, ownedBot, userOf } from "./http.ts";
+import { botOf, defined, type Handlers, HttpError, notFound, ownedBot, userOf } from "./http.ts";
 
 /** The bot holding routine `id` (routines live in their bot). */
 async function routineBot(env: Env, principal: Principal, id: string): Promise<string> {
@@ -31,7 +31,11 @@ export const workHandlers: Handlers = {
 		return routine;
 	},
 	createRoutine: async (env, principal, { botId, ...fields }) => botOf(env, await ownedBot(env, principal, botId)).createClientRoutine(principal, fields),
-	updateRoutine: async (env, principal, { id, ...patch }) => botOf(env, await routineBot(env, principal, id)).updateClientRoutine(principal, id, defined(patch)),
+	updateRoutine: async (env, principal, { id, ifUpdatedAt, ...patch }) => {
+		const saved = await botOf(env, await routineBot(env, principal, id)).updateClientRoutine(principal, id, defined(patch), ifUpdatedAt);
+		if ("conflict" in saved) throw new HttpError(409, "conflict", "This routine changed since you opened it (in another tab, or by the bot). Reload it to see the latest, then make your change again.");
+		return saved;
+	},
 	deleteRoutine: async (env, principal, { id }) => {
 		await botOf(env, await routineBot(env, principal, id)).deleteRoutine(principal, id);
 		return { ok: true };
