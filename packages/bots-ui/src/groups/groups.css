@@ -37,7 +37,7 @@
 .kb-group-members__bot {
 	flex: 1;
 }
-.kb-group-members__bot > span {
+.kb-group-members__bot > span:not([data-avatar]) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
