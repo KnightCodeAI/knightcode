@@ -1,7 +1,7 @@
 // Everything about one bot that is not in the details pane: avatar, name, what it is for, instructions and their
 // history, model, knowledge files, notifications, tools shown, and export. Opened from the pane's avatar, the row
 // menu, or /bots/<id>/settings?edit=1. Credentials, tools and approval rules stay out of chat; here they are explicit.
-import type { Bot, Notify } from "@knightcode/bots-protocol";
+import { ApiError, type Bot, type Notify } from "@knightcode/bots-protocol";
 import { useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { AppTile } from "../connectors/Catalog.tsx";
@@ -46,6 +46,7 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 	const [instructions, setInstructions] = useState(bot.instructions);
 	const [history, setHistory] = useState(false);
 	const [computerError, setComputerError] = useState<string>();
+	const [nameError, setNameError] = useState<string>();
 	useEffect(() => setInstructions(bot.instructions), [bot.instructions]);
 	const update = async (patch: Patch) => {
 		const next = await store.api.updateBot({ botId: bot.id, ...patch });
@@ -54,7 +55,14 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 	const saveText = (field: "name" | "purpose", value: string) => {
 		const trimmed = value.trim();
 		if (field === "name" && !trimmed) return setName(bot.name);
-		if (trimmed !== bot[field]) void update({ [field]: trimmed });
+		if (field === "name") setNameError(undefined);
+		if (trimmed !== bot[field])
+			void update({ [field]: trimmed }).catch((error: unknown) => {
+				// Another bot has the name: say so under the field and keep the old one.
+				if (!(error instanceof ApiError && error.code === "name_taken")) throw error;
+				setName(bot.name);
+				setNameError(error.message);
+			});
 	};
 	return (
 		<Dialog
@@ -88,6 +96,11 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 						onChange={(e) => setName(e.target.value)}
 						onBlur={() => saveText("name", name)}
 					/>
+					{nameError && (
+						<p className="kb-settings__hint" role="alert">
+							{nameError}
+						</p>
+					)}
 				</Field>
 				<Field label="What I'm for" hint="One line. Other bots read it to know when to ask this one.">
 					<Input

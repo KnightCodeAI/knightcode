@@ -53,6 +53,8 @@ export interface BotToolDeps {
 	image?: Parameters<typeof imageTool>[0];
 	/** Runs after update_bot changes a setting. */
 	settingsChanged?: (settings: BotSettings, before: BotSettings) => Promise<void>;
+	/** Why the bot cannot take a new name (another of the owner's bots has it), or undefined. */
+	nameRefused?: (name: string) => Promise<string | undefined>;
 	/** Each model response, for the usage page (provider usage reports). */
 	/** Undefined when this run may use the computer now; otherwise what the tool answers instead (it asked, or refused). */
 	computerAllowed?: () => Promise<string | undefined>;
@@ -289,7 +291,7 @@ export function botTools(deps: BotToolDeps): ToolRegistration[] {
 
 function allTools(deps: BotToolDeps): ToolRegistration[] {
 	return [
-		updateBotTool(deps.settings, deps.settingsChanged, () => deps.settingsRules?.() ?? {}),
+		updateBotTool(deps.settings, deps.settingsChanged, () => deps.settingsRules?.() ?? {}, deps.nameRefused),
 		...memoryTools(deps.memory, () => deps.provenance?.outside() ?? false),
 		...historyTools(deps.memory.history),
 		knowledgeTool(deps.knowledge), ...(deps.skills ? [skillTool(deps.skills, deps.computer ? { allowed: deps.computerAllowed } : undefined)] : []),

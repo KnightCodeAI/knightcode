@@ -177,6 +177,8 @@ export function updateBotTool(
 	store: SettingsStore,
 	changed?: (settings: BotSettings, before: BotSettings) => Promise<void>,
 	rules: () => UpdateRules = () => ({}),
+	/** Why a new name cannot be used (another of the owner's bots has it), or undefined. */
+	nameRefused?: (name: string) => Promise<string | undefined>,
 ) {
 	return defineTool({
 		name: "update_bot",
@@ -194,6 +196,8 @@ export function updateBotTool(
 		execute: async (args) => {
 			try {
 				const before = store.read();
+				const refused = args.name !== undefined && args.name.trim() !== before.name ? await nameRefused?.(args.name) : undefined;
+				if (refused) return { output: [{ type: "text" as const, text: refused }], isError: true };
 				const settings = await updateBot(store, args, rules());
 				if (JSON.stringify(settings) !== JSON.stringify(before)) await changed?.(settings, before);
 				return { output: [{ type: "text" as const, text: JSON.stringify(settings) }] };

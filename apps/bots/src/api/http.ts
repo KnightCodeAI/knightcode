@@ -34,3 +34,12 @@ export async function ownedBot(env: Env, principal: Principal, botId: string): P
 	if (!row) throw notFound(`bot ${botId}`);
 	return row.id;
 }
+
+/**
+ * Whether another of the account's bots already has `name` (ignoring case and outer spaces). Bots find each other, and
+ * the owner mentions them, by name, so two with one name would be ambiguous.
+ */
+export async function nameTaken(db: D1Database, accountId: string, name: string, exceptId = ""): Promise<boolean> {
+	const row = await db.prepare("SELECT id FROM bots WHERE account_id = ? AND lower(trim(name)) = lower(trim(?)) AND id != ? LIMIT 1").bind(accountId, name, exceptId).first();
+	return row !== null;
+}

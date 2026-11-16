@@ -90,6 +90,7 @@ import { emailAdapter } from "../routines/email-trigger.ts";
 import { githubAdapter } from "../routines/github-app.ts";
 import { indexRoutine, RoutineConflict, type RoutineInput, RoutineStore, routineNow } from "../routines/routines.ts";
 import { parseCron } from "../routines/schedule.ts";
+import { nameTaken } from "../api/http.ts";
 import { INDEX_MAX_LINES } from "../memory/index-file.ts";
 import { slackAdapter } from "../routines/slack-events.ts";
 import type { TriggerAdapter, TriggerEvent } from "../routines/triggers.ts";
@@ -906,6 +907,8 @@ export class BotObject extends DurableObject<Env> {
 			},
 			...(this.#settings.read().computerAccess ? { computer: this.#computerAccess() } : {}),
 			settingsChanged: (settings, before) => this.#settingsChanged(settings, before),
+			nameRefused: async (next) =>
+				this.#owner && (await nameTaken(this.env.DB, this.#owner, next, this.#id)) ? `The owner already has a bot called ${next.trim()}; keep your name or choose another.` : undefined,
 			computerAllowed: () => this.#computerAllowed(),
 			repeats: this.#repeats,
 			disabled: () => this.#settings.read().disabledTools ?? [],
@@ -1626,6 +1629,7 @@ export class BotObject extends DurableObject<Env> {
 				return rows.results.map((row) => ({ id: row.id, name: row.name, members: JSON.parse(row.members) as string[] }));
 			},
 			createBot: async (input) => {
+				if (await nameTaken(this.env.DB, accountId(), input.name)) throw new Error(`The owner already has a bot called ${input.name.trim()}; choose another name.`);
 				const id = `bot_${crypto.randomUUID()}`;
 				await this.env.BOT.get(this.env.BOT.idFromName(id)).claimManaged(
 					accountId(),
@@ -1652,7 +1656,10 @@ export class BotObject extends DurableObject<Env> {
 				await this.env.DB.batch(order.map((botId, index) => this.env.DB.prepare("UPDATE bots SET sort_order = ? WHERE id = ? AND account_id = ?").bind(index, botId, accountId())));
 			},
 			editProfile: async (botId, patch) => {
-				await (await managed(botId)).managerUpdate(this.#id, name(), patch);
+				const target = await managed(botId);
+				if (patch.name !== undefined && (await nameTaken(this.env.DB, accountId(), patch.name, botId)))
+					throw new Error(`The owner already has a bot called ${patch.name.trim()}; choose another name.`);
+				await target.managerUpdate(this.#id, name(), patch);
 			},
 			proposeInstructions: async (botId, instructions, readVersion) => {
 				if (instructions.length > INSTRUCTIONS_MAX)

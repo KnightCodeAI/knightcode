@@ -1,6 +1,7 @@
 // A bot's details pane: avatar and name, then Details (routines and settings), Library and Computer.
 import { ModelPicker } from "../bot/ModelPicker.tsx";
-import type { Bot } from "@knightcode/bots-protocol";
+import { ApiError, type Bot } from "@knightcode/bots-protocol";
+import { useToast } from "../primitives/Toast.tsx";
 import { Share, X } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
@@ -102,13 +103,24 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 
 function PaneHead({ bot }: { bot: Bot }) {
 	const store = useStore();
+	const toast = useToast();
 	const [name, setName] = useState(bot.name);
 	useEffect(() => setName(bot.name), [bot.name]);
 	const save = async () => {
 		const trimmed = name.trim();
 		if (!trimmed || trimmed === bot.name) return setName(bot.name);
-		const next = await store.api.updateBot({ botId: bot.id, name: trimmed });
-		store.set<BotList>(BOTS, (list) => list && { ...list, bots: list.bots.map((b) => (b.id === next.id ? next : b)) });
+		try {
+			const next = await store.api.updateBot({ botId: bot.id, name: trimmed });
+			store.set<BotList>(
+				BOTS,
+				(list) => list && { ...list, bots: list.bots.map((b) => (b.id === next.id ? next : b)) },
+			);
+		} catch (error) {
+			// Another bot has the name: say so and keep the old one.
+			if (!(error instanceof ApiError && error.code === "name_taken")) throw error;
+			setName(bot.name);
+			toast({ text: error.message });
+		}
 	};
 	return (
 		<div>

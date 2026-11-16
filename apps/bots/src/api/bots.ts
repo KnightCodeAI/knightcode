@@ -7,7 +7,7 @@ import { AddressRefused, claimBotAddress, MAIL_DOMAIN } from "../channels/addres
 import type { Env } from "../env.ts";
 import { exportRecipe } from "../recipes/recipes.ts";
 import { listGroups } from "./groups.ts";
-import { botOf, defined, type Handlers, HttpError, notFound, ownedBot, userOf } from "./http.ts";
+import { botOf, defined, type Handlers, HttpError, nameTaken, notFound, ownedBot, userOf } from "./http.ts";
 
 type Sidebar = Awaited<ReturnType<ReturnType<typeof userOf>["sidebar"]>>;
 
@@ -49,6 +49,8 @@ async function changed(env: Env, principal: Principal, botId: string): Promise<B
 
 /** Creates a bot: a fresh id from its name, claimed by the account, with its first settings. */
 async function createBot(env: Env, principal: Principal, fields: Partial<Bot> & { name: string; model?: Bot["model"] }, id?: string): Promise<Bot> {
+	if (await nameTaken(env.DB, principal.accountId, fields.name))
+		throw new HttpError(409, "name_taken", `You already have a bot called ${fields.name.trim()}. Give this one another name.`);
 	const account = await userOf(env, principal).account();
 	const model = fields.model ?? account.defaultModel ?? (await userOf(env, principal).fillDefaultModel());
 	if (!model) throw new HttpError(400, "model_required", "choose a model for this bot");
@@ -109,6 +111,8 @@ export const botHandlers: Handlers = {
 	updateBot: async (env, principal, { botId, ...patch }) => {
 		await ownedBot(env, principal, botId);
 		const { pinned, archived, sectionId, unread, needsYou, ...settings } = defined(patch) as Partial<Bot>;
+		if (settings.name !== undefined && (await nameTaken(env.DB, principal.accountId, settings.name, botId)))
+			throw new HttpError(409, "name_taken", `You already have a bot called ${settings.name.trim()}. Give this one another name.`);
 		if (Object.keys(settings).length > 0) await botOf(env, botId).updateFromClient(principal, settings);
 		const flags = defined({ pinned, archived, sectionId, unread, needsYou });
 		if (Object.keys(flags).length > 0) await userOf(env, principal).setBotFlags(botId, flags);
@@ -116,8 +120,10 @@ export const botHandlers: Handlers = {
 	},
 	duplicateBot: async (env, principal, { botId }) => {
 		const source = await botEntity(env, principal, await ownedBot(env, principal, botId));
+		let name = `${source.name} copy`;
+		for (let n = 2; await nameTaken(env.DB, principal.accountId, name); n++) name = `${source.name} copy ${n}`;
 		return createBot(env, principal, {
-			name: `${source.name} copy`,
+			name,
 			model: source.model,
 			purpose: source.purpose,
 			instructions: source.instructions,

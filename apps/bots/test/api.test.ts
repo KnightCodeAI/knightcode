@@ -40,6 +40,20 @@ it("gives a fresh account the connected provider's default model, and never gues
 	expect((await client.createBot({ name: "Scout" })).model).toEqual(openrouter);
 });
 
+it("refuses a second bot with a name the account already uses, and numbers copies", async () => {
+	const account = await createAccount(env.DB, { email: `${crypto.randomUUID()}@example.com`, name: "Lin" });
+	const client = clientFor(`${SESSION_COOKIE}=${await issueSession(env, account.accountId)}`);
+	await client.connectProvider({ provider: "openrouter", apiKey: "test-key" });
+	const scout = await client.createBot({ name: "Scout" });
+	await expect(client.createBot({ name: " scout " })).rejects.toThrow(/already have a bot called scout/);
+	const other = await client.createBot({ name: "Ranger" });
+	await expect(client.updateBot({ botId: other.id, name: "SCOUT" })).rejects.toThrow(/already have a bot called SCOUT/);
+	// Its own name, in another case, is fine.
+	expect((await client.updateBot({ botId: scout.id, name: "scout" })).name).toBe("scout");
+	expect((await client.duplicateBot({ botId: scout.id })).name).toBe("scout copy");
+	expect((await client.duplicateBot({ botId: scout.id })).name).toBe("scout copy 2");
+});
+
 it("takes an API key from every provider that accepts one, and offers each sign-in", async () => {
 	const client = api();
 	const row = async (id: string) => (await client.listProviders({})).providers.find((provider) => provider.provider === id);
