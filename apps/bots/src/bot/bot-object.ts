@@ -2884,7 +2884,8 @@ export class BotObject extends DurableObject<Env> {
 		return defineTool({
 			name: "share_file",
 			description:
-				"Give the owner files from your computer: they arrive in the chat as attachments and stay in the Library. Use it whenever you made or downloaded a file they asked for, instead of only naming its path. Up to 5 files of 25 MB each; `caption` is the message that goes with them.",
+				"Send the owner files from your computer as chat attachments (up to 5, 25 MB each), instead of only naming a path.",
+			deferred: true,
 			parameters: obj({ paths: arr(str({ description: "A path on your computer; ~/ is your home folder" })), caption: opt(str()) }),
 			execute: async (args) => {
 				if (args.paths.length === 0 || args.paths.length > 5) return say("Share 1 to 5 files at a time.", true);
@@ -2919,12 +2920,12 @@ export class BotObject extends DurableObject<Env> {
 			defineTool({
 				name: "ask_owner",
 				description:
-					"Ask the owner one short question as a card with up to 6 choices to tap (they can also type their own answer unless allowOther is false). Use it when you need their decision to go on; end your turn after asking. Put what they decide on (a draft, a list, a summary) in `content`, so they can read it on the card.",
+					"Ask the owner one short question as a card with up to 6 choices to tap (they can also type their own answer unless allowOther is false). Use it when you need their decision to go on; end your turn after asking. `content`: the draft or list they decide on (Markdown).",
 				parameters: obj({
 					question: str(),
 					choices: arr(str()),
 					allowOther: opt(bool()),
-					content: opt(str({ description: "Markdown, up to 4,000 characters, shown above the choices" })),
+					content: opt(str()),
 				}),
 				execute: async (args) => {
 					const entry = await addCard(this.#write, {

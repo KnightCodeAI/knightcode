@@ -23,6 +23,7 @@ export const decodeEntities = (text: string) =>
 export function htmlToText(html: string): string {
 	return decodeEntities(
 		html
+			.replace(/<!--[\s\S]*?(?:-->|$)/g, "")
 			.replace(/<(script|style|noscript|svg|head)\b[\s\S]*?<\/\1>/gi, "")
 			.replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, "\n")
 			.replace(/<[^>]+>/g, ""),
@@ -30,6 +31,25 @@ export function htmlToText(html: string): string {
 		.replace(/[ \t]+/g, " ")
 		.replace(/\n\s*\n\s*/g, "\n\n")
 		.trim();
+}
+
+/** Text from bytes in the declared charset (the header, else an HTML meta tag), UTF-8 when unknown or unsupported. */
+export function decodeBody(bytes: Uint8Array, contentType: string): string {
+	const head = new TextDecoder("latin1").decode(bytes.subarray(0, 2048));
+	const label =
+		/charset=["']?([\w-]+)/i.exec(contentType)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1] ?? "utf-8";
+	try {
+		return new TextDecoder(label).decode(bytes);
+	} catch {
+		return new TextDecoder().decode(bytes);
+	}
+}
+
+/** At most `max` characters, never ending on half of a surrogate pair. */
+export function clip(text: string, max: number): string {
+	if (text.length <= max) return text;
+	const end = /[\uD800-\uDBFF]/.test(text[max - 1]!) ? max - 1 : max;
+	return `${text.slice(0, end)}\n…(truncated)`;
 }
 
 async function readCapped(response: Response): Promise<string> {
@@ -51,7 +71,7 @@ async function readCapped(response: Response): Promise<string> {
 		bytes.set(part, offset);
 		offset += part.length;
 	}
-	return new TextDecoder().decode(bytes);
+	return decodeBody(bytes, response.headers.get("content-type") ?? "");
 }
 
 export async function webFetch(url: string): Promise<{ url: string; status: number; title?: string; text: string }> {
@@ -71,15 +91,15 @@ export async function webFetch(url: string): Promise<{ url: string; status: numb
 		return { url: response.url || url, status: response.status, text: `(${type} content is not text)` };
 	}
 	const body = await readCapped(response);
-	const html = /html/.test(type) || /^\s*</.test(body);
+	// JSON (and XML, plain text) stays as it came; only HTML is turned into readable text.
+	const html = /html/.test(type) || (!/json|xml|plain/.test(type) && /^\s*</.test(body));
 	const title = html ? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body)?.[1] : undefined;
 	const text = html ? htmlToText(body) : body;
 	return {
 		url: response.url || url,
 		status: response.status,
 		...(title ? { title: decodeEntities(title).trim() } : {}),
-		text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}
-…(truncated)` : text,
+		text: clip(text, MAX_TEXT),
 	};
 }
 

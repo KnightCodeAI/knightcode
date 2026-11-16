@@ -58,12 +58,12 @@ export function messageBotTool(deps: MessageDeps) {
 	return defineTool({
 		name: "message_bot",
 		description:
-			"Message another of the owner's bots: request, question, status or result. Replies arrive later. `files` sends up to 5 files from your computer by path; the other bot gets copies in its own home folder.",
+			"Message another of the owner's bots: request, question, status or result. Replies arrive later. `files`: file paths to send (up to 5).",
 		parameters: obj({
 			to: str({ description: "The bot's name or id" }),
 			text: str(),
 			intent: union([lit("request"), lit("question"), lit("status"), lit("result")]),
-			files: opt(arr(str({ description: "A path on your computer" }))),
+			files: opt(arr(str())),
 		}),
 		execute: async (args) => {
 			if (args.text.length > MESSAGE_MAX) return text(`Keep a bot message under ${MESSAGE_MAX} characters.`, true);
