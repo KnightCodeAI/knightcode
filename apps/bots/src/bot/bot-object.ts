@@ -2678,14 +2678,20 @@ export class BotObject extends DurableObject<Env> {
 			defineTool({
 				name: "ask_owner",
 				description:
-					"Ask the owner one short question as a card with up to 6 choices to tap (they can also type their own answer unless allowOther is false). Use it when you need their decision to go on; end your turn after asking.",
-				parameters: obj({ question: str(), choices: arr(str()), allowOther: opt(bool()) }),
+					"Ask the owner one short question as a card with up to 6 choices to tap (they can also type their own answer unless allowOther is false). Use it when you need their decision to go on; end your turn after asking. Put what they decide on (a draft, a list, a summary) in `content`, so they can read it on the card.",
+				parameters: obj({
+					question: str(),
+					choices: arr(str()),
+					allowOther: opt(bool()),
+					content: opt(str({ description: "Markdown, up to 4,000 characters, shown above the choices" })),
+				}),
 				execute: async (args) => {
 					const entry = await addCard(this.#write, {
 						type: "question",
 						question: args.question.slice(0, 300),
 						choices: args.choices.slice(0, 6).map((choice) => choice.slice(0, 80)),
 						allowOther: args.allowOther ?? true,
+						...(args.content?.trim() ? { content: args.content.trim().slice(0, 4000) } : {}),
 					});
 					await this.#user().inboxAdd({
 						kind: "question",

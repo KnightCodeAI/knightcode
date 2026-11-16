@@ -825,6 +825,8 @@ export const CardSchema = Type.Union([
 		question: Type.String(),
 		choices: Type.Array(Type.String()),
 		allowOther: Type.Boolean(),
+		/** What the decision is about (a draft, a list, a diff), in Markdown, shown above the choices. */
+		content: Opt(Type.String()),
 		answer: Opt(Type.String()),
 	}),
 	Type.Object({ type: Type.Literal("approval"), approval: ApprovalSchema }),

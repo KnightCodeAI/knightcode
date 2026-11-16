@@ -1,5 +1,6 @@
-// A question from the bot with lettered choices; once answered it shows the answer and dims the question.
+// A question from the bot with lettered choices, and what it is about when the bot gave it; once answered it shows the answer and dims the question.
 import type { Card } from "@knightcode/bots-protocol";
+import { Markdown } from "../rich/Markdown.tsx";
 
 type QuestionCardData = Extract<Card, { type: "question" }>;
 
@@ -18,6 +19,7 @@ export function QuestionCard({ card, onAnswer }: { card: QuestionCardData; onAns
 						<span className={answered ? "kb-msg-card__question--answered" : undefined}>{card.question}</span>
 					</p>
 				</div>
+				{card.content && <Markdown className="kb-prose kb-card-body" text={card.content} />}
 				<div className="kb-answers" role="group" aria-label="Your answer" data-ref="card-answer">
 					{answerShown.map((choice) => {
 						const letter = LETTERS[Math.max(0, card.choices.indexOf(choice))] ?? "•";
