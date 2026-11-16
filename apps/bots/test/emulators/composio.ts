@@ -55,8 +55,8 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 			return json(200, second ? { items: TOOLKITS.slice(2), next_cursor: null } : { items: TOOLKITS.slice(0, 2), next_cursor: "page-2" });
 		}
 		if (request.method === "GET" && url.pathname === "/api/v3/auth_configs") {
-			const toolkit = url.searchParams.get("toolkit_slugs");
-			return json(200, { items: [{ id: `ac_${toolkit}`, status: "ENABLED", is_composio_managed: true }] });
+			const toolkit = url.searchParams.get("toolkit_slug");
+			return json(200, { items: [{ id: `ac_${toolkit}`, status: "ENABLED", is_composio_managed: true, toolkit: { slug: toolkit } }] });
 		}
 		if (request.method === "POST" && url.pathname === "/api/v3/connected_accounts/link") {
 			const body = JSON.parse(await read(request)) as { auth_config_id: string; user_id: string; callback_url: string };

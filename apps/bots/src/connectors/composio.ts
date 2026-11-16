@@ -100,10 +100,14 @@ export class ComposioClient {
 
 	/** Starts hosted OAuth for a toolkit, resolving its managed auth config before linking the user's account. */
 	async connect(toolkit: string, userId: string, callbackUrl: string): Promise<{ connectionId: string; redirectUrl: string }> {
-		const configs = await this.#call<{ items: { id: string; status: string; is_composio_managed: boolean }[] }>(
-			`/auth_configs?toolkit_slugs=${encodeURIComponent(toolkit)}`,
+		// Composio ignores an unknown filter and lists every config, so the toolkit is checked here too: another app's
+		// config would send the owner to that app's sign-in (GitHub MCP once opened Gmail's consent screen).
+		const configs = await this.#call<{ items: { id: string; status: string; is_composio_managed: boolean; toolkit?: { slug: string } }[] }>(
+			`/auth_configs?toolkit_slug=${encodeURIComponent(toolkit)}`,
 		);
-		let authConfigId = configs.items.find((config) => config.status === "ENABLED" && config.is_composio_managed)?.id;
+		let authConfigId = configs.items.find(
+			(config) => config.toolkit?.slug === toolkit && config.status === "ENABLED" && config.is_composio_managed,
+		)?.id;
 		if (!authConfigId) {
 			const created = await this.#call<{ auth_config: { id: string } }>("/auth_configs", {
 				method: "POST",
