@@ -27,7 +27,10 @@ import { TerminalDock } from "./TerminalDock.tsx";
 
 /** What the frame shows when it is not the live screen. */
 export type Stage =
-	{ kind: "asleep" } | { kind: "starting"; label: string } | { kind: "unreachable"; title: string } | { kind: "live" };
+	| { kind: "asleep" }
+	| { kind: "starting"; label: string }
+	| { kind: "unreachable"; title: string; outOfTime?: boolean }
+	| { kind: "live" };
 
 const JOB_LABELS: Record<NonNullable<ComputerState["job"]>["action"], string> = {
 	stop: "Stopping",
@@ -58,7 +61,12 @@ export function previewStage(
 ): Stage {
 	if (computer?.job) return { kind: "starting", label: `${computer.job.step ?? JOB_LABELS[computer.job.action]}…` };
 	if (computer?.status === "saving") return { kind: "starting", label: "Saving…" };
-	if (screen.failure) return { kind: "unreachable", title: failureTitle(screen.failure) };
+	if (screen.failure)
+		return {
+			kind: "unreachable",
+			title: failureTitle(screen.failure),
+			...(screen.failure.reason === "spending_limit" ? { outOfTime: true } : {}),
+		};
 	if (computer?.status === "error") return { kind: "unreachable", title: "Can't reach the screen" };
 	// Not known yet: starting, as the reference shows it, never a flash of "asleep" before an awake screen.
 	if (!computer) return { kind: "starting", label: "Waking up…" };
@@ -427,6 +435,16 @@ function StageLines({ stage, onRetry }: { stage: Exclude<Stage, { kind: "live" }
 			</span>
 			{stage.kind === "unreachable" && (
 				<span className="kb-stage__second">
+					{/* Out of computer time: the way out is more time, then trying again. */}
+					{stage.outOfTime && (
+						<button
+							type="button"
+							className="kb-stage__retry"
+							onClick={() => navigate({ name: "settings", section: "billing" })}
+						>
+							Get more time
+						</button>
+					)}
 					<button type="button" className="kb-stage__retry" onClick={onRetry}>
 						Try Again
 					</button>

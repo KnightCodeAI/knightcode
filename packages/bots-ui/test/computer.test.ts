@@ -68,6 +68,14 @@ describe("the computer preview", () => {
 			title: "Can't reach the screen",
 		});
 		expect(failureTitle({ message: "x", reason: "spending_limit" })).toBe("No computer time left");
+		// Out of time: the stage offers more time.
+		expect(
+			previewStage(computer("sleeping"), true, { loading: false, failure: { message: "x", reason: "spending_limit" } }),
+		).toEqual({
+			kind: "unreachable",
+			title: "No computer time left",
+			outOfTime: true,
+		});
 		expect(failureTitle({ message: "x" })).toBe("Can't reach the screen");
 	});
 });
