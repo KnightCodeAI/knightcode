@@ -4,6 +4,7 @@
 import type { Env } from "../env.ts";
 import { verifySlack } from "../routines/slack-events.ts";
 import type { ChannelAdapter, ChannelDelivery, ChannelLink, ChannelOutbound, InboundMessage } from "./contract.ts";
+import { splitMarkdown, toSlackMrkdwn } from "./format.ts";
 import type { OutboundImage } from "../charts/render.ts";
 
 type SlackEventBody = {
@@ -75,10 +76,11 @@ export const slackChannel: ChannelAdapter = {
 		};
 		let ts: string | undefined;
 		// A reply that is only a picture has no text to post first.
-		if (message.text.trim()) {
-			const { status, body } = await post(message.text);
+		// In order; Slack cuts a long message, so a long reply goes as several, each whole mrkdwn.
+		for (const piece of message.text.trim() ? splitMarkdown(message.text, 3_500) : []) {
+			const { status, body } = await post(toSlackMrkdwn(piece));
 			if (!body.ok) return { ok: false, error: `Slack: ${body.error ?? status}`, retryable: status >= 500 || status === 429 };
-			ts = body.ts;
+			ts ??= body.ts;
 		}
 		for (const image of message.images ?? [])
 			// An app installed before pictures were sent lacks the files:write permission: the data goes as text.

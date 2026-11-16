@@ -3,6 +3,7 @@
 // that bot's thread and the bot's replies go back to it.
 import type { Env } from "../env.ts";
 import type { ChannelAdapter, ChannelDelivery, ChannelLink, ChannelOutbound, InboundMessage } from "./contract.ts";
+import { splitMarkdown, toTelegramHtml } from "./format.ts";
 
 const LIMIT = 4_096;
 
@@ -10,17 +11,8 @@ type Update = { message?: { message_id: number; chat: { id: number; type: string
 
 const api = (env: Env, method: string) => `${env.TELEGRAM_API_URL ?? "https://api.telegram.org"}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`;
 
-/** Splits text into Telegram-sized messages, at line breaks where it can. */
-export function chunks(text: string, limit = LIMIT): string[] {
-	const out: string[] = [];
-	let rest = text;
-	while (rest.length > limit) {
-		const cut = rest.lastIndexOf("\n", limit) > limit / 2 ? rest.lastIndexOf("\n", limit) : limit;
-		out.push(rest.slice(0, cut));
-		rest = rest.slice(cut).replace(/^\n/, "");
-	}
-	return [...out, rest];
-}
+/** Markdown per message: HTML tags and escapes make the sent text longer than the Markdown. */
+const MARKDOWN_LIMIT = 3_500;
 
 export const telegramChannel: ChannelAdapter = {
 	id: "telegram",
@@ -42,16 +34,22 @@ export const telegramChannel: ChannelAdapter = {
 		if (!env.TELEGRAM_BOT_TOKEN) return { ok: false, error: "Telegram is not set up", retryable: false };
 		let first: string | undefined;
 		// A reply that is only a picture has no text to send first.
-		for (const [index, text] of (message.text.trim() ? chunks(message.text) : []).entries()) {
-			const response = await fetch(api(env, "sendMessage"), {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					chat_id: link.externalChat,
-					text,
-					...(index === 0 && message.replyTo ? { reply_parameters: { message_id: Number(message.replyTo), allow_sending_without_reply: true } } : {}),
-				}),
-			});
+		// In order, one message at a time; each piece is whole Markdown, so its formatting and links survive the split.
+		for (const [index, piece] of (message.text.trim() ? splitMarkdown(message.text, MARKDOWN_LIMIT) : []).entries()) {
+			const sendPiece = (html: boolean) =>
+				fetch(api(env, "sendMessage"), {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({
+						chat_id: link.externalChat,
+						text: html ? toTelegramHtml(piece) : piece.slice(0, LIMIT),
+						...(html ? { parse_mode: "HTML" } : {}),
+						...(index === 0 && message.replyTo ? { reply_parameters: { message_id: Number(message.replyTo), allow_sending_without_reply: true } } : {}),
+					}),
+				});
+			let response = await sendPiece(true);
+			// Markup Telegram cannot parse: the same words, plain.
+			if (response.status === 400) response = await sendPiece(false);
 			if (!response.ok) return { ok: false, error: `Telegram answered ${response.status}`, retryable: response.status >= 500 || response.status === 429 };
 			first ??= String(((await response.json()) as { result?: { message_id?: number } }).result?.message_id ?? "");
 		}
