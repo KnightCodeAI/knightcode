@@ -109,7 +109,7 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 					{history && <InstructionsHistory bot={bot} />}
 				</Field>
 				<Field label="Model">
-					<ModelPicker value={bot.model} onChange={(model) => void update({ model })} />
+					<ModelPicker thinking value={bot.model} onChange={(model) => model && void update({ model })} />
 				</Field>
 				<Field label="Knowledge files" hint="Reference documents this bot reads when they are relevant.">
 					<KnowledgeFiles bot={bot} />

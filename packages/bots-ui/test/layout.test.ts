@@ -1,5 +1,6 @@
 import type { Entry } from "@knightcode/bots-protocol";
 import { describe, expect, it } from "vitest";
+import { summarize, summaryLabel } from "../src/chat/BotMessageRow.tsx";
 import {
 	formatAge,
 	formatDay,
@@ -93,5 +94,25 @@ describe("stamps", () => {
 		expect(libraryGroup(new Date(2026, 10, 7, 23, 59).getTime(), now)).toBe("week");
 		expect(libraryGroup(new Date(2026, 10, 2, 0, 0).getTime(), now)).toBe("week");
 		expect(libraryGroup(new Date(2026, 10, 1, 23, 59).getTime(), now)).toBe("older");
+	});
+	it("folds consecutive bot messages into one row and summarizes them as the reference does", () => {
+		const t = at("2026-11-08T08:00:00Z");
+		const bm = (id: string, peerBotId: string, direction: "to" | "from" = "to"): Entry => ({
+			kind: "bot-message",
+			id,
+			direction,
+			peerBotId,
+			intent: "request",
+			text: id,
+			createdAt: t,
+		});
+		const rows = layoutEntries([msg("a", t), bm("b1", "x"), bm("b2", "x", "from"), msg("c", t), bm("d", "y")], "UTC");
+		const runs = rows.flatMap((row) => (row.kind === "entry" && row.run ? [row.run.map((entry) => entry.id)] : []));
+		expect(runs).toEqual([["b1", "b2"], ["d"]]);
+		const run = (...entries: Entry[]) => entries as Extract<Entry, { kind: "bot-message" }>[];
+		expect(summaryLabel(summarize(run(bm("1", "x"))))).toBe("Messaged");
+		expect(summaryLabel(summarize(run(bm("1", "x", "from"))))).toBe("Message from");
+		expect(summarize(run(bm("1", "x"), bm("2", "y")))).toEqual({ kind: "fanout", peers: ["x", "y"] });
+		expect(summaryLabel(summarize(run(bm("1", "x"), bm("2", "x", "from"))))).toBe("2 messages with");
 	});
 });

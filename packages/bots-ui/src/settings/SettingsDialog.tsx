@@ -11,7 +11,7 @@ import {
 	ShieldCheck,
 	Sparkles,
 	Wallet,
-} from "lucide-react";
+} from "../icons/index.ts";
 import { type ReactNode, useEffect } from "react";
 import { Activity } from "../activity/Activity.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";

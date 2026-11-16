@@ -1,6 +1,6 @@
 // A group's details pane, with its shared files and directly editable membership.
 import type { Group } from "@knightcode/bots-protocol";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "../icons/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { FileList } from "../chat/FilePreview.tsx";

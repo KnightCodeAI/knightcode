@@ -20,10 +20,11 @@ import {
 	Toggle,
 	useToast,
 } from "@knightcode/bots-ui";
-import { Plus, Search, Settings } from "lucide-react";
+import { Plus, Search, Settings } from "@knightcode/bots-ui/icons";
 import { type ReactNode, useState } from "react";
+import { ControlsGallery } from "./gallery-controls.tsx";
 
-function Row({ title, children }: { title: string; children: ReactNode }) {
+export function Row({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<section style={{ display: "grid", gap: 10 }}>
 			<h2 style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "var(--kb-color-text-secondary)" }}>{title}</h2>
@@ -132,6 +133,7 @@ export function Gallery() {
 						<Skeleton height={14} width="70%" />
 					</div>
 				</Row>
+				<ControlsGallery />
 				<Row title="Avatars">
 					{AVATAR_SHAPES.map((shape, i) => (
 						<span

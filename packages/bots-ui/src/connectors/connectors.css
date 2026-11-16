@@ -486,19 +486,6 @@
 .kb-server-status[data-state="error"] {
 	color: var(--kb-color-danger);
 }
-.kb-server-status__spin {
-	animation: kb-server-spin 0.9s linear infinite;
-}
-@keyframes kb-server-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.kb-server-status__spin {
-		animation: none;
-	}
-}
 .kb-connector__address {
 	margin: calc(var(--kb-space-8) * -1) 0 0;
 	color: var(--kb-color-text-tertiary);

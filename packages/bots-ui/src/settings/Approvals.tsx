@@ -1,12 +1,11 @@
 // Approvals: the mode (Ask by default, Auto review with a reviewer model you choose, or Never ask), the Always allow
 // and Block lists of exact tools or sites, and a preview of what happens to an action.
 import { type ApprovalSettings, type Rule, ruleApplies } from "@knightcode/bots-protocol";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "../icons/index.ts";
 import { useState } from "react";
-import { modelKey, modelLabel, useModels } from "../bot/ModelPicker.tsx";
+import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
-import { Select } from "../primitives/Select.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
@@ -74,17 +73,10 @@ export function Approvals() {
 							title="Reviewer model"
 							hint="Asks you whenever it errors or is unsure."
 							control={
-								<Select
+								<ModelPicker
 									label="Reviewer model"
-									value={data.reviewer ? modelKey(data.reviewer) : " "}
-									options={[
-										...(data.reviewer ? [] : [{ value: " ", label: "Choose" }]),
-										...models.map((m) => ({ value: modelKey(m), label: modelLabel(m) })),
-									]}
-									onValueChange={(key) => {
-										const m = models.find((x) => modelKey(x) === key);
-										if (m) save({ reviewer: { provider: m.provider, modelId: m.modelId } });
-									}}
+									value={data.reviewer ?? null}
+									onChange={(m) => m && save({ reviewer: m })}
 								/>
 							}
 						/>
@@ -94,21 +86,15 @@ export function Approvals() {
 							title="Backup reviewer"
 							hint="Decides when the reviewer model does not answer. Without one, those actions ask you."
 							control={
-								<Select
+								<ModelPicker
 									label="Backup reviewer"
-									value={data.reviewerBackup ? modelKey(data.reviewerBackup) : "none"}
-									options={[
-										{ value: "none", label: "None" },
-										...models.map((m) => ({ value: modelKey(m), label: modelLabel(m) })),
-									]}
-									onValueChange={(key) => {
-										const m = models.find((x) => modelKey(x) === key);
+									none="None"
+									value={data.reviewerBackup ?? null}
+									onChange={(m) =>
 										void store.api
-											.updateApprovalSettings(
-												m ? { reviewerBackup: { provider: m.provider, modelId: m.modelId } } : { reviewerBackup: null },
-											)
-											.then(() => store.reload("approval-settings"));
-									}}
+											.updateApprovalSettings({ reviewerBackup: m })
+											.then(() => store.reload("approval-settings"))
+									}
 								/>
 							}
 						/>

@@ -1,7 +1,7 @@
 // The details pane's Library tab: what the bot made (pages, images, files), pinned items first, then Today, This
 // week and Older, five at a time. Hovering a row shows its age, a preview card and "···" with its actions.
 import type { Bot, FileRef, PageSummary } from "@knightcode/bots-protocol";
-import { FileText, Lock, Globe, Maximize2, MoreHorizontal, Pin, PinOff, Share, Trash2 } from "lucide-react";
+import { FileText, Lock, Globe, Maximize2, MoreHorizontal, Pin, PinOff, Share, Trash2 } from "../icons/index.ts";
 import { HoverCard } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";

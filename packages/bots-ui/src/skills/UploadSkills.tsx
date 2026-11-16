@@ -1,7 +1,7 @@
 // Add skills from a folder or a zip on this device (a skill made in Claude, Codex or by hand: SKILL.md and the files
 // beside it). They are read here and previewed; nothing is uploaded until the owner picks them and presses Add.
 import { ApiError } from "@knightcode/bots-protocol";
-import { FolderOpen, FileArchive } from "lucide-react";
+import { FolderOpen, FileArchive } from "../icons/index.ts";
 import { useRef, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
@@ -14,6 +14,7 @@ import {
 	skillsFromFiles,
 	uploadSize,
 } from "./skill-files.ts";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 export function UploadSkills({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
 	const store = useStore();
@@ -140,13 +141,10 @@ export function UploadSkills({ onClose, onAdded }: { onClose: () => void; onAdde
 					const size = skill.files.reduce((sum, file) => sum + uploadSize(file), 0);
 					return (
 						<label key={`${skill.name}-${index}`} className="kb-recipe__check">
-							<input
-								type="checkbox"
+							<Checkbox
 								checked={chosen.includes(index)}
-								onChange={(event) =>
-									setChosen((list) =>
-										event.target.checked ? [...list, index] : list.filter((other) => other !== index),
-									)
+								onCheckedChange={(checked) =>
+									setChosen((list) => (checked ? [...list, index] : list.filter((other) => other !== index)))
 								}
 							/>
 							<span>

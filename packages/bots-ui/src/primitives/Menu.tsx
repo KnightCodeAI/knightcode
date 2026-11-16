@@ -1,5 +1,5 @@
 // Dropdown menus: a trigger, then items, separators and groups on a floating surface.
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "../icons/index.ts";
 import { DropdownMenu } from "radix-ui";
 import type { ReactElement, ReactNode } from "react";
 import { cx } from "./cx.ts";

@@ -1,5 +1,5 @@
-// A compact select: a 24 px trigger showing the value, and a listbox on the menu surface.
-import { ChevronDown } from "lucide-react";
+// A select: a 32 px trigger showing the value, and a listbox on the menu surface.
+import { ChevronDown } from "../icons/index.ts";
 import { Select as SelectPrimitive } from "radix-ui";
 import { cx } from "./cx.ts";
 import { useLayer } from "./layer.tsx";

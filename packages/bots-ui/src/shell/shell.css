@@ -174,9 +174,15 @@
 	line-height: var(--kb-line-height-sm);
 	letter-spacing: var(--kb-tracking-wide);
 }
-/* The measured trigger hangs 5 px past the row's padding, lining its chevron up with the group's edge. */
+/* A control inside a 30px group row sits flush: shorter than the row, no pill until hovered, hanging 5 px past the
+   row's padding so its chevron lines up with the group's edge. */
 .kb-group__row .kb-select__trigger {
+	height: 24px;
 	margin-right: -5px;
+	padding-inline: var(--kb-space-6) var(--kb-space-4);
+	background-color: transparent;
+	box-shadow: none;
+	color: var(--kb-color-text-secondary);
 }
 .kb-row__needs-you {
 	flex: none;

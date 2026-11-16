@@ -5,7 +5,7 @@ import { navigate } from "../shell/routes.ts";
 import { BotMessageRow } from "./BotMessageRow.tsx";
 import { type CardActions, CardView } from "./cards/CardView.tsx";
 import { FileList } from "./FilePreview.tsx";
-import { formatTime, type Place } from "./layout.ts";
+import { type BotMessageEntry, formatTime, type Place } from "./layout.ts";
 import { firstLink, LinkPreview } from "./LinkPreview.tsx";
 import { type MessageActionHandlers, MessageActions, Reactions } from "./MessageActions.tsx";
 import { Markdown } from "./rich/Markdown.tsx";
@@ -26,6 +26,10 @@ export interface MessageProps {
 	replyText?: string;
 	/** A page card whose page has a newer card further down. */
 	updatedBelow?: boolean;
+	/** A bot-to-bot row's consecutive bot messages (layout's `run`). */
+	run?: BotMessageEntry[];
+	/** Shown to read only (a bot exchange): no reactions or message actions. */
+	readOnly?: boolean;
 }
 
 const BUBBLE_PLACE: Record<Place, string> = {
@@ -36,7 +40,18 @@ const BUBBLE_PLACE: Record<Place, string> = {
 };
 
 /** Renders one entry as its row. */
-export function Message({ entry, place, bots, botId, botName, actions, replyText, updatedBelow }: MessageProps) {
+export function Message({
+	entry,
+	place,
+	bots,
+	botId,
+	botName,
+	actions,
+	replyText,
+	updatedBelow,
+	run,
+	readOnly,
+}: MessageProps) {
 	const time = (
 		<time
 			className="kb-time"
@@ -110,7 +125,7 @@ export function Message({ entry, place, bots, botId, botName, actions, replyText
 							<span className="kb-visually-hidden">{isUser ? "You" : (speakerName ?? botName ?? "Bot")}</span>
 							{entry.quote && <blockquote className="kb-bubble__quote">{entry.quote}</blockquote>}
 							<Markdown className="kb-prose" text={entry.text} />
-							<Reactions entry={entry} onReact={(emoji) => actions.react(entry.id, emoji)} />
+							{!readOnly && <Reactions entry={entry} onReact={(emoji) => actions.react(entry.id, emoji)} />}
 							{entry.streaming && (
 								<span data-testid="streaming" className="kb-typing" aria-label="Replying">
 									<span />
@@ -119,7 +134,7 @@ export function Message({ entry, place, bots, botId, botName, actions, replyText
 								</span>
 							)}
 						</div>
-						{!entry.streaming && <MessageActions entry={entry} speaker={speaker} handlers={actions} />}
+						{!entry.streaming && !readOnly && <MessageActions entry={entry} speaker={speaker} handlers={actions} />}
 					</div>
 					{entry.attachments && entry.attachments.length > 0 && (
 						<FileList files={entry.attachments} caption={isUser ? undefined : entry.text} />
@@ -140,7 +155,7 @@ export function Message({ entry, place, bots, botId, botName, actions, replyText
 		case "bot-message":
 			return (
 				<div className="kb-entry" data-ref="row" data-entry={entry.id}>
-					<BotMessageRow entry={entry} botId={botId ?? ""} bots={bots} />
+					<BotMessageRow run={run ?? [entry]} bots={bots} />
 					{time}
 				</div>
 			);

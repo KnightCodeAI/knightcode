@@ -197,8 +197,7 @@ export function AvatarPicker({ value, onChange }: { value: Avatar; onChange: (av
 
 /** A sentence for a failed create or import. */
 export function describeError(cause: unknown): string {
-	if (cause instanceof ApiError && cause.code === "model_required")
-		return "Choose a default model in Settings first. KnightCode never picks one for you.";
+	if (cause instanceof ApiError && cause.code === "model_required") return "Choose a default model in Settings first.";
 	if (cause instanceof ApiError) return cause.message;
 	return "Something went wrong. Try again.";
 }

@@ -2,7 +2,7 @@
 // screen's frame (pressing it takes over), and Skip / I'm done / Take over. Once answered it folds to one line that
 // opens again on a press.
 import type { Card } from "@knightcode/bots-protocol";
-import { ChevronsUpDown, Laptop, Monitor } from "lucide-react";
+import { ChevronsUpDown, Laptop, Monitor } from "../../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../../primitives/Button.tsx";
 

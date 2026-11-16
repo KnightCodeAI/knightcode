@@ -1,6 +1,6 @@
 // Files in a message, and the preview that opens when one is clicked.
 import type { FileRef } from "@knightcode/bots-protocol";
-import { Download, FileText, ImageIcon } from "lucide-react";
+import { Download, FileText, ImageIcon } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";

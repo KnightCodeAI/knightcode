@@ -1,6 +1,6 @@
 // Phones get one column: a menu button opens the sidebar as a drawer over the chat, and the details pane opens as a
 // full-screen sheet. Picking anything in the drawer closes it.
-import { Menu } from "lucide-react";
+import { Menu } from "../icons/index.ts";
 import { useSyncExternalStore } from "react";
 import { IconButton } from "../primitives/IconButton.tsx";
 

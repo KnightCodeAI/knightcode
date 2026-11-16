@@ -15,6 +15,9 @@ const Lit = <const V extends string[]>(values: readonly [...V]) => Type.Enum(val
 export const ModelRefSchema = Type.Object({ provider: Id, modelId: Id, thinking: Opt(Type.String()) });
 export type ModelRef = Static<typeof ModelRefSchema>;
 
+/** Models the user starred, shown first in every model picker. */
+export const FavoriteModelsSchema = Type.Array(Type.Object({ provider: Id, modelId: Id }), { maxItems: 100 });
+
 export const ApprovalModeSchema = Lit(["never", "auto", "ask"] as const);
 export type ApprovalMode = Static<typeof ApprovalModeSchema>;
 
@@ -63,6 +66,7 @@ export const AccountSchema = Type.Object({
 		catchUp: Opt(ModelRefSchema),
 		groupJudge: Opt(ModelRefSchema),
 	}),
+	favoriteModels: FavoriteModelsSchema,
 	createdAt: Time,
 });
 export type Account = Static<typeof AccountSchema>;
@@ -143,6 +147,10 @@ export type SignInState = Static<typeof SignInStateSchema>;
 /** A model the user's connected providers offer. */
 export const ModelOptionSchema = Type.Object({
 	provider: Id,
+	/** The provider's own name, such as "OpenRouter" or a local server's. */
+	providerName: Opt(Type.String()),
+	/** The account reaches this provider through a sign-in (a subscription), not an API key. */
+	signIn: Opt(Type.Boolean()),
 	modelId: Id,
 	name: Type.String(),
 	thinking: Type.Array(Type.String()),

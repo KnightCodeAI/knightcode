@@ -1,7 +1,7 @@
 // A bot's details pane: avatar and name, then Details (routines and settings), Library and Computer.
-import { modelLabel } from "../bot/ModelPicker.tsx";
-import type { Bot, ModelOption } from "@knightcode/bots-protocol";
-import { Share, X } from "lucide-react";
+import { ModelPicker } from "../bot/ModelPicker.tsx";
+import type { Bot } from "@knightcode/bots-protocol";
+import { Share, X } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { IconButton } from "../primitives/IconButton.tsx";
@@ -12,7 +12,7 @@ import { ComputerPane } from "../computer/ComputerPane.tsx";
 import { RoutineEditor } from "../routines/RoutineEditor.tsx";
 import { RoutineList } from "../routines/RoutineList.tsx";
 import { MemoryViewer } from "../bot/MemoryViewer.tsx";
-import { BOTS, type BotList, useResource, useStore } from "../state/store.ts";
+import { BOTS, type BotList, useStore } from "../state/store.ts";
 import { PaneLibrary } from "./PaneLibrary.tsx";
 import { navigate, type PaneView } from "./routes.ts";
 
@@ -139,13 +139,8 @@ function PaneHead({ bot }: { bot: Bot }) {
 	);
 }
 
-const THINKING_LABELS: Record<string, string> = { off: "Off", low: "Low", medium: "Medium", high: "High" };
-
 function Details({ bot }: { bot: Bot }) {
 	const store = useStore();
-	const { data: models } = useResource("models", (api) => api.listModels({}));
-	const options: ModelOption[] = models?.models ?? [];
-	const current = options.find((m) => m.provider === bot.model.provider && m.modelId === bot.model.modelId);
 	const update = async (patch: Partial<Pick<Bot, "model" | "approvals">>) => {
 		const next = await store.api.updateBot({ botId: bot.id, ...patch });
 		store.set<BotList>(BOTS, (list) => list && { ...list, bots: list.bots.map((b) => (b.id === next.id ? next : b)) });
@@ -158,31 +153,13 @@ function Details({ bot }: { bot: Bot }) {
 				<ul className="kb-group__list">
 					<li className="kb-group__row">
 						<span>Model</span>
-						<Select
-							label="Model"
+						<ModelPicker
+							thinking
 							dataRef="settings-control"
-							value={`${bot.model.provider}/${bot.model.modelId}`}
-							onValueChange={(value) => {
-								const picked = options.find((m) => `${m.provider}/${m.modelId}` === value);
-								if (picked)
-									void update({
-										model: { provider: picked.provider, modelId: picked.modelId, thinking: bot.model.thinking },
-									});
-							}}
-							options={options.map((m) => ({ value: `${m.provider}/${m.modelId}`, label: modelLabel(m) }))}
+							value={bot.model}
+							onChange={(model) => model && void update({ model })}
 						/>
 					</li>
-					{current && current.thinking.length > 0 && (
-						<li className="kb-group__row">
-							<span>Thinking</span>
-							<Select
-								label="Thinking"
-								value={bot.model.thinking ?? current.thinking[0]!}
-								onValueChange={(thinking) => void update({ model: { ...bot.model, thinking } })}
-								options={current.thinking.map((level) => ({ value: level, label: THINKING_LABELS[level] ?? level }))}
-							/>
-						</li>
-					)}
 					<li className="kb-group__row">
 						<span>Approvals</span>
 						<Select

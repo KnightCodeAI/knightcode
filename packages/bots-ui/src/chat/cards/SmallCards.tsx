@@ -1,9 +1,10 @@
 // The smaller cards: a settings change with Undo, a request for a secret, and "Run setup".
 import type { Card } from "@knightcode/bots-protocol";
-import { KeyRound, Settings2, Wand2 } from "lucide-react";
+import { KeyRound, Settings2, Wand2 } from "../../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../../primitives/Button.tsx";
 import { Input } from "../../primitives/Input.tsx";
+import { Checkbox } from "../../primitives/Checkbox.tsx";
 
 /** A change the bot made to its own settings from chat, with Undo. */
 export function SettingsChangeCard({
@@ -97,7 +98,7 @@ export function SecretRequestCard({
 				)}
 				{open && (
 					<label className="kb-recipe__check kb-secret-once">
-						<input type="checkbox" checked={once} onChange={(event) => setOnce(event.target.checked)} />
+						<Checkbox checked={once} onCheckedChange={(checked) => setOnce(checked)} />
 						<span>For this task only: deleted from the vault when the task ends</span>
 					</label>
 				)}

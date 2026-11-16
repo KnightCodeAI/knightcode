@@ -1,7 +1,7 @@
 // The inbox: one list across every bot of what waits on the user (approvals, questions, takeovers, results to review,
 // failed runs, suggestions), grouped by bot in sidebar order with pinned items on top, then tasks.
 import type { Bot, InboxItem } from "@knightcode/bots-protocol";
-import { Check, Circle, Pin, PinOff } from "lucide-react";
+import { Check, Circle, Pin, PinOff } from "../icons/index.ts";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { formatDay, formatTime } from "../chat/layout.ts";
 import { Chips } from "../connectors/Catalog.tsx";

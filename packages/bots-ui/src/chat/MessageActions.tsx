@@ -1,6 +1,6 @@
 // A message's hover toolbar (react, reply, more) and its reactions.
 import type { Entry } from "@knightcode/bots-protocol";
-import { Copy, MoreHorizontal, Quote, Reply, SmilePlus } from "lucide-react";
+import { Copy, MoreHorizontal, Quote, Reply, SmilePlus } from "../icons/index.ts";
 import { useState } from "react";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { Tooltip } from "../primitives/Tooltip.tsx";

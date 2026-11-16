@@ -1,7 +1,7 @@
 // Home connection routing (off by default): the computer's web traffic leaves through your own connection, through the
 // desktop app or a Tailscale exit node. Private addresses stay refused unless you allow a specific host.
 import type { HomeRouting as Routing } from "@knightcode/bots-protocol";
-import { X } from "lucide-react";
+import { X } from "../icons/index.ts";
 import { useState } from "react";
 import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";

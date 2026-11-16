@@ -56,9 +56,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 			await expect(trigger).toBeFocused();
 			await expect(trigger).toHaveCSS("outline-style", "none");
 			await page.keyboard.press("Tab");
-			const skill = page.getByRole("button", { name: "Run a skill", exact: true });
-			await expect(skill).toBeFocused();
-			await expect(skill).toHaveCSS("outline-style", "solid");
+			const history = page.getByRole("button", { name: "Your messages", exact: true });
+			await expect(history).toBeFocused();
+			await expect(history).toHaveCSS("outline-style", "solid");
 		});
 
 		test("text fields keep their border feedback without an extra ring", async ({ page }) => {

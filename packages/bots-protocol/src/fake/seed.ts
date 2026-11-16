@@ -251,7 +251,15 @@ export function defaultSeed(): FakeSeed {
 			text: "Can you summarise today's open PRs for the briefing?",
 			createdAt: hours(1),
 		},
-		message("r4", "assistant", "Sent Chief of Staff a summary: three open PRs, one blocked on CI.", minutes(58)),
+		{
+			kind: "bot-message",
+			id: "r4",
+			direction: "to",
+			peerBotId: "chief",
+			intent: "result",
+			text: "Three open PRs: PR 11 needs two fixes before it merges, PR 12 is approved, PR 13 is blocked on CI.",
+			createdAt: minutes(58),
+		},
 	];
 	const inboxThread: Entry[] = [
 		message("i1", "user", "Draft a reply to Dana about the renewal, keep it short.", minutes(20)),
@@ -303,6 +311,15 @@ export function defaultSeed(): FakeSeed {
 			intent: "request",
 			text: "Can you summarise today's open PRs for the briefing?",
 			createdAt: hours(1),
+		},
+		{
+			kind: "bot-message",
+			id: "c2b",
+			direction: "from",
+			peerBotId: "reviewer",
+			intent: "result",
+			text: "Three open PRs: PR 11 needs two fixes before it merges, PR 12 is approved, PR 13 is blocked on CI.",
+			createdAt: minutes(58),
 		},
 		{
 			kind: "card",
@@ -497,6 +514,7 @@ export function defaultSeed(): FakeSeed {
 			plan: "trial",
 			defaultModel: FAKE_MODEL,
 			helperModels: {},
+			favoriteModels: [],
 			createdAt: days(2),
 		},
 		signIn: {
@@ -519,12 +537,20 @@ export function defaultSeed(): FakeSeed {
 		models: [
 			{
 				provider: "fake",
+				providerName: "Fake Provider",
 				modelId: "fake-model",
 				name: "Fake Model",
 				thinking: ["low", "medium", "high"],
 				images: true,
 			},
-			{ provider: "fake", modelId: "fake-fast", name: "Fake Fast", thinking: [], images: false },
+			{
+				provider: "fake",
+				providerName: "Fake Provider",
+				modelId: "fake-fast",
+				name: "Fake Fast",
+				thinking: [],
+				images: false,
+			},
 		],
 		bots,
 		groups: [

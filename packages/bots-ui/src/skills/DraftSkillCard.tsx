@@ -1,7 +1,7 @@
 // A skill the bot drafted from what it just did (or from a taught task): Edit, Save, Test (run it once), Add to routine,
 // or Discard.
 import type { Card, SkillDraft } from "@knightcode/bots-protocol";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";

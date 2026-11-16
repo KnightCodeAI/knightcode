@@ -50,7 +50,7 @@ async function changed(env: Env, principal: Principal, botId: string): Promise<B
 /** Creates a bot: a fresh id from its name, claimed by the account, with its first settings. */
 async function createBot(env: Env, principal: Principal, fields: Partial<Bot> & { name: string; model?: Bot["model"] }, id?: string): Promise<Bot> {
 	const account = await userOf(env, principal).account();
-	const model = fields.model ?? account.defaultModel;
+	const model = fields.model ?? account.defaultModel ?? (await userOf(env, principal).fillDefaultModel());
 	if (!model) throw new HttpError(400, "model_required", "choose a model for this bot");
 	const botId = id ?? `${slug(fields.name)}-${crypto.randomUUID().slice(0, 6)}`;
 	const bot = botOf(env, botId);

@@ -1,6 +1,6 @@
 // A button that runs a routine or a connector action. A press is a user-started run and follows the approval rules.
 import type { PageBlock } from "@knightcode/bots-protocol";
-import { Play } from "lucide-react";
+import { Play } from "../../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../../primitives/Button.tsx";
 import { useToast } from "../../primitives/Toast.tsx";

@@ -3,6 +3,7 @@ import { createApiClient, decodeFrame, encodeFrame, type ServerFrame } from "@kn
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { AuthInteraction } from "@knightcode/ai";
+import { defaultModelPerProvider } from "@knightcode/ai/default-models";
 import { createAccount } from "../src/auth/accounts.ts";
 import { issueSession, SESSION_COOKIE } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
@@ -21,8 +22,23 @@ beforeAll(async () => {
 });
 afterEach(() => setModelsFactory(undefined));
 
-const api = () =>
-	createApiClient((input, init) => SELF.fetch(input as string, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), cookie, origin: ORIGIN } }), ORIGIN);
+const clientFor = (session: string) =>
+	createApiClient((input, init) => SELF.fetch(input as string, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), cookie: session, origin: ORIGIN } }), ORIGIN);
+const api = () => clientFor(cookie);
+
+it("gives a fresh account the connected provider's default model, and never guesses without one", async () => {
+	const account = await createAccount(env.DB, { email: `${crypto.randomUUID()}@example.com`, name: "Grace" });
+	const client = clientFor(`${SESSION_COOKIE}=${await issueSession(env, account.accountId)}`);
+	await expect(client.createBot({ name: "Scout" })).rejects.toThrow(/model_required|choose a model/);
+	await client.connectProvider({ provider: "openrouter", apiKey: "test-key" });
+	const openrouter = { provider: "openrouter", modelId: defaultModelPerProvider.openrouter! };
+	expect((await client.listModels({})).models).toContainEqual(expect.objectContaining(openrouter));
+	expect((await client.getAccount({})).defaultModel).toEqual(openrouter);
+	// A default the account already has stays.
+	await client.connectProvider({ provider: "deepseek", apiKey: "test-key" });
+	expect((await client.getAccount({})).defaultModel).toEqual(openrouter);
+	expect((await client.createBot({ name: "Scout" })).model).toEqual(openrouter);
+});
 
 it("takes an API key from every provider that accepts one, and offers each sign-in", async () => {
 	const client = api();
@@ -81,9 +97,26 @@ it("keeps what a provider needs beside its key, and refuses anything else", asyn
 	await client.disconnectProvider({ provider });
 });
 
+it("gives a new bot a connected provider's default when the account has none, newest provider first", async () => {
+	const account = await createAccount(env.DB, { email: `${crypto.randomUUID()}@example.com`, name: "Linus" });
+	const client = clientFor(`${SESSION_COOKIE}=${await issueSession(env, account.accountId)}`);
+	const user = env.USER.get(env.USER.idFromName(account.accountId));
+	// Stored straight in the vault, as an account connected before defaults existed would have it.
+	const store = (provider: string) =>
+		runInDurableObject(user, (instance) => instance.credentials().modify(provider, async () => ({ type: "api_key", key: "test-key" }))).then(
+			() => new Promise((resolve) => setTimeout(resolve, 5)),
+		);
+	await store("not-a-listed-provider");
+	await expect(client.createBot({ name: "Scout" })).rejects.toThrow(/model_required|choose a model/);
+	await store("deepseek");
+	await store("openrouter");
+	const openrouter = { provider: "openrouter", modelId: defaultModelPerProvider.openrouter! };
+	expect((await client.createBot({ name: "Scout" })).model).toEqual(openrouter);
+	expect((await client.getAccount({})).defaultModel).toEqual(openrouter);
+});
+
 it("creates a bot through the API and lists it with the account's sidebar", async () => {
 	const client = api();
-	await expect(client.createBot({ name: "Scout" })).rejects.toThrow(/model_required|choose a model/);
 	await client.updateAccount({ defaultModel: { provider: "fake", modelId: "fake-model" } });
 	const bot = await client.createBot({ name: "Scout", purpose: "Finds things" });
 	expect(bot).toMatchObject({ name: "Scout", purpose: "Finds things", model: { provider: "fake", modelId: "fake-model" }, main: true, archived: false });
@@ -226,4 +259,54 @@ it("makes a bot from the Chief of Staff template a manager, with the management 
 	// The client cannot make a bot a manager by editing it.
 	await client.updateBot({ botId: plain.id, ...({ manager: true } as object) });
 	expect(await manager(plain.id)).toBe(false);
+});
+
+it("keeps the account's favorite models, deduped, and reads a profile saved before favorites existed as none", async () => {
+	const client = api();
+	// A profile document written without the field, as every account made before favorites has.
+	await client.updateAccount({ timeZone: "Asia/Kolkata" });
+	expect((await client.getAccount({})).favoriteModels).toEqual([]);
+	const fake = { provider: "fake", modelId: "fake-model" };
+	const other = { provider: "other", modelId: "fake-model" };
+	const saved = await client.updateAccount({ favoriteModels: [fake, other, { ...fake }] });
+	expect(saved.favoriteModels).toEqual([fake, other]);
+	expect((await client.getAccount({})).favoriteModels).toEqual([fake, other]);
+	// Other changes leave them alone; an empty list clears them.
+	await client.updateAccount({ timeZone: "UTC" });
+	expect((await client.getAccount({})).favoriteModels).toEqual([fake, other]);
+	expect((await client.updateAccount({ favoriteModels: [] })).favoriteModels).toEqual([]);
+});
+
+it("refuses an oversized favorites list", async () => {
+	const client = api();
+	const many = Array.from({ length: 101 }, (_, i) => ({ provider: "fake", modelId: `m${i}` }));
+	await expect(client.updateAccount({ favoriteModels: many })).rejects.toThrow();
+});
+
+it("names each model's provider and marks sign-ins, so pickers can group and badge them", async () => {
+	const client = api();
+	await client.connectProvider({ provider: "openrouter", apiKey: "test-key" });
+	try {
+		const models = (await client.listModels({})).models.filter((model) => model.provider === "openrouter");
+		expect(models.length).toBeGreaterThan(0);
+		for (const model of models) expect(model.providerName).toBe("OpenRouter");
+		// An API key: not a sign-in.
+		for (const model of models) expect(model.signIn).toBeUndefined();
+	} finally {
+		await client.disconnectProvider({ provider: "openrouter" });
+	}
+	// A sign-in (a subscription) is marked, so a picker can tell it from the same provider's API key.
+	const { token } = await client.beginEnrollment({ provider: "anthropic" });
+	await client.completeEnrollment({
+		provider: "anthropic",
+		token,
+		credential: { type: "oauth", access: "access", refresh: "refresh", expires: 4_102_444_800_000 },
+	});
+	try {
+		const models = (await client.listModels({})).models.filter((model) => model.provider === "anthropic");
+		expect(models.length).toBeGreaterThan(0);
+		for (const model of models) expect(model.signIn).toBe(true);
+	} finally {
+		await client.disconnectProvider({ provider: "anthropic" });
+	}
 });

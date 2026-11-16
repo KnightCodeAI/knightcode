@@ -1,6 +1,6 @@
 // An embedded file: a chip that opens the preview.
 import type { PageBlock } from "@knightcode/bots-protocol";
-import { FileText } from "lucide-react";
+import { FileText } from "../../icons/index.ts";
 import { useState } from "react";
 import { FilePreview } from "../../chat/FilePreview.tsx";
 

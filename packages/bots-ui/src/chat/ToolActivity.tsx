@@ -1,5 +1,5 @@
 // The tools behind a reply, shown only when the bot's "Show tools used" setting is on.
-import { ChevronRight, Wrench } from "lucide-react";
+import { ChevronRight, Wrench } from "../icons/index.ts";
 import { useState } from "react";
 
 /** A collapsed "Used N tools" line that lists them when opened. */

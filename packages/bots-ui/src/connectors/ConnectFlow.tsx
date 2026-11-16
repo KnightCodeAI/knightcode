@@ -6,6 +6,7 @@ import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { useStore } from "../state/store.ts";
 import { USAGE_NOTE_MAX, UsageNote } from "./UsageNote.tsx";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 /** The connect step for one app. */
 export function ConnectFlow({
@@ -42,7 +43,7 @@ export function ConnectFlow({
 		<div className="kb-connect-flow">
 			{entry.skills.length > 0 && (
 				<label className="kb-recipe__check">
-					<input type="checkbox" checked={skills} onChange={(event) => setSkills(event.target.checked)} />
+					<Checkbox checked={skills} onCheckedChange={(checked) => setSkills(checked)} />
 					<span>
 						Add {entry.name}'s skills
 						<span className="kb-connect-flow__skills">{entry.skills.map((s) => s.description).join(" · ")}</span>

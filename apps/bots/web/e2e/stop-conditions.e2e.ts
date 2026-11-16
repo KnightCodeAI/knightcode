@@ -337,7 +337,8 @@ test("Two bots exchange messages and a group chat with three bots completes a ta
 	);
 	expect(refused.tool).toContain("tell the owner");
 	// The first bot never got a message back around the loop.
-	expect((await threadTexts(api, chain[0]!.id)).some((text) => text.includes(`Message from ${last.name}`))).toBe(false);
+	const firstThread = (await api.getHistory({ botId: chain[0]!.id, limit: 500 })).entries;
+	expect(firstThread.some((entry) => entry.kind === "bot-message" && entry.direction === "from" && entry.peerBotId === last.id)).toBe(false);
 });
 
 test("A Chief of Staff bot creates a bot and edits its instructions only after an approval card; an email asking it to edit a bot is refused", async ({ context, page }) => {

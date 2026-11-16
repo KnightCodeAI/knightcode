@@ -1,12 +1,13 @@
 // What a bot remembers: its notes (read, download, delete, share with all bots), its open work, and the facts every
 // bot shares. Notes older than a day show their age, since they may be out of date.
 import type { Bot, Note } from "@knightcode/bots-protocol";
-import { Download, Trash2 } from "lucide-react";
+import { Download, Trash2 } from "../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { useToast } from "../primitives/Toast.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { OpenWork } from "./OpenWork.tsx";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 const DAY = 86_400_000;
 
@@ -56,14 +57,11 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 					{notes.map((note) => (
 						<li key={note.name} className="kb-memory__note">
 							<div className="kb-memory__row">
-								<input
-									type="checkbox"
-									aria-label={`Choose ${note.description}`}
+								<Checkbox
+									ariaLabel={`Choose ${note.description}`}
 									checked={chosen.includes(note.name)}
-									onChange={(event) =>
-										setChosen((list) =>
-											event.target.checked ? [...list, note.name] : list.filter((n) => n !== note.name),
-										)
+									onCheckedChange={(checked) =>
+										setChosen((list) => (checked ? [...list, note.name] : list.filter((n) => n !== note.name)))
 									}
 								/>
 								<button

@@ -8,7 +8,7 @@
 // The tab has one screen, on one connection: a layer laid over whichever frame shows it (the pane's, or the full
 // view's), as the reference keeps its screen, so opening and closing the full view never reconnects it.
 import type { AvatarShape, Bot, ComputerState } from "@knightcode/bots-protocol";
-import { Eye, FolderOpen, Maximize2, Minimize2, SquareTerminal } from "lucide-react";
+import { Eye, FolderOpen, Maximize2, Minimize2, SquareTerminal } from "../icons/index.ts";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";

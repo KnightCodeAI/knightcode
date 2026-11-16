@@ -42,6 +42,14 @@ export class SealedCredentialStore implements CredentialStore {
 			.map((row) => ({ providerId: row.provider, type: row.type }));
 	}
 
+	/** Connected provider ids, the most recently stored first. */
+	newestFirst(): string[] {
+		return this.#sql
+			.exec<{ provider: string }>("SELECT provider FROM credentials ORDER BY updated_at DESC, provider")
+			.toArray()
+			.map((row) => row.provider);
+	}
+
 	modify(
 		providerId: string,
 		fn: (current: Credential | undefined) => Promise<Credential | undefined>,

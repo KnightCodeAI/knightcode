@@ -28,7 +28,36 @@ export function useTopLayer(open: boolean): HTMLDivElement | undefined {
 		if (!host?.showPopover) return;
 		const shown = host.matches(":popover-open");
 		if (open && !shown) host.showPopover();
-		if (!open && shown) host.hidePopover();
+		if (!open && shown) {
+			// Let a closing animation inside (a dialog fading out) finish before the layer disappears.
+			// Only the closing elements' own animations count; a spinner inside would never finish.
+			const exits = host
+				.getAnimations({ subtree: true })
+				.filter((animation) => {
+					const target = (animation.effect as KeyframeEffect | null)?.target;
+					return (
+						target?.getAttribute("data-state") === "closed" && animation.effect?.getTiming().iterations !== Infinity
+					);
+				})
+				.map((animation) => animation.finished);
+			if (exits.length === 0) host.hidePopover();
+			else {
+				// Hide once the exits end, unless the dialog opened again meanwhile. The two frames let Radix receive
+				// animationend and unmount the content first: hiding the layer sooner cancels the animation, the event never
+				// comes, and the dialog's page-wide pointer lock stays on.
+				let reopened = false;
+				void Promise.allSettled(exits).then(() =>
+					requestAnimationFrame(() =>
+						requestAnimationFrame(() => {
+							if (!reopened && host.matches(":popover-open")) host.hidePopover();
+						}),
+					),
+				);
+				return () => {
+					reopened = true;
+				};
+			}
+		}
 	}, [open, host]);
 	return host;
 }

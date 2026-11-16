@@ -6,6 +6,7 @@ import { devVaultOrigins } from "../vault/tools.ts";
 import type { Credential, CredentialInfo, CredentialStore } from "@knightcode/ai";
 import { builtinModels, builtinProviders } from "@knightcode/ai/providers/all";
 import { refreshStoredOAuthCredential } from "@knightcode/ai/auth/resolve";
+import { defaultModelPerProvider } from "@knightcode/ai/default-models";
 import type { CodingSettings, SecurityEvent, FileKind, FileRef, ServerAuth, Skill, SkillFileUpload, SkillScope, VaultItem, LocalModels, LocalModelServer } from "@knightcode/bots-protocol";
 import { DurableObject } from "cloudflare:workers";
 import { type ArchiveManifest, openArchive, sealArchive } from "../crypto/archive.ts";
@@ -305,7 +306,7 @@ export class UserObject extends DurableObject<Env> {
 	// ─── Model provider credentials ───────────────────────────────────────────
 
 	/** The account's provider credentials for @knightcode/ai, with `modify` serialized per provider. */
-	credentials(): CredentialStore {
+	credentials(): SealedCredentialStore {
 		this.#credentials ??= new SealedCredentialStore(this.#sql, () => this.#key());
 		return this.#credentials;
 	}
@@ -342,6 +343,7 @@ export class UserObject extends DurableObject<Env> {
 		const provider = await spendEnrollment(this.#sql, token);
 		if (!provider) throw new Error("enrollment token is unknown, used or expired");
 		await this.credentials().modify(provider, async () => credential);
+		await this.fillDefaultModel([provider]);
 	}
 
 	// ─── Balance ──────────────────────────────────────────────────────────────
@@ -417,11 +419,22 @@ export class UserObject extends DurableObject<Env> {
 			plan: plan === "trialing" ? "trial" : plan,
 			...(profile.defaultModel ? { defaultModel: profile.defaultModel } : {}),
 			helperModels: profile.helperModels,
+			favoriteModels: profile.favoriteModels ?? [],
 			createdAt: row?.created_at ?? 0,
 		};
 	}
-	async updateAccount(patch: Partial<Pick<Account, "name" | "timeZone" | "defaultModel" | "helperModels">>): Promise<Account> {
-		this.#state.updateProfile(patch);
+	async updateAccount(patch: Partial<Pick<Account, "name" | "timeZone" | "defaultModel" | "helperModels" | "favoriteModels">>): Promise<Account> {
+		const { favoriteModels, ...rest } = patch;
+		// One entry per model, whatever the client sent.
+		const seen = new Set<string>();
+		const unique = favoriteModels?.filter(({ provider, modelId }) => {
+			const key = JSON.stringify([provider, modelId]);
+			return !seen.has(key) && Boolean(seen.add(key));
+		});
+		this.#state.updateProfile({
+			...rest,
+			...(unique ? { favoriteModels: unique.map(({ provider, modelId }) => ({ provider, modelId })) } : {}),
+		});
 		return this.account();
 	}
 
@@ -522,6 +535,7 @@ export class UserObject extends DurableObject<Env> {
 			await models.login(provider, "oauth", interaction);
 			this.#log("provider", `Signed in to ${provider}`);
 			this.markOnboarding("providers");
+			await this.fillDefaultModel([provider]);
 		});
 	}
 	readSignIn(provider: string): SignInState {
@@ -540,6 +554,7 @@ export class UserObject extends DurableObject<Env> {
 		);
 		this.#log("provider", `Connected ${provider} with an API key`);
 		this.markOnboarding("providers");
+		await this.fillDefaultModel([provider]);
 		const found = (await this.providers()).find((candidate) => candidate.provider === provider);
 		return found ?? { provider, name: provider, kind: "api_key", status: "connected" };
 	}
@@ -549,13 +564,39 @@ export class UserObject extends DurableObject<Env> {
 		await this.credentials().modify(provider, async () => credential);
 		this.#log("provider", `Signed in to ${provider} from the desktop app`);
 		this.markOnboarding("providers");
+		await this.fillDefaultModel([provider]);
 		return (await this.providers()).find((candidate) => candidate.provider === provider);
+	}
+	/**
+	 * Without an account default, takes the first of `providers` (default: connected ones, newest first) whose listed
+	 * default model it can use. Providers without a listed default never get a guess; the user picks.
+	 */
+	async fillDefaultModel(providers?: readonly string[]): Promise<Account["defaultModel"]> {
+		const current = this.#state.profile().defaultModel;
+		if (current) return current;
+		const candidates = providers ?? this.credentials().newestFirst();
+		// A failed lookup (a sign-in that cannot refresh) leaves the default unset; it never fails the connect.
+		const available = await builtinModels({ credentials: this.credentials() })
+			.getAvailable()
+			.catch(() => []);
+		for (const provider of candidates) {
+			const modelId = defaultModelPerProvider[provider as keyof typeof defaultModelPerProvider];
+			if (!modelId || !available.some((model) => model.provider === provider && model.id === modelId)) continue;
+			this.#state.updateProfile({ defaultModel: { provider, modelId } });
+			return { provider, modelId };
+		}
+		return undefined;
 	}
 	/** The models the account's connected providers offer; the user picks each model. */
 	async models(): Promise<ModelOption[]> {
-		const models = await withLocalModels(this.env, this.#accountId, this.localModelServers(), withDevModels(this.env, builtinModels({ credentials: this.credentials() }))).getAvailable();
+		const registry = withLocalModels(this.env, this.#accountId, this.localModelServers(), withDevModels(this.env, builtinModels({ credentials: this.credentials() })));
+		const providerNames = new Map(registry.getProviders().map((provider) => [provider.id, provider.name]));
+		const signedIn = new Set((await this.credentialList()).filter((item) => item.type === "oauth").map((item) => item.providerId));
+		const models = await registry.getAvailable();
 		return models.map((model) => ({
 			provider: model.provider,
+			...(providerNames.has(model.provider) ? { providerName: providerNames.get(model.provider)! } : {}),
+			...(signedIn.has(model.provider) ? { signIn: true } : {}),
 			modelId: model.id,
 			name: model.name,
 			thinking: model.reasoning ? ["low", "medium", "high"] : [],

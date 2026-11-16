@@ -1,6 +1,6 @@
 // Reference documents attached to a bot (a brand guide, a price list): listed in its context by name, read when relevant.
 import type { Bot } from "@knightcode/bots-protocol";
-import { FileText, Plus, X } from "lucide-react";
+import { FileText, Plus, X } from "../icons/index.ts";
 import { useRef, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { useResource, useStore } from "../state/store.ts";

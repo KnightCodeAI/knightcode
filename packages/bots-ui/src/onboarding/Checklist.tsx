@@ -1,7 +1,7 @@
 // "Get started" for new users: connect providers, create the first bot, connect an app, set approvals, link a chat app.
 // Each item links to its screen and disappears when done; it is the home screen until everything is done or skipped.
 import type { Onboarding } from "@knightcode/bots-protocol";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
 import { navigate, type Route } from "../shell/routes.ts";
 

@@ -1,6 +1,6 @@
 // Export a bot as a recipe file: the shareable form of a bot, readable here or in any app that reads the format.
 import type { Bot } from "@knightcode/bots-protocol";
-import { Download } from "lucide-react";
+import { Download } from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
 import { type BotsStore, useStore } from "../state/store.ts";
 

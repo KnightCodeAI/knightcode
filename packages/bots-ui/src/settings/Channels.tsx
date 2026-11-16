@@ -1,7 +1,7 @@
 // Chat apps: Telegram (send a code to the KnightCode Bots Telegram bot), Slack (install, then link DMs to a bot), each
 // group conversation's listening mode and rules, and every bot's own email address.
 import type { ChannelLink } from "@knightcode/bots-protocol";
-import { Copy, Trash2 } from "lucide-react";
+import { Copy, Trash2 } from "../icons/index.ts";
 import { useState } from "react";
 import { formatTime } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";

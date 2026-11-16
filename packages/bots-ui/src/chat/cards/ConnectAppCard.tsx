@@ -1,6 +1,6 @@
 // An offer to connect an app: its tile, name and a one-line reason, with Connect, and a footnote under the card.
 import type { Card } from "@knightcode/bots-protocol";
-import { BadgeCheck } from "lucide-react";
+import { BadgeCheck } from "../../icons/index.ts";
 import { Button } from "../../primitives/Button.tsx";
 
 type ConnectAppData = Extract<Card, { type: "connect-app" }>;

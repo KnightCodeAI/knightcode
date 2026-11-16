@@ -1,7 +1,7 @@
 // One file of a skill, over its editor: text to read and change, an image to look at, anything else to download. A new
 // text file starts here too, with its path to fill in. Changes are kept with the skill's other edits until it is saved.
 import type { SkillFileUpload } from "@knightcode/bots-protocol";
-import { Download } from "lucide-react";
+import { Download } from "../icons/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";

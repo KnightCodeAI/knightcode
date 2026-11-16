@@ -1,13 +1,15 @@
 // Local models: model servers on your own computer (Ollama, LM Studio, llama.cpp, vLLM). The cloud cannot reach a
 // home computer, so bots reach them through the desktop app. You choose which of a server's models bots may use.
 import type { LocalModelServer } from "@knightcode/bots-protocol";
-import { CircleAlert, KeyRound, LoaderCircle, Plus } from "lucide-react";
+import { CircleAlert, KeyRound, Plus } from "../icons/index.ts";
+import { StatusBadge } from "../primitives/Feedback.tsx";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 const KEY = "local-models";
 const said = (cause: unknown, fallback: string) => (cause instanceof Error && cause.message ? cause.message : fallback);
@@ -241,13 +243,10 @@ function LocalServerDialog({
 							{known.map((model) => (
 								<li key={model}>
 									<label>
-										<input
-											type="checkbox"
+										<Checkbox
 											checked={chosen.includes(model)}
-											onChange={(e) =>
-												setChosen((current) =>
-													e.target.checked ? [...current, model] : current.filter((m) => m !== model),
-												)
+											onCheckedChange={(checked) =>
+												setChosen((current) => (checked ? [...current, model] : current.filter((m) => m !== model)))
 											}
 										/>
 										<span>{model}</span>
@@ -279,8 +278,7 @@ function LocalServerDialog({
 				</div>
 				{found.state === "looking" && (
 					<p className="kb-server-status" role="status">
-						<LoaderCircle size={14} className="kb-server-status__spin" aria-hidden /> Asking the server through the
-						desktop app…
+						<StatusBadge state="loading" size={14} /> Asking the server through the desktop app…
 					</p>
 				)}
 				{(found.state === "failed" || error) && (

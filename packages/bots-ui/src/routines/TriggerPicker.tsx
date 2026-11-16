@@ -1,12 +1,13 @@
 // Every trigger kind a routine can have, and the fields for each. Trigger payloads reach the bot as outside text.
 import type { Trigger } from "@knightcode/bots-protocol";
-import { AtSign, CalendarClock, Eye, GitBranch, Hash, Mail, Plus, Webhook, X, Zap } from "lucide-react";
+import { AtSign, CalendarClock, Eye, GitBranch, Hash, Mail, Plus, Webhook, X, Zap } from "../icons/index.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { useResource, useStore } from "../state/store.ts";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 type Kind = Trigger["kind"];
 
@@ -167,13 +168,12 @@ function TriggerFields({
 					<div className="kb-trigger__checks" role="group" aria-label="GitHub events">
 						{GITHUB_EVENTS.map(([value, text]) => (
 							<label key={value} className="kb-recipe__check">
-								<input
-									type="checkbox"
+								<Checkbox
 									checked={trigger.events.includes(value)}
-									onChange={(e) =>
+									onCheckedChange={(checked) =>
 										onChange({
 											...trigger,
-											events: e.target.checked ? [...trigger.events, value] : trigger.events.filter((v) => v !== value),
+											events: checked ? [...trigger.events, value] : trigger.events.filter((v) => v !== value),
 										})
 									}
 								/>
@@ -247,10 +247,9 @@ function TriggerFields({
 								onChange={(e) => onChange({ ...trigger, emoji: e.target.value })}
 							/>
 							<label className="kb-recipe__check">
-								<input
-									type="checkbox"
+								<Checkbox
 									checked={trigger.ownReactionsOnly ?? false}
-									onChange={(e) => onChange({ ...trigger, ownReactionsOnly: e.target.checked })}
+									onCheckedChange={(checked) => onChange({ ...trigger, ownReactionsOnly: checked })}
 								/>
 								<span>Only my own reactions</span>
 							</label>
@@ -268,10 +267,9 @@ function TriggerFields({
 						onChange={(e) => onChange({ ...trigger, from: e.target.value || undefined })}
 					/>
 					<label className="kb-recipe__check">
-						<input
-							type="checkbox"
+						<Checkbox
 							checked={trigger.allowUnauthenticated ?? false}
-							onChange={(e) => onChange({ ...trigger, allowUnauthenticated: e.target.checked })}
+							onCheckedChange={(checked) => onChange({ ...trigger, allowUnauthenticated: checked })}
 						/>
 						<span>Also fire on mail that fails SPF and DKIM</span>
 					</label>
@@ -407,10 +405,9 @@ function WatchFields({
 				onValueChange={(v) => onChange({ ...trigger, everyMinutes: Number(v) })}
 			/>
 			<label className="kb-recipe__check">
-				<input
-					type="checkbox"
+				<Checkbox
 					checked={trigger.postNoChanges}
-					onChange={(e) => onChange({ ...trigger, postNoChanges: e.target.checked })}
+					onCheckedChange={(checked) => onChange({ ...trigger, postNoChanges: checked })}
 				/>
 				<span>Post "No changes" each time</span>
 			</label>

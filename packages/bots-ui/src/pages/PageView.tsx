@@ -1,6 +1,6 @@
 // One page: its blocks, its owner and last update, pin, version history with restore, and export as Markdown or PDF.
 import type { Page } from "@knightcode/bots-protocol";
-import { ChevronLeft, Download, History, Pin, PinOff } from "lucide-react";
+import { ChevronLeft, Download, History, Pin, PinOff } from "../icons/index.ts";
 import { useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { formatDay, formatTime } from "../chat/layout.ts";

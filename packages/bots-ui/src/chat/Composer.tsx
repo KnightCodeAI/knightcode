@@ -2,7 +2,7 @@
 // lists what can be mentioned, "/" lists skills, and files attach from the "+" menu or by dropping them.
 import { onShareSent, takeDraftFor } from "../shell/share.ts";
 import { getPrefs } from "../prefs.ts";
-import { ArrowUp, FileText, Paperclip, Plus, Slash, Square, X } from "lucide-react";
+import { ArrowUp, FileText, History, Paperclip, Plus, Square, X } from "../icons/index.ts";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 
@@ -40,6 +40,8 @@ export interface ComposerProps {
 	above?: ReactNode;
 	/** The bot this composer writes to: text shared from another app for it lands in the message box. */
 	shareFor?: string;
+	/** The "Your messages" button beside Send (ChatHistory): whether the stack is open and how to toggle it. */
+	history?: { open: boolean; count: number; onToggle: () => void };
 }
 
 type Trigger = { char: "@" | "/"; start: number; query: string };
@@ -57,6 +59,7 @@ export function Composer({
 	onType,
 	above,
 	shareFor,
+	history,
 }: ComposerProps) {
 	const [text, setText] = useState(() => takeDraftFor(shareFor) ?? "");
 	// Shared while this chat was already open: added to what is typed, not sent.
@@ -96,15 +99,6 @@ export function Composer({
 	}, [open, mentions, skills]);
 	useEffect(() => setSelected(0), [open?.char, open?.query]);
 
-	const insertAtCaret = (value: string) => {
-		const position = field.current?.selectionStart ?? text.length;
-		setText(`${text.slice(0, position)}${value}${text.slice(position)}`);
-		setCaret(position + value.length);
-		requestAnimationFrame(() => {
-			field.current?.focus();
-			field.current?.setSelectionRange(position + value.length, position + value.length);
-		});
-	};
 	const pick = (option: Suggestion) => {
 		if (!open) return;
 		const before = text.slice(0, open.start);
@@ -304,15 +298,23 @@ export function Composer({
 					/>
 				</div>
 				<div className="kb-composer__trailing">
-					<button
-						type="button"
-						className="kb-composer-button"
-						aria-label="Run a skill"
-						data-ref="voice-input"
-						onClick={() => insertAtCaret("/")}
-					>
-						<Slash size={14} strokeWidth={2} />
-					</button>
+					{history && (
+						<button
+							type="button"
+							className="kb-composer-button kb-composer-button--history"
+							aria-label={history.open ? "Close your messages" : "Your messages"}
+							aria-expanded={history.open}
+							title={history.open ? "Close your messages" : "Your messages"}
+							data-ref="history-toggle"
+							disabled={history.count === 0}
+							onClick={history.onToggle}
+						>
+							<span className="kb-composer-button__swap" data-open={history.open || undefined}>
+								<History size={15} strokeWidth={2} />
+								<X size={15} strokeWidth={2} />
+							</span>
+						</button>
+					)}
 					{running ? (
 						<button
 							type="button"

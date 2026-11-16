@@ -4,6 +4,7 @@ import { useState } from "react";
 import { formatDay } from "../chat/layout.ts";
 import { Input } from "../primitives/Input.tsx";
 import { INBOX, useStore } from "../state/store.ts";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 /** Open tasks first, then done ones; the field adds one owned by the user. */
 export function TaskList({ tasks, bots }: { tasks: Task[]; bots: Bot[] }) {
@@ -22,11 +23,10 @@ export function TaskList({ tasks, bots }: { tasks: Task[]; bots: Bot[] }) {
 					return (
 						<li key={task.id} className="kb-task">
 							<label className="kb-recipe__check">
-								<input
-									type="checkbox"
+								<Checkbox
 									checked={task.status === "done"}
-									onChange={(e) =>
-										void store.api.updateTask({ id: task.id, status: e.target.checked ? "done" : "open" }).then(refresh)
+									onCheckedChange={(checked) =>
+										void store.api.updateTask({ id: task.id, status: checked ? "done" : "open" }).then(refresh)
 									}
 								/>
 								<span className={task.status === "done" ? "kb-open-work__done" : undefined}>

@@ -1,7 +1,7 @@
 // One app's page inside Connect Apps: what it is, and either the connect step or, once connected, its usage note,
 // permissions, skills (removable without disconnecting) and Disconnect.
 import type { CatalogEntry } from "@knightcode/bots-protocol";
-import { ChevronLeft, CircleAlert, CircleCheck, KeyRound, X } from "lucide-react";
+import { ChevronLeft, CircleAlert, CircleCheck, KeyRound, X } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { formatAge } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";

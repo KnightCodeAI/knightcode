@@ -1,7 +1,8 @@
 // A coding task KnightCode runs on the bot's computer: the repository and task, where it got to, Stop while it works,
 // and the pull request once the bot opened it. KnightCode's own summary folds under "What changed".
 import type { Card } from "@knightcode/bots-protocol";
-import { CircleCheck, CircleMinus, CircleX, ExternalLink, GitPullRequest, LoaderCircle, Square } from "lucide-react";
+import { CircleMinus, CircleX, ExternalLink, GitPullRequest, Square } from "../../icons/index.ts";
+import { StatusBadge } from "../../primitives/Feedback.tsx";
 import { useState } from "react";
 import { Button } from "../../primitives/Button.tsx";
 import { Markdown } from "../rich/Markdown.tsx";
@@ -26,15 +27,14 @@ export function runLength(startedAt: number, finishedAt = Date.now()): string {
 export function CodingCard({ card, onStop }: { card: CodingData; onStop: () => void }) {
 	const [stopping, setStopping] = useState(false);
 	const live = card.state === "starting" || card.state === "running";
-	const Icon = live
-		? LoaderCircle
-		: card.state === "opened"
+	const Icon =
+		card.state === "opened"
 			? GitPullRequest
 			: card.state === "failed"
 				? CircleX
 				: card.state === "stopped"
 					? CircleMinus
-					: CircleCheck;
+					: undefined;
 	const tone = live
 		? "running"
 		: card.state === "opened" || card.state === "no_changes"
@@ -47,7 +47,7 @@ export function CodingCard({ card, onStop }: { card: CodingData; onStop: () => v
 			<section className="kb-msg-card__surface kb-coding">
 				<div className="kb-connect-card">
 					<span className={`kb-helper-icon kb-helper-icon--${tone}`} aria-hidden>
-						<Icon size={18} strokeWidth={1.75} />
+						{Icon ? <Icon size={18} strokeWidth={1.75} /> : <StatusBadge state={live ? "loading" : "done"} size={18} />}
 					</span>
 					<div className="kb-connect-card__text">
 						<p className="kb-connect-card__name">{card.repo}</p>

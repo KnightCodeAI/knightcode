@@ -1,9 +1,10 @@
 // Open work: a short list of things the bot started and has not finished. The user can add, complete or remove items.
 import type { Bot } from "@knightcode/bots-protocol";
-import { X } from "lucide-react";
+import { X } from "../icons/index.ts";
 import { useState } from "react";
 import { Input } from "../primitives/Input.tsx";
 import { useResource, useStore } from "../state/store.ts";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 /** The checklist with an add field. */
 export function OpenWork({ bot }: { bot: Bot }) {
@@ -20,13 +21,10 @@ export function OpenWork({ bot }: { bot: Bot }) {
 				{items.map((item) => (
 					<li key={item.id} className="kb-open-work__item">
 						<label className="kb-recipe__check">
-							<input
-								type="checkbox"
+							<Checkbox
 								checked={item.done}
-								onChange={(event) =>
-									void store.api
-										.updateOpenWork({ botId: bot.id, id: item.id, done: event.target.checked })
-										.then(refresh)
+								onCheckedChange={(checked) =>
+									void store.api.updateOpenWork({ botId: bot.id, id: item.id, done: checked }).then(refresh)
 								}
 							/>
 							<span className={item.done ? "kb-open-work__done" : undefined}>{item.text}</span>

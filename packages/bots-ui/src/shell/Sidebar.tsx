@@ -22,7 +22,7 @@ import {
 	SquarePen,
 	Undo2,
 	Users,
-} from "lucide-react";
+} from "../icons/index.ts";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useState } from "react";
 import { BotAvatar, threadState } from "../avatar/BotAvatar.tsx";
 import { StarBadge } from "../avatar/StarBadge.tsx";

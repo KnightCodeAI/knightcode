@@ -1,8 +1,7 @@
 // Backup models: an ordered list every bot falls back through when its own model does not answer (an outage, a rate
 // limit, no credit). The chat says when a backup answered; the bot's own model stays its setting.
-import { ArrowDown, ArrowUp, X } from "lucide-react";
-import { modelKey, modelLabel, useModels } from "../bot/ModelPicker.tsx";
-import { Select } from "../primitives/Select.tsx";
+import { ArrowDown, ArrowUp, X } from "../icons/index.ts";
+import { ModelPicker, modelKey, useModels } from "../bot/ModelPicker.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
@@ -82,18 +81,15 @@ export function BackupModels() {
 						title={backups.length === 0 ? "No backup yet" : "Add another"}
 						hint={backups.length === 0 ? "Without one, a failed model stops the bot until you step in." : undefined}
 						control={
-							<Select
-								label="Add a backup model"
-								value="none"
-								onValueChange={(key) => {
-									const picked = rest.find((m) => modelKey(m) === key);
-									if (picked) void save([...backups, { provider: picked.provider, modelId: picked.modelId }]);
-								}}
-								options={[
-									{ value: "none", label: "Add a model" },
-									...rest.map((m) => ({ value: modelKey(m), label: modelLabel(m) })),
-								]}
-							/>
+							rest.length > 0 ? (
+								<ModelPicker
+									label="Add a backup model"
+									placeholder="Add a model"
+									models={rest}
+									value={null}
+									onChange={(picked) => picked && void save([...backups, picked])}
+								/>
+							) : undefined
 						}
 					/>
 				)}

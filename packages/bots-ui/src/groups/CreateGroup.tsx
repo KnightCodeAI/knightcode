@@ -1,5 +1,5 @@
 // Create a group inline by choosing recipients, then pressing Enter.
-import { X } from "lucide-react";
+import { X } from "../icons/index.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { navigate, useQueryParam } from "../shell/routes.ts";

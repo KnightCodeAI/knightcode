@@ -587,12 +587,19 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			const entries = threadView(`bot:${bot(botId).id}`).entries;
 			const row = entries.find((e) => e.id === entryId);
 			if (row?.kind !== "bot-message") throw new FakeHttpError(404, "not_found", `no bot message ${entryId}`);
-			const [from, to] = row.direction === "to" ? [botId, row.peerBotId] : [row.peerBotId, botId];
-			// The other side of the exchange: the first assistant reply in this thread after the request.
-			const reply = entries.find((e) => e.createdAt >= row.createdAt && e.kind === "message" && e.role === "assistant");
-			const messages = [{ from, intent: row.intent, text: row.text, createdAt: row.createdAt }];
-			if (reply?.kind === "message")
-				messages.push({ from: to, intent: "result" as const, text: reply.text, createdAt: reply.createdAt });
+			// Every message between the two bots, oldest first.
+			const messages = entries.flatMap((e) =>
+				e.kind === "bot-message" && e.peerBotId === row.peerBotId
+					? [
+							{
+								from: e.direction === "to" ? botId : e.peerBotId,
+								intent: e.intent,
+								text: e.text,
+								createdAt: e.createdAt,
+							},
+						]
+					: [],
+			);
 			return { peerBotId: row.peerBotId, messages };
 		},
 		appAction: ({ botId, entryId }) => {

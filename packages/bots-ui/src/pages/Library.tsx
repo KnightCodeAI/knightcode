@@ -1,5 +1,5 @@
 // The pages library: every page, searchable, pinned ones first, with its owner bot and last update.
-import { Pin, Search } from "lucide-react";
+import { Pin, Search } from "../icons/index.ts";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { formatDay } from "../chat/layout.ts";
 import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";

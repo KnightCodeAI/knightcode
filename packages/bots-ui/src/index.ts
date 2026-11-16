@@ -8,7 +8,31 @@ export {
 	type BotAvatarViewProps,
 	STATE_GROUPS,
 } from "./avatar/BotAvatarView.tsx";
+export {
+	type CitationSource,
+	InlineCitation,
+	PlanCard,
+	ReasoningSteps,
+	type TaskItem,
+	TaskList,
+} from "./chat/agent/AgentBlocks.tsx";
 export { Badge } from "./primitives/Badge.tsx";
+export { Checkbox } from "./primitives/Checkbox.tsx";
+export { type ComboOption, Combobox, MultiSelect } from "./primitives/Combobox.tsx";
+export {
+	Alert,
+	type BadgeState,
+	Empty,
+	Progress,
+	SkeletonReveal,
+	Spinner,
+	StatusBadge,
+	TextSwap,
+} from "./primitives/Feedback.tsx";
+export { FilterChips } from "./primitives/FilterChips.tsx";
+export { RadioGroup } from "./primitives/RadioGroup.tsx";
+export { Slider } from "./primitives/Slider.tsx";
+export { ToggleGroup } from "./primitives/ToggleGroup.tsx";
 export { Button } from "./primitives/Button.tsx";
 export { Card } from "./primitives/Card.tsx";
 export { Dialog } from "./primitives/Dialog.tsx";

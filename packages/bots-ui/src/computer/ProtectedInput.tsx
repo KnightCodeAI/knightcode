@@ -1,5 +1,5 @@
 // Types a secret into the focused field on the bot's screen without it ever reaching the chat or the transcript.
-import { KeyRound } from "lucide-react";
+import { KeyRound } from "../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";

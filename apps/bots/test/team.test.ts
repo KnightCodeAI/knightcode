@@ -1,6 +1,6 @@
 // apps/bots/test/team.test.ts
 import { env, runInDurableObject } from "cloudflare:test";
-import { afterEach, beforeAll, expect, it } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { Principal } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
@@ -69,6 +69,23 @@ it("drops a duplicate message id and refuses another account's bot", async () =>
 	const stranger = await signedInPrincipal();
 	await bot("dup-c").claim(stranger, { provider: "fake", modelId: "fake-model" });
 	expect(await bot("dup-a").receiveBotMessage(message("dup-c", "dup-a", 1))).toBe(false);
+});
+
+it("shows bot messages as rows, not bubbles, and opens the whole exchange", async () => {
+	await claim("row-a");
+	await claim("row-b");
+	expect(await bot("row-a").receiveBotMessage(message("row-b", "row-a", 1))).toBe(true);
+	expect((await tool("row-a", "message_bot", { to: "row-b", text: "Build is green.", intent: "result" })).isError).toBe(false);
+	await vi.waitFor(async () => {
+		const entries = (await bot("row-a").history(owner)).entries;
+		const rows = entries.flatMap((entry) => (entry.kind === "bot-message" ? [`${entry.direction}:${entry.peerBotId}`] : []));
+		expect(rows).toEqual(["from:row-b", "to:row-b"]);
+		// Neither the raw message nor the bot's answer to that bot shows as a bubble.
+		expect(entries.some((entry) => entry.kind === "message")).toBe(false);
+	});
+	const row = (await bot("row-a").history(owner)).entries.find((entry) => entry.kind === "bot-message")!;
+	const exchange = await bot("row-a").exchange(owner, row.id);
+	expect(exchange.messages.map((m) => `${m.from}:${m.text}`)).toEqual(["row-b:Can you check the build?", "row-a:Build is green."]);
 });
 
 it("in a group of three, a bot that passes posts nothing and a cancelled turn's late result is rejected", async () => {

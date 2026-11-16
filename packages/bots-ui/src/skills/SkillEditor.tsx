@@ -2,7 +2,16 @@
 // bot reads, scripts and assets it uses on its computer). File changes are kept with the rest and saved together. A
 // skill a bot saved can be shared with all bots; catalog and app skills are read-only.
 import { ApiError, type Skill, type SkillFileUpload } from "@knightcode/bots-protocol";
-import { File as FileIcon, FileCode2, FilePlus2, FileText, Image as ImageIcon, Paperclip, Plus, X } from "lucide-react";
+import {
+	File as FileIcon,
+	FileCode2,
+	FilePlus2,
+	FileText,
+	Image as ImageIcon,
+	Paperclip,
+	Plus,
+	X,
+} from "../icons/index.ts";
 import { useRef, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";

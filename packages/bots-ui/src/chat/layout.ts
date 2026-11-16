@@ -4,7 +4,12 @@ import type { Entry } from "@knightcode/bots-protocol";
 
 export type Place = "single" | "first" | "middle" | "last";
 
-export type Row = { kind: "day"; key: string; at: number } | { kind: "entry"; key: string; entry: Entry; place: Place };
+export type BotMessageEntry = Extract<Entry, { kind: "bot-message" }>;
+
+/** `run`: a bot-to-bot row's consecutive bot messages, the row's own first; they show as one row. */
+export type Row =
+	| { kind: "day"; key: string; at: number }
+	| { kind: "entry"; key: string; entry: Entry; place: Place; run?: BotMessageEntry[] };
 
 /** A quiet spell this long gets its own stamp. ponytail: measured only as between 13 and 47 minutes; 30 is a guess. */
 export const STAMP_GAP_MS = 30 * 60_000;
@@ -20,6 +25,12 @@ export function layoutEntries(entries: readonly Entry[], timeZone?: string): Row
 		entries[index]!.createdAt - entries[index - 1]!.createdAt > STAMP_GAP_MS;
 	for (const [index, entry] of entries.entries()) {
 		if (stampBefore(index)) rows.push({ kind: "day", key: `day-${entry.id}`, at: entry.createdAt });
+		const last = rows.at(-1);
+		if (entry.kind === "bot-message") {
+			if (last?.kind === "entry" && last.run) last.run.push(entry);
+			else rows.push({ kind: "entry", key: entry.id, entry, place: "single", run: [entry] });
+			continue;
+		}
 		const joinsPrevious = index > 0 && sameSpeaker(entries[index - 1]!, entry) && !stampBefore(index);
 		const joinsNext = index < entries.length - 1 && sameSpeaker(entry, entries[index + 1]!) && !stampBefore(index + 1);
 		const place: Place = joinsPrevious ? (joinsNext ? "middle" : "last") : joinsNext ? "first" : "single";

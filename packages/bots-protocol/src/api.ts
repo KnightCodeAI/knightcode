@@ -131,6 +131,7 @@ export const ROUTES = [
 			timeZone: Opt(Type.String()),
 			defaultModel: Opt(ModelRefSchema),
 			helperModels: Opt(AccountSchema.properties.helperModels),
+			favoriteModels: Opt(AccountSchema.properties.favoriteModels),
 		}),
 		AccountSchema,
 	),

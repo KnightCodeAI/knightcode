@@ -16,7 +16,12 @@ export type Reaction = { emoji: string; count: number; mine: boolean };
 export type BotFlags = { pinned?: boolean; archived?: boolean; sectionId?: string; unread?: number; needsYou?: boolean; main?: boolean };
 export type GroupFlags = { pinned?: boolean; unread?: number; needsYou?: boolean };
 export type Sidebar = { sections: Section[]; bots: Record<string, BotFlags>; groups: Record<string, GroupFlags> };
-export type Profile = Pick<Account, "timeZone" | "helperModels"> & { name?: string; defaultModel?: Account["defaultModel"] };
+export type Profile = Pick<Account, "timeZone" | "helperModels"> & {
+	name?: string;
+	defaultModel?: Account["defaultModel"];
+	/** Absent in profiles saved before favorites existed. */
+	favoriteModels?: Account["favoriteModels"];
+};
 export type AutoTopUp = { enabled: boolean; threshold?: number; amount?: number };
 export type Receipt = { id: string; at: number; amount: number; fee: number; credited: number };
 
@@ -141,6 +146,7 @@ export class AccountState {
 			name: seed.account.name,
 			timeZone: seed.account.timeZone,
 			helperModels: seed.account.helperModels,
+			favoriteModels: seed.account.favoriteModels ?? [],
 			...(seed.account.defaultModel ? { defaultModel: seed.account.defaultModel } : {}),
 		});
 		writeDoc(this.#sql, "sidebar", {

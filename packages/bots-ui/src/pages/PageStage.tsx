@@ -1,7 +1,7 @@
 // A page open over its bot's chat: close, the title (renamed in place), Share, and the page itself. The composer stays
 // below it, so the owner can ask for changes while looking at the page; the page reloads when the bot saves it.
 import type { Page } from "@knightcode/bots-protocol";
-import { Copy, ExternalLink, Globe, Lock, X } from "lucide-react";
+import { Copy, ExternalLink, Globe, Lock, X } from "../icons/index.ts";
 import { type ReactElement, useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { IconButton } from "../primitives/IconButton.tsx";

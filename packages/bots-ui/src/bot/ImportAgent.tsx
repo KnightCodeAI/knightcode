@@ -2,7 +2,7 @@
 // or pick an OpenClaw or Hermes folder (or a zip of one), review every item, then create. Only pasted or picked
 // text is read, on this device; nothing is fetched from anywhere.
 import { parseRecipe, type Recipe } from "@knightcode/bots-protocol";
-import { Check, Copy, FileUp, FolderUp } from "lucide-react";
+import { Check, Copy, FileUp, FolderUp } from "../icons/index.ts";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Textarea } from "../primitives/Input.tsx";

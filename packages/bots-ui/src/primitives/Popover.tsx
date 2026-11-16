@@ -15,6 +15,8 @@ export interface PopoverProps {
 	sideOffset?: number;
 	label?: string;
 	className?: string;
+	/** Where focus goes on open; the panel's first focusable element by default. */
+	onOpenAutoFocus?: (event: Event) => void;
 }
 
 /** A popover on the menu surface. */
@@ -28,6 +30,7 @@ export function Popover({
 	sideOffset = 6,
 	label,
 	className,
+	onOpenAutoFocus,
 }: PopoverProps) {
 	const layer = useLayer();
 	return (
@@ -41,6 +44,7 @@ export function Popover({
 					side={side}
 					sideOffset={sideOffset}
 					collisionPadding={8}
+					onOpenAutoFocus={onOpenAutoFocus}
 				>
 					{children}
 				</PopoverPrimitive.Content>

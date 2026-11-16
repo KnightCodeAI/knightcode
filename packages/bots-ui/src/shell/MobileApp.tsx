@@ -1,5 +1,5 @@
 // "Get Bots for mobile": the web app installs to a phone's home screen, so this says how.
-import { Copy } from "lucide-react";
+import { Copy } from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 

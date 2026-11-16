@@ -1,6 +1,6 @@
 // Bank data: a read-only Finance connector through Plaid lists linked bank, card, loan and brokerage accounts. Linking
 // opens Plaid's own window; each linked account costs a monthly fee from credits.
-import { Trash2 } from "lucide-react";
+import { Trash2 } from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";

@@ -1961,7 +1961,7 @@ For providers with non-standard auth (AWS, Google Vertex), create a utility like
 
 #### 6. Coding Agent Integration (`../coding-agent/`)
 
-Update `src/core/model-resolver.ts`:
+Update `../ai/src/default-models.ts`:
 
 - Add a default model ID for the provider in `defaultModelPerProvider`
 

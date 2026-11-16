@@ -7,19 +7,19 @@ import {
 	CreditCard,
 	KeyRound,
 	Laptop,
-	type LucideIcon,
+	type IconComponent,
 	Mail,
 	MessageSquare,
 	ShieldCheck,
 	Users,
-} from "lucide-react";
+} from "../../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../../primitives/Button.tsx";
 import { type ApprovalDecision, approvalDecisions } from "../spend.ts";
 
 export type { ApprovalDecision } from "../spend.ts";
 
-type Kind = { label: string; verb: string; icon: LucideIcon };
+type Kind = { label: string; verb: string; icon: IconComponent };
 const PURCHASE: Kind = { label: "Purchase", verb: "make a purchase", icon: CreditCard };
 
 /** The card's header and question, by a word in the tool's name ("email.send", "send_email", "github.comment"). */

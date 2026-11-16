@@ -12,7 +12,7 @@ import {
 	Search,
 	Sparkles,
 	Users,
-} from "lucide-react";
+} from "../icons/index.ts";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";

@@ -3,8 +3,11 @@
 @import "@fontsource-variable/libre-franklin/wght.css";
 @import "./tokens/tokens.css";
 @import "./primitives/primitives.css";
+@import "./primitives/motion.css";
+@import "./primitives/controls.css";
 @import "./shell/shell.css";
 @import "./chat/chat.css";
+@import "./chat/agent/agent.css";
 @import "./bot/bot.css";
 @import "./computer/computer.css";
 @import "./connectors/connectors.css";

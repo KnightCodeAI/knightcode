@@ -1,7 +1,8 @@
 // Add your own MCP server: its address, how to sign in, and a test that connects and lists its tools before anything
 // is saved. Secrets go in once and are never shown again.
 import type { ServerAuth } from "@knightcode/bots-protocol";
-import { CircleAlert, CircleCheck, KeyRound, LoaderCircle } from "lucide-react";
+import { CircleAlert, CircleCheck, KeyRound } from "../icons/index.ts";
+import { StatusBadge } from "../primitives/Feedback.tsx";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
@@ -232,7 +233,7 @@ function TestResult({ result }: { result: Result }) {
 	if (result.state === "testing")
 		return (
 			<p className="kb-server-status" role="status">
-				<LoaderCircle size={14} className="kb-server-status__spin" aria-hidden /> Connecting…
+				<StatusBadge state="loading" size={14} /> Connecting…
 			</p>
 		);
 	if (result.state === "ok")

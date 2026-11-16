@@ -1,7 +1,7 @@
 // The vault: API credentials, website logins and command variables. Values are write-only: never shown, never returned
 // by the API, never given to the model. Items can be renamed only by replacing them.
 import type { VaultItem } from "@knightcode/bots-protocol";
-import { ChevronDown, KeyRound, LogIn, Plus, Search, Terminal, Trash2, X } from "lucide-react";
+import { ChevronDown, KeyRound, LogIn, Plus, Search, Terminal, Trash2, X } from "../icons/index.ts";
 import { type ReactNode, useState } from "react";
 import { formatDay } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";

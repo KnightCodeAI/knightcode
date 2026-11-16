@@ -1,7 +1,7 @@
 // Images in a message (a bot's screenshots, say): shown inline, and opened full screen with their caption and a
 // download button, the way a person's photo opens in a chat.
 import type { FileRef } from "@knightcode/bots-protocol";
-import { Download, X } from "lucide-react";
+import { Download, X } from "../icons/index.ts";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
 import { IconButton } from "../primitives/IconButton.tsx";

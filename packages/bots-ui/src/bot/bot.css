@@ -321,11 +321,9 @@
 	gap: var(--kb-space-8);
 	cursor: pointer;
 }
-.kb-recipe__check input,
-.kb-recipe__share input {
-	flex: none;
-	margin: 2px 0 0;
-	accent-color: var(--kb-color-accent);
+.kb-recipe__check .kb-checkbox,
+.kb-recipe__share .kb-checkbox {
+	margin-top: 2px;
 }
 .kb-recipe__share {
 	padding-inline-start: 22px;
@@ -373,10 +371,263 @@
 .kb-settings .kb-avatar-picker__colors {
 	align-self: flex-start;
 }
+/* The model picker: provider rail, search and list, then the thinking levels. */
+.kb-model-picker__value {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 .kb-model-picker {
 	display: flex;
-	flex-wrap: wrap;
-	gap: var(--kb-space-8);
+	width: min(420px, calc(100vw - 16px));
+	height: min(344px, var(--radix-popover-content-available-height, 344px));
+	overflow: hidden;
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-tight);
+}
+.kb-model-picker__body {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+.kb-model-picker__rail {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--kb-space-4);
+	width: 48px;
+	flex-shrink: 0;
+	padding: var(--kb-space-6);
+	overflow-y: auto;
+	border-right: 0.5px solid var(--kb-color-border-subtle);
+}
+.kb-model-picker__tab {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-md);
+	background: transparent;
+	color: var(--kb-color-text-secondary);
+	cursor: pointer;
+	--kb-mark-size: 18px;
+	--kb-mark-ring: var(--kb-color-surface);
+}
+.kb-model-picker__tab:focus-visible {
+	outline: 2px solid var(--kb-color-accent);
+	outline-offset: -2px;
+}
+.kb-model-picker__tab:hover {
+	background-color: var(--kb-color-fill-hover);
+}
+.kb-model-picker__tab[aria-selected="true"] {
+	background-color: var(--kb-color-fill-active);
+	color: var(--kb-color-text);
+	--kb-mark-ring: var(--kb-color-fill-active);
+}
+/* A provider's mark: one colour, in the text's colour, with a person badge when it is a sign-in. */
+/* Over the picker's own surface, a tooltip needs the menu's edge to stand out. */
+.kb-model-picker__tooltip {
+	box-shadow: var(--kb-shadow-menu), var(--kb-shadow-menu-ring);
+}
+.kb-provider-mark {
+	position: relative;
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: var(--kb-mark-size, 14px);
+	height: var(--kb-mark-size, 14px);
+}
+.kb-provider-mark__glyph {
+	width: 100%;
+	height: 100%;
+}
+.kb-provider-mark__initial {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	border-radius: 28%;
+	background-color: var(--kb-color-fill-strong);
+	color: var(--kb-color-text);
+	font-size: calc(var(--kb-mark-size, 14px) * 0.6);
+	font-weight: var(--kb-font-weight-medium);
+	line-height: 1;
+}
+.kb-provider-mark__initial::before {
+	content: attr(data-initial);
+}
+.kb-provider-mark__badge {
+	position: absolute;
+	right: -4px;
+	bottom: -4px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: calc(var(--kb-mark-size, 14px) * 0.6);
+	height: calc(var(--kb-mark-size, 14px) * 0.6);
+	min-width: 9px;
+	min-height: 9px;
+	border-radius: 50%;
+	background-color: var(--kb-color-accent);
+	color: var(--kb-color-on-accent);
+	box-shadow: 0 0 0 1.5px var(--kb-mark-ring, var(--kb-color-surface));
+}
+.kb-provider-mark__badge > svg {
+	width: 70%;
+	height: 70%;
+}
+.kb-model-picker__trigger {
+	max-width: 100%;
+	min-width: 0;
+	--kb-mark-size: 12px;
+	--kb-mark-ring: var(--kb-color-page);
+}
+.kb-model-picker__trigger .kb-provider-mark__badge {
+	right: -3px;
+	bottom: -3px;
+	min-width: 7px;
+	min-height: 7px;
+}
+.kb-model-picker__main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+.kb-model-picker__search {
+	flex-shrink: 0;
+	height: 36px;
+	padding: 0 var(--kb-space-12);
+	border: 0;
+	border-bottom: 0.5px solid var(--kb-color-border-subtle);
+	background: transparent;
+	color: var(--kb-color-text);
+	font: inherit;
+	outline: none;
+}
+.kb-model-picker__search::placeholder {
+	color: var(--kb-color-text-placeholder);
+}
+.kb-model-picker__list {
+	flex: 1;
+	padding: var(--kb-space-6);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.kb-model-picker__row {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+.kb-model-picker__option {
+	flex: 1;
+	min-width: 0;
+	height: 28px;
+	padding-inline-end: 28px;
+}
+.kb-model-picker__option[aria-selected="true"] {
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-model-picker__option {
+	--kb-mark-size: 14px;
+	--kb-mark-ring: var(--kb-color-surface);
+}
+.kb-model-picker__star {
+	position: absolute;
+	inset-inline-end: var(--kb-space-4);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-sm);
+	background: transparent;
+	color: var(--kb-color-text-tertiary);
+	cursor: pointer;
+	opacity: 0;
+}
+.kb-model-picker__row:hover .kb-model-picker__star,
+.kb-model-picker__option[data-highlighted] + .kb-model-picker__star,
+.kb-model-picker__star--on,
+.kb-model-picker__star:focus-visible {
+	opacity: 1;
+}
+.kb-model-picker__star--on {
+	color: var(--kb-color-accent);
+}
+.kb-model-picker__empty {
+	margin: 0;
+	padding: var(--kb-space-12) var(--kb-space-8);
+	color: var(--kb-color-text-tertiary);
+}
+.kb-model-picker__levels {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-2);
+	width: 112px;
+	flex-shrink: 0;
+	padding: var(--kb-space-6);
+	border-left: 0.5px solid var(--kb-color-border-subtle);
+}
+.kb-model-picker__levels-title {
+	padding: var(--kb-space-6) var(--kb-space-8) var(--kb-space-4);
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-model-picker__level {
+	min-height: 28px;
+	padding: var(--kb-space-4) var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-md);
+	background: transparent;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+.kb-model-picker__level:hover,
+.kb-model-picker__level:focus-visible {
+	background-color: var(--kb-color-fill-hover);
+	outline: none;
+}
+.kb-model-picker__level[aria-checked="true"] {
+	background-color: var(--kb-color-fill-active);
+	color: var(--kb-color-text);
+}
+/* A phone: the levels sit under the list, and the rail narrows. */
+@media (max-width: 560px) {
+	.kb-model-picker {
+		height: min(420px, var(--radix-popover-content-available-height, 420px));
+	}
+	.kb-model-picker__body {
+		flex-wrap: wrap;
+	}
+	.kb-model-picker__body > * {
+		height: 100%;
+	}
+	.kb-model-picker__body:has(.kb-model-picker__levels) > :not(.kb-model-picker__levels) {
+		height: calc(100% - 44px);
+	}
+	.kb-model-picker__body > .kb-model-picker__levels {
+		flex-direction: row;
+		width: 100%;
+		height: 44px;
+		border-top: 0.5px solid var(--kb-color-border-subtle);
+		border-left: 0;
+	}
+	.kb-model-picker__levels-title {
+		display: none;
+	}
 }
 .kb-history {
 	display: flex;
@@ -468,9 +719,8 @@
 	align-items: flex-start;
 	gap: var(--kb-space-6);
 }
-.kb-memory__row input {
+.kb-memory__row .kb-checkbox {
 	margin-top: 3px;
-	accent-color: var(--kb-color-accent);
 }
 .kb-memory__open {
 	display: flex;

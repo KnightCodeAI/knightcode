@@ -1,5 +1,5 @@
 // Modal dialogs on a scrim: a header with the title and a close button, a body, and an optional footer.
-import { X } from "lucide-react";
+import { X } from "../icons/index.ts";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { CSSProperties, ReactNode } from "react";
 import { cx } from "./cx.ts";

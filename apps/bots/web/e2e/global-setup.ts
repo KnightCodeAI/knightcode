@@ -93,7 +93,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 				main: at("src/worker.ts"),
 				compatibility_date: "2026-08-22",
 				compatibility_flags: ["nodejs_compat"],
-				rules: [{ type: "Text", globs: ["**/*.md"], fallthrough: true }],
+				// As wrangler.jsonc: chart pictures embed their fonts.
+				rules: [
+					{ type: "Text", globs: ["**/*.md"], fallthrough: true },
+					{ type: "Data", globs: ["**/*.woff2"], fallthrough: true },
+				],
 				assets: { directory: at("test/fixtures/assets"), binding: "ASSETS", run_worker_first: true, html_handling: "none" },
 				durable_objects: {
 					bindings: [

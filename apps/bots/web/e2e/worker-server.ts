@@ -6,7 +6,7 @@
 //   node e2e/worker-server.ts <wrangler config> <bundle dir> <state dir> <port>
 import { readdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
 
 // The Miniflare wrangler itself runs, so the options it builds below match it.
@@ -14,13 +14,15 @@ const { Log, LogLevel, Miniflare, convertV4MiniflareOptions } = createRequire(im
 
 const [config, bundle, state, port] = process.argv.slice(2) as [string, string, string, string];
 // Module rules only find modules for the older options; the bundle's are listed instead: the Worker, and the help
-// pages it imports as text (the config's one rule).
+// pages it imports as text, and the chart renderer's fonts and wasm.
 const { modulesRules: _rules, ...workerOptions } = unstable_getMiniflareWorkerOptions(config).workerOptions;
+const TYPES = { ".md": "Text", ".woff2": "Data", ".wasm": "CompiledWasm" } as const;
 const modules = [
 	{ type: "ESModule" as const, path: join(bundle, "worker.js") },
-	...readdirSync(bundle)
-		.filter((name) => name.endsWith(".md"))
-		.map((name) => ({ type: "Text" as const, path: join(bundle, name) })),
+	...readdirSync(bundle).flatMap((name) => {
+		const type = TYPES[extname(name) as keyof typeof TYPES];
+		return type ? [{ type, path: join(bundle, name) }] : [];
+	}),
 ];
 const worker = new Miniflare(
 	convertV4MiniflareOptions({

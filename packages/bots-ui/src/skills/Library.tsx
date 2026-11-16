@@ -2,7 +2,7 @@
 // Browse (from the catalogs). New skill writes one by hand; From GitHub previews a repository's skills and adds them;
 // Upload reads a skill folder or zip on this device. A skill's files come with it wherever it is added from.
 import type { Skill } from "@knightcode/bots-protocol";
-import { ArrowUpRight, Plus, Sparkles, Upload } from "lucide-react";
+import { ArrowUpRight, Plus, Sparkles, Upload } from "../icons/index.ts";
 import { useState } from "react";
 import { BrowserDialog, Chips, Row, SearchRow, Section } from "../connectors/Catalog.tsx";
 import { useResource, useStore } from "../state/store.ts";

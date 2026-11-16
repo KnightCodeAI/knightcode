@@ -1,6 +1,6 @@
 // Work the bot noticed and proposes; accepting starts a run the user started, dismissing teaches it to suggest less.
 import type { Card } from "@knightcode/bots-protocol";
-import { Lightbulb } from "lucide-react";
+import { Lightbulb } from "../../icons/index.ts";
 import { Button } from "../../primitives/Button.tsx";
 
 type SuggestionData = Extract<Card, { type: "suggestion" }>;

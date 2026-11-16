@@ -122,6 +122,7 @@ export function Transcript({
 								actions={actions}
 								replyText={row.entry.kind === "message" && row.entry.replyTo ? texts.get(row.entry.replyTo) : undefined}
 								updatedBelow={updatedBelow.has(row.entry.id)}
+								run={row.run}
 							/>
 						</ErrorBoundary>
 					),

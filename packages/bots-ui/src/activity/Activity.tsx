@@ -1,6 +1,6 @@
 // Activity: every run across bots, newest first, filtered by status and date. A running one can be stopped.
 import type { RunStatus, SecurityEvent } from "@knightcode/bots-protocol";
-import { AppWindow, Code2, Database, KeyRound, LogIn, Plug, ShieldCheck } from "lucide-react";
+import { AppWindow, Code2, Database, KeyRound, LogIn, Plug, ShieldCheck } from "../icons/index.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { formatStamp } from "../chat/layout.ts";
 import { SettingsCard, SettingsRow } from "../settings/parts.tsx";

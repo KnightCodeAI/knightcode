@@ -1,7 +1,7 @@
 // Maintenance: Stop, Update, Recover and Reset run as durable jobs that hold off new runs and show progress; Reset
 // asks first, since it drops unsaved changes. The setup script (extra system packages) is edited here too.
 import type { Bot, ComputerState } from "@knightcode/bots-protocol";
-import { FileCode2, MoreHorizontal, Power, RefreshCw, RotateCcw, Wrench } from "lucide-react";
+import { FileCode2, MoreHorizontal, Power, RefreshCw, RotateCcw, Wrench } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";

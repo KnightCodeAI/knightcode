@@ -1,7 +1,7 @@
 // A routine: its prompt, triggers (any of which fires it), standing grant, optional model, Active, Test run and run
 // history. Shown in the bot's details pane.
 import type { Bot, Grant, Routine, Trigger } from "@knightcode/bots-protocol";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { ModelPicker } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
@@ -13,6 +13,7 @@ import { useResource, useStore } from "../state/store.ts";
 import { GrantEditor } from "./GrantEditor.tsx";
 import { RunHistory } from "./RunHistory.tsx";
 import { AddTrigger, TriggerCard } from "./TriggerPicker.tsx";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 const EMPTY_GRANT: Grant = { actions: [], targets: [], limits: {} };
 
@@ -99,10 +100,10 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 			<GrantEditor value={grant} onChange={setGrant} />
 			<section className="kb-settings__field">
 				<label className="kb-recipe__check">
-					<input type="checkbox" checked={ownModel} onChange={(e) => setOwnModel(e.target.checked)} />
+					<Checkbox checked={ownModel} onCheckedChange={(checked) => setOwnModel(checked)} />
 					<span>Use its own model</span>
 				</label>
-				{ownModel && <ModelPicker value={model} onChange={setModel} />}
+				{ownModel && <ModelPicker thinking value={model} onChange={(next) => next && setModel(next)} />}
 			</section>
 			<div className="kb-routine__head">
 				<span>Active</span>

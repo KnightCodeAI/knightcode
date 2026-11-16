@@ -1,7 +1,7 @@
 // A group chat: 2 to 10 bots and the user share one conversation. @Name wakes a bot, @everyone wakes all; with no
 // mention the lead answers and can bring others in. Each bot keeps its own memory and computer.
 import type { Group } from "@knightcode/bots-protocol";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "../icons/index.ts";
 import { useMemo } from "react";
 import { Thread } from "../chat/ChatView.tsx";
 import { navigate } from "../shell/routes.ts";

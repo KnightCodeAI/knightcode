@@ -1,7 +1,7 @@
 // AI providers: the models your bots use come from your own accounts. Sign-ins run in the desktop app (it signs in
 // again for the cloud, never copying local tokens); API keys are entered here and stored in the vault.
 import type { ProviderConnection, SignInState } from "@knightcode/bots-protocol";
-import { Search } from "lucide-react";
+import { Search } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { useDesktopHost } from "../platform.ts";
 import { Button } from "../primitives/Button.tsx";
@@ -84,6 +84,8 @@ export function ConnectProviders() {
 		store.reload("providers");
 		store.reload("models");
 		store.reload("coding-settings");
+		// Connecting a provider can fill the account's default model.
+		store.reload("account");
 	};
 	// Until coding settings load, say nothing about coding rather than guess.
 	const signedIn = coding && new Set(coding.signedIn);

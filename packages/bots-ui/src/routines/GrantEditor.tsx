@@ -2,6 +2,7 @@
 // webhook, an email, a GitHub event) may act only within it; outside text never widens it.
 import type { Grant } from "@knightcode/bots-protocol";
 import { Input } from "../primitives/Input.tsx";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 const ACTIONS: [string, string][] = [
 	["comment", "Comment on issues and pull requests"],
@@ -27,11 +28,7 @@ export function GrantEditor({ value, onChange }: { value: Grant; onChange: (gran
 			<div className="kb-trigger__checks">
 				{ACTIONS.map(([action, text]) => (
 					<label key={action} className="kb-recipe__check">
-						<input
-							type="checkbox"
-							checked={value.actions.includes(action)}
-							onChange={(e) => toggle(action, e.target.checked)}
-						/>
+						<Checkbox checked={value.actions.includes(action)} onCheckedChange={(checked) => toggle(action, checked)} />
 						<span>{text}</span>
 					</label>
 				))}

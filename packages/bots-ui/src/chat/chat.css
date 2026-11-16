@@ -1144,44 +1144,172 @@
 	line-height: var(--kb-line-height-md);
 	font-weight: var(--kb-font-weight-medium);
 }
-.kb-bot-row {
+/* Bot-to-bot rows (reference: system event row, gap 2; chip 24 high, 4/6/4/4 padding, 16 px face, gap 4, 120 ms). */
+.kb-event--exchange {
+	gap: 2px;
+}
+.kb-event__label--tertiary {
+	color: var(--kb-color-text-tertiary);
+}
+.kb-exchange-chip {
 	display: inline-flex;
+	flex-shrink: 1;
 	align-items: center;
-	align-self: flex-start;
-	gap: var(--kb-space-6);
-	padding: var(--kb-space-4) var(--kb-space-10);
-	border: 1px solid var(--kb-color-border-subtle);
+	gap: 4px;
+	min-width: 0;
+	height: 24px;
+	padding: 4px 6px 4px 4px;
+	border: 0;
 	border-radius: var(--kb-radius-full);
 	background-color: transparent;
 	color: var(--kb-color-text-secondary);
 	font: inherit;
-	font-size: var(--kb-font-size-sm);
-	line-height: var(--kb-line-height-sm);
+	text-align: start;
 	cursor: pointer;
-	transition:
-		background-color var(--kb-duration-hover) var(--kb-ease-hover),
-		color var(--kb-duration-hover) var(--kb-ease-hover);
+	outline: none;
+	transition-property: background-color, color;
+	transition-duration: 120ms;
 }
-.kb-bot-row:hover {
+.kb-exchange-chip:hover,
+.kb-exchange-chip:focus-visible,
+.kb-exchange-chip[data-state="open"] {
 	background-color: var(--kb-color-fill);
 	color: var(--kb-color-text);
 }
-.kb-exchange {
-	display: flex;
-	flex-direction: column;
-	gap: var(--kb-space-12);
+.kb-exchange-chip:active {
+	background-color: var(--kb-color-fill-hover);
 }
-.kb-exchange__meta,
-.kb-exchange__note {
+.kb-exchange-chip__avatar,
+.kb-exchange-chip__seat {
+	display: inline-flex;
+	flex: none;
+}
+.kb-exchange-chip__name {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.kb-exchange-chip__stack {
+	display: inline-flex;
+	flex: none;
+}
+.kb-exchange-chip__seat + .kb-exchange-chip__seat {
+	margin-inline-start: -5px;
+}
+.kb-exchange-chip__blank {
+	display: inline-block;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-fill-strong);
+}
+
+/* The exchange sheet (reference: chrome background over the chat, 300 ms rise of 20 px, messages end 64 px up,
+   a 40 px fade, Close Chat 12 px from the bottom). */
+.kb-exchange-sheet {
+	position: absolute;
+	inset: 0;
+	/* Over the composer dock (2); the header (raised below) stays on top. */
+	z-index: 3;
+	background-color: var(--kb-color-page);
+	animation: kb-exchange-in 300ms var(--kb-ease-out) both;
+}
+.kb-exchange-sheet[data-closing] {
+	animation: kb-exchange-out 300ms var(--kb-ease-out) both;
+	pointer-events: none;
+}
+.kb-chat:has(.kb-exchange-sheet) .kb-toolbar {
+	z-index: 4;
+}
+@keyframes kb-exchange-in {
+	from {
+		opacity: 0;
+		transform: translateY(20px);
+	}
+}
+@keyframes kb-exchange-out {
+	to {
+		opacity: 0;
+		transform: translateY(20px);
+	}
+}
+.kb-exchange-sheet__messages {
+	bottom: 64px;
+}
+.kb-exchange-sheet__messages > .kb-transcript__inner {
+	padding-bottom: var(--kb-space-24);
+}
+.kb-exchange-sheet__empty {
+	margin: auto 0;
+	padding-top: var(--kb-space-24);
 	color: var(--kb-color-text-tertiary);
-	font-size: var(--kb-font-size-xs);
-	line-height: var(--kb-line-height-xs);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	text-align: center;
 }
-.kb-exchange__text {
-	margin-top: var(--kb-space-2);
+.kb-exchange-sheet__fade {
+	position: absolute;
+	right: 0;
+	bottom: 64px;
+	left: 0;
+	height: 40px;
+	background-image: linear-gradient(to top, var(--kb-color-page), transparent);
+	pointer-events: none;
+}
+.kb-exchange-sheet__footer {
+	position: absolute;
+	right: 0;
+	bottom: 12px;
+	left: 0;
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	min-height: 40px;
+	padding: 6px 14px;
+	user-select: none;
+}
+.kb-exchange-sheet__close {
+	height: 40px;
+	padding: 0 var(--kb-space-16);
 	font-size: var(--kb-font-size-md);
-	line-height: var(--kb-line-height-md);
-	white-space: pre-wrap;
+}
+
+/* The header while an exchange is open: both bots, an arrow between, not a button. */
+.kb-exchange-head {
+	gap: 0;
+	min-width: 0;
+	max-width: 100%;
+	padding-inline-end: 13.5px;
+	cursor: default;
+}
+.kb-exchange-head__participant {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.kb-exchange-head__participant > :first-child {
+	flex: none;
+}
+.kb-exchange-head__participant .kb-identity__name {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.kb-exchange-head__arrow {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	margin-inline: 8px;
+	color: var(--kb-color-text-disabled);
+	line-height: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-exchange-sheet,
+	.kb-exchange-sheet[data-closing] {
+		animation: none;
+	}
 }
 
 /* Card parts */
@@ -1255,19 +1383,17 @@
 	height: 44px;
 	color: var(--kb-color-text-secondary);
 }
-.kb-helper-icon--running svg {
-	animation: kb-spin 1s linear infinite;
-}
 .kb-helper-icon--completed {
 	color: var(--kb-avatar-green);
 }
 .kb-helper-icon--failed {
 	color: var(--kb-color-danger);
 }
-@keyframes kb-spin {
-	to {
-		transform: rotate(360deg);
-	}
+.kb-helper-icon .kb-status__disc {
+	background-color: currentColor;
+}
+.kb-helper-icon .kb-status__disc svg {
+	stroke: var(--kb-color-surface);
 }
 .kb-app-panel {
 	overflow: hidden;
@@ -1350,8 +1476,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.kb-typing span,
-	.kb-helper-icon--running svg {
+	.kb-typing span {
 		animation: none;
 	}
 }
@@ -1931,4 +2056,129 @@
 .kb-prose :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th) {
 	unicode-bidi: plaintext;
 	text-align: start;
+}
+
+/* "Your messages" (ChatHistory.tsx): over the transcript and under the composer dock. The transcript fades to half
+   under an 8px blur while the sent messages stack above the composer in their own bubbles. */
+.kb-history {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	padding: 0 var(--kb-space-16);
+}
+.kb-history__backdrop {
+	position: absolute;
+	inset: 0;
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+	animation: kb-fade-in 300ms var(--kb-ease-ring);
+}
+.kb-history[data-state="closing"] .kb-history__backdrop {
+	animation: kb-fade-out 250ms var(--kb-ease-ring) forwards;
+}
+.kb-transcript {
+	transition: opacity 250ms var(--kb-ease-ring);
+}
+:has(> .kb-history[data-state="open"]) > .kb-transcript {
+	opacity: 0.5;
+	transition-duration: 300ms;
+}
+.kb-history__list {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+	width: 100%;
+	max-width: var(--kb-layout-transcript);
+	/* As tall as the transcript, not the stack: it clips, and a message flies in from anywhere in the transcript. */
+	height: 100%;
+	margin: 0 auto;
+	/* Room for the composer dock below the stack. */
+	padding: var(--kb-space-16) 0 calc(var(--kb-history-composer, 64px) + var(--kb-space-32));
+	overflow-y: auto;
+	list-style: none;
+	scrollbar-width: none;
+	/* Bubbles fade out under the top edge rather than being cut by it. */
+	mask-image: linear-gradient(to bottom, transparent, black 1rem);
+}
+.kb-history__list[data-flying] {
+	overflow: hidden;
+}
+.kb-history__list > li {
+	display: flex;
+	flex-direction: column;
+}
+/* The stack sits on the composer; once it overflows, the auto margin collapses and it scrolls from the top. */
+.kb-history__list > li:first-child {
+	margin-top: auto;
+}
+/* Sized exactly like the message's own bubble in the transcript (whose text sits in .kb-prose), so the flight never
+   changes its shape. The flight animates `filter`, so hover tints the background instead. */
+.kb-history__bubble {
+	border: 0;
+	font: inherit;
+	font-size: var(--kb-font-size-lg);
+	line-height: var(--kb-line-height-lg);
+	text-align: start;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+	transition:
+		scale 150ms var(--kb-ease-ring),
+		background-image 150ms var(--kb-ease-ring),
+		box-shadow var(--kb-duration-ring) var(--kb-ease-ring);
+}
+@media (hover: hover) {
+	.kb-entry--user .kb-history__bubble:hover {
+		background-image: linear-gradient(
+			color-mix(in oklch, var(--kb-bubble-user-text) 5%, transparent),
+			color-mix(in oklch, var(--kb-bubble-user-text) 5%, transparent)
+		);
+	}
+}
+.kb-history__bubble:active {
+	scale: 0.96;
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-history__bubble:active {
+		scale: 1;
+	}
+}
+
+/* The jump-to-latest arrow steps aside while the stack is up. */
+.kb-composer-dock .kb-jump {
+	transition: opacity 200ms var(--kb-ease-ring);
+}
+:has(> .kb-history[data-state="open"]) > .kb-composer-dock .kb-jump {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* The history button swaps its clock for a close mark while the stack is open. */
+.kb-composer-button__swap {
+	display: grid;
+}
+.kb-composer-button__swap > svg {
+	grid-area: 1 / 1;
+	transition:
+		opacity 200ms cubic-bezier(0.2, 0, 0, 1),
+		scale 200ms cubic-bezier(0.2, 0, 0, 1),
+		filter 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+.kb-composer-button__swap > svg:last-child,
+.kb-composer-button__swap[data-open] > svg:first-child {
+	opacity: 0;
+	scale: 0.25;
+	filter: blur(4px);
+}
+.kb-composer-button__swap[data-open] > svg:last-child {
+	opacity: 1;
+	scale: 1;
+	filter: none;
+}
+.kb-composer-button--history:disabled {
+	opacity: 0.4;
+	cursor: default;
 }

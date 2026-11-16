@@ -8,6 +8,7 @@ import { Input } from "../primitives/Input.tsx";
 import { useToast } from "../primitives/Toast.tsx";
 import { useStore } from "../state/store.ts";
 import { sizeText } from "./skill-files.ts";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 const said = (error: unknown, fallback: string) =>
 	error instanceof ApiError && error.message ? error.message : error instanceof Error ? error.message : fallback;
@@ -108,11 +109,10 @@ export function FromGitHub({ onClose, onAdded }: { onClose: () => void; onAdded:
 					const size = skill.files?.reduce((sum, file) => sum + file.size, 0) ?? 0;
 					return (
 						<label key={skill.name} className="kb-recipe__check">
-							<input
-								type="checkbox"
+							<Checkbox
 								checked={chosen.includes(skill.name)}
-								onChange={(e) =>
-									setChosen((list) => (e.target.checked ? [...list, skill.name] : list.filter((n) => n !== skill.name)))
+								onCheckedChange={(checked) =>
+									setChosen((list) => (checked ? [...list, skill.name] : list.filter((n) => n !== skill.name)))
 								}
 							/>
 							<span>

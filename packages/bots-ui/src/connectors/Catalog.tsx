@@ -1,7 +1,7 @@
 // Connect Apps: one searchable catalog grouped by category, with what is recommended first. Entries show the app's
 // name, icon and maker only; which source supplies an entry is internal and never shown.
 import { CATALOG_CATEGORIES, type CatalogCategory, type CatalogEntry } from "@knightcode/bots-protocol";
-import { ArrowUpRight, ChevronDown, ChevronRight, CircleAlert, Plus, Search } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, CircleAlert, Plus, Search } from "../icons/index.ts";
 import { type ReactNode, useState } from "react";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";

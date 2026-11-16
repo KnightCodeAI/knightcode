@@ -1,5 +1,5 @@
 // The reaction picker: a pill of quick reactions that opens the full emoji picker from its last button.
-import { SmilePlus } from "lucide-react";
+import { SmilePlus } from "../icons/index.ts";
 import { type ReactElement, useState } from "react";
 import { Popover } from "../primitives/Popover.tsx";
 import { EmojiPicker } from "./EmojiPicker.tsx";

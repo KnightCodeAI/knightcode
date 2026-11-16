@@ -1,6 +1,6 @@
 // The template gallery, grouped by area, with importing an agent from another app at the top.
 import type { Template } from "@knightcode/bots-protocol";
-import { ArrowDownToLine, ChevronRight } from "lucide-react";
+import { ArrowDownToLine, ChevronRight } from "../icons/index.ts";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { StarBadge } from "../avatar/StarBadge.tsx";
 import { useResource } from "../state/store.ts";

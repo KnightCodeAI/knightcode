@@ -2,17 +2,15 @@
 // lets a bot push a branch and open a pull request in its own name; the model is one from a provider you signed in to,
 // shared by every run.
 import type { CodingSettings } from "@knightcode/bots-protocol";
-import { Building2, ExternalLink, UserRound } from "lucide-react";
+import { Building2, ExternalLink, UserRound } from "../icons/index.ts";
 import { useEffect } from "react";
-import { modelKey, modelLabel, useModels } from "../bot/ModelPicker.tsx";
+import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
-import { Select } from "../primitives/Select.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 const KEY = "coding-settings";
-const OWN = "own";
 
 /** "Add GitHub App" in the page's header: opens GitHub's install page. */
 export function AddGitHubApp() {
@@ -40,7 +38,6 @@ export function Coding() {
 	}, [store]);
 	if (!data) return null;
 	const usable = models.filter((model) => data.signedIn.includes(model.provider));
-	const current = data.model ? modelKey(data.model) : OWN;
 	return (
 		<>
 			<p className="kb-set-section__hint kb-coding-settings__intro">
@@ -128,20 +125,16 @@ export function Coding() {
 					) : (
 						<SettingsRow
 							title="Model"
-							hint={current === OWN ? "Each bot's own model, when it is from a provider you signed in to." : undefined}
+							hint={!data.model ? "Each bot's own model, when it is from a provider you signed in to." : undefined}
 							control={
-								<Select
+								<ModelPicker
 									label="Model for coding runs"
-									value={current}
-									onValueChange={(key) => {
-										const picked = usable.find((model) => modelKey(model) === key);
-										const next = picked ? { provider: picked.provider, modelId: picked.modelId } : null;
-										void store.api.setCodingModel({ model: next }).then((settings) => store.set(KEY, () => settings));
-									}}
-									options={[
-										{ value: OWN, label: "Each bot's own model" },
-										...usable.map((model) => ({ value: modelKey(model), label: modelLabel(model) })),
-									]}
+									none="Each bot's own model"
+									models={usable}
+									value={data.model ?? null}
+									onChange={(model) =>
+										void store.api.setCodingModel({ model }).then((settings) => store.set(KEY, () => settings))
+									}
 								/>
 							}
 						/>

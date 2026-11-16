@@ -1,6 +1,6 @@
 // The pieces every settings page is built from, as measured: a section with a small heading, a card, and rows with a
 // title, an optional hint, and a control on the right. Titles carry a "copy link" button that shows on hover.
-import { Link } from "lucide-react";
+import { Link } from "../icons/index.ts";
 import { type ReactNode, useState } from "react";
 
 /** A stable anchor id for a title. */

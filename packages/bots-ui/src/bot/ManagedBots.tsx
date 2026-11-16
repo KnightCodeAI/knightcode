@@ -3,6 +3,7 @@
 import type { Bot } from "@knightcode/bots-protocol";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { useBots, useResource, useStore } from "../state/store.ts";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 /** Checkboxes for the user's other bots. */
 export function ManagedBots({ bot }: { bot: Bot }) {
@@ -23,7 +24,7 @@ export function ManagedBots({ bot }: { bot: Bot }) {
 			</p>
 			{others.map((other) => (
 				<label key={other.id} className="kb-recipe__check kb-member">
-					<input type="checkbox" checked={managed.has(other.id)} onChange={(e) => set(other.id, e.target.checked)} />
+					<Checkbox checked={managed.has(other.id)} onCheckedChange={(checked) => set(other.id, checked)} />
 					<span className="kb-member__avatar" data-avatar-box="">
 						<BotAvatar bot={other} size={20} pointerArea=".kb-member" />
 					</span>

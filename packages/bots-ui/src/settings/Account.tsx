@@ -1,8 +1,8 @@
 // Account: who you are (name, email, handle), appearance and time zone, the model new bots start with, sign-in methods
 // and passkeys, and your data (export, delete). AI providers have their own page.
-import { Copy, KeyRound, Trash2 } from "lucide-react";
+import { Copy, KeyRound, Trash2 } from "../icons/index.ts";
 import { useEffect, useState } from "react";
-import { modelKey, modelLabel, useModels } from "../bot/ModelPicker.tsx";
+import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
@@ -151,20 +151,13 @@ export function Account() {
 					/>
 					<SettingsRow
 						title="Model for new bots"
-						hint="KnightCode never picks one for you."
+						hint="Set from the first provider you connect. Change it any time."
 						control={
 							models.length > 0 ? (
-								<Select
+								<ModelPicker
 									label="Model for new bots"
-									value={account?.defaultModel ? modelKey(account.defaultModel) : " "}
-									options={[
-										...(account?.defaultModel ? [] : [{ value: " ", label: "Choose" }]),
-										...models.map((m) => ({ value: modelKey(m), label: modelLabel(m) })),
-									]}
-									onValueChange={(key) => {
-										const picked = models.find((m) => modelKey(m) === key);
-										if (picked) update({ defaultModel: { provider: picked.provider, modelId: picked.modelId } });
-									}}
+									value={account?.defaultModel ?? null}
+									onChange={(picked) => picked && update({ defaultModel: picked })}
 								/>
 							) : undefined
 						}

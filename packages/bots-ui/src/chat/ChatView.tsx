@@ -2,7 +2,7 @@
 // socket (send, stop, answer) and the API (approvals, reactions, files, cards).
 import { getPrefs, usePref } from "../prefs.ts";
 import { type Bot, type ConversationView, previewLine } from "@knightcode/bots-protocol";
-import { ArrowDown, AtSign, CalendarClock, ChevronRight, Plug, Sparkles, Users } from "lucide-react";
+import { ArrowDown, AtSign, CalendarClock, ChevronRight, Plug, Sparkles, Users } from "../icons/index.ts";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BotAvatar, EMOJI_REACTIONS, threadState, useAvatarReaction, useMoment } from "../avatar/BotAvatar.tsx";
 import type { AvatarState } from "../avatar/sequencer.ts";
@@ -11,7 +11,9 @@ import { PageStage } from "../pages/PageStage.tsx";
 import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
 import type { ThreadTarget } from "../state/socket.ts";
 import { BOTS, INBOX, useBots, useConversation, useResource, useStore } from "../state/store.ts";
+import { ChatHistory, type HistoryMessage } from "./ChatHistory.tsx";
 import { Composer, type Draft, type Suggestion } from "./Composer.tsx";
+import { ExchangeHeader, ExchangeSheet } from "./Exchange.tsx";
 import { confirmSpend } from "./spend.ts";
 import type { ChatActions } from "./Message.tsx";
 import { Transcript } from "./Transcript.tsx";
@@ -28,6 +30,10 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 	const [isTyping, onType] = useMoment();
 	const [isUploading, setUploading] = useState(false);
 	const [reaction, react] = useAvatarReaction();
+	// A bot-to-bot row opened: the exchange covers the chat until it is closed.
+	const exchange = useQueryParam("exchange");
+	const { data: botList } = useBots();
+	const bots = useMemo(() => new Map((botList?.bots ?? []).map((b) => [b.id, b])), [botList]);
 	// Waiting on the user outranks everything; then the user's upload, the bot's turn, and the user typing.
 	const thread = threadState(view);
 	const state =
@@ -39,28 +45,32 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 	return (
 		<>
 			<header className="kb-toolbar" data-ref="toolbar">
-				<div role="group" data-ref="chat-header" style={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
-					<span role="heading" aria-level={1} aria-label={bot.name} style={{ display: "flex", minWidth: 0 }}>
-						<button
-							type="button"
-							className="kb-identity kb-identity--details"
-							aria-label="View conversation details"
-							aria-expanded={paneOpen}
-							data-ref="header-identity"
-							onClick={() => navigate({ name: "bot", botId: bot.id, pane: paneOpen ? "closed" : "details" })}
-						>
-							<span className="kb-identity__avatar" data-ref="header-avatar" data-avatar-box="">
-								<BotAvatar bot={bot} state={state} reaction={reaction} size={24} />
-							</span>
-							<span className="kb-identity__name" data-ref="header-name">
-								{bot.name}
-							</span>
-							<span className="kb-identity__chevron" aria-hidden="true">
-								<ChevronRight size={14} strokeWidth={2} />
-							</span>
-						</button>
-					</span>
-				</div>
+				{exchange ? (
+					<ExchangeHeader bot={bot} entryId={exchange} bots={bots} />
+				) : (
+					<div role="group" data-ref="chat-header" style={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
+						<span role="heading" aria-level={1} aria-label={bot.name} style={{ display: "flex", minWidth: 0 }}>
+							<button
+								type="button"
+								className="kb-identity kb-identity--details"
+								aria-label="View conversation details"
+								aria-expanded={paneOpen}
+								data-ref="header-identity"
+								onClick={() => navigate({ name: "bot", botId: bot.id, pane: paneOpen ? "closed" : "details" })}
+							>
+								<span className="kb-identity__avatar" data-ref="header-avatar" data-avatar-box="">
+									<BotAvatar bot={bot} state={state} reaction={reaction} size={24} />
+								</span>
+								<span className="kb-identity__name" data-ref="header-name">
+									{bot.name}
+								</span>
+								<span className="kb-identity__chevron" aria-hidden="true">
+									<ChevronRight size={14} strokeWidth={2} />
+								</span>
+							</button>
+						</span>
+					</div>
+				)}
 			</header>
 			{/* Keyed by bot: a draft, its reply and its files never carry over to another conversation. */}
 			<Thread
@@ -72,6 +82,7 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 				onType={onType}
 				onUploading={setUploading}
 				onReact={react}
+				cover={exchange ? <ExchangeSheet botId={bot.id} entryId={exchange} bots={bots} /> : undefined}
 			/>
 		</>
 	);
@@ -85,6 +96,7 @@ export function Thread({
 	botId,
 	below,
 	tail,
+	cover,
 	onType,
 	onUploading,
 	onReact,
@@ -97,6 +109,8 @@ export function Thread({
 	below?: ReactNode;
 	/** The transcript's last row while work goes on, instead of the bot's own (a group's). */
 	tail?: ReactNode;
+	/** Shown in place of the transcript and composer (an open bot exchange); the draft is kept underneath. */
+	cover?: ReactNode;
 	/** Called on every keystroke in the composer. */
 	onType?: () => void;
 	/** Called as attachments start and finish uploading. */
@@ -129,6 +143,8 @@ export function Thread({
 	const [pageOpenedAt, setPageOpenedAt] = useState(0);
 	useEffect(() => setPageOpenedAt(Date.now()), [openPage]);
 	const transcript = useRef<HTMLDivElement>(null);
+	const [historyOpen, setHistoryOpen] = useState(false);
+	useEffect(() => setHistoryOpen(false), [botId]);
 	const [atBottom, setAtBottom] = useState(true);
 	const jumpToLatest = () =>
 		transcript.current?.scrollTo({
@@ -221,51 +237,70 @@ export function Thread({
 	};
 
 	const streamReplies = usePref("streamReplies");
+	const sent: HistoryMessage[] = (view?.entries ?? []).flatMap((e) =>
+		e.kind === "message" && e.role === "user" ? [{ id: e.id, text: e.text }] : [],
+	);
 	return (
 		<>
-			{openPage ? (
-				<PageStage pageId={openPage} onClose={() => setQueryParam("page", null)} />
-			) : (
-				<Transcript
-					view={streamReplies || !view ? view : withoutStreaming(view)}
-					bots={bots}
-					botId={botId}
-					botName={name}
-					actions={actions}
-					focus={entry}
-					tail={tail ?? <Working view={view} bot={botId ? bots.get(botId) : undefined} name={name} />}
-					scrollerRef={transcript}
-					onAtBottom={setAtBottom}
+			{cover}
+			{/* Under a cover: kept as it was (scroll, draft), out of reach until the cover closes. */}
+			<div inert={cover !== undefined} style={{ display: "contents" }}>
+				{openPage ? (
+					<PageStage pageId={openPage} onClose={() => setQueryParam("page", null)} />
+				) : (
+					<Transcript
+						view={streamReplies || !view ? view : withoutStreaming(view)}
+						bots={bots}
+						botId={botId}
+						botName={name}
+						actions={actions}
+						focus={entry}
+						tail={tail ?? <Working view={view} bot={botId ? bots.get(botId) : undefined} name={name} />}
+						scrollerRef={transcript}
+						onAtBottom={setAtBottom}
+					/>
+				)}
+				{!openPage && (
+					<ChatHistory
+						open={historyOpen}
+						messages={sent}
+						scroller={transcript}
+						color={botId ? bots.get(botId)?.avatar.color : undefined}
+						onClose={() => setHistoryOpen(false)}
+					/>
+				)}
+				{below}
+				<Composer
+					placeholder={`Message ${name}`}
+					running={view?.running ?? false}
+					onSend={(text, draft) => void send(text, draft)}
+					onStop={() => store.socket.stop(target)}
+					mentions={mentions}
+					skills={skills}
+					context={context}
+					shareFor={botId}
+					history={
+						openPage ? undefined : { open: historyOpen, count: sent.length, onToggle: () => setHistoryOpen((o) => !o) }
+					}
+					onTeach={botId ? () => navigate(`/bots/${encodeURIComponent(botId)}/computer?teach=1`) : undefined}
+					onType={onType}
+					above={
+						openPage ? (
+							<PageActivity view={view} since={pageOpenedAt} bot={botId ? bots.get(botId) : undefined} />
+						) : atBottom ? undefined : (
+							<button
+								type="button"
+								className="kb-jump"
+								aria-label="Jump to latest"
+								data-ref="jump-to-latest"
+								onClick={jumpToLatest}
+							>
+								<ArrowDown size={18} strokeWidth={2} />
+							</button>
+						)
+					}
 				/>
-			)}
-			{below}
-			<Composer
-				placeholder={`Message ${name}`}
-				running={view?.running ?? false}
-				onSend={(text, draft) => void send(text, draft)}
-				onStop={() => store.socket.stop(target)}
-				mentions={mentions}
-				skills={skills}
-				context={context}
-				shareFor={botId}
-				onTeach={botId ? () => navigate(`/bots/${encodeURIComponent(botId)}/computer?teach=1`) : undefined}
-				onType={onType}
-				above={
-					openPage ? (
-						<PageActivity view={view} since={pageOpenedAt} bot={botId ? bots.get(botId) : undefined} />
-					) : atBottom ? undefined : (
-						<button
-							type="button"
-							className="kb-jump"
-							aria-label="Jump to latest"
-							data-ref="jump-to-latest"
-							onClick={jumpToLatest}
-						>
-							<ArrowDown size={18} strokeWidth={2} />
-						</button>
-					)
-				}
-			/>
+			</div>
 		</>
 	);
 }

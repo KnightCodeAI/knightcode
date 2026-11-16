@@ -2,6 +2,7 @@
 // own (routines, apps, running setup) and other people's memory start unticked; credential-like text never comes in.
 import type { Recipe } from "@knightcode/bots-protocol";
 import type { ReactNode } from "react";
+import { Checkbox } from "../primitives/Checkbox.tsx";
 
 export interface RecipeSelection {
 	instructions: boolean;
@@ -127,10 +128,9 @@ export function RecipePreview({ recipe, selection, onChange, own }: RecipePrevie
 									own &&
 									!blocked && (
 										<label className="kb-recipe__share">
-											<input
-												type="checkbox"
+											<Checkbox
 												checked={selection.sharedMemory.includes(i)}
-												onChange={(event) => toggle("sharedMemory", i, event.target.checked)}
+												onCheckedChange={(checked) => toggle("sharedMemory", i, checked)}
 											/>
 											Share with all my bots
 										</label>
@@ -214,11 +214,10 @@ function Item(props: {
 	return (
 		<div className="kb-recipe__item">
 			<label className="kb-recipe__check">
-				<input
-					type="checkbox"
+				<Checkbox
 					checked={props.checked}
 					disabled={props.disabled}
-					onChange={(event) => props.onChange(event.target.checked)}
+					onCheckedChange={(checked) => props.onChange(checked)}
 				/>
 				<span>{props.label}</span>
 			</label>

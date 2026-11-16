@@ -1,5 +1,5 @@
 // The full emoji picker behind a reaction's "More emoji": search, one section per group, the hovered emoji named below.
-import { Search } from "lucide-react";
+import { Search } from "../icons/index.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 interface Emoji {
