@@ -526,6 +526,20 @@ function FullView({
 		const timer = setTimeout(() => setHint(0), 2500);
 		return () => clearTimeout(timer);
 	}, [hint]);
+	// A phone's keyboard covers the bottom of the window without resizing it: the view ends where the keyboard begins,
+	// so the screen being typed into stays in sight. (Zooming the page is not a keyboard: the scale cancels it out.)
+	const root = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const viewport = window.visualViewport;
+		if (!viewport) return;
+		const fit = () => {
+			const covered = Math.max(0, Math.round(window.innerHeight - viewport.height * viewport.scale));
+			root.current?.style.setProperty("--kb-keyboard-inset", `${covered}px`);
+		};
+		fit();
+		viewport.addEventListener("resize", fit);
+		return () => viewport.removeEventListener("resize", fit);
+	}, []);
 	const hasControl = controlling || handoff;
 	const status = computer?.status;
 	const job = computer?.job;
@@ -554,6 +568,7 @@ function FullView({
 	};
 	return (
 		<div
+			ref={root}
 			className="kb-computer-full"
 			role="dialog"
 			aria-label={`${bot.name}'s ${bot.privateComputer ? "own computer" : "screen"}`}
