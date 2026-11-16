@@ -15,12 +15,15 @@ export interface NoteInput {
 	evergreen?: boolean;
 	/** Written by a run that outside text started or entered. */
 	outside?: boolean;
+	/** Waits for the owner's OK before the bot sees it; defaults to `outside` (spec section 24). */
+	pending?: boolean;
 }
 
 export interface StoredNote extends Note {
 	version: number;
 	evergreen: boolean;
 	createdAt: number;
+	pending: boolean;
 }
 
 type Row = {
@@ -31,6 +34,7 @@ type Row = {
 	version: number;
 	evergreen: number;
 	outside: number;
+	pending: number;
 	created_at: number;
 	updated_at: number;
 };
@@ -43,6 +47,7 @@ const toNote = (row: Row): StoredNote => ({
 	version: row.version,
 	evergreen: row.evergreen === 1,
 	outside: row.outside === 1,
+	pending: row.pending === 1,
 	shared: false,
 	createdAt: row.created_at,
 	updatedAt: row.updated_at,
@@ -74,7 +79,13 @@ export class NotesStore {
 		sql.exec(
 			"CREATE TABLE IF NOT EXISTS note_vectors (name TEXT PRIMARY KEY, version INTEGER NOT NULL, model TEXT NOT NULL, vector TEXT NOT NULL)",
 		);
+		// Added later: notes waiting for the owner's OK.
+		if (!sql.exec<{ name: string }>("PRAGMA table_info(notes)").toArray().some((column) => column.name === "pending"))
+			sql.exec("ALTER TABLE notes ADD COLUMN pending INTEGER NOT NULL DEFAULT 0");
 	}
+
+	/** Called after a write leaves a note waiting for the owner's OK. */
+	onPending?: (note: StoredNote) => void;
 
 	/**
 	 * Creates or replaces the note named `note.name`; `at` sets its time (imports, tests). Versions come from one
@@ -83,15 +94,17 @@ export class NotesStore {
 	write(note: NoteInput, at = Date.now()): Promise<StoredNote> {
 		const name = oneLine(note.name);
 		if (!name) return Promise.reject(new Error("a note needs a name"));
+		const pending = note.pending ?? note.outside ?? false;
 		return this.#write((sql) => {
 			const previous = this.get(name);
 			sql.exec("INSERT OR IGNORE INTO notes_meta (id, version) VALUES (1, 0)");
 			const version = sql.exec<{ version: number }>("UPDATE notes_meta SET version = version + 1 WHERE id = 1 RETURNING version").one().version;
 			sql.exec(
-				`INSERT INTO notes (name, description, type, body, version, evergreen, outside, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+				`INSERT INTO notes (name, description, type, body, version, evergreen, outside, pending, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				 ON CONFLICT (name) DO UPDATE SET description = excluded.description, type = excluded.type, body = excluded.body,
-				   version = excluded.version, evergreen = excluded.evergreen, outside = excluded.outside, updated_at = excluded.updated_at`,
+				   version = excluded.version, evergreen = excluded.evergreen, outside = excluded.outside, pending = excluded.pending,
+				   updated_at = excluded.updated_at`,
 				name,
 				oneLine(note.description),
 				note.type ?? "fact",
@@ -99,13 +112,30 @@ export class NotesStore {
 				version,
 				note.evergreen ? 1 : 0,
 				note.outside ? 1 : 0,
+				pending ? 1 : 0,
 				previous?.createdAt ?? at,
 				at,
 			);
 			sql.exec("DELETE FROM notes_fts WHERE name = ?", name);
 			sql.exec("INSERT INTO notes_fts (name, description, body) VALUES (?, ?, ?)", name, oneLine(note.description), note.body);
 			return this.get(name)!;
+		}).then((stored) => {
+			if (stored.pending) this.onPending?.(stored);
+			return stored;
 		});
+	}
+
+	/** The owner kept a waiting note: the bot sees it from now on. */
+	approve(name: string): Promise<StoredNote | undefined> {
+		return this.#write((sql) => {
+			sql.exec("UPDATE notes SET pending = 0 WHERE name = ?", name);
+			return this.get(name);
+		});
+	}
+
+	/** The notes the bot sees: all but those waiting for the owner's OK. */
+	active(): StoredNote[] {
+		return this.#sql.exec<Row>("SELECT * FROM notes WHERE pending = 0 ORDER BY updated_at DESC").toArray().map(toNote);
 	}
 
 	get(name: string): StoredNote | undefined {
@@ -127,7 +157,7 @@ export class NotesStore {
 
 	/** The index the bot always sees: one line per note, name and description, never the content. */
 	indexText(): string {
-		return this.list()
+		return this.active()
 			.map((note) => `- ${note.name}: ${note.description}`)
 			.join("\n");
 	}
@@ -138,7 +168,11 @@ export class NotesStore {
 		if (words.length === 0) return [];
 		const match = [...new Set(words)].map((word) => `"${word}"`).join(" OR ");
 		return this.#sql
-			.exec<{ name: string; rank: number }>("SELECT name, rank FROM notes_fts WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?", match, limit)
+			.exec<{ name: string; rank: number }>(
+				"SELECT notes_fts.name AS name, notes_fts.rank AS rank FROM notes_fts JOIN notes ON notes.name = notes_fts.name WHERE notes_fts MATCH ? AND notes.pending = 0 ORDER BY notes_fts.rank LIMIT ?",
+				match,
+				limit,
+			)
 			.toArray();
 	}
 

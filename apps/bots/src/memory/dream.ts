@@ -50,20 +50,20 @@ export async function dream(
 	const deleted: string[] = [];
 	const merged: string[] = [];
 	// Relative dates first, so the model compares like with like.
-	for (const note of bot.notes.list()) {
+	for (const note of bot.notes.active()) {
 		const body = absoluteDates(note.body, note.updatedAt);
 		if (body !== note.body) await bot.notes.write({ ...note, body }, note.updatedAt);
 	}
 	// Exact duplicates keep the newest copy.
 	const seen = new Map<string, StoredNote>();
-	for (const note of bot.notes.list()) {
+	for (const note of bot.notes.active()) {
 		const key = note.body.trim().toLowerCase();
 		if (seen.has(key)) {
 			await bot.notes.delete(note.name);
 			deleted.push(note.name);
 		} else seen.set(key, note);
 	}
-	const notes = bot.notes.list();
+	const notes = bot.notes.active();
 	if (notes.length > 1) {
 		const plan = parsePlan(
 			await bot.helper(

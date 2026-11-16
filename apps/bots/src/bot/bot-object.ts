@@ -90,6 +90,7 @@ import { emailAdapter } from "../routines/email-trigger.ts";
 import { githubAdapter } from "../routines/github-app.ts";
 import { indexRoutine, RoutineConflict, type RoutineInput, RoutineStore, routineNow } from "../routines/routines.ts";
 import { parseCron } from "../routines/schedule.ts";
+import { INDEX_MAX_LINES } from "../memory/index-file.ts";
 import { slackAdapter } from "../routines/slack-events.ts";
 import type { TriggerAdapter, TriggerEvent } from "../routines/triggers.ts";
 import { webhookAdapter } from "../routines/webhook.ts";
@@ -303,6 +304,18 @@ export class BotObject extends DurableObject<Env> {
 			helper: () => this.#helper(),
 			write: this.#write,
 		});
+		// A note written after outside text waits for the owner: their inbox says so.
+		this.memory.notes.onPending = (note) => {
+			if (!this.#owner) return;
+			void this.#user()
+				.inboxAdd({
+					kind: "review",
+					botId: this.#id,
+					title: `${this.#settings.read().name} wants to remember: ${note.description}`.slice(0, 200),
+					detail: "It was written after reading outside text, so the bot does not use it until you keep it. Keep or delete it in the bot's Memory.",
+				})
+				.catch((error: unknown) => console.error("pending note", error));
+		};
 		void ctx.blockConcurrencyWhile(async () => {
 			// A fallback before anything can throw: an object whose open or recovery fails is started again.
 			const fallback = Date.now() + HEARTBEAT_MS;
@@ -2177,6 +2190,8 @@ export class BotObject extends DurableObject<Env> {
 
 	notes(principal: Principal) {
 		this.#check(principal, this.#id);
+		// What reaches the bot's prompt: the index holds the newest INDEX_MAX_LINES kept notes; older ones only search finds.
+		const indexed = new Set(this.memory.notes.active().slice(0, INDEX_MAX_LINES).map((note) => note.name));
 		return this.memory.notes.list().map((note) => ({
 			name: note.name,
 			description: note.description,
@@ -2185,11 +2200,17 @@ export class BotObject extends DurableObject<Env> {
 			updatedAt: note.updatedAt,
 			shared: false,
 			outside: note.outside ?? false,
+			...(note.pending ? { pending: true } : !indexed.has(note.name) ? { searchOnly: true } : {}),
 		}));
 	}
 	async deleteNote(principal: Principal, name: string): Promise<void> {
 		this.#check(principal, this.#id);
 		await this.memory.notes.delete(name);
+	}
+	/** The owner keeps a note written after outside text. False when there is no such note. */
+	async approveNote(principal: Principal, name: string): Promise<boolean> {
+		this.#check(principal, this.#id);
+		return (await this.memory.notes.approve(name)) !== undefined;
 	}
 	/** Moves notes to shared memory; ones that look private, or that outside text wrote, stay with the bot. */
 	async takeNotesToShare(principal: Principal, names: string[]) {

@@ -266,6 +266,10 @@ export const NoteSchema = Type.Object({
 	shared: Type.Boolean(),
 	/** Written by a run that outside text started or entered. */
 	outside: Type.Boolean(),
+	/** Written after outside text: the bot does not see it until the owner keeps it. */
+	pending: Opt(Type.Boolean()),
+	/** Past the index the bot always sees (its newest notes): the bot finds it only by search. */
+	searchOnly: Opt(Type.Boolean()),
 });
 export type Note = Static<typeof NoteSchema>;
 

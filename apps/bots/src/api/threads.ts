@@ -99,6 +99,10 @@ export const threadHandlers: Handlers = {
 		await botOf(env, await ownedBot(env, principal, botId)).deleteNote(principal, name);
 		return { ok: true };
 	},
+	approveNote: async (env, principal, { botId, name }) => {
+		if (!(await botOf(env, await ownedBot(env, principal, botId)).approveNote(principal, name))) throw notFound(`note ${name}`);
+		return { ok: true };
+	},
 	shareNotes: async (env, principal, { botId, names }) => {
 		const moved = await botOf(env, await ownedBot(env, principal, botId)).takeNotesToShare(principal, names);
 		await userOf(env, principal).addSharedNotes(moved.notes);

@@ -63,7 +63,7 @@ export async function searchNotes(
 	options: { limit: number; embedder?: Embedder; now?: number },
 ): Promise<NoteHit[]> {
 	const now = options.now ?? Date.now();
-	const notes = new Map(store.list().map((note) => [note.name, note]));
+	const notes = new Map(store.active().map((note) => [note.name, note]));
 	const scores = new Map<string, number>();
 	// bm25 ranks are negative, best lowest; the best match scores 1 and the rest by their share of it.
 	const keyword = store.keywordMatches(query, Math.max(options.limit * 4, 20));

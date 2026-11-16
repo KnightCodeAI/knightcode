@@ -27,7 +27,14 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 	const { data: shared } = useResource("memory:shared", (api) => api.getSharedMemory({}));
 	const [chosen, setChosen] = useState<string[]>([]);
 	const [open, setOpen] = useState<string>();
-	const notes = data?.notes ?? [];
+	// Notes waiting for the owner's OK come first.
+	const notes = [...(data?.notes ?? [])].sort((a, b) => Number(b.pending ?? false) - Number(a.pending ?? false));
+	const waiting = notes.filter((note) => note.pending).length;
+	const searchOnly = notes.filter((note) => note.searchOnly).length;
+	const keep = async (name: string) => {
+		await store.api.approveNote({ botId: bot.id, name });
+		store.reload(key);
+	};
 	const share = async () => {
 		const result = await store.api.shareNotes({ botId: bot.id, names: chosen });
 		setChosen([]);
@@ -53,6 +60,19 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 					)}
 				</div>
 				{notes.length === 0 && <p className="kb-settings__hint">Nothing remembered yet.</p>}
+				{waiting > 0 && (
+					<p className="kb-settings__hint">
+						{waiting === 1 ? "1 note waits" : `${waiting} notes wait`} for your OK: written after reading outside text,
+						so the bot does not use {waiting === 1 ? "it" : "them"} until you keep {waiting === 1 ? "it" : "them"}.
+					</p>
+				)}
+				{searchOnly > 0 && (
+					<p className="kb-settings__hint">
+						The bot always sees its newest notes.{" "}
+						{searchOnly === 1 ? "1 older note is" : `${searchOnly} older notes are`} past that list: it finds{" "}
+						{searchOnly === 1 ? "it" : "them"} only when a search matches.
+					</p>
+				)}
 				<ul className="kb-memory__list">
 					{notes.map((note) => (
 						<li key={note.name} className="kb-memory__note">
@@ -73,10 +93,16 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 									<span className="kb-memory__description">{note.description}</span>
 									<span className="kb-memory__meta">
 										{note.type}
-										{note.outside && " · from outside text"}
+										{note.pending ? " · waits for your OK" : note.outside && " · from outside text"}
+										{note.searchOnly && " · found by search only"}
 										{noteAge(note.updatedAt) && ` · ${noteAge(note.updatedAt)}, check before relying on it`}
 									</span>
 								</button>
+								{note.pending && (
+									<Button variant="subtle" size="sm" onClick={() => void keep(note.name)}>
+										Keep
+									</Button>
+								)}
 								<button
 									type="button"
 									className="kb-hover-actions__button"

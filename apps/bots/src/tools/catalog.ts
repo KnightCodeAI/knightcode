@@ -92,8 +92,26 @@ function memoryTools(memory: BotMemory, outside: () => boolean) {
 				body: str(),
 				type: opt(union([lit("fact"), lit("preference"), lit("decision"), lit("reference")])),
 			}),
-			// A note written while outside text is in play is labelled, and needs approval to be shared.
-			execute: async (args) => text(`Saved ${(await memory.notes.write({ ...args, outside: outside() })).name}.`),
+			// A note written while outside text is in play waits for the owner to keep it (and is labelled when shared).
+			execute: async (args) => {
+				const note = await memory.notes.write({ ...args, outside: outside() });
+				return text(
+					note.pending
+						? `Saved ${note.name}, but you read outside text in this run, so it waits for the owner to keep it before you can use it. Mention it to them.`
+						: `Saved ${note.name}.`,
+				);
+			},
+		}),
+		defineTool({
+			name: "forget_note",
+			description: "Forget a note for good, when it is wrong or the owner asks you to forget something. Name it as the notes list does.",
+			parameters: obj({ name: str() }),
+			execute: async (args) => {
+				const note = memory.notes.get(args.name.trim());
+				if (!note) return text(`No note called ${args.name}.`, true);
+				await memory.notes.delete(note.name);
+				return text(`Forgot ${note.name}.`);
+			},
 		}),
 	];
 }
