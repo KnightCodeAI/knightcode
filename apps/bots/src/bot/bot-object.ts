@@ -76,7 +76,7 @@ import type { ChannelAdapter, ChannelId, ChannelLink, InboundMessage } from "../
 import { emailChannel, emailWriteAdapter } from "../channels/email.ts";
 import { slackChannel } from "../channels/slack.ts";
 import { telegramChannel } from "../channels/telegram.ts";
-import type { ComputerAccess } from "../computer/browser-tools.ts";
+import { browserOutput, type ComputerAccess } from "../computer/browser-tools.ts";
 import { botUserFor } from "../computer/provider.ts";
 import { adapterFor } from "../delivery/queue.ts";
 import type { Env } from "../env.ts";
@@ -1763,7 +1763,7 @@ export class BotObject extends DurableObject<Env> {
 								: `${String(credential.expMonth).padStart(2, "0")}/${String(credential.expYear).slice(-2)}`;
 					await this.#holdComputer();
 					const result = await this.#computer().fillCard(this.#id, args.ref, value, `card's ${args.field} for ${credential.limitedTo.merchant}`);
-					return result.error ? text(result.error, true) : text(result.snapshot ?? "Filled.");
+					return result.error ? browserOutput(result) : text(result.snapshot ?? "Filled.");
 				},
 			}) as ToolRegistration,
 		];

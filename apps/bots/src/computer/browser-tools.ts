@@ -5,7 +5,7 @@
 import { defineTool } from "@knightcode/durable";
 import { arr, lit, num, obj, opt, str, union } from "@knightcode/schema";
 
-/** What the bridge's /browser endpoint takes (computer/bridge/browser.ts implements it). */
+/** What the bridge's /browser endpoint takes (computer/bridge/page.ts implements it). */
 export type BrowserRequest =
 	| { action: "snapshot" }
 	| { action: "navigate"; url: string }
@@ -43,8 +43,12 @@ const text = (value: unknown, isError = false) => ({
 	...(isError ? { isError } : {}),
 });
 
-const browserOutput = (result: BrowserResult) =>
-	result.error ? text(result.error, true) : text([result.url && `URL: ${result.url}`, result.title && `Title: ${result.title}`, result.snapshot].filter(Boolean).join("\n"));
+/** An error that comes with a snapshot (a stale ref) shows the page as it is now, so the next call can use it. */
+export const browserOutput = (result: BrowserResult) => {
+	const page = [result.url && `URL: ${result.url}`, result.title && `Title: ${result.title}`, result.snapshot].filter(Boolean).join("\n");
+	if (!result.error) return text(page);
+	return text(result.snapshot ? `${result.error}\n\n${page}` : result.error, true);
+};
 
 const desktopOutput = (result: DesktopResult) => {
 	if (result.error) return text(result.error, true);

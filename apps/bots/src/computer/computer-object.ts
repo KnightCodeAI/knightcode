@@ -537,6 +537,7 @@ export class ComputerObject extends DurableObject<Env> {
 		const value = loginField(await this.#user().vaultReveal(itemId, "fill"), field);
 		if (value === undefined) return { error: `The login has no field "${field}". Its fields: ${(item.fields ?? []).join(", ")}.` };
 		const result = await this.#provider.browser(this.#key, botUser, { action: "fill", ref, secret: value });
+		if (result.error) return result;
 		return { ...result, snapshot: `Filled the ${field} from the vault item "${item.name}".` };
 	}
 
@@ -548,7 +549,7 @@ export class ComputerObject extends DurableObject<Env> {
 		if (!this.#holds(botId)) return { error: "The computer is not running for this bot." };
 		if (!this.#provider.browser) return { error: "This computer has no browser." };
 		const result = await this.#provider.browser(this.#key, await botUserFor(botId), { action: "fill", ref, secret: value });
-		if (result.error) return { error: result.error };
+		if (result.error) return result;
 		return { ...(result.url ? { url: result.url } : {}), snapshot: `Filled the ${label}.` };
 	}
 
