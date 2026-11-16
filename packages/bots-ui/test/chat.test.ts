@@ -21,7 +21,9 @@ describe("findTrigger", () => {
 		expect(findTrigger("@", 1)).toEqual({ char: "@", start: 0, query: "" });
 		expect(findTrigger("mail@example", 12)).toBeUndefined();
 		expect(findTrigger("/rev", 4)).toEqual({ char: "/", start: 0, query: "rev" });
-		expect(findTrigger("a /rev", 6)).toBeUndefined();
+		expect(findTrigger("a /rev", 6)).toEqual({ char: "/", start: 2, query: "rev" });
+		expect(findTrigger("see https://x.dev/a", 19)).toBeUndefined();
+		expect(findTrigger("a/rev", 5)).toBeUndefined();
 	});
 });
 

@@ -77,6 +77,8 @@ export function Composer({
 	const [caret, setCaret] = useState(0);
 	const [selected, setSelected] = useState(0);
 	const [dismissed, setDismissed] = useState<number | undefined>();
+	// A long paste waiting for the choice between text in the message and an attached file.
+	const [bigPaste, setBigPaste] = useState<{ text: string; start: number; end: number }>();
 	const field = useRef<HTMLTextAreaElement>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const form = useRef<HTMLFormElement>(null);
@@ -192,6 +194,45 @@ export function Composer({
 						</ul>
 					</div>
 				)}
+				{bigPaste && (
+					<div className="kb-composer__context" role="group" aria-label="Long paste">
+						<span className="kb-chip">
+							<FileText size={12} />
+							<span className="kb-chip__label">Pasted {bigPaste.text.length.toLocaleString()} characters</span>
+						</span>
+						<button
+							type="button"
+							className="kb-chip"
+							onClick={() => {
+								setFiles((current) => [
+									...current,
+									new File([bigPaste.text], `pasted-${current.length + 1}.txt`, { type: "text/plain" }),
+								]);
+								setBigPaste(undefined);
+								field.current?.focus();
+							}}
+						>
+							<span className="kb-chip__label">Attach as a file</span>
+						</button>
+						<button
+							type="button"
+							className="kb-chip"
+							onClick={() => {
+								const next = `${text.slice(0, bigPaste.start)}${bigPaste.text}${text.slice(bigPaste.end)}`;
+								const position = bigPaste.start + bigPaste.text.length;
+								setText(next);
+								setCaret(position);
+								setBigPaste(undefined);
+								requestAnimationFrame(() => {
+									field.current?.focus();
+									field.current?.setSelectionRange(position, position);
+								});
+							}}
+						>
+							<span className="kb-chip__label">Paste as text</span>
+						</button>
+					</div>
+				)}
 				{(replyTo || quote || files.length > 0) && (
 					<div className="kb-composer__context">
 						{replyTo && <ReplyPill reply={replyTo} onCancel={() => setReplyTo(undefined)} />}
@@ -226,9 +267,16 @@ export function Composer({
 						}}
 						onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
 						onPaste={(event) => {
-							if (event.clipboardData.files.length === 0) return;
+							if (event.clipboardData.files.length > 0) {
+								event.preventDefault();
+								addFiles(event.clipboardData.files);
+								return;
+							}
+							const pasted = event.clipboardData.getData("text/plain");
+							if (pasted.length <= LARGE_PASTE) return;
 							event.preventDefault();
-							addFiles(event.clipboardData.files);
+							const target = event.currentTarget;
+							setBigPaste({ text: pasted, start: target.selectionStart, end: target.selectionEnd });
 						}}
 						onKeyDown={(event) => {
 							if (open && options.length > 0) {
@@ -341,15 +389,18 @@ export function Composer({
 	);
 }
 
-/** The "@query" or "/query" the caret sits at the end of, if any. "/" counts only at the start of the message. */
+/** The "@query" or "/query" the caret sits at the end of, if any: each at the start of the message or after a space. */
 export function findTrigger(text: string, caret: number): Trigger | undefined {
 	const before = text.slice(0, caret);
 	const mention = /(^|\s)@([^\s@]*)$/.exec(before);
 	if (mention) return { char: "@", start: before.length - mention[2]!.length - 1, query: mention[2]! };
-	const skill = /^\/([^\s/]*)$/.exec(before);
-	if (skill) return { char: "/", start: 0, query: skill[1]! };
+	const skill = /(^|\s)\/([^\s/]*)$/.exec(before);
+	if (skill) return { char: "/", start: before.length - skill[2]!.length - 1, query: skill[2]! };
 	return undefined;
 }
+
+/** Pastes longer than this ask whether to go in as text or as an attached file. */
+export const LARGE_PASTE = 4_000;
 
 function Chip({
 	label,
