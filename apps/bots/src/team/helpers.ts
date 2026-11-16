@@ -6,7 +6,7 @@ import { obj, opt, str } from "@knightcode/schema";
 import { FLEET_TOOL_NAMES } from "./fleet.ts";
 
 /** Tools a helper never gets: management, messaging other bots, starting more helpers, and memory writes. */
-export const HELPER_EXCLUDED = new Set([...FLEET_TOOL_NAMES, "message_bot", "start_helper", "save_note", "update_bot"]);
+export const HELPER_EXCLUDED = new Set([...FLEET_TOOL_NAMES, "message_bot", "start_helper", "save_note", "forget_note", "my_routines", "update_bot"]);
 
 /** The parent's tools a helper keeps. */
 export const helperTools = (tools: readonly ToolRegistration[]) => tools.filter((tool) => !HELPER_EXCLUDED.has(tool.name));

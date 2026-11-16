@@ -1695,6 +1695,14 @@ export class BotObject extends DurableObject<Env> {
 					grant: { actions: [], targets: [], limits: {} },
 				});
 			},
+			archiveBot: async (botId, archived) => {
+				const target = await managed(botId);
+				const targetName = (await target.currentSettings()).name;
+				await this.#user().setBotFlags(botId, archived ? { archived: true, pinned: false } : { archived: false });
+				// The owner sees it in this bot's chat, where they can ask why.
+				await addHostEntry(this.#write, { kind: "event", id: `event-${crypto.randomUUID()}`, text: `${archived ? "Archived" : "Restored"} ${targetName}`, createdAt: Date.now() });
+				await this.#refreshView();
+			},
 		};
 	}
 
@@ -2188,7 +2196,7 @@ export class BotObject extends DurableObject<Env> {
 		return { result, approval: plain };
 	}
 
-	notes(principal: Principal) {
+	notes(principal: Principal): Note[] {
 		this.#check(principal, this.#id);
 		// What reaches the bot's prompt: the index holds the newest INDEX_MAX_LINES kept notes; older ones only search finds.
 		const indexed = new Set(this.memory.notes.active().slice(0, INDEX_MAX_LINES).map((note) => note.name));
@@ -2810,6 +2818,9 @@ export class BotObject extends DurableObject<Env> {
 					const routines = this.#routines.list();
 					return say(routines.length ? routines.map(describe).join("\n") : "You have no routines.");
 				}
+				// A schedule outlives the run: text from outside must not plant one (cancelling stays allowed).
+				if ((args.action === "create" || args.action === "update") && this.#outside())
+					return say("You read outside text in this run, so you cannot schedule or change routines now. Ask the owner, or do it in a run they start.", true);
 				if (args.action === "create") {
 					if (!args.name?.trim() || !args.prompt?.trim()) return say("A routine needs a name and a prompt.", true);
 					if (this.#routines.list().filter((routine) => routine.madeByBot).length >= 20) return say("You already have 20 routines of your own; cancel one first.", true);

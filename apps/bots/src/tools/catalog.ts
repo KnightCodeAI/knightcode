@@ -12,7 +12,7 @@ import { createToolSearchExtension } from "@knightcode/durable/tool-search";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@knightcode/durable/tools";
 import { type Gate, githubCommentTool, sendEmailTool } from "../bot/action-tools.ts";
 import { type ComputerAccess, computerTools } from "../computer/browser-tools.ts";
-import { lit, obj, opt, str, union } from "@knightcode/schema";
+import { lit, num, obj, opt, str, union } from "@knightcode/schema";
 import { shortenOldMessages } from "../memory/context-rules.ts";
 import { historyTools } from "../memory/history-tools.ts";
 import { memoryText } from "../memory/index-file.ts";
@@ -111,6 +111,36 @@ function memoryTools(memory: BotMemory, outside: () => boolean) {
 				if (!note) return text(`No note called ${args.name}.`, true);
 				await memory.notes.delete(note.name);
 				return text(`Forgot ${note.name}.`);
+			},
+		}),
+		defineTool({
+			name: "open_work",
+			description:
+				"Your task list for work that takes several steps or runs: open items stay in front of you every turn until done, and the owner sees them. list; add (text); done or remove (item, its number in the list).",
+			parameters: obj({
+				action: union([lit("list"), lit("add"), lit("done"), lit("remove")]),
+				text: opt(str()),
+				item: opt(num({ description: "The item's number, as list shows it" })),
+			}),
+			execute: async (args) => {
+				const open = () => memory.openWork.list().filter((entry) => !entry.done);
+				const listed = () => {
+					const items = open();
+					return items.length ? items.map((entry, index) => `${index + 1}. ${entry.text}`).join("\n") : "Nothing open.";
+				};
+				if (args.action === "list") return text(listed());
+				if (args.action === "add") {
+					const value = args.text?.trim();
+					if (!value) return text("Say what the item is.", true);
+					if (open().length >= 30) return text("Your list has 30 open items; finish or remove some first.", true);
+					await memory.openWork.add(value.slice(0, 300));
+					return text(`Added.\n${listed()}`);
+				}
+				const target = args.item === undefined ? undefined : open()[Math.floor(args.item) - 1];
+				if (!target) return text(`No item ${args.item ?? ""}.\n${listed()}`, true);
+				if (args.action === "done") await memory.openWork.complete(target.id);
+				else await memory.openWork.remove(target.id);
+				return text(`${args.action === "done" ? "Done" : "Removed"}: ${target.text}\n${listed()}`);
 			},
 		}),
 	];

@@ -5,7 +5,7 @@
 // mode. The tools exist only in runs the user started (the bot object narrows the conversation's tools otherwise).
 // They cannot delete bots, read or change credentials, or touch other bots.
 import { defineTool } from "@knightcode/durable";
-import { arr, num, obj, opt, str } from "@knightcode/schema";
+import { arr, bool, num, obj, opt, str } from "@knightcode/schema";
 import { type GateResult, gateMessage } from "../bot/action-tools.ts";
 
 export const FLEET_TOOL_NAMES = [
@@ -17,6 +17,7 @@ export const FLEET_TOOL_NAMES = [
 	"replace_instructions",
 	"set_bot_model",
 	"schedule_routine",
+	"archive_bot",
 ] as const;
 
 export interface ManagedBot {
@@ -40,6 +41,8 @@ export interface FleetDeps {
 	proposeInstructions(botId: string, instructions: string, readVersion: number): Promise<GateResult>;
 	proposeModel(botId: string, model: string): Promise<GateResult>;
 	scheduleRoutine(botId: string, input: { name: string; prompt: string; cron: string; timeZone: string }): Promise<{ id: string }>;
+	/** Archives (or restores) a managed bot; the owner can restore it from the archive. */
+	archiveBot(botId: string, archived: boolean): Promise<void>;
 }
 
 /** Bots per list_bots page, and how much of each managed bot's instructions a page shows. */
@@ -152,6 +155,16 @@ export function fleetTools(deps: FleetDeps) {
 			deferred: true,
 			parameters: obj({ botId: str(), name: str(), prompt: str(), cron: str(), timeZone: str() }),
 			execute: (args) => safely(() => deps.scheduleRoutine(args.botId, args)),
+		}),
+		defineTool({
+			name: "archive_bot",
+			description: "Archive a managed bot you no longer need (it leaves the sidebar for the archive, where the owner can restore it), or restore one with archived false.",
+			deferred: true,
+			parameters: obj({ botId: str(), archived: opt(bool()) }),
+			execute: (args) => safely(async () => {
+				await deps.archiveBot(args.botId, args.archived ?? true);
+				return args.archived === false ? "Restored." : "Archived. The owner can restore it from the archive.";
+			}),
 		}),
 	];
 }
