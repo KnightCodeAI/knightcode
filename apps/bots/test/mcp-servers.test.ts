@@ -7,6 +7,7 @@ import { MCP_TEST_TOKEN } from "./emulators/mcp-server.ts";
 import { fakeModels } from "./fake-model.ts";
 import type { UserObject } from "../src/user/user-object.ts";
 import { signedInPrincipal } from "./helpers.ts";
+import { cleanSchema } from "../src/connectors/mcp-servers.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -171,5 +172,28 @@ it("signs in to an OAuth server: the sign-in page first, connected only after th
 		const after = (await object.catalog()).find((candidate) => candidate.id === "team-hub")!;
 		expect(after.connection).toBeUndefined();
 		expect(after.custom).toBe(true);
+	});
+});
+
+it("drops regex patterns JavaScript cannot compile from a server's schemas, and keeps the rest", () => {
+	const schema = {
+		type: "object",
+		properties: {
+			id: { type: "string", pattern: "^(?i)[a-z]+$", minLength: 2 },
+			code: { type: "string", pattern: "^[A-Z]{3}$" },
+			count: { type: "integer", minimum: 1, maximum: 10 },
+			tags: { type: "object", patternProperties: { "(?<!x)y": { type: "string" }, "[[": { type: "number" } } },
+		},
+		required: ["id"],
+	};
+	expect(cleanSchema(schema)).toEqual({
+		type: "object",
+		properties: {
+			id: { type: "string", minLength: 2 },
+			code: { type: "string", pattern: "^[A-Z]{3}$" },
+			count: { type: "integer", minimum: 1, maximum: 10 },
+			tags: { type: "object", patternProperties: { "(?<!x)y": { type: "string" } } },
+		},
+		required: ["id"],
 	});
 });

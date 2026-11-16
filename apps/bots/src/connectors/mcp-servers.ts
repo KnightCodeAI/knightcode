@@ -57,6 +57,8 @@ const PENDING = "mcp-oauth-pending";
 const PENDING_TTL_MS = 15 * 60_000;
 /** A check or a test answers the person waiting on it; a tool call may take longer. */
 const CHECK_TIMEOUT_MS = 20_000;
+/** One tool call: long enough for tools that build, search or report over much data. */
+const CALL_TIMEOUT_MS = 5 * 60_000;
 const TOOLS_MAX = 200;
 const RESULT_MAX = 40_000;
 /** Header names a user may not set: they would change where or how the request goes. */
@@ -89,12 +91,42 @@ export function validateAuth(auth: ServerAuth): void {
 	}
 }
 
+/**
+ * A server's input schema, minus regex patterns JavaScript cannot compile (servers written for other regex dialects
+ * send them, and one bad pattern makes a provider refuse every request that offers the tool). Everything else stays:
+ * integer types, numeric bounds and length limits all reach the model.
+ */
+export function cleanSchema(schema: unknown): unknown {
+	if (Array.isArray(schema)) return schema.map(cleanSchema);
+	if (!schema || typeof schema !== "object") return schema;
+	const out: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+		if (key === "pattern" && typeof value === "string" && !compiles(value)) continue;
+		if (key === "patternProperties" && value && typeof value === "object") {
+			const kept = Object.fromEntries(Object.entries(value).filter(([pattern]) => compiles(pattern)).map(([pattern, sub]) => [pattern, cleanSchema(sub)]));
+			if (Object.keys(kept).length > 0) out[key] = kept;
+			continue;
+		}
+		out[key] = cleanSchema(value);
+	}
+	return out;
+}
+
+function compiles(pattern: string): boolean {
+	try {
+		new RegExp(pattern, "u");
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 const toTools = (tools: { name: string; description?: string; inputSchema?: unknown; annotations?: { readOnlyHint?: boolean } }[]): ServerTool[] =>
 	tools.slice(0, TOOLS_MAX).map((tool) => ({
 		name: tool.name,
 		description: (tool.description ?? "").slice(0, 1000),
 		read: tool.annotations?.readOnlyHint === true,
-		inputSchema: tool.inputSchema ?? { type: "object", properties: {} },
+		inputSchema: cleanSchema(tool.inputSchema ?? { type: "object", properties: {} }),
 	}));
 
 export class McpServers {
@@ -353,7 +385,8 @@ export class McpServers {
 	async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
 		const config = this.config(id);
 		if (!config) throw new Error(`no server ${id}`);
-		const client = await connectMcp(await this.#connection(id, config), this.policy());
+		// Tools that do real work (a build, a report, a search over much data) take minutes, not seconds.
+		const client = await connectMcp(await this.#connection(id, config, CALL_TIMEOUT_MS), this.policy());
 		try {
 			const result = await client.callTool(tool, args);
 			const parts = (result.content ?? []).map((block) => (block.type === "text" ? block.text : JSON.stringify(block)));

@@ -3,7 +3,7 @@
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import type { ActionIntent } from "../bot/actions.ts";
 import { gateMessage, type GateResult } from "../bot/action-tools.ts";
-import type { ServerTool } from "./mcp-servers.ts";
+import { cleanSchema, type ServerTool } from "./mcp-servers.ts";
 
 export interface McpToolDeps {
 	/** The connected servers among the bot's apps, with their tools. */
@@ -42,7 +42,8 @@ export async function mcpServerTools(deps: McpToolDeps): Promise<ToolRegistratio
 					name,
 					description: `${server.name}: ${tool.description || tool.name}${server.usageNote ? `\nOwner's usage note: ${server.usageNote}` : ""}`,
 					deferred: true,
-					parameters: tool.inputSchema as never,
+					// Tools saved before schemas were cleaned at discovery are cleaned here too.
+					parameters: cleanSchema(tool.inputSchema) as never,
 					execute: async (args) => {
 						try {
 							if (!deps.appIds().includes(server.appId)) return text(`This bot has no access to ${server.name}. The owner enables it in the bot's settings.`, true);
