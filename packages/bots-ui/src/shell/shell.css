@@ -402,6 +402,18 @@
 	transition:
 		background-color var(--kb-duration-enter) var(--kb-ease-out),
 		transform var(--kb-duration-enter) var(--kb-ease-out);
+	/* Opening a chat (or closing an exchange) mounts the pill: it pops in. `scale`, not `transform`, so the press
+	   transition above is untouched. */
+	animation: kb-pop-in var(--kb-duration-enter) var(--kb-ease-quint);
+}
+/* Back from an exchange: the tail already shrank into this pill, so it does not pop again. */
+.kb-identity--details[data-quiet] {
+	animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-identity--details {
+		animation-name: kb-fade-in;
+	}
 }
 .kb-identity--details .kb-identity__avatar {
 	flex: none;

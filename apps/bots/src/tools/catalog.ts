@@ -25,9 +25,10 @@ import { webTools } from "./web-fetch.ts";
 
 /**
  * The visible tool definitions may take at most this much of every request. Raised from 6 KB when pages and the
- * computer's screen tools became visible: a bot that has to search for them answers in text instead.
+ * computer's screen tools became visible: a bot that has to search for them answers in text instead. Raised from 9 KB
+ * for set_status, which only helps when the bot sees it without searching.
  */
-export const TOOL_BUDGET_BYTES = 9 * 1024;
+export const TOOL_BUDGET_BYTES = 9.5 * 1024;
 
 export interface Knowledge {
 	list(): Promise<FileRef[]>;
@@ -82,6 +83,14 @@ export const ALWAYS_ON = ["update_bot"];
 
 const KNOWLEDGE_MAX = 50_000;
 const text = (value: string, isError = false) => ({ output: [{ type: "text" as const, text: value }], ...(isError ? { isError } : {}) });
+
+/** The line beside the bot's face while it works; the chat shows the run's latest call (socket.ts runningActivity). */
+const statusTool = defineTool({
+	name: "set_status",
+	description: 'Tell the owner in a few words what you are doing ("Resuming the Axis load") as longer work starts or moves on.',
+	parameters: obj({ status: str() }),
+	execute: async () => text("Shown."),
+});
 
 function memoryTools(memory: BotMemory, outside: () => boolean) {
 	return [
@@ -294,6 +303,7 @@ export function botTools(deps: BotToolDeps): ToolRegistration[] {
 function allTools(deps: BotToolDeps): ToolRegistration[] {
 	return [
 		updateBotTool(deps.settings, deps.settingsChanged, () => deps.settingsRules?.() ?? {}, deps.nameRefused),
+		statusTool,
 		...memoryTools(deps.memory, () => deps.provenance?.outside() ?? false),
 		...historyTools(deps.memory.history),
 		knowledgeTool(deps.knowledge), ...(deps.skills ? [skillTool(deps.skills, deps.computer ? { allowed: deps.computerAllowed } : undefined)] : []),

@@ -48,36 +48,61 @@ export function splitReplyContext(text: string): { text: string; replyTo?: strin
 
 export type ToolCall = { id?: string; name?: string; arguments?: Record<string, unknown> };
 
-const host = (value: unknown): string => {
-	try {
-		return new URL(String(value)).hostname.replace(/^www\./, "");
-	} catch {
-		return String(value ?? "").slice(0, 40);
-	}
-};
-
-/** What a running tool call means in a few words. */
+/** What a running tool call means in a few words (the reference's phrases). */
 export function activityOf(call: ToolCall): string {
 	const args = call.arguments ?? {};
 	switch (call.name) {
+		case "set_status":
+			return statusOf(args.status) ?? "Working on it";
 		case "web_search":
-			return args.query ? `Searching the web for ${String(args.query).slice(0, 60)}` : "Searching the web";
+			return "Digging around";
 		case "web_fetch":
-			return `Reading ${host(args.url)}`;
+		case "read_page":
+		case "read_history":
+		case "search_history":
+			return "Doing some reading";
 		case "browser_navigate":
-			return `Opening ${host(args.url)}`;
 		case "browser_snapshot":
 		case "browser_act":
-			return "Using the browser";
+			return "Clicking through pages";
 		case "computer_screenshot":
 		case "computer_act":
-			return "Using the computer";
-		case "save_note":
-			return "Saving a note";
+		case "show_screen":
+			return "Clicking around";
+		case "bash":
+		case "run_on_my_computer":
+			return "Running a few commands";
+		case "read":
 		case "read_skill":
 		case "read_knowledge":
-			return "Reading its notes";
+			return "Reading the file";
+		case "write":
+		case "edit":
+		case "save_note":
+		case "save_page":
+			return "Jotting it down";
+		case "share_file":
+			return "Moving files over";
+		case "generate_image":
+			return "Sketching something up";
+		case "start_coding_task":
+			return "Writing some code";
+		case "ask_owner":
+		case "request_secret":
+		case "request_takeover":
+			return "Needs your input";
+		case "message_bot":
+			return typeof args.to === "string" && args.to.trim() ? `Checking with ${args.to.trim().slice(0, 40)}` : "Checking with another Bot";
+		case "send_email":
+		case "comment_on_github":
+			return "Sending a message";
 		default:
 			return "Working on it";
 	}
+}
+
+/** A status the bot set, tidied: one line, capitalized, no "is" in front or period after. */
+export function statusOf(value: unknown): string | undefined {
+	const line = typeof value === "string" ? value.replace(/\s+/g, " ").trim().replace(/^is\s+/i, "").replace(/\.$/, "") : "";
+	return line ? line.charAt(0).toUpperCase() + line.slice(1, 60) : undefined;
 }

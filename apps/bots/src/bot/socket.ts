@@ -7,7 +7,7 @@
 import type { Op } from "@knightcode/chord/delta";
 import { diffRevisions } from "@knightcode/chord/delta";
 import type { ConversationView as ProtocolView, Entry } from "@knightcode/bots-protocol";
-import { activityOf, splitReplyContext, type ToolCall } from "./reply-context.ts";
+import { activityOf, splitReplyContext, statusOf, type ToolCall } from "./reply-context.ts";
 import {
 	AssistantEntry,
 	ConversationTranscript,
@@ -136,18 +136,27 @@ export function project(
 	return { entries, running: live?.run !== undefined, ...(activity ? { activity } : {}), hasEarlier: earlier };
 }
 
-/** What the running tool call is, from the slot that is running and the arguments the model gave it. */
-function runningActivity(live: LiveState, all: readonly EntryRecord[]): string | undefined {
+const callsOf = (entry: EntryRecord): (ToolCall & { type: string })[] => {
+	const content = (entry.model?.[0] as Message | undefined)?.content;
+	return Array.isArray(content) ? content.filter((block) => block?.type === "toolCall") : [];
+};
+
+/**
+ * What the bot is doing: the status it set this run (its last set_status since the run's input), else what the
+ * running tool call is, from the slot that is running and the arguments the model gave it.
+ */
+export function runningActivity(live: LiveState, all: readonly EntryRecord[]): string | undefined {
+	for (const entry of all.toReversed()) {
+		if (entry.kind === UserEntry.kind) break;
+		const status = callsOf(entry).findLast((call) => call.name === "set_status");
+		const shown = status && statusOf(status.arguments?.status);
+		if (shown) return shown;
+	}
 	const slot =
 		live.tools?.find((tool) => tool.status === "running") ?? live.tools?.find((tool) => tool.status === "pending");
 	if (!slot) return undefined;
 	for (const entry of all.toReversed()) {
-		if (entry.kind !== AssistantEntry.kind) continue;
-		const content = (entry.model?.[0] as Message | undefined)?.content;
-		if (!Array.isArray(content)) continue;
-		const call = content.find(
-			(block): block is ToolCall & { type: string } => block?.type === "toolCall" && block.id === slot.callId,
-		);
+		const call = callsOf(entry).find((block) => block.id === slot.callId);
 		if (call) return activityOf(call);
 	}
 	return activityOf({ name: slot.name });

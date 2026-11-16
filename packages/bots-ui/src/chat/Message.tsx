@@ -94,7 +94,8 @@ export function Message({
 							<span className="kb-reply-quote__label">{previewLine(replyText, 300)}</span>
 						</button>
 					)}
-					{author && opens && (
+					{/* The exchange (read only) names both bots in its header, so its runs show faces alone, as the reference does. */}
+					{author && opens && !readOnly && (
 						<button
 							type="button"
 							className="kb-author"

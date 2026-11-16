@@ -19,8 +19,8 @@ afterEach(() => setModelsFactory(undefined));
 
 it("keeps the visible tool list under budget", async () => {
 	await claim("b1");
-	expect(await visibleToolBytes("b1")).toBeLessThan(9 * 1024);
-	expect(TOOL_BUDGET_BYTES).toBe(9 * 1024);
+	expect(await visibleToolBytes("b1")).toBeLessThan(TOOL_BUDGET_BYTES);
+	expect(TOOL_BUDGET_BYTES).toBe(9.5 * 1024);
 });
 it("refuses to widen powers from chat", async () => {
 	await claim("b1");
@@ -53,7 +53,7 @@ it("offers the computer's tools by default, within budget, until computer access
 		expect.arrayContaining(["bash", "read", "write", "edit", "browser_snapshot", "browser_act", "computer_screenshot", "show_screen", "save_page"]),
 	);
 	expect(await toolNames("b1-computer", { visibleOnly: true })).toEqual(expect.arrayContaining(["show_screen", "save_page", "browser_navigate"]));
-	expect(await visibleToolBytes("b1-computer")).toBeLessThan(9 * 1024);
+	expect(await visibleToolBytes("b1-computer")).toBeLessThan(TOOL_BUDGET_BYTES);
 	// Chat can turn it off, never back on; the owner can.
 	await callTool("b1-computer", "update_bot", { computerAccess: false });
 	expect(await toolNames("b1-computer")).not.toContain("bash");

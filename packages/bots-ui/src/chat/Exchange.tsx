@@ -36,14 +36,20 @@ export function ExchangeHeader({ bot, entryId, bots }: { bot: Bot; entryId: stri
 					<PeerAvatar bot={bot} size={24} />
 					<span className="kb-identity__name">{bot.name}</span>
 				</span>
-				<span className="kb-exchange-head__arrow" aria-hidden="true">
-					<ArrowLeftRight size={16} strokeWidth={2} />
-				</span>
+				{/* The reference's "exchange tail": the bot's pill stays, "⇄ peer" grows out of it (and back in on close,
+				    chat.css), once the peer is known so the whole tail arrives at once. */}
 				{exchange && (
-					<span className="kb-exchange-head__participant">
-						<PeerAvatar bot={peer} size={24} />
-						<span className="kb-identity__name" title={peerName}>
-							{peerName}
+					<span className="kb-exchange-head__tail">
+						<span className="kb-exchange-head__tail-inner">
+							<span className="kb-exchange-head__arrow" aria-hidden="true">
+								<ArrowLeftRight size={16} strokeWidth={2} />
+							</span>
+							<span className="kb-exchange-head__participant">
+								<PeerAvatar bot={peer} size={24} />
+								<span className="kb-identity__name" title={peerName}>
+									{peerName}
+								</span>
+							</span>
 						</span>
 					</span>
 				)}

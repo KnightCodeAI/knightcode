@@ -1512,6 +1512,14 @@ export class BotObject extends DurableObject<Env> {
 		const peerBotId = direction === "to" ? message.toBot : message.fromBot;
 		await addHostEntry(this.#write, { kind: "bot-message", id: `bm-${direction}-${message.id}`, direction, peerBotId, intent: message.intent, text: message.text, createdAt: Date.now() });
 		await this.#refreshView();
+		// The sidebar line, as the reference words it: "Messaged Page Tester: hello" / "Message from Page Tester: hi".
+		const peer =
+			direction === "from"
+				? message.fromName
+				: ((await this.env.DB.prepare("SELECT name FROM bots WHERE id = ?").bind(message.toBot).first<{ name: string }>())?.name ?? "another Bot");
+		const text = previewLine(message.text);
+		const line = direction === "to" ? `Messaged ${peer}` : `Message from ${peer}`;
+		await this.#recordActivity(text ? `${line}: ${text}` : line);
 	}
 
 	/**
@@ -3349,7 +3357,8 @@ export class BotObject extends DurableObject<Env> {
 			void this.#reportUsage().catch((error: unknown) => console.error("usage", error));
 			// A run another bot's message started is bots talking: the owner is not pinged for each turn of it.
 			if (!this.#meta("chain_hop")) void this.#notify("finish", this.#lastReply);
-			if (this.#lastReply)
+			// Its answer to that bot is hidden from the owner too, so the sidebar keeps the "Message from" line.
+			if (this.#lastReply && !this.#meta("chain_hop"))
 				void this.#recordActivity(this.#lastReply).catch((error: unknown) => console.error("activity", error));
 			// A routine's run: its answer is the routine's latest output, which the owner's page widgets read (no model call).
 			const routineId = this.#meta("run_routine");

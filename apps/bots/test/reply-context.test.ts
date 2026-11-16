@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityOf, splitReplyContext, withReplyContext } from "../src/bot/reply-context.ts";
+import { activityOf, splitReplyContext, statusOf, withReplyContext } from "../src/bot/reply-context.ts";
 
 describe("reply context", () => {
 	it("leaves plain text alone", () => {
@@ -14,9 +14,16 @@ describe("reply context", () => {
 	});
 
 	it("names what a running tool is doing", () => {
-		expect(activityOf({ name: "web_search", arguments: { query: "rust release" } })).toBe("Searching the web for rust release");
-		expect(activityOf({ name: "web_fetch", arguments: { url: "https://www.rust-lang.org/a" } })).toBe("Reading rust-lang.org");
-		expect(activityOf({ name: "browser_act" })).toBe("Using the browser");
+		expect(activityOf({ name: "web_search", arguments: { query: "rust release" } })).toBe("Digging around");
+		expect(activityOf({ name: "web_fetch", arguments: { url: "https://www.rust-lang.org/a" } })).toBe("Doing some reading");
+		expect(activityOf({ name: "browser_act" })).toBe("Clicking through pages");
+		expect(activityOf({ name: "message_bot", arguments: { to: "Page Tester" } })).toBe("Checking with Page Tester");
 		expect(activityOf({ name: "anything_else" })).toBe("Working on it");
+	});
+
+	it("tidies the status a bot sets", () => {
+		expect(activityOf({ name: "set_status", arguments: { status: "  is resuming the  Axis load." } })).toBe("Resuming the Axis load");
+		expect(statusOf("")).toBeUndefined();
+		expect(statusOf(42)).toBeUndefined();
 	});
 });

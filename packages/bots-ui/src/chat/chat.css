@@ -1281,6 +1281,64 @@
 	padding-inline-end: 13.5px;
 	cursor: default;
 }
+/* The reference's exchange tail (Grok Bot's sand-chat-header__exchange-tail, read from its CSS): a one-column grid
+   whose track grows 0fr -> 1fr while it fades in over the first 35%, 300 ms on the spring curve, so the pill widens
+   from the bot's own pill. Closing (as the sheet's 300 ms exit runs) plays it backwards: faded by 65%, track to 0fr.
+   Reduced motion: a 120 ms ease-out fade, no width change. */
+.kb-exchange-head__tail {
+	display: grid;
+	grid-template-columns: 1fr;
+	animation: kb-exchange-tail-in var(--kb-duration-pane) var(--kb-ease-spring) both;
+}
+.kb-exchange-head__tail-inner {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	min-width: 0;
+	overflow: hidden;
+}
+.kb-chat:has(.kb-exchange-sheet[data-closing]) .kb-exchange-head {
+	pointer-events: none;
+}
+.kb-chat:has(.kb-exchange-sheet[data-closing]) .kb-exchange-head__tail {
+	animation-name: kb-exchange-tail-out;
+}
+@keyframes kb-exchange-tail-in {
+	0% {
+		opacity: 0;
+		grid-template-columns: 0fr;
+	}
+	35% {
+		opacity: 1;
+	}
+	to {
+		opacity: 1;
+		grid-template-columns: 1fr;
+	}
+}
+@keyframes kb-exchange-tail-out {
+	0% {
+		opacity: 1;
+		grid-template-columns: 1fr;
+	}
+	65% {
+		opacity: 0;
+	}
+	to {
+		opacity: 0;
+		grid-template-columns: 0fr;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-exchange-head__tail {
+		animation-duration: 120ms;
+		animation-timing-function: ease-out;
+		animation-name: kb-fade-in;
+	}
+	.kb-chat:has(.kb-exchange-sheet[data-closing]) .kb-exchange-head__tail {
+		animation-name: kb-fade-out;
+	}
+}
 .kb-exchange-head__participant {
 	display: inline-flex;
 	align-items: center;

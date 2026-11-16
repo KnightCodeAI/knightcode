@@ -34,6 +34,11 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 	const exchange = useQueryParam("exchange");
 	const { data: botList } = useBots();
 	const bots = useMemo(() => new Map((botList?.bots ?? []).map((b) => [b.id, b])), [botList]);
+	// The pill pops in when a chat opens, but not when an exchange closes: the exchange tail has already shrunk back
+	// into this bot's pill, so it is the same pill (as in the reference). Stays set until another bot's chat opens.
+	const quietPill = useRef<string | undefined>(undefined);
+	if (exchange) quietPill.current = bot.id;
+	else if (quietPill.current !== bot.id) quietPill.current = undefined;
 	// Waiting on the user outranks everything; then the user's upload, the bot's turn, and the user typing.
 	const thread = threadState(view);
 	const state =
@@ -51,8 +56,11 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 					<div role="group" data-ref="chat-header" style={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
 						<span role="heading" aria-level={1} aria-label={bot.name} style={{ display: "flex", minWidth: 0 }}>
 							<button
+								// Keyed by bot: opening another chat mounts a new pill, which pops in (shell.css).
+								key={bot.id}
 								type="button"
 								className="kb-identity kb-identity--details"
+								data-quiet={quietPill.current === bot.id ? "" : undefined}
 								aria-label="View conversation details"
 								aria-expanded={paneOpen}
 								data-ref="header-identity"
@@ -255,7 +263,7 @@ export function Thread({
 						botName={name}
 						actions={actions}
 						focus={entry}
-						tail={tail ?? <Working view={view} bot={botId ? bots.get(botId) : undefined} name={name} />}
+						tail={tail ?? <Working view={view} bot={botId ? bots.get(botId) : undefined} />}
 						scrollerRef={transcript}
 						onAtBottom={setAtBottom}
 					/>
@@ -339,21 +347,58 @@ function PageActivity({ view, since, bot }: { view: ConversationView | undefined
 	);
 }
 
+/** What the reference says before there is anything to name; one is drawn per run. */
+const THINKING = ["Thinking it through", "Mulling it over", "Putting it together"];
+const pickThinking = () => THINKING[Math.floor(Math.random() * THINKING.length)]!;
+
+/**
+ * `text`, but each value stays at least `hold` ms so quick tool calls don't flicker; the newest one waits its turn.
+ * While not `live` (nothing on screen) it follows at once, so a new run never opens on the last run's words.
+ */
+function useHeldText(text: string, live: boolean, hold = 1200): string {
+	const [shown, setShown] = useState(text);
+	const since = useRef(performance.now());
+	if (!live && shown !== text) setShown(text);
+	useEffect(() => {
+		if (text === shown) return;
+		const timer = setTimeout(
+			() => {
+				since.current = performance.now();
+				setShown(text);
+			},
+			Math.max(0, since.current + hold - performance.now()),
+		);
+		return () => clearTimeout(timer);
+	}, [text, shown, hold]);
+	return shown;
+}
+
 /** While the bot works and its reply has not started streaming (tools, the computer): its avatar and what it is doing. */
-function Working({ view, bot, name }: { view: ConversationView | undefined; bot?: Bot; name: string }) {
+function Working({ view, bot }: { view: ConversationView | undefined; bot?: Bot }) {
 	const last = view?.entries.at(-1);
+	const running = view?.running ?? false;
+	// One phrase per run, drawn while idle so the next run opens on it.
+	const [thinking, setThinking] = useState(pickThinking);
+	useEffect(() => {
+		if (!running) setThinking(pickThinking());
+	}, [running]);
+	// The status the bot set, else what its tool is doing, else thinking (the reference's phrases). Between tool
+	// calls the last named activity stays, so the line doesn't flip back to thinking after every call.
+	const named = useRef<string | undefined>(undefined);
+	if (!running) named.current = undefined;
+	else if (view?.activity) named.current = view.activity;
+	const label = useHeldText(named.current ?? thinking, running);
 	if (!view?.running || (last?.kind === "message" && last.streaming && getPrefs().streamReplies)) return null;
+	// The face at work beside the words, not the thinking dots: the words already say it is thinking.
+	const state = threadState(view);
 	return (
 		<div className="kb-activity-mark" role="status" data-ref="working">
 			{bot && (
 				<span className="kb-activity-mark__avatar" data-avatar-box="">
-					<BotAvatar bot={bot} state={view.activity ? threadState(view) : "thinking"} size={28} />
+					<BotAvatar bot={bot} state={state === "thinking" || state === undefined ? "working" : state} size={28} />
 				</span>
 			)}
-			{/* Before there is anything to name, the dots alone say the bot is on it (measured). */}
-			<span className={view.activity ? "kb-activity-mark__label kb-shimmer" : "kb-visually-hidden"}>
-				{view.activity ?? `${name} is working on it`}
-			</span>
+			<span className="kb-activity-mark__label kb-shimmer">{label}</span>
 		</div>
 	);
 }
