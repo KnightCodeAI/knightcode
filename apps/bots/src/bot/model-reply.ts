@@ -32,3 +32,38 @@ export function guardModelReply(message: AssistantMessage): void {
 		message.errorMessage = "The provider does not serve this region";
 	}
 }
+
+/** A provider refusing earlier reasoning it cannot read: a signature bound elsewhere, or content it cannot decrypt. */
+const UNREADABLE_REASONING = /invalid `?signature`? in `?thinking`? block|bound to a different conversation|invalid_encrypted_content|encrypted content .{0,60}could not be (?:decrypted|verified)/i;
+/** Plain reasoning, tagged with the field it arrived in: any provider can read it back. */
+const PLAIN_REASONING = /^reasoning(_content|_text)?$/;
+
+/**
+ * Signed or encrypted reasoning can only be read back by the upstream that wrote it. A model router may send a run's
+ * next call to another upstream, which then refuses the whole request. When that happens the reply is turned into a
+ * retryable error and, until the run answers, requests leave that reasoning out (plain reasoning stays).
+ */
+export function reasoningGuard() {
+	let leaveOut = false;
+	return {
+		/** For beforeRequest. */
+		messages<M extends { role: string; content: unknown }>(messages: readonly M[]): readonly M[] {
+			if (!leaveOut) return messages;
+			return messages.map((message) => {
+				if (message.role !== "assistant" || !Array.isArray(message.content)) return message;
+				const blocks = message.content as { type: string; redacted?: boolean; thinkingSignature?: string }[];
+				const kept = blocks.filter((block) => block.type !== "thinking" || !(block.redacted || (block.thinkingSignature && !PLAIN_REASONING.test(block.thinkingSignature))));
+				return kept.length === blocks.length ? message : { ...message, content: kept };
+			});
+		},
+		/** For afterResponse. */
+		response(message: AssistantMessage): void {
+			if (message.stopReason === "stop" || message.stopReason === "length") leaveOut = false;
+			// Refused again with the reasoning already left out: the error stands as it is.
+			if (message.stopReason !== "error" || leaveOut || !UNREADABLE_REASONING.test(message.errorMessage ?? "")) return;
+			leaveOut = true;
+			// "ended without" is one of the harness's retryable patterns.
+			message.errorMessage = "The provider could not read this conversation's earlier reasoning, so the request ended without a reply";
+		},
+	};
+}

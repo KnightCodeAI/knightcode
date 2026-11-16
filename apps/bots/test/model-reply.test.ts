@@ -4,9 +4,11 @@
 import { env } from "cloudflare:test";
 import { afterEach, expect, it } from "vitest";
 import type { AssistantMessage } from "@knightcode/ai";
+import { createModels } from "@knightcode/ai/models";
+import { fauxAssistantMessage, fauxProvider, fauxText } from "@knightcode/ai/providers/faux";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { failureDetail } from "../src/bot/failure-text.ts";
-import { guardModelReply } from "../src/bot/model-reply.ts";
+import { guardModelReply, reasoningGuard } from "../src/bot/model-reply.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { redactSecrets } from "../src/memory/redact.ts";
 import { fakeModels } from "./fake-model.ts";
@@ -98,4 +100,70 @@ it("never shows a key a provider echoes back", async () => {
 	const shown = (await rows(bot, owner)).join("\n");
 	expect(shown).toContain("Incorrect API key provided: [redacted]");
 	expect(shown).not.toContain("sk-proj");
+});
+
+it("leaves signed reasoning out once a provider refuses it, until the run answers", () => {
+	const guard = reasoningGuard();
+	const history = [
+		{ role: "user", content: "hi" },
+		{
+			role: "assistant",
+			content: [
+				{ type: "thinking", thinking: "signed", thinkingSignature: "enc:abc" },
+				{ type: "thinking", thinking: "", thinkingSignature: "enc:def", redacted: true },
+				{ type: "thinking", thinking: "plain", thinkingSignature: "reasoning_content" },
+				{ type: "text", text: "Hello." },
+			],
+		},
+	];
+	expect(guard.messages(history)).toBe(history);
+	// Some other error changes nothing.
+	const outage = reply([], "error", "503 upstream unavailable");
+	guard.response(outage);
+	expect(outage.errorMessage).toBe("503 upstream unavailable");
+	expect(guard.messages(history)).toBe(history);
+
+	const refused = reply([], "error", '400 {"error":{"code":"invalid_encrypted_content","message":"The encrypted content gAAAA could not be verified."}}');
+	guard.response(refused);
+	expect(refused.errorMessage).toMatch(/ended without a reply/);
+	expect(guard.messages(history)[1]!.content).toEqual([
+		{ type: "thinking", thinking: "plain", thinkingSignature: "reasoning_content" },
+		{ type: "text", text: "Hello." },
+	]);
+	// Refused again with the reasoning already out: the provider's own error stands, so the run can fail honestly.
+	const again = reply([], "error", "Invalid `signature` in `thinking` block");
+	guard.response(again);
+	expect(again.errorMessage).toBe("Invalid `signature` in `thinking` block");
+	// The run answered: the next run sends its reasoning again.
+	guard.response(reply([{ type: "text", text: "Done." }], "stop"));
+	expect(guard.messages(history)).toBe(history);
+});
+
+it("asks again without the reasoning another upstream cannot read", async () => {
+	const owner = await signedInPrincipal();
+	// What the bot's own calls of the second turn carried: the first turn's signed reasoning, or not.
+	const carried: boolean[] = [];
+	const fake = fauxProvider({ provider: "fake", models: [{ id: "fake-model", reasoning: true }], tokensPerSecond: 400, tokenSize: { min: 1, max: 1 } });
+	fake.setResponses(
+		Array.from({ length: 20 }, () => (context) => {
+			const last = JSON.stringify(context.messages.at(-1));
+			if (last.includes("turn-one")) return fauxAssistantMessage([{ type: "thinking", thinking: "hm", thinkingSignature: "enc:abc" }, fauxText("One.")]);
+			if (!last.includes("turn-two")) return fauxAssistantMessage("noted");
+			carried.push(JSON.stringify(context.messages).includes("enc:abc"));
+			return carried.at(-1) ? fauxAssistantMessage([], { stopReason: "error", errorMessage: "400 invalid_encrypted_content: could not be decrypted by this upstream" }) : fauxAssistantMessage("Two.");
+		}),
+	);
+	const models = createModels();
+	models.setProvider(fake.provider);
+	setModelsFactory(() => models);
+	const bot = env.BOT.get(env.BOT.idFromName("unreadable-reasoning-bot")) as DurableObjectStub<BotObject>;
+	await bot.claim(owner, { provider: "fake", modelId: "fake-model" });
+	await bot.submit(owner, "turn-one", "r-1");
+	await waitFor(async () => (await rows(bot, owner)).includes("message:One."));
+	await bot.submit(owner, "turn-two", "r-2");
+	await waitFor(async () => (await rows(bot, owner)).includes("message:Two."));
+	// Refused with the reasoning, answered without it (a helper call after the answer may follow, also without).
+	expect(carried.slice(0, 2)).toEqual([true, false]);
+	expect(carried.filter(Boolean)).toHaveLength(1);
+	expect((await rows(bot, owner)).filter((row) => row.startsWith("event:"))).toEqual([]);
 });

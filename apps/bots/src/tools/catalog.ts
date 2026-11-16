@@ -4,7 +4,7 @@
 // A beforeRequest hook shortens old exchanges by rule before any paid summary (spec section 6). Outside text (web
 // pages here; email, webhooks and other bots in Part 3) marks the run, and a marked run's notes are labelled and its
 // settings changes refused (spec section 24).
-import { guardModelReply } from "../bot/model-reply.ts";
+import { guardModelReply, reasoningGuard } from "../bot/model-reply.ts";
 import type { FileRef, SkillFile } from "@knightcode/bots-protocol";
 import { defineExtension, defineTool, type Extension, GenerationTask, hook, section, type ToolRegistration } from "@knightcode/durable";
 import type { ExecutionEnv } from "@knightcode/durable/env";
@@ -334,14 +334,16 @@ export function guardComputerTool(tool: ToolRegistration, allowed: (() => Promis
 
 /** The bot's extensions: its own tools and sections, and tool search over the deferred ones. */
 export function botExtensions(deps: BotToolDeps): { core: Extension; toolSearch: Extension } {
+	const reasoning = reasoningGuard();
 	return {
 		core: defineExtension({
 			name: "bots-core",
 			tools: botTools(deps),
 			hooks: [
 				hook(GenerationTask, {
-					beforeRequest: (request) => ({ messages: shortenOldMessages(request.messages) }),
+					beforeRequest: (request) => ({ messages: reasoning.messages(shortenOldMessages(request.messages)) }),
 					afterResponse: (message) => {
+						reasoning.response(message);
 						guardModelReply(message);
 						return deps.onResponse?.(message);
 					},
