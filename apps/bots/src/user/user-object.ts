@@ -113,6 +113,10 @@ export interface HelperPreset {
 	appId: string;
 }
 
+/** The thinking levels a model that reasons is offered at, in every picker. */
+const THINKING_CHOICES: readonly string[] = ["low", "medium", "high"];
+/** A backup model; `thinking` is the level it runs at, or the failed bot's own level when unset. */
+export type BackupModel = { provider: string; modelId: string; thinking?: string };
 const LOCAL_SERVERS_MAX = 5;
 /** What a new server's models are taken to hold until the owner says otherwise. */
 const LOCAL_CONTEXT_DEFAULT = 32_768;
@@ -599,7 +603,7 @@ export class UserObject extends DurableObject<Env> {
 			...(signedIn.has(model.provider) ? { signIn: true } : {}),
 			modelId: model.id,
 			name: model.name,
-			thinking: model.reasoning ? ["low", "medium", "high"] : [],
+			thinking: model.reasoning ? [...THINKING_CHOICES] : [],
 			images: model.input.includes("image"),
 		}));
 	}
@@ -670,21 +674,24 @@ export class UserObject extends DurableObject<Env> {
 	}
 
 	/** The account's backup models, in order: what a bot tries when its own model does not answer. */
-	backupModels(): { provider: string; modelId: string }[] {
+	backupModels(): BackupModel[] {
 		return readDoc(this.#sql, "backup-models", () => []);
 	}
-	/** Only the account's own models, each once, at most five. */
-	async setBackupModels(models: { provider: string; modelId: string }[]): Promise<{ provider: string; modelId: string }[]> {
+	/** Only the account's own models, each once, at most five; a thinking level only where the model offers it. */
+	async setBackupModels(models: BackupModel[]): Promise<BackupModel[]> {
 		// The same models the account's bots can reach.
-		const available = new Set((await modelsFor({ env: this.env, accountId: this.#accountId, local: this.localModelServers() }).getAvailable()).map((model) => `${model.provider}/${model.id}`));
+		const available = new Map((await modelsFor({ env: this.env, accountId: this.#accountId, local: this.localModelServers() }).getAvailable()).map((model) => [`${model.provider}/${model.id}`, model]));
 		const seen = new Set<string>();
 		const kept = models
-			.map(({ provider, modelId }) => ({ provider, modelId }))
 			.filter((model) => {
 				const key = `${model.provider}/${model.modelId}`;
 				if (!available.has(key) || seen.has(key)) return false;
 				seen.add(key);
 				return true;
+			})
+			.map(({ provider, modelId, thinking }): BackupModel => {
+				const offered = available.get(`${provider}/${modelId}`)?.reasoning && thinking !== undefined && THINKING_CHOICES.includes(thinking);
+				return { provider, modelId, ...(offered ? { thinking } : {}) };
 			})
 			.slice(0, 5);
 		return writeDoc(this.#sql, "backup-models", kept);

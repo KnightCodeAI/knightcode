@@ -1293,11 +1293,13 @@ export class BotObject extends DurableObject<Env> {
 		const live = (await this.#startLive()).durable?.docs["knightcode.live"] as { runFailure?: { taskId: unknown; reason: string; detail?: string } } | undefined;
 		const failure = live?.runFailure;
 		const primary = this.#settings.read().model ?? this.#model;
+		// The bot's own thinking level, which a backup's own level replaces only while the backup answers.
+		const ownThinking = (this.#settings.read().thinking ?? "off") as never;
 		const fresh = failure && String(failure.taskId) !== this.#meta("failure_seen") && (failure.reason === "model_error" || failure.reason === "no_model");
 		if (!fresh) {
 			// The run ended some other way: a conversation still on a backup returns to the bot's own model.
 			if (this.#meta("backup_tried") && primary) {
-				await root.commit((tx) => configure(tx, root.id, { model: primary }), context);
+				await root.commit((tx) => configure(tx, root.id, { model: primary, thinkingLevel: ownThinking }), context);
 				await this.#setMeta("backup_tried", "");
 			}
 			return false;
@@ -1317,14 +1319,15 @@ export class BotObject extends DurableObject<Env> {
 		const say = (text: string) => addHostEntry(this.#write, { kind: "event", id: `event-${crypto.randomUUID()}`, text, createdAt: Date.now() });
 		if (!next) {
 			await say(`${failedName} ${why}${detail}. ${backups.length === 0 ? "Add backup models in Settings, AI providers, so your bots can carry on when this happens." : "The backup models were tried too."}`);
-			if (primary) await root.commit((tx) => configure(tx, root.id, { model: primary }), context);
+			if (primary) await root.commit((tx) => configure(tx, root.id, { model: primary, thinkingLevel: ownThinking }), context);
 			await this.#setMeta("backup_tried", "");
 			await this.#refreshView();
 			return false;
 		}
 		await say(`${failedName} ${why}. Carrying on with ${nameOf(next)}.`);
 		await this.#setMeta("backup_tried", JSON.stringify([...tried, key(next)]));
-		await root.commit((tx) => configure(tx, root.id, { model: { provider: next.provider, modelId: next.modelId } }), context);
+		// A backup with a thinking level of its own runs at it; one without runs at the bot's.
+		await root.commit((tx) => configure(tx, root.id, { model: { provider: next.provider, modelId: next.modelId }, thinkingLevel: (next.thinking as never) ?? ownThinking }), context);
 		await this.#refreshView();
 		await this.#arm({ ...this.#harness.wake(), active: true });
 		await this.#admitted(await root.submit({ type: "continue", requestId: `backup:${String(failure.taskId)}` }, context));

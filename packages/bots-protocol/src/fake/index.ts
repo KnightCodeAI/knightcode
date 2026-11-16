@@ -10,6 +10,7 @@ import {
 	type Entry,
 	type InboxItem,
 	type LocalModelServer,
+	type ModelRef,
 	type Page,
 	type Run,
 	type Skill,
@@ -170,7 +171,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		}
 	}
 
-	let backupModels: { provider: string; modelId: string }[] = [];
+	let backupModels: ModelRef[] = [];
 	let localServers: LocalModelServer[] = [];
 	const localModels = () => ({ servers: localServers, desktopOnline: true });
 	let codingModel: { provider: string; modelId: string; thinking?: string } | undefined;

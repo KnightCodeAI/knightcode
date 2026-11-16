@@ -863,20 +863,20 @@ export const ROUTES = [
 		Type.Partial(ApprovalSettingsSchema),
 		ApprovalSettingsSchema,
 	),
-	/** Models every bot falls back to, in this order, when its own model does not answer. */
+	/** Models every bot falls back to, in this order, when its own model does not answer; each may set its own thinking level. */
 	route(
 		"getBackupModels",
 		"GET",
 		"/api/settings/backup-models",
 		None,
-		Obj({ models: Type.Array(Type.Object({ provider: Id, modelId: Id }), { maxItems: 5 }) }),
+		Obj({ models: Type.Array(ModelRefSchema, { maxItems: 5 }) }),
 	),
 	route(
 		"setBackupModels",
 		"PUT",
 		"/api/settings/backup-models",
-		Obj({ models: Type.Array(Type.Object({ provider: Id, modelId: Id }), { maxItems: 5 }) }),
-		Obj({ models: Type.Array(Type.Object({ provider: Id, modelId: Id }), { maxItems: 5 }) }),
+		Obj({ models: Type.Array(ModelRefSchema, { maxItems: 5 }) }),
+		Obj({ models: Type.Array(ModelRefSchema, { maxItems: 5 }) }),
 	),
 	/** The account's security log, newest first. */
 	route("listSecurityEvents", "GET", "/api/security-events", None, Obj({ events: Type.Array(SecurityEventSchema) })),

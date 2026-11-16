@@ -2,6 +2,8 @@
 // In a file of its own: a bot left running by another test would take these tests' scripted model replies.
 import { env } from "cloudflare:test";
 import { afterEach, expect, it } from "vitest";
+import { createModels } from "@knightcode/ai/models";
+import { fauxAssistantMessage, fauxProvider } from "@knightcode/ai/providers/faux";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { fakeModels } from "./fake-model.ts";
@@ -49,4 +51,40 @@ it("says what failed when there is no backup, and carries on with the backup whe
 	expect(shown.some((row) => /^event:.* did not answer\. Carrying on with /.test(row))).toBe(true);
 	// The bot's own model is still its setting.
 	expect((await bot.entity(owner)).model).toMatchObject({ provider: "fake", modelId: "fake-model" });
+});
+
+it("runs a backup at its own thinking level, and the bot's model at the bot's level again afterwards", async () => {
+	const owner = await signedInPrincipal();
+	// Models that reason, and what each of the bot's own calls was asked to think at (the helper calls beside a run carry no level).
+	const asked: string[] = [];
+	const fake = fauxProvider({ provider: "fake", models: [{ id: "fake-model", reasoning: true }, { id: "fake-fast", reasoning: true }, { id: "fake-plain" }], tokensPerSecond: 400, tokenSize: { min: 1, max: 1 } });
+	fake.setResponses(
+		Array.from({ length: 20 }, () => (_context, options, _state, model) => {
+			if (options?.reasoning === undefined) return fauxAssistantMessage("noted");
+			asked.push(`${model.id}:${options?.reasoning ?? "off"}`);
+			// The bot's own model fails once; the backup answers; the next run is the bot's own model again.
+			if (asked.length === 1) return fauxAssistantMessage([], { stopReason: "error", errorMessage: "401 Unauthorized: invalid api key" });
+			return fauxAssistantMessage(model.id === "fake-fast" ? "From the backup." : "Home again.");
+		}),
+	);
+	const models = createModels();
+	models.setProvider(fake.provider);
+	setModelsFactory(() => models);
+	const user = env.USER.get(env.USER.idFromName(owner.accountId));
+	const bot = env.BOT.get(env.BOT.idFromName("backup-thinking-bot")) as DurableObjectStub<BotObject>;
+	await bot.claim(owner, { provider: "fake", modelId: "fake-model" });
+	await bot.updateSettings(owner, { model: { provider: "fake", modelId: "fake-model" }, thinking: "high" });
+	// A level only where the model offers one, and only a level the pickers offer.
+	expect(
+		await user.setBackupModels([
+			{ provider: "fake", modelId: "fake-fast", thinking: "low" },
+			{ provider: "fake", modelId: "fake-plain", thinking: "low" },
+			{ provider: "fake", modelId: "fake-model", thinking: "enormous" },
+		]),
+	).toEqual([{ provider: "fake", modelId: "fake-fast", thinking: "low" }, { provider: "fake", modelId: "fake-plain" }, { provider: "fake", modelId: "fake-model" }]);
+	await bot.submit(owner, "hello", "r-1");
+	await waitFor(async () => (await rows(bot, owner)).includes("message:From the backup."));
+	await bot.submit(owner, "and again", "r-2");
+	await waitFor(async () => (await rows(bot, owner)).includes("message:Home again."));
+	expect(asked).toEqual(["fake-model:high", "fake-fast:low", "fake-model:high"]);
 });

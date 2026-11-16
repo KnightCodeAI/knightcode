@@ -1,12 +1,17 @@
 // Backup models: an ordered list every bot falls back through when its own model does not answer (an outage, a rate
-// limit, no credit). The chat says when a backup answered; the bot's own model stays its setting.
+// limit, no credit). The chat says when a backup answered; the bot's own model stays its setting. A backup that can
+// think runs at the failed bot's thinking level unless it is given one of its own here.
+import type { ModelRef } from "@knightcode/bots-protocol";
 import { ArrowDown, ArrowUp, X } from "../icons/index.ts";
-import { ModelPicker, modelKey, useModels } from "../bot/ModelPicker.tsx";
+import { ModelPicker, modelKey, THINKING_LABELS, useModels } from "../bot/ModelPicker.tsx";
+import { Select } from "../primitives/Select.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 const KEY = "backup-models";
 const MAX = 5;
+/** The choice of no level of its own. */
+const BOTS_LEVEL = "bot";
 
 export function BackupModels() {
 	const store = useStore();
@@ -15,7 +20,7 @@ export function BackupModels() {
 	const backups = data?.models ?? [];
 	// Nothing to fall back to with fewer than two models.
 	if (models.length < 2) return null;
-	const save = async (next: { provider: string; modelId: string }[]) => {
+	const save = async (next: ModelRef[]) => {
 		store.set(KEY, () => ({ models: next }));
 		await store.api.setBackupModels({ models: next });
 		store.reload(KEY);
@@ -28,6 +33,7 @@ export function BackupModels() {
 	};
 	const nameOf = (model: { provider: string; modelId: string }) =>
 		models.find((m) => modelKey(m) === modelKey(model))?.name ?? model.modelId;
+	const levelsOf = (model: ModelRef) => models.find((m) => modelKey(m) === modelKey(model))?.thinking ?? [];
 	const rest = models.filter((m) => !backups.some((b) => modelKey(b) === modelKey(m)));
 	return (
 		<SettingsSection
@@ -46,6 +52,25 @@ export function BackupModels() {
 						hint={model.provider.startsWith("local-") ? "On your computer" : model.provider}
 						control={
 							<span className="kb-backup__actions">
+								{levelsOf(model).length > 0 && (
+									<Select
+										label={`Thinking for ${nameOf(model)}`}
+										value={model.thinking ?? BOTS_LEVEL}
+										onValueChange={(level) => {
+											const { provider, modelId } = model;
+											const changed =
+												level === BOTS_LEVEL ? { provider, modelId } : { provider, modelId, thinking: level };
+											void save(backups.map((backup, i) => (i === index ? changed : backup)));
+										}}
+										options={[
+											{ value: BOTS_LEVEL, label: "Bot's thinking" },
+											...levelsOf(model).map((level) => ({
+												value: level,
+												label: `${THINKING_LABELS[level] ?? level} thinking`,
+											})),
+										]}
+									/>
+								)}
 								<button
 									type="button"
 									className="kb-hover-actions__button"
