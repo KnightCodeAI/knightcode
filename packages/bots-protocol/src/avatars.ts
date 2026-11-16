@@ -54,6 +54,10 @@ export type AvatarColorName = (typeof AVATAR_COLORS)[number];
 
 export const AvatarColorSchema = Type.Enum(AVATAR_COLORS);
 
-/** A bot's avatar: a named shape in a named palette colour. */
-export const AvatarSchema = Type.Object({ shape: AvatarShapeSchema, color: AvatarColorSchema });
+/** A bot's avatar: a named shape in a named palette colour, or a picture the owner uploaded (one of their files). */
+export const AvatarSchema = Type.Object({
+	shape: AvatarShapeSchema,
+	color: AvatarColorSchema,
+	imageId: Type.Optional(Type.String({ maxLength: 80 })),
+});
 export type Avatar = Static<typeof AvatarSchema>;

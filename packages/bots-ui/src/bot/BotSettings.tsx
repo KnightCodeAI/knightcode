@@ -66,7 +66,19 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 		>
 			<div className="kb-dialog__body kb-settings">
 				<Field label="Avatar">
-					<AvatarPicker value={bot.avatar} onChange={(avatar) => void update({ avatar })} />
+					{/* Picking a drawn face replaces a picture. */}
+					<AvatarPicker
+						value={bot.avatar}
+						onChange={(avatar) => void update({ avatar: { shape: avatar.shape, color: avatar.color } })}
+					/>
+					<AvatarImage
+						bot={bot}
+						onChange={(imageId) =>
+							void update({
+								avatar: { shape: bot.avatar.shape, color: bot.avatar.color, ...(imageId ? { imageId } : {}) },
+							})
+						}
+					/>
 				</Field>
 				<Field label="Name">
 					<Input
@@ -251,6 +263,75 @@ function BotTools({ bot, onChange }: { bot: Bot; onChange: (disabled: string[]) 
 				))}
 			</ul>
 		</details>
+	);
+}
+
+/** The picture side of the avatar: upload one (cropped to a square, 256 px) or go back to the drawn face. */
+function AvatarImage({ bot, onChange }: { bot: Bot; onChange: (imageId: string | undefined) => void }) {
+	const store = useStore();
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string>();
+	const upload = async (file: File | undefined) => {
+		if (!file) return;
+		setError(undefined);
+		if (!file.type.startsWith("image/")) return setError("Choose an image file.");
+		setBusy(true);
+		try {
+			const bitmap = await createImageBitmap(file);
+			const side = Math.min(bitmap.width, bitmap.height);
+			const canvas = document.createElement("canvas");
+			canvas.width = canvas.height = 256;
+			canvas
+				.getContext("2d")!
+				.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+			const blob = await new Promise<Blob>((resolve, reject) =>
+				canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no image"))), "image/png"),
+			);
+			const bytes = new Uint8Array(await blob.arrayBuffer());
+			let binary = "";
+			for (const byte of bytes) binary += String.fromCharCode(byte);
+			const ref = await store.api.uploadFile({
+				name: `${bot.name} avatar.png`,
+				mime: "image/png",
+				kind: "attachment",
+				botId: bot.id,
+				data: btoa(binary),
+			});
+			onChange(ref.id);
+		} catch {
+			setError("That image could not be read.");
+		} finally {
+			setBusy(false);
+		}
+	};
+	return (
+		<div className="kb-settings__row">
+			<Button
+				variant="subtle"
+				size="sm"
+				disabled={busy}
+				onClick={() => document.getElementById(`avatar-file-${bot.id}`)?.click()}
+			>
+				{busy ? "Uploading…" : bot.avatar.imageId ? "Change picture" : "Upload a picture"}
+			</Button>
+			{bot.avatar.imageId && (
+				<Button variant="subtle" size="sm" onClick={() => onChange(undefined)}>
+					Use the drawn face
+				</Button>
+			)}
+			<input
+				id={`avatar-file-${bot.id}`}
+				type="file"
+				accept="image/*"
+				hidden
+				onChange={(event) => void upload(event.target.files?.[0]).then(() => (event.target.value = ""))}
+			/>
+			{error && (
+				<p className="kb-settings__hint" role="alert">
+					{error}
+				</p>
+			)}
+		</div>
 	);
 }
 

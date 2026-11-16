@@ -119,6 +119,17 @@ export function BotAvatar({ bot, state, reaction, ...props }: BotAvatarProps) {
 		unread.current = bot.unread;
 	}, [bot.unread, react]);
 	const latest = reaction && (!arrival || reaction.key > arrival.key) ? reaction : arrival;
+	// An uploaded picture stands in for the drawn face (no live states).
+	if (bot.avatar.imageId)
+		return (
+			<img
+				className="kb-avatar-image"
+				src={`/api/files/${encodeURIComponent(bot.avatar.imageId)}/content`}
+				alt=""
+				draggable={false}
+				style={{ width: props.size, height: props.size, borderRadius: "50%", objectFit: "cover", display: "block" }}
+			/>
+		);
 	return (
 		<BotAvatarView
 			shape={bot.avatar.shape}
