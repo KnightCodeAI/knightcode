@@ -122,6 +122,8 @@ const LOCAL_SERVERS_MAX = 5;
 const LOCAL_CONTEXT_DEFAULT = 32_768;
 const LOCAL_FIRST_ANSWER_MS = 5 * 60_000;
 const TUNNEL_FRAME = 256 * 1024;
+/** How long before a connection Composio did not revoke is tried again. */
+const REVOKE_RETRY_MS = 10 * 60_000;
 const LOCAL_OFFLINE = "Your computer is not reachable: open the KnightCode desktop app on the computer that runs this model, signed in to this account.";
 
 const hostPort = (url: URL) => `${url.hostname.toLowerCase()}:${url.port || "80"}`;
@@ -402,6 +404,11 @@ export class UserObject extends DurableObject<Env> {
 		await this.#flush();
 		await this.flushPushes();
 		await this.renewBankLinks().catch((error: unknown) => console.error("bank renewal", error));
+		// A disconnect Composio did not answer: its connections are revoked now, or tried again later.
+		if (readDoc(this.#sql, "revoke-pending", () => false)) {
+			if (await this.#revokeLeftovers().catch(() => false)) writeDoc(this.#sql, "revoke-pending", false);
+			else await this.#alarmAt(Date.now() + REVOKE_RETRY_MS);
+		}
 	}
 
 	// ─── The client's account ─────────────────────────────────────────────────
@@ -1473,16 +1480,34 @@ export class UserObject extends DurableObject<Env> {
 	connectionsDoc() {
 		return this.#connections();
 	}
+	/**
+	 * Revokes the Composio connections whose app is no longer connected here (a connecting or connected app keeps
+	 * its own). False when Composio refused or did not answer for any of them: those stay listed for the next try.
+	 */
+	async #revokeLeftovers(): Promise<boolean> {
+		const composio = this.#composio();
+		if (!composio) return true;
+		const connections = this.#connections();
+		const held = await this.env.DB.prepare("SELECT connected_account_id AS id, app_id FROM composio_accounts WHERE account_id = ?").bind(this.#accountId).all<{ id: string; app_id: string }>();
+		let clean = true;
+		for (const { id, app_id } of held.results) {
+			if (connections[app_id]) continue;
+			if (await composio.deleteConnection(id).catch(() => false)) await this.env.DB.prepare("DELETE FROM composio_accounts WHERE connected_account_id = ?").bind(id).run();
+			else clean = false;
+		}
+		return clean;
+	}
 	async disconnectApp(appId: string): Promise<void> {
 		if (this.#connections()[appId]) this.#log("app", `Disconnected ${this.#appName(appId)}`);
-		// A Composio connection is revoked there too, so its tokens do not outlive the connection.
-		const held = await this.env.DB.prepare("SELECT connected_account_id AS id FROM composio_accounts WHERE account_id = ? AND app_id = ?").bind(this.#accountId, appId).all<{ id: string }>();
-		const composio = this.#composio();
-		for (const { id } of held.results)
-			if (composio && (await composio.deleteConnection(id))) await this.env.DB.prepare("DELETE FROM composio_accounts WHERE connected_account_id = ?").bind(id).run();
 		updateDoc(this.#sql, "connections", () => ({}) as ReturnType<UserObject["connectionsDoc"]>, (connections) => {
 			delete connections[appId];
 		});
+		// A Composio connection is revoked there too, so its tokens do not outlive the connection. When Composio does not
+		// answer, the app is disconnected here all the same and the revoke is tried again until it goes through.
+		if (!(await this.#revokeLeftovers())) {
+			writeDoc(this.#sql, "revoke-pending", true);
+			await this.#alarmAt(Date.now() + REVOKE_RETRY_MS);
+		}
 		if (this.#servers().config(appId)) await this.#servers().signOut(appId);
 		else await this.credentials().delete(`app:${appId}`);
 		// What a plugin brought goes with it: its commands and skills, and its helper presets.

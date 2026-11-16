@@ -27,6 +27,8 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 	const deleted = new Set<string>();
 	const active = new Set<string>();
 	const owners = new Map<string, string>();
+	/** How many of the next deletes answer 503, for tests of an outage (POST /api/v3/__fail_deletes {count}). */
+	let failDeletes = 0;
 	/** Tools run, for tests (GET /api/v3/__executed). */
 	const executed: { tool: string; connected_account_id: string; arguments: Record<string, unknown> }[] = [];
 	const origin = () => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -63,11 +65,16 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 			owners.set(id, body.user_id);
 			return json(201, { connected_account_id: id, redirect_url: `${origin()}/connect/${id}?next=${encodeURIComponent(body.callback_url)}` });
 		}
+		if (request.method === "POST" && url.pathname === "/api/v3/__fail_deletes") {
+			failDeletes = (JSON.parse(await read(request)) as { count: number }).count;
+			return json(200, { ok: true });
+		}
 		const account = /^\/api\/v3\/connected_accounts\/([^/]+)$/.exec(url.pathname);
 		if (account) {
 			const id = decodeURIComponent(account[1]!);
 			if (deleted.has(id) || !/^ca_\d+$/.test(id) || Number(id.slice(3)) > connections) return json(404, { error: "not found" });
 			if (request.method === "DELETE") {
+				if (failDeletes > 0 && failDeletes--) return json(503, { error: "unavailable" });
 				deleted.add(id);
 				return json(200, { success: true });
 			}

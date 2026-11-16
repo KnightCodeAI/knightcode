@@ -167,6 +167,26 @@ const curated = (ids: string[]): CatalogSource => ({ kind: "curated", entries: i
 const plugins = (ids: string[]): CatalogSource => ({ kind: "plugins", entries: ids.map((id) => entry(id, "from plugins")) });
 const composio = (ids: string[]): CatalogSource => ({ kind: "composio", entries: ids.map((id) => entry(id, "from composio")) });
 
+it("disconnects an app even when Composio does not answer, and revokes its connection on a later try", async () => {
+	const user = env.USER.get(env.USER.idFromName("acct-revoke-retry"));
+	await runInDurableObject(user, async (instance, state) => {
+		const object = instance as unknown as UserObject;
+		const connected = await object.connectApp("gmail", { skills: false });
+		await realFetch(`${connected.authorizeUrl}&allow=1`, { redirect: "manual" });
+		expect((await object.catalog()).find((entry) => entry.id === "gmail")?.connection?.status).toBe("connected");
+		const held = () => env.DB.prepare("SELECT app_id FROM composio_accounts WHERE account_id = ?").bind("acct-revoke-retry").all<{ app_id: string }>();
+		// Composio is down for the revoke.
+		await realFetch(`${env.COMPOSIO_BASE_URL}/__fail_deletes`, { method: "POST", headers: { "x-api-key": env.COMPOSIO_API_KEY! }, body: JSON.stringify({ count: 1 }) });
+		await object.disconnectApp("gmail");
+		// Disconnected here all the same, with the connection still listed to revoke and a later try set.
+		expect((await object.catalog()).find((entry) => entry.id === "gmail")?.connection).toBeUndefined();
+		expect((await held()).results).toEqual([{ app_id: "gmail" }]);
+		expect(await state.storage.getAlarm()).not.toBeNull();
+		await object.alarm();
+		expect((await held()).results).toEqual([]);
+	});
+});
+
 it("lists Gmail (Composio), Linear and Notion in one catalog; a Composio app connects on Composio's page and is revoked on disconnect", async () => {
 	const user = env.USER.get(env.USER.idFromName("acct-catalog"));
 	await runInDurableObject(user, async (instance) => {
