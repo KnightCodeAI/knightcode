@@ -832,11 +832,23 @@ export class ComputerObject extends DurableObject<Env> {
 	async #runJob({ kind, running, saved }: MaintenanceJob): Promise<void> {
 		this.#set("state", "maintenance");
 		await this.#rememberTimeZone();
+		const provider = this.#provider;
 		try {
 			await runMaintenance(kind, {
-				provider: this.#provider,
+				provider,
 				id: this.#key,
 				running: running && !saved,
+				...(kind === "update" && !running && !saved && provider instanceof E2BComputerProvider
+					? {
+							wake: async () => {
+								const woke = await provider.resume(this.#key);
+								// Nothing asleep to save: marked as past the save, so a rerun never takes the machine this job
+								// builds next for one that holds unsaved work.
+								if (!woke) this.#set("maintenance_job", JSON.stringify({ kind, running, saved: true } satisfies MaintenanceJob));
+								return woke;
+							},
+						}
+					: {}),
 				save: async () => {
 					await this.#save(`maintenance:${kind}`);
 					this.#set("maintenance_job", JSON.stringify({ kind, running, saved: true } satisfies MaintenanceJob));

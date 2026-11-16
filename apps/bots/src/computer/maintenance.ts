@@ -11,6 +11,11 @@ export interface MaintenanceSteps {
 	running: boolean;
 	/** Saves the workspace as a new generation. */
 	save(): Promise<void>;
+	/**
+	 * Wakes a sleeping machine that kept its memory, which holds everything since its last save; false when there is
+	 * none. Absent when the machine is running, keeps no memory asleep, or this job is already past its save.
+	 */
+	wake?(): Promise<boolean>;
 	/** Starts the computer from the newest completed save (snapshot or archive). */
 	restore(): Promise<void>;
 	progress(step: string): void;
@@ -28,7 +33,9 @@ export async function runMaintenance(kind: MaintenanceKind, steps: MaintenanceSt
 			await provider.stop(id);
 			return;
 		case "update":
-			if (steps.running) {
+			// Asleep with its memory kept, the machine is woken to be saved too: rebuilding without that would throw
+			// away everything since the last save.
+			if (steps.running || (await steps.wake?.())) {
 				steps.progress("Saving the workspace");
 				await steps.save();
 			}
