@@ -32,6 +32,7 @@ import {
 	type Approval,
 	decodeFrame,
 	encodeFrame,
+	type FileRef,
 	type Grant,
 	previewLine,
 	ProtocolError,
@@ -142,6 +143,8 @@ import { botMessageInput, cardAnswerNote, COMPUTER_ALLOWED_NOTE, type Delivery, 
 import { withReplyContext } from "./reply-context.ts";
 
 const context = BACKGROUND_CONTEXT;
+/** The largest file a bot shares or sends to another bot. */
+const SHARE_FILE_MAX = 25 * 1024 * 1024;
 /** A recovery wakeup while work runs: an instance lost mid-run is started again within this. */
 const HEARTBEAT_MS = 60_000;
 /** How long a socket trusts its session's last check before asking D1 again (revocation reaches it within this). */
@@ -919,6 +922,7 @@ export class BotObject extends DurableObject<Env> {
 				...this.#libraryTools(),
 				...this.#skillTools(),
 				...this.#cardTools(),
+				...(this.#settings.read().computerAccess ? [this.#shareFileTool()] : []),
 				...this.#asAppTools(await composioTools({
 					env: this.env,
 					accountId: owner,
@@ -1437,10 +1441,37 @@ export class BotObject extends DurableObject<Env> {
 		return rows.results;
 	}
 
-	async #sendBotMessage(message: { toBot: string; text: string; intent: BotMessage["intent"]; replyTo?: string }) {
+	/** A file on this bot's computer, or why it cannot be read. `~/` is the bot's home folder. */
+	/** The computer shell, with the bot's OS user known even before its tools are installed. */
+	async #computerEnvReady(): Promise<RemoteExecutionEnv> {
+		if (!this.#botUser) this.#botUser = await botUserFor(this.#id);
+		return this.#computerEnvFor();
+	}
+
+	async #readComputerFile(path: string): Promise<{ name: string; bytes: Uint8Array } | { error: string }> {
+		if (!this.#settings.read().computerAccess) return { error: "You have no computer to read files from." };
+		const env = await this.#computerEnvReady();
+		const full = path.trim().replace(/^~(?=\/|$)/, env.cwd);
+		const read = await env.readBinaryFile(full, context);
+		if (!read.ok) return { error: `${path}: ${read.error.message}` };
+		if (read.value.length > SHARE_FILE_MAX) return { error: `${path} is over ${SHARE_FILE_MAX / 1024 / 1024} MB.` };
+		return { name: full.split("/").filter(Boolean).pop() ?? "file", bytes: read.value };
+	}
+
+	async #sendBotMessage(message: { toBot: string; text: string; intent: BotMessage["intent"]; replyTo?: string; paths?: string[] }) {
 		const hop = Number(this.#meta("chain_hop") ?? 0) + 1;
+		const files: NonNullable<BotMessage["files"]> = [];
+		for (const path of message.paths ?? []) {
+			const read = await this.#readComputerFile(path);
+			if ("error" in read) return { ok: false, reason: `Nothing was sent. ${read.error}` } as const;
+			// The copy is the recipient's: it shows in that bot's Library.
+			const ref = await this.#user().putFile({ name: read.name, kind: "bot-output", botId: message.toBot }, read.bytes);
+			files.push({ id: ref.id, name: ref.name, size: ref.size });
+		}
+		const { paths: _paths, ...rest } = message;
 		const full: BotMessage = {
-			...message,
+			...rest,
+			...(files.length ? { files } : {}),
 			text: message.text.slice(0, MESSAGE_MAX),
 			id: `msg_${crypto.randomUUID()}`,
 			fromBot: this.#id,
@@ -1477,7 +1508,7 @@ export class BotObject extends DurableObject<Env> {
 		await this.#arm({ ...this.#harness.wake(), active: true });
 		await this.#write((sql) => void sql.exec("INSERT OR REPLACE INTO bot_meta (key, value) VALUES ('chain_hop', ?)", String(message.hop)));
 		await this.#enterOutside("bot");
-		const content = botMessageInput(message.fromName, message.intent, message.text);
+		const content = `${botMessageInput(message.fromName, message.intent, message.text)}${await this.#receiveFiles(message)}`;
 		const submission = await root.submit({ type: "input", content, requestId: `bot:${message.id}`, whenBusy: "followUp" }, context);
 		await this.#admitted(submission);
 		if (message.intent === "request" || message.intent === "question")
@@ -1492,6 +1523,31 @@ export class BotObject extends DurableObject<Env> {
 					),
 			);
 		return true;
+	}
+
+	/**
+	 * Copies a bot message's files into `~/from-bots/<sender>/` on this bot's computer, and says where they are. Without
+	 * a computer (or when the copy fails) the files stay in the owner's Library and the note says so.
+	 */
+	async #receiveFiles(message: BotMessage): Promise<string> {
+		if (!message.files?.length) return "";
+		const folder = `from-bots/${message.fromName.replace(/[^\w.-]+/g, "-") || "bot"}`;
+		const lines: string[] = [];
+		for (const file of message.files) {
+			const name = file.name.replace(/[/\\]+/g, "-");
+			try {
+				if (!this.#settings.read().computerAccess) throw new Error("no computer");
+				const stored = await this.#user().getFile(file.id);
+				if (!stored) throw new Error("gone");
+				const env = await this.#computerEnvReady();
+				const written = await env.writeFile(`${env.cwd}/${folder}/${name}`, stored.body, context);
+				if (!written.ok) throw new Error(written.error.message);
+				lines.push(`- ~/${folder}/${name} (${file.size} bytes)`);
+			} catch {
+				lines.push(`- ${name} (${file.size} bytes): not on your computer; the owner has it in your Library`);
+			}
+		}
+		return `\nFiles sent with it:\n${lines.join("\n")}`;
 	}
 
 	/** Answers finished requests from bots that did not get a result yet. */
@@ -2665,6 +2721,36 @@ export class BotObject extends DurableObject<Env> {
 	async setWallet(principal: Principal, customerId: string): Promise<void> {
 		this.#check(principal, this.#id);
 		await this.#setMeta("wallet_customer", customerId);
+	}
+
+	/** share_file: files from the bot's computer as attachments in the chat, kept in the owner's Library. */
+	#shareFileTool(): ToolRegistration {
+		const say = (value: string, isError = false) => ({ output: [{ type: "text" as const, text: value }], ...(isError ? { isError } : {}) });
+		return defineTool({
+			name: "share_file",
+			description:
+				"Give the owner files from your computer: they arrive in the chat as attachments and stay in the Library. Use it whenever you made or downloaded a file they asked for, instead of only naming its path. Up to 5 files of 25 MB each; `caption` is the message that goes with them.",
+			parameters: obj({ paths: arr(str({ description: "A path on your computer; ~/ is your home folder" })), caption: opt(str()) }),
+			execute: async (args) => {
+				if (args.paths.length === 0 || args.paths.length > 5) return say("Share 1 to 5 files at a time.", true);
+				const files: FileRef[] = [];
+				for (const path of args.paths) {
+					const read = await this.#readComputerFile(path);
+					if ("error" in read) return say(`Nothing was shared. ${read.error}`, true);
+					files.push(await this.#user().putFile({ name: read.name, kind: "bot-output", botId: this.#id }, read.bytes));
+				}
+				await addHostEntry(this.#write, {
+					kind: "message",
+					id: `share-${crypto.randomUUID()}`,
+					role: "assistant",
+					text: (args.caption ?? "").slice(0, 2000),
+					createdAt: Date.now(),
+					attachments: files,
+				});
+				await this.#refreshView();
+				return say(`Shared ${files.map((file) => file.name).join(", ")} in the chat. Do not repeat their contents unless asked.`);
+			},
+		}) as ToolRegistration;
 	}
 
 	/** Cards that wait for the owner: a question with choices, and a request to take control of the screen. */
