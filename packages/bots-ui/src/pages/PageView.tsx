@@ -3,7 +3,7 @@ import type { Page } from "@knightcode/bots-protocol";
 import { ChevronLeft, Download, History, Pin, PinOff } from "../icons/index.ts";
 import { useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
-import { formatDay, formatTime } from "../chat/layout.ts";
+import { formatDay } from "../chat/layout.ts";
 import { IconButton } from "../primitives/IconButton.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { navigate } from "../shell/routes.ts";
@@ -96,7 +96,7 @@ export function PageView({ pageId }: { pageId: string }) {
 							<BotAvatar bot={owner} size={16} />
 						</span>
 					)}
-					{owner?.name ?? "A bot"} · Updated {formatDay(page.updatedAt)} {formatTime(page.updatedAt)}
+					{owner?.name ?? "A bot"} · Updated {formatDay(page.updatedAt)}
 				</p>
 				{version && (
 					<div className="kb-page__version" role="status">

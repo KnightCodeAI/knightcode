@@ -2,7 +2,7 @@
 // list, table or chart. Refreshes read data directly; no model runs.
 import { type ChartSpec, ChartSpecSchema, type PageBlock, parse } from "@knightcode/bots-protocol";
 import { Chart } from "../../chat/rich/Chart.tsx";
-import { formatDay, formatTime } from "../../chat/layout.ts";
+import { formatDay } from "../../chat/layout.ts";
 import { cellText } from "./TableBlock.tsx";
 
 type Widget = Extract<PageBlock, { type: "widget" }>;
@@ -12,11 +12,7 @@ export function WidgetBlock({ block }: { block: Widget }) {
 		<section className="kb-widget" aria-label={block.title}>
 			<header className="kb-widget__head">
 				<span className="kb-widget__title">{block.title}</span>
-				{block.refreshedAt && (
-					<span className="kb-widget__time">
-						Updated {formatDay(block.refreshedAt)} {formatTime(block.refreshedAt)}
-					</span>
-				)}
+				{block.refreshedAt && <span className="kb-widget__time">Updated {formatDay(block.refreshedAt)}</span>}
 			</header>
 			<WidgetBody block={block} />
 		</section>

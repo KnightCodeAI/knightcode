@@ -2,7 +2,7 @@
 import type { Bot } from "@knightcode/bots-protocol";
 import { Button } from "../primitives/Button.tsx";
 import { BOTS, type BotList, useBots, useResource, useStore } from "../state/store.ts";
-import { formatDay, formatTime } from "../chat/layout.ts";
+import { formatDay } from "../chat/layout.ts";
 
 /** The version list. Restoring saves a new version with the old text. */
 export function InstructionsHistory({ bot }: { bot: Bot }) {
@@ -28,7 +28,7 @@ export function InstructionsHistory({ bot }: { bot: Bot }) {
 						<div className="kb-versions__meta">
 							<span>Version {v.version}</span>
 							<span>
-								{author} · {formatDay(v.createdAt)} {formatTime(v.createdAt)}
+								{author} · {formatDay(v.createdAt)}
 							</span>
 						</div>
 						<p className="kb-versions__text">{v.text || "(empty)"}</p>

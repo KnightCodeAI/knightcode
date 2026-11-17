@@ -1,6 +1,6 @@
 // Runs with their status, time and result; a running one can be stopped. Used per routine and in Activity.
 import type { Run } from "@knightcode/bots-protocol";
-import { formatDay, formatTime } from "../chat/layout.ts";
+import { formatDay } from "../chat/layout.ts";
 import { useStore } from "../state/store.ts";
 
 const STATUS: Record<Run["status"], string> = {
@@ -44,7 +44,7 @@ export function RunHistory({
 							{run.late && <span className="kb-runs__late"> · late</span>}
 						</span>
 						<span className="kb-runs__meta">
-							{STATUS[run.status]} · {formatDay(run.startedAt)} {formatTime(run.startedAt)} · {runDuration(run)}
+							{STATUS[run.status]} · {formatDay(run.startedAt)} · {runDuration(run)}
 						</span>
 						{run.summary && <span className="kb-runs__summary">{run.summary}</span>}
 					</div>
