@@ -1745,14 +1745,19 @@ export class BotObject extends DurableObject<Env> {
 			},
 			manageGroup: async (input) => {
 				if (input.members.length < 2 || input.members.length > 10) throw new Error("A group has 2 to 10 bots.");
-				const owned = (await this.#accountBots()).map((bot) => bot.id).concat(this.#id);
-				if (!input.members.every((member) => owned.includes(member))) throw new Error("Groups hold only the owner's bots.");
+				// By id or name, this bot included: list_bots leaves the caller out, so "you and X" comes as its name.
+				const owned = [...(await this.#accountBots()), { id: this.#id, name: name() }];
+				const resolve = (ref: string) => owned.find((bot) => bot.id === ref)?.id ?? owned.find((bot) => bot.name.toLowerCase() === ref.trim().toLowerCase())?.id;
+				const unknown = [...input.members, ...(input.lead ? [input.lead] : [])].filter((ref) => !resolve(ref));
+				if (unknown.length) throw new Error(`Groups hold only the owner's bots; not found: ${unknown.join(", ")}. You are ${name()} (${this.#id}).`);
+				const members = [...new Set(input.members.map((ref) => resolve(ref)!))];
+				if (members.length < 2) throw new Error("A group has 2 to 10 bots.");
 				const id = input.groupId ?? `grp_${crypto.randomUUID()}`;
 				await this.env.DB.prepare(
 					"INSERT INTO groups (id, account_id, name, lead_bot, members, rules, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
 						"ON CONFLICT (id) DO UPDATE SET name = excluded.name, lead_bot = excluded.lead_bot, members = excluded.members, rules = excluded.rules WHERE groups.account_id = excluded.account_id",
 				)
-					.bind(id, accountId(), input.name, input.lead ?? input.members[0]!, JSON.stringify(input.members), input.rules ?? "", Date.now())
+					.bind(id, accountId(), input.name, input.lead ? resolve(input.lead)! : members[0]!, JSON.stringify(members), input.rules ?? "", Date.now())
 					.run();
 				await announce(async () => ({ kind: "group", group: await groupEntity(this.env, principal(), id) }));
 				return { id };

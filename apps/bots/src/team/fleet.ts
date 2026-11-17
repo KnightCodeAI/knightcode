@@ -116,7 +116,7 @@ export function fleetTools(deps: FleetDeps) {
 		}),
 		defineTool({
 			name: "manage_group",
-			description: "Create a group chat (2 to 10 bots), or change one by its id.",
+			description: "Create a group chat (2 to 10 bots, by id or name; you may include yourself), or change one by its id.",
 			deferred: true,
 			parameters: obj({ groupId: opt(str()), name: str(), members: arr(str()), lead: opt(str()), rules: opt(str()) }),
 			execute: (args) => safely(() => deps.manageGroup(args)),

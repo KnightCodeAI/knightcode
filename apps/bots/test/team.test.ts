@@ -221,6 +221,10 @@ it("tells the owner's open apps about a bot or group a manager made, so the side
 	});
 	const created = JSON.parse((await tool("announcer", "create_bot", { name: "Herald", purpose: "announces", instructions: "Announce." })).text) as { id: string };
 	expect(events).toContainEqual(expect.objectContaining({ kind: "bot", bot: expect.objectContaining({ id: created.id, name: "Herald" }) }));
-	const group = JSON.parse((await tool("announcer", "manage_group", { name: "Heralds", members: ["announcer", created.id] })).text) as { id: string };
+	// By name, itself included ("you and Herald").
+	const group = JSON.parse((await tool("announcer", "manage_group", { name: "Heralds", members: ["Announcer", "Herald"] })).text) as { id: string };
+	const row = await env.DB.prepare("SELECT members FROM groups WHERE id = ?").bind(group.id).first<{ members: string }>();
+	expect(JSON.parse(row!.members)).toEqual(["announcer", created.id]);
+	expect((await tool("announcer", "manage_group", { name: "Nobody", members: ["Announcer", "Ghost"] })).text).toMatch(/not found: Ghost/);
 	expect(events).toContainEqual(expect.objectContaining({ kind: "group", group: expect.objectContaining({ id: group.id }) }));
 });
