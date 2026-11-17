@@ -949,7 +949,16 @@ export class BotObject extends DurableObject<Env> {
 					hop: () => Number(this.#meta("chain_hop") ?? 0),
 					send: (message) => this.#sendBotMessage(message),
 				}),
-				{ ...startHelperTool({ tools: () => this.tools(), inherit: async () => {}, presets: () => this.#user().helperPresets() }), deferred: true as const },
+				{ ...startHelperTool({
+						tools: () => this.tools(),
+						inherit: async () => {},
+						presets: () => this.#user().helperPresets(),
+						card: async (helperId, card) => {
+							const id = `helper-${helperId}`;
+							if (!(await patchCard(this.#write, this.ctx.storage.sql, id, () => ({ type: "helper", ...card })))) await addCard(this.#write, { type: "helper", ...card }, Date.now(), id);
+							await this.#refreshView();
+						},
+					}), deferred: true as const },
 				...(this.#settings.read().manager ? fleetTools(this.#fleet()) : []),
 				...this.#libraryTools(),
 				...this.#skillTools(),

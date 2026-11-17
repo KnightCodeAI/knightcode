@@ -1,7 +1,7 @@
 // Helpers (spec section 11): short-lived parallel workers a bot starts. Each shows as a card (Running, Completed,
 // Failed). A helper is a child conversation owned by the tool call, with no memory or chat of its own and none of the
 // bot-management or bot-messaging tools; it inherits the parent's provenance (section 24).
-import { type Conversation, configure, defineTool, type ToolRegistration } from "@knightcode/durable";
+import { configure, defineTool, type ToolRegistration } from "@knightcode/durable";
 import { obj, opt, str } from "@knightcode/schema";
 import { FLEET_TOOL_NAMES } from "./fleet.ts";
 
@@ -30,7 +30,15 @@ export function helperTask(task: string, presetName: string | undefined, presets
 	return { task: `You are working as the "${preset.name}" helper. Follow these instructions for the task below.\n\n${preset.instructions}\n\nYour task:\n${task}` };
 }
 
-export function startHelperTool(deps: { tools: () => readonly ToolRegistration[]; inherit(childKey: string): Promise<void>; presets?: () => Promise<readonly HelperRole[]> }) {
+/** The helper's card in the chat: posted running, changed in place when it ends. */
+export type HelperCardUpdate = (helperId: string, card: { title: string; state: "running" | "completed" | "failed"; result?: string }) => Promise<void>;
+
+export function startHelperTool(deps: {
+	tools: () => readonly ToolRegistration[];
+	inherit(childKey: string): Promise<void>;
+	presets?: () => Promise<readonly HelperRole[]>;
+	card?: HelperCardUpdate;
+}) {
 	return defineTool({
 		name: "start_helper",
 		description:
@@ -50,16 +58,33 @@ export function startHelperTool(deps: { tools: () => readonly ToolRegistration[]
 				return created.id;
 			}, context);
 			await deps.inherit(String(childId));
+			const title = (args.preset ? `${args.preset}: ${args.task}` : args.task).slice(0, 200);
+			const card = (state: "running" | "completed" | "failed", result?: string) => deps.card?.(String(childId), { title, state, ...(result ? { result: result.slice(0, 2000) } : {}) });
 			await api.details({ helper: String(childId), status: "running" }, context);
-			const child = (await api.conversation(childId, context)) as Conversation;
-			const submission = await child.submit({ type: "input", content: given.task, requestId: `helper:${api.taskId}` }, context);
-			const settled = await submission.wait(context);
-			await api.details({ helper: String(childId), status: settled.status === "done" ? "completed" : "failed" }, context);
-			if (settled.status !== "done" || settled.type !== "input")
-				return { output: [{ type: "text" as const, text: "The helper did not finish." }], isError: true };
-			const answer = (await child.entries({ minEntryId: settled.answer, maxEntryId: settled.answer }, 1, undefined, context)).items[0];
-			const message = answer?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
-			const text = (message?.content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("") || "(no answer)";
+			await card("running");
+			const child = await api.conversation(childId, context);
+			if (!child) {
+				await card("failed");
+				return { output: [{ type: "text" as const, text: "The helper could not start." }], isError: true };
+			}
+			let text: string;
+			try {
+				const submission = await child.submit({ type: "input", content: given.task, requestId: `helper:${api.taskId}` }, context);
+				const settled = await submission.wait(context);
+				await api.details({ helper: String(childId), status: settled.status === "done" ? "completed" : "failed" }, context);
+				if (settled.status !== "done" || settled.type !== "input") {
+					await card("failed");
+					return { output: [{ type: "text" as const, text: "The helper did not finish." }], isError: true };
+				}
+				// A tool's handle on the child can submit but not read history; the answer entry is read by id.
+				const answer = await api.commit((tx) => tx.entry(settled.answer), context);
+				const message = answer?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
+				text = (message?.content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("") || "(no answer)";
+			} catch (error) {
+				await card("failed");
+				throw error;
+			}
+			await card("completed", text);
 			return { output: [{ type: "text" as const, text }] };
 		},
 	});
