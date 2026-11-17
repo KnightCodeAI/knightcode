@@ -8,11 +8,13 @@ import { Mermaid } from "./Mermaid.tsx";
 export interface MarkdownProps {
 	text: string;
 	className?: string;
+	/** Every line break is kept (what a person typed), not only Markdown's two-space ones. */
+	breaks?: boolean;
 }
 
 /** Renders `text` as prose. */
-export function Markdown({ text, className }: MarkdownProps) {
-	const tokens = useMemo(() => lexer(text, { gfm: true, breaks: false }), [text]);
+export function Markdown({ text, className, breaks = false }: MarkdownProps) {
+	const tokens = useMemo(() => lexer(text, { gfm: true, breaks }), [text, breaks]);
 	return (
 		<div className={className} data-ref="message-prose">
 			{blocks(tokens)}

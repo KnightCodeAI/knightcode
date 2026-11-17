@@ -8,6 +8,11 @@ const html = (text: string) =>
 	renderToStaticMarkup(createElement(Markdown, { text })).replace(/ data-ref="[^"]*"/g, "");
 
 describe("Markdown", () => {
+	it("keeps a typed line break when asked (the owner's own messages), and Markdown's rules otherwise", () => {
+		const typed = renderToStaticMarkup(createElement(Markdown, { text: "Line one\nLine two", breaks: true }));
+		expect(typed.replace(/ data-ref="[^"]*"/g, "")).toBe("<div><p>Line one<br/>Line two</p></div>");
+		expect(html("Line one\nLine two")).toBe("<div><p>Line one\nLine two</p></div>");
+	});
 	it("renders paragraphs and lists", () => {
 		expect(html("A little about me:\n\n- one\n- two")).toBe(
 			"<div><p>A little about me:</p><ul><li>one</li><li>two</li></ul></div>",

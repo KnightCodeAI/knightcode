@@ -125,7 +125,7 @@ export function Message({
 						>
 							<span className="kb-visually-hidden">{isUser ? "You" : (speakerName ?? botName ?? "Bot")}</span>
 							{entry.quote && <blockquote className="kb-bubble__quote">{entry.quote}</blockquote>}
-							<Markdown className="kb-prose" text={entry.text} />
+							<Markdown className="kb-prose" text={entry.text} breaks={isUser} />
 							{!readOnly && <Reactions entry={entry} onReact={(emoji) => actions.react(entry.id, emoji)} />}
 							{entry.streaming && (
 								<span data-testid="streaming" className="kb-typing" aria-label="Replying">
