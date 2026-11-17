@@ -13,6 +13,7 @@ export const threadHandlers: Handlers = {
 	},
 	getExchange: async (env, principal, { botId, entryId }) =>
 		(await botOf(env, await ownedBot(env, principal, botId)).exchange(principal, entryId)) as RouteResponse<"getExchange">,
+	getPanelUrl: async (env, principal, { botId, entryId }) => botOf(env, await ownedBot(env, principal, botId)).panelUrl(principal, entryId),
 	appAction: async (env, principal, { botId, entryId, action }) => botOf(env, await ownedBot(env, principal, botId)).appAction(principal, entryId, action),
 	discardSkillDraft: async (env, principal, { botId, entryId }) => {
 		await botOf(env, await ownedBot(env, principal, botId)).answerCard(principal, entryId, { type: "discard-skill" });

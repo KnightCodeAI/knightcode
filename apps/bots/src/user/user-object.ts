@@ -54,6 +54,7 @@ import { McpServers, type ServerTool } from "../connectors/mcp-servers.ts";
 import { appUrl, installationDetails } from "../coding/github.ts";
 import { DEFAULT_PERMISSIONS, permissionFor } from "../connectors/permissions.ts";
 import { ComposioClient } from "../connectors/composio.ts";
+import { capped, panelKey, panelResource } from "../connectors/mcp-apps.ts";
 import { issueLinkCode } from "../channels/linking.ts";
 import { paymentsAvailable, paymentsProviderFor } from "../payments/link.ts";
 import { providerFields } from "./provider-fields.ts";
@@ -1596,14 +1597,34 @@ export class UserObject extends DurableObject<Env> {
 		if (!known) return "blocked";
 		return permissionFor(connection.permissions ?? DEFAULT_PERMISSIONS, { name: tool, annotations: { readOnlyHint: known.read } });
 	}
-	/** Calls a server's tool for a bot, rechecking the owner's permissions at the moment of the call. */
-	async mcpCall(appId: string, tool: string, args: Record<string, unknown>, approval: "approved" | "automatic"): Promise<{ text: string; isError: boolean }> {
+	/** False when the server's tool is meant for the model only (MCP Apps `visibility`), so a panel may not call it. */
+	mcpPanelMayCall(appId: string, tool: string): boolean {
+		const known = this.#servers().config(appId)?.tools?.find((candidate) => candidate.name === tool);
+		return known !== undefined && (known.app?.visibility ?? ["model", "app"]).includes("app");
+	}
+	/**
+	 * Calls a server's tool for a bot, rechecking the owner's permissions at the moment of the call. A tool with a panel
+	 * also returns the panel: its HTML is stored once per distinct body, and the card carries its name.
+	 */
+	async mcpCall(
+		appId: string,
+		tool: string,
+		args: Record<string, unknown>,
+		approval: "approved" | "automatic",
+	): Promise<{ text: string; isError: boolean; panel?: { resource: string; input?: string; result?: string } }> {
 		const permission = this.mcpPermission(appId, tool);
 		if (permission === undefined) throw new Error(`${appId} needs to be connected first.`);
 		if (permission === "blocked") throw new Error(`${tool} is blocked in this app's permissions.`);
 		if (permission === "approval" && approval !== "approved") throw new Error("This app tool needs the owner's approval.");
 		try {
-			return await this.#servers().call(appId, tool, args);
+			const { text, isError, result, panel } = await this.#servers().call(appId, tool, args);
+			if (!panel) return { text, isError };
+			const resource = await panelResource(panel.html);
+			const key = panelKey(this.#accountId, resource);
+			if (!(await this.env.FILES.head(key))) await this.env.FILES.put(key, panel.html, { httpMetadata: { contentType: "text/html; charset=utf-8" } });
+			const input = capped(args);
+			const output = capped(result);
+			return { text, isError, panel: { resource, ...(input !== undefined ? { input } : {}), ...(output !== undefined ? { result: output } : {}) } };
 		} catch (error) {
 			// A refused sign-in shows on the app's page; the next check says so.
 			this.ctx.waitUntil(this.#servers().check(appId));

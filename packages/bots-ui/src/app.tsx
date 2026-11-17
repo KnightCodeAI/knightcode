@@ -19,7 +19,6 @@ import { PagesLibrary } from "./pages/Library.tsx";
 import { PageView } from "./pages/PageView.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { SkillsLibrary } from "./skills/Library.tsx";
-import { SandboxOriginContext } from "./chat/McpAppFrame.tsx";
 import { trackScrollHover } from "./primitives/scrollbars.ts";
 import { ToastProvider } from "./primitives/Toast.tsx";
 import { applyThemePreference } from "./theme.ts";
@@ -36,8 +35,6 @@ export interface BotsAppProps {
 	api: ApiClient;
 	connect: () => WebSocketLike;
 	platform: "web" | "desktop";
-	/** The separate origin MCP App panels load from; panels are not shown without one. */
-	sandboxOrigin?: string;
 	/** Shown at the start of the sidebar's header: the desktop app's product switcher. */
 	sidebarHeader?: ReactNode;
 	/** The desktop app's own settings ("Let bots use this computer"). */
@@ -45,7 +42,7 @@ export interface BotsAppProps {
 }
 
 /** The whole UI. The host provides the API, a socket factory and which platform it runs on. */
-export function BotsApp({ api, connect, platform, sandboxOrigin, sidebarHeader, desktop }: BotsAppProps) {
+export function BotsApp({ api, connect, platform, sidebarHeader, desktop }: BotsAppProps) {
 	// Before the first render reads a route.
 	useState(() => platform === "desktop" && routeInMemory());
 	const store = useMemo(
@@ -85,13 +82,11 @@ export function BotsApp({ api, connect, platform, sandboxOrigin, sidebarHeader, 
 		<PlatformContext.Provider value={platform}>
 			<DesktopHostContext.Provider value={desktop}>
 				<StoreContext.Provider value={store}>
-					<SandboxOriginContext.Provider value={sandboxOrigin}>
-						<ToastProvider>
-							<div className="kb-app" data-platform={platform} style={{ height: "100%" }}>
-								<Shell sidebarHeader={sidebarHeader} />
-							</div>
-						</ToastProvider>
-					</SandboxOriginContext.Provider>
+					<ToastProvider>
+						<div className="kb-app" data-platform={platform} style={{ height: "100%" }}>
+							<Shell sidebarHeader={sidebarHeader} />
+						</div>
+					</ToastProvider>
 				</StoreContext.Provider>
 			</DesktopHostContext.Provider>
 		</PlatformContext.Provider>

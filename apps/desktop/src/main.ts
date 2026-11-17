@@ -45,8 +45,9 @@ const ORIGIN = DEV_URL ? new URL(DEV_URL).origin : "app://desktop";
 const RENDERER_DIR = join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}`);
 const CSP =
 	"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; " +
-	// KnightCode Bots: its API and sockets, and its screen viewer, at the bots origin.
-	`font-src 'self'; connect-src 'self' ${BOTS_ORIGIN} ${BOTS_ORIGIN.replace(/^http/, "ws")}; frame-src kc-mcp-app: ${BOTS_ORIGIN}; worker-src 'self' blob:`;
+	// KnightCode Bots: its API and sockets, and its screen viewer, at the bots origin; its app panels at the sandbox
+	// origin beside it (`https://sandbox-<bots host>`, as the Worker serves them).
+	`font-src 'self'; connect-src 'self' ${BOTS_ORIGIN} ${BOTS_ORIGIN.replace(/^http/, "ws")}; frame-src kc-mcp-app: ${BOTS_ORIGIN} https://sandbox-${new URL(BOTS_ORIGIN).host}; worker-src 'self' blob:`;
 
 protocol.registerSchemesAsPrivileged([
 	{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },

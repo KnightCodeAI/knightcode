@@ -34,7 +34,10 @@ export interface CardActions {
 	runSetup: (skill: string) => void;
 	/** Stops the bot's coding run `runId`. */
 	stopCoding: (runId: string) => void;
-	appAction: (entryId: string, action: unknown) => void;
+	/** A `tools/call` from an app panel, for the owner's approval; rejects with the reason it was refused. */
+	appAction: (entryId: string, action: { name: string; arguments: Record<string, unknown> }) => Promise<void>;
+	/** A fresh address for an app panel, on the sandbox origin. */
+	panelUrl: (entryId: string) => Promise<{ url: string }>;
 }
 
 type CardEntry = Extract<Entry, { kind: "card" }>;
@@ -100,9 +103,12 @@ export function CardView({
 				<div className="kb-msg-card" role="group" aria-label={card.title}>
 					<section className="kb-msg-card__surface kb-app-panel">
 						<McpAppFrame
-							appUrl={card.appUrl}
 							title={card.title}
-							onAction={(action) => actions.appAction(entry.id, action)}
+							tool={card.tool}
+							{...(card.input !== undefined ? { input: card.input } : {})}
+							{...(card.result !== undefined ? { result: card.result } : {})}
+							load={() => actions.panelUrl(entry.id)}
+							callTool={(name, args) => actions.appAction(entry.id, { name, arguments: args })}
 						/>
 					</section>
 				</div>

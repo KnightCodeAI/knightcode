@@ -1,7 +1,8 @@
 # MCP App panels: a server's interactive panel in the chat
 
-Status: specified 2026-11-17, not started (needs the owner's go-ahead and one
-DNS step, section 2)
+Status: built 2026-11-17 (owner's go-ahead the same day); the dev sandbox
+hostname is owed by the owner (section 2), and the live check finishes once it
+resolves. "As built" below records where the build differs from the plan.
 Date: 2026-11-17
 
 **Goal:** When a bot calls a tool from a directly reached MCP server (a
@@ -21,6 +22,36 @@ in between. This package adds the middle:
   path;
 - the shared UI runs the host side of the MCP Apps protocol, adapted from the
   desktop coding app's bridge.
+
+## As built (2026-11-17)
+
+- Sandbox origin: `https://sandbox-<app host>` for every environment
+  (`sandboxOrigin` in `src/connectors/mcp-apps.ts`), so production is
+  `sandbox-bots.knightcode.dev` (a second custom domain in `wrangler.jsonc`)
+  and dev is `sandbox-bots-dev.knightcode.dev`. The Worker and the desktop app
+  derive it the same way, so there is no `SANDBOX_ORIGIN` variable and no
+  `getAccount` field; the client takes the origin from the `getPanelUrl` answer.
+  `BotsApp`'s unused `sandboxOrigin` prop is removed.
+- Panel route: `GET <sandbox>/panel/<token>` (`/p/` is taken by shared pages).
+  The token is HMAC-signed with `SESSION_SECRET`, names the account and the
+  body's SHA-256, and lasts an hour. Anything else on the sandbox host is 404.
+  `frame-ancestors` is the app origin and `DESKTOP_ORIGIN`.
+- Card: `{ appId, title, tool, resource, input?, result? }`, with `input` and
+  `result` as JSON text (Durable Object RPC cannot carry `unknown`), each up to
+  64 KB.
+- Bridge: a compact host in `packages/bots-ui/src/chat/panel-bridge.ts` with
+  the same messages as the desktop bridge (`ui/initialize`, `initialized` then
+  tool input and result, `tools/call`, `ui/open-link`, size changes, `ping`,
+  inline display only). The desktop bridge is tied to the coding app's thread
+  types, so it was not moved. `tools/call` goes to `appAction`, which always
+  asks the owner; the panel is told it went for approval.
+- A tool whose `visibility` leaves out `"model"` is not offered to the model.
+- Not built: an app's declared `_meta.ui.csp` domains (the policy stays
+  `connect-src 'none'`). Add them when a real panel needs a network origin.
+- Local test server for live checks: `test/emulators/mcp-server.ts` at `/apps`
+  (`startMcpServer(8799)`), allowed in dev by `EMULATE_MCP_URL` in `.dev.vars`.
+  The add-server form takes https only, so it is added with the
+  `addCustomServer` API.
 
 ## 0. Mandatory reading
 

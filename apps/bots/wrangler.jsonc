@@ -51,7 +51,11 @@
 		"production": {
 			"name": "knightcode-bots",
 			"workers_dev": false,
-			"routes": [{ "pattern": "bots.knightcode.dev", "custom_domain": true }],
+			// The second domain serves MCP App panels only (src/connectors/mcp-apps.ts `sandboxOrigin`).
+			"routes": [
+				{ "pattern": "bots.knightcode.dev", "custom_domain": true },
+				{ "pattern": "sandbox-bots.knightcode.dev", "custom_domain": true },
+			],
 			"vars": {
 				"APP_ORIGIN": "https://bots.knightcode.dev",
 				"PAYMENTS_COUNTRIES": "US",

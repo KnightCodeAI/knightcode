@@ -911,8 +911,20 @@ export const CardSchema = Type.Union([
 		verified: Opt(Type.Boolean()),
 		footnote: Opt(Type.String()),
 	}),
-	/** An interactive panel from an MCP server, served from the sandbox origin. */
-	Type.Object({ type: Type.Literal("app-panel"), appId: Id, title: Type.String(), appUrl: Type.String() }),
+	/**
+	 * An interactive panel from an MCP server (MCP Apps), drawn under the tool call that made it and served from the
+	 * sandbox origin; its address comes from `getPanelUrl`. `input` and `result` are the call's arguments and
+	 * `CallToolResult` as JSON text, sent to the panel; left out when too large.
+	 */
+	Type.Object({
+		type: Type.Literal("app-panel"),
+		appId: Id,
+		title: Type.String(),
+		tool: Type.String(),
+		resource: Type.String(),
+		input: Opt(Type.String()),
+		result: Opt(Type.String()),
+	}),
 	/** A page the bot made or changed: a live preview that opens the page. */
 	Type.Object({
 		type: Type.Literal("page"),

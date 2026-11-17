@@ -5,13 +5,12 @@ import { parseChartSpec } from "../src/chat/rich/Chart.tsx";
 
 describe("isAllowed", () => {
 	afterEach(() => vi.unstubAllGlobals());
-	it("allows only the sandbox origin, never the app's own", () => {
+	it("allows a panel on another https origin, never the app's own", () => {
 		vi.stubGlobal("location", { origin: "https://app.example" });
-		expect(isAllowed("https://sandbox.example/panel?x=1", "https://sandbox.example")).toBe(true);
-		expect(isAllowed("https://evil.example/panel", "https://sandbox.example")).toBe(false);
-		expect(isAllowed("https://app.example/panel", "https://app.example")).toBe(false);
-		expect(isAllowed("https://sandbox.example/panel", undefined)).toBe(false);
-		expect(isAllowed("not a url", "https://sandbox.example")).toBe(false);
+		expect(isAllowed("https://sandbox-app.example/panel/t")).toBe(true);
+		expect(isAllowed("https://app.example/panel/t")).toBe(false);
+		expect(isAllowed("http://sandbox-app.example/panel/t")).toBe(false);
+		expect(isAllowed("not a url")).toBe(false);
 	});
 });
 

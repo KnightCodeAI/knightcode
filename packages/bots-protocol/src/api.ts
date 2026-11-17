@@ -361,6 +361,8 @@ export const ROUTES = [
 			),
 		}),
 	),
+	/** A short-lived address for an MCP App panel, on the sandbox origin. */
+	route("getPanelUrl", "GET", "/api/bots/:botId/entries/:entryId/panel", Obj({ botId: Id, entryId: Id }), Url),
 	/** An action from an MCP App panel; it goes through the same approval policy as the model's actions. */
 	route(
 		"appAction",

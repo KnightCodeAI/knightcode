@@ -16,6 +16,8 @@ import {
 import { readDoc, updateDoc } from "../user/docs.ts";
 import { type FetchPolicy, guardedFetcher } from "./guarded-fetch.ts";
 import { connectMcp, type McpConnection } from "./mcp.ts";
+import { mcpAppOf, PANEL_HTML_MAX, type ToolApp } from "./mcp-apps.ts";
+import type { CallToolResult } from "@knightcode/mcp";
 
 export interface ServerTool {
 	name: string;
@@ -23,6 +25,8 @@ export interface ServerTool {
 	/** Marked read-only by the server; anything else counts as a write. */
 	read: boolean;
 	inputSchema: unknown;
+	/** The panel the tool draws its result in (MCP Apps), when it has one. */
+	app?: ToolApp;
 }
 
 export interface ServerConfig {
@@ -121,13 +125,19 @@ function compiles(pattern: string): boolean {
 	}
 }
 
-const toTools = (tools: { name: string; description?: string; inputSchema?: unknown; annotations?: { readOnlyHint?: boolean } }[]): ServerTool[] =>
-	tools.slice(0, TOOLS_MAX).map((tool) => ({
-		name: tool.name,
-		description: (tool.description ?? "").slice(0, 1000),
-		read: tool.annotations?.readOnlyHint === true,
-		inputSchema: cleanSchema(tool.inputSchema ?? { type: "object", properties: {} }),
-	}));
+const toTools = (
+	tools: { name: string; description?: string; inputSchema?: unknown; annotations?: { readOnlyHint?: boolean }; _meta?: Record<string, unknown> }[],
+): ServerTool[] =>
+	tools.slice(0, TOOLS_MAX).map((tool) => {
+		const app = mcpAppOf(tool);
+		return {
+			name: tool.name,
+			description: (tool.description ?? "").slice(0, 1000),
+			read: tool.annotations?.readOnlyHint === true,
+			inputSchema: cleanSchema(tool.inputSchema ?? { type: "object", properties: {} }),
+			...(app ? { app } : {}),
+		};
+	});
 
 export class McpServers {
 	readonly #deps: McpServersDeps;
@@ -385,8 +395,15 @@ export class McpServers {
 		}
 	}
 
-	/** Calls one tool and returns its text; a tool's own error comes back as `isError`. */
-	async call(id: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+	/**
+	 * Calls one tool and returns its text; a tool's own error comes back as `isError`. A tool with a panel also brings
+	 * the server's whole result and the panel's HTML, read in the same session; a panel that cannot be read is left out.
+	 */
+	async call(
+		id: string,
+		tool: string,
+		args: Record<string, unknown>,
+	): Promise<{ text: string; isError: boolean; result?: CallToolResult; panel?: { html: string } }> {
 		const config = this.config(id);
 		if (!config) throw new Error(`no server ${id}`);
 		// Tools that do real work (a build, a report, a search over much data) take minutes, not seconds.
@@ -395,9 +412,25 @@ export class McpServers {
 			const result = await client.callTool(tool, args);
 			const parts = (result.content ?? []).map((block) => (block.type === "text" ? block.text : JSON.stringify(block)));
 			const structured = result.structuredContent && parts.length === 0 ? [JSON.stringify(result.structuredContent)] : [];
-			return { text: [...parts, ...structured].join("\n").slice(0, RESULT_MAX) || "(no content)", isError: result.isError === true };
+			const text = [...parts, ...structured].join("\n").slice(0, RESULT_MAX) || "(no content)";
+			const app = config.tools?.find((candidate) => candidate.name === tool)?.app;
+			const html = app ? await this.#panelHtml(client, app.resourceUri) : undefined;
+			return { text, isError: result.isError === true, ...(html !== undefined ? { result, panel: { html } } : {}) };
 		} finally {
 			await client.close().catch(() => {});
+		}
+	}
+
+	/** The HTML of a `ui://` resource (MCP Apps' `text/html;profile=mcp-app`), or undefined when it is not one. */
+	async #panelHtml(client: Awaited<ReturnType<typeof connectMcp>>, uri: string): Promise<string | undefined> {
+		try {
+			const read = await client.readResource(uri);
+			const content = read.contents.find((item) => item.uri === uri) ?? read.contents[0];
+			if (!content || !("text" in content) || !content.mimeType?.startsWith("text/html")) return undefined;
+			return content.text.length <= PANEL_HTML_MAX ? content.text : undefined;
+		} catch (error) {
+			console.error("MCP app resource", error);
+			return undefined;
 		}
 	}
 }

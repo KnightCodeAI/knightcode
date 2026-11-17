@@ -34,6 +34,8 @@ export async function mcpServerTools(deps: McpToolDeps): Promise<ToolRegistratio
 	const taken = new Set<string>();
 	for (const server of servers) {
 		for (const tool of server.tools) {
+			// A tool its server keeps for its panel (MCP Apps visibility) is not the model's to call.
+			if (tool.app && !tool.app.visibility.includes("model")) continue;
 			const name = toolName(server.appId, tool.name);
 			if (taken.has(name)) continue;
 			taken.add(name);

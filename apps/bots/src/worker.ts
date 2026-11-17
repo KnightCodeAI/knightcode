@@ -10,6 +10,7 @@ import { PAGE_CSP, pageDocument } from "@knightcode/bots-protocol";
 import { CLEAR_SESSION_COOKIE, issueSession, readSession, revokeSession, sessionCookie } from "./auth/session.ts";
 import { sendEmailCode, TooManyCodes, verifyEmailCode } from "./auth/email-code.ts";
 import { appOrigin, completeOAuth, startOAuth } from "./auth/oauth.ts";
+import { isSandboxRequest, panelKey, panelResponse, readPanelToken } from "./connectors/mcp-apps.ts";
 import { beginPasskey, finishPasskey } from "./auth/passkeys.ts";
 import { isDeleted } from "./account/deletion.ts";
 import { accountHandlers } from "./api/account.ts";
@@ -396,6 +397,18 @@ export async function receiveEmail(env: Env, mail: InboundMail): Promise<number>
 /** The desktop renderer's origin: its API calls (with a ticket) are allowed across origins, nothing else is. */
 const desktopOrigin = (env: Env) => env.DESKTOP_ORIGIN ?? "app://desktop";
 
+/**
+ * One app panel on the sandbox origin: the signed token in the path names the account and the stored body. Framed
+ * only by the web app and the desktop app.
+ */
+async function servePanel(request: Request, env: Env, pathname: string): Promise<Response> {
+	const match = /^\/panel\/([A-Za-z0-9_.-]{20,600})$/.exec(pathname);
+	const claim = match && request.method === "GET" ? await readPanelToken(env.SESSION_SECRET, match[1]!) : undefined;
+	const body = claim ? await env.FILES.get(panelKey(claim.accountId, claim.resource)) : null;
+	if (!body) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
+	return panelResponse(await body.text(), [appOrigin(env), desktopOrigin(env)]);
+}
+
 function withCors(response: Response, origin: string): Response {
 	const headers = new Headers(response.headers);
 	headers.set("access-control-allow-origin", origin);
@@ -432,7 +445,10 @@ async function sharedPage(env: Env, token: string): Promise<Response> {
 
 /** Every request but the desktop renderer's preflight. */
 async function handle(request: Request, env: Env): Promise<Response> {
-	const { pathname } = new URL(request.url);
+	const url = new URL(request.url);
+	// The sandbox origin serves app panels and nothing else: no API, no session, no app.
+	if (isSandboxRequest(url, appOrigin(env))) return servePanel(request, env, url.pathname);
+	const { pathname } = url;
 	if (pathname === "/health") return json({ ok: true });
 	const isApi = pathname === "/api" || pathname.startsWith("/api/");
 	const isAuth = pathname.startsWith("/auth/");

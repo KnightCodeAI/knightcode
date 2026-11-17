@@ -603,6 +603,12 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			);
 			return { peerBotId: row.peerBotId, messages };
 		},
+		getPanelUrl: ({ botId, entryId }) => {
+			const panel = threadView(`bot:${bot(botId).id}`).entries.find((e) => e.id === entryId);
+			if (panel?.kind !== "card" || panel.card.type !== "app-panel")
+				throw new FakeHttpError(404, "not_found", `no app panel ${entryId}`);
+			return { url: `https://sandbox-fake.invalid/panel/${panel.card.resource}` };
+		},
 		appAction: ({ botId, entryId }) => {
 			const panel = threadView(`bot:${bot(botId).id}`).entries.find((e) => e.id === entryId);
 			if (panel?.kind !== "card" || panel.card.type !== "app-panel")

@@ -206,11 +206,15 @@ export function Thread({
 		testSkillDraft: (draft) => store.socket.submit(target, `Run these steps once, as a test:\n\n${draft.content}`),
 		addDraftToRoutine: (draft) =>
 			botId && navigate(`/bots/${encodeURIComponent(botId)}/routines/new?skill=${encodeURIComponent(draft.name)}`),
-		appAction: (entryId, action) =>
-			botId &&
-			void store.api
-				.appAction({ botId, entryId, action })
-				.then((result) => result.approval && toast({ text: "That needs your approval first. It is in the chat." })),
+		appAction: async (entryId, action) => {
+			if (!botId) throw new Error("This panel is not in a bot's chat.");
+			const answer = await store.api.appAction({ botId, entryId, action });
+			if (answer.approval) toast({ text: "The panel asked to run a tool. Approve it in the chat." });
+		},
+		panelUrl: async (entryId) => {
+			if (!botId) throw new Error("This panel is not in a bot's chat.");
+			return store.api.getPanelUrl({ botId, entryId });
+		},
 		react: (entryId, emoji) => {
 			const felt = EMOJI_REACTIONS[emoji];
 			if (felt) onReact?.(felt);

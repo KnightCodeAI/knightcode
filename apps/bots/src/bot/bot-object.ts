@@ -64,6 +64,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type Principal, sessionLive } from "../auth/session.ts";
 import { verifyTicket } from "../auth/tickets.ts";
 import { appOrigin } from "../auth/oauth.ts";
+import { PANEL_LINK_TTL_MS, panelToken, sandboxOrigin } from "../connectors/mcp-apps.ts";
 import { claimBotAddress, MAIL_DOMAIN } from "../channels/addresses.ts";
 import { defaultBranch, GitHubRefused, installationFor, openPullRequest, parseRepo, repoToken } from "../coding/github.ts";
 import { branchFor, CLI_TIMEOUT_SECONDS, CLI_VERSION, CLOUD_AUTH_EXTENSION, NODE_SHA256, NODE_VERSION, RUN_SCRIPT, runRules, titleFor } from "../coding/run-script.ts";
@@ -2124,12 +2125,28 @@ export class BotObject extends DurableObject<Env> {
 		return { peerBotId: row.peerBotId, messages };
 	}
 
-	/** An app panel's action, through the same approval path as the model's own actions. */
+	/** A short-lived address on the sandbox origin for one of this bot's app panels. */
+	async panelUrl(principal: Principal, entryId: string): Promise<{ url: string; expiresAt: number }> {
+		this.#check(principal, this.#id);
+		const row = hostEntry(this.ctx.storage.sql, entryId);
+		if (row?.kind !== "card" || row.card.type !== "app-panel") throw new Error(`no app panel ${entryId}`);
+		const token = await panelToken(this.env.SESSION_SECRET, this.#owner!, row.card.resource);
+		return { url: `${sandboxOrigin(appOrigin(this.env))}/panel/${token}`, expiresAt: Date.now() + PANEL_LINK_TTL_MS };
+	}
+
+	/**
+	 * A panel's `tools/call` (MCP Apps), through the same approval path as the model's own actions: the owner always
+	 * approves it, and the bot gets the result. A tool the server marked for the model only is refused.
+	 */
 	async appAction(principal: Principal, entryId: string, action: unknown) {
 		this.#check(principal, this.#id);
 		const row = hostEntry(this.ctx.storage.sql, entryId);
 		if (row?.kind !== "card" || row.card.type !== "app-panel") throw new Error(`no app panel ${entryId}`);
-		const result = await this.#gate({ tool: `${row.card.appId}.action`, title: `Run an action from ${row.card.title}`, target: row.card.appId, args: { action } }, { alwaysAsk: true });
+		const call = (typeof action === "object" && action !== null ? action : {}) as { name?: unknown; arguments?: unknown };
+		const name = typeof call.name === "string" ? call.name : "";
+		const args = typeof call.arguments === "object" && call.arguments !== null && !Array.isArray(call.arguments) ? (call.arguments as Record<string, unknown>) : {};
+		if (!name || !(await this.#user().mcpPanelMayCall(row.card.appId, name))) throw new Error(`The panel may not call ${name || "that tool"}.`);
+		const result = await this.#gate({ tool: `${row.card.appId}.${name}`, title: `${row.card.title.split(":")[0]}: ${name} (from its panel)`, target: row.card.appId, args }, { alwaysAsk: true });
 		const approval = result.decision === "ask" ? getApproval(this.ctx.storage.sql, result.approvalId) : undefined;
 		await this.#refreshView();
 		if (!approval) return {};
@@ -3606,6 +3623,11 @@ export class BotObject extends DurableObject<Env> {
 						if (!(this.#settings.read().appIds ?? []).includes(appId)) return { ok: false, error: `This bot has no access to ${appId}.` };
 						const called = await this.#user().mcpCall(appId, tool.slice(dot + 1), args, approval);
 						result = called.isError ? `The tool reported an error:\n${called.text}` : called.text;
+						// A tool with a panel (MCP Apps) draws it in the chat, under the call.
+						if (called.panel) {
+							await addCard(this.#write, { type: "app-panel", appId, title: action.intent.title, tool: tool.slice(dot + 1), ...called.panel });
+							await this.#refreshView();
+						}
 					} else {
 						// A lost response may follow a completed write: let dispatch keep it unknown, never retryable.
 						const data = await executeComposioTool(appId, tool.slice(dot + 1), args, approval, {
