@@ -62,7 +62,10 @@ it("connects a remote MCP server through the emulator and calls a tool", async (
 it("reads Composio's toolkits page by page, with its notice on every entry, and calls a tool", async () => {
 	const client = new ComposioClient({ apiKey: env.COMPOSIO_API_KEY!, baseUrl: env.COMPOSIO_BASE_URL });
 	const entries = await client.catalog();
-	expect(entries.map((e) => e.id)).toEqual(["gmail", "workday", "xero"]);
+	// A toolkit nothing on the connect screen could connect (it needs an OAuth client of its own) is not offered.
+	expect(entries.map((e) => e.id)).toEqual(["gmail", "workday", "xero", "github_mcp", "deskly"]);
+	// Composio's own sign-in where it runs one, the owner's API key where it does not.
+	expect(Object.fromEntries(entries.map((e) => [e.id, e.auth]))).toEqual({ gmail: "oauth", workday: "oauth", xero: "oauth", github_mcp: "api_key", deskly: "api_key" });
 	expect(entries.every((e) => e.notice === COMPOSIO_NOTICE)).toBe(true);
 	expect(entries.find((e) => e.id === "workday")?.category).toBe("hr");
 	const started = await client.connect("gmail", "acct-a", "https://bots.knightcode.dev/connected");
@@ -204,5 +207,27 @@ it("lists Gmail (Composio), Linear and Notion in one catalog; a Composio app con
 		expect((await held()).results).toEqual([{ app_id: "gmail" }]);
 		await object.disconnectApp("gmail");
 		expect((await held()).results).toEqual([]);
+	});
+});
+
+it("connects a Composio app that has no hosted sign-in with the owner's API key, which Composio keeps", async () => {
+	const user = env.USER.get(env.USER.idFromName("acct-key-app"));
+	await runInDurableObject(user, async (instance) => {
+		const object = instance as unknown as UserObject;
+		expect((await object.catalog()).find((entry) => entry.id === "github_mcp")?.auth).toBe("api_key");
+		// No key: refused in words, and nothing is left looking half connected.
+		await expect(object.connectApp("github_mcp", { skills: false })).rejects.toThrow("GitHub MCP needs an API key.");
+		expect((await object.catalog()).find((entry) => entry.id === "github_mcp")?.connection).toBeUndefined();
+		const connected = await object.connectApp("github_mcp", { skills: false, apiKey: "ghp_test_key" });
+		expect(connected.authorizeUrl).toBeUndefined();
+		expect(connected.entry.connection?.status).toBe("connected");
+		const held = await env.DB.prepare("SELECT connected_account_id AS id FROM composio_accounts WHERE account_id = ? AND app_id = ?").bind("acct-key-app", "github_mcp").first<{ id: string }>();
+		const { keys } = (await (await realFetch(`${env.COMPOSIO_BASE_URL}/__keys`, { headers: { "x-api-key": env.COMPOSIO_API_KEY! } })).json()) as { keys: Record<string, Record<string, string>> };
+		expect(keys[held!.id]).toEqual({ generic_api_key: "ghp_test_key" });
+		// The key went to Composio only.
+		expect(await object.credentials().read("app:github_mcp")).toBeUndefined();
+		// An app that wants more than a key says which fields, instead of failing bare.
+		await expect(object.connectApp("deskly", { skills: false, apiKey: "k" })).rejects.toThrow("Deskly needs more than an API key (Subdomain, API Key), so it cannot be connected here yet.");
+		await object.disconnectApp("github_mcp");
 	});
 });

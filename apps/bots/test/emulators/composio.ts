@@ -4,10 +4,23 @@ import { createServer, type IncomingMessage } from "node:http";
 export const COMPOSIO_TEST_KEY = "composio-test-key";
 
 const TOOLKITS = [
-	{ slug: "gmail", name: "Gmail", meta: { logo: "https://logos.example/gmail.png", description: "Email from Google.", categories: [{ name: "Productivity" }] } },
-	{ slug: "workday", name: "Workday", meta: { logo: "https://logos.example/workday.png", description: "HR and payroll.", categories: [{ name: "Human Resources" }] } },
-	{ slug: "xero", name: "Xero", meta: { logo: "https://logos.example/xero.png", description: "Accounting.", categories: [{ name: "Accounting" }] } },
+	{ slug: "gmail", name: "Gmail", auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"], meta: { logo: "https://logos.example/gmail.png", description: "Email from Google.", categories: [{ name: "Productivity" }] } },
+	{ slug: "workday", name: "Workday", auth_schemes: ["OAUTH2", "API_KEY"], composio_managed_auth_schemes: ["OAUTH2"], meta: { logo: "https://logos.example/workday.png", description: "HR and payroll.", categories: [{ name: "Human Resources" }] } },
+	{ slug: "xero", name: "Xero", auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: ["OAUTH2"], meta: { logo: "https://logos.example/xero.png", description: "Accounting.", categories: [{ name: "Accounting" }] } },
+	// No sign-in run by Composio: one connects with the owner's key, one also wants a subdomain, one only its own OAuth client.
+	{ slug: "github_mcp", name: "GitHub MCP", auth_schemes: ["API_KEY"], composio_managed_auth_schemes: [], meta: { description: "GitHub over MCP.", categories: [{ name: "Developer Tools" }] } },
+	{ slug: "deskly", name: "Deskly", auth_schemes: ["API_KEY"], composio_managed_auth_schemes: [], meta: { description: "A help desk.", categories: [{ name: "Support" }] } },
+	{ slug: "ownclient", name: "Own Client", auth_schemes: ["OAUTH2"], composio_managed_auth_schemes: [], meta: { description: "Needs its own OAuth app." } },
 ];
+
+/** What an API-key connection must carry, per toolkit (GET /api/v3/toolkits/:slug). */
+const KEY_FIELDS: Record<string, { name: string; displayName: string }[]> = {
+	github_mcp: [{ name: "generic_api_key", displayName: "GitHub Personal Access Token" }],
+	deskly: [
+		{ name: "subdomain", displayName: "Subdomain" },
+		{ name: "generic_api_key", displayName: "API Key" },
+	],
+};
 
 const TOOLS = [
 	{ slug: "WORKDAY_LIST_WORKERS", name: "List Workers", description: "List the connected Workday account's workers.", toolkit: { slug: "workday" }, input_parameters: { type: "object", properties: { limit: { type: "integer" } } }, tags: ["readOnlyHint"], version: "test-version" },
@@ -27,6 +40,8 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 	const deleted = new Set<string>();
 	const active = new Set<string>();
 	const owners = new Map<string, string>();
+	/** What each API-key connection was given, for tests (GET /api/v3/__keys). */
+	const keys = new Map<string, Record<string, string>>();
 	/** How many of the next deletes answer 503, for tests of an outage (POST /api/v3/__fail_deletes {count}). */
 	let failDeletes = 0;
 	/** Tools run, for tests (GET /api/v3/__executed). */
@@ -54,10 +69,39 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 			const second = url.searchParams.get("cursor") === "page-2";
 			return json(200, second ? { items: TOOLKITS.slice(2), next_cursor: null } : { items: TOOLKITS.slice(0, 2), next_cursor: "page-2" });
 		}
-		if (request.method === "GET" && url.pathname === "/api/v3/auth_configs") {
-			const toolkit = url.searchParams.get("toolkit_slug");
-			return json(200, { items: [{ id: `ac_${toolkit}`, status: "ENABLED", is_composio_managed: true, toolkit: { slug: toolkit } }] });
+		const toolkitPath = /^\/api\/v3\/toolkits\/([^/]+)$/.exec(url.pathname);
+		if (request.method === "GET" && toolkitPath) {
+			const found = TOOLKITS.find((toolkit) => toolkit.slug === toolkitPath[1]);
+			if (!found) return json(404, { error: "not found" });
+			const fields = KEY_FIELDS[found.slug];
+			return json(200, { ...found, auth_config_details: fields ? [{ mode: "API_KEY", fields: { connected_account_initiation: { required: fields, optional: [] } } }] : [{ mode: "OAUTH2", fields: {} }] });
 		}
+		if (request.method === "GET" && url.pathname === "/api/v3/auth_configs") {
+			const toolkit = url.searchParams.get("toolkit_slug")!;
+			// A managed config exists only where Composio runs the sign-in; a key-only toolkit starts with none.
+			const managed = TOOLKITS.find((candidate) => candidate.slug === toolkit)?.composio_managed_auth_schemes.length !== 0;
+			return json(200, { items: managed ? [{ id: `ac_${toolkit}`, status: "ENABLED", is_composio_managed: true, toolkit: { slug: toolkit } }] : [] });
+		}
+		if (request.method === "POST" && url.pathname === "/api/v3/auth_configs") {
+			const body = JSON.parse(await read(request)) as { toolkit: { slug: string }; auth_config: { type: string; authScheme?: string } };
+			const found = TOOLKITS.find((toolkit) => toolkit.slug === body.toolkit.slug);
+			// As the real service: managed auth cannot be made for a toolkit that has none.
+			if (!found || (body.auth_config.type === "use_composio_managed_auth" && found.composio_managed_auth_schemes.length === 0)) return json(400, { error: "no managed auth for this toolkit" });
+			if (body.auth_config.type === "use_custom_auth" && body.auth_config.authScheme !== "API_KEY") return json(400, { error: "unsupported scheme" });
+			return json(201, { toolkit: { slug: found.slug }, auth_config: { id: `ackey_${found.slug}`, auth_scheme: body.auth_config.authScheme ?? "OAUTH2", is_composio_managed: body.auth_config.type !== "use_custom_auth" } });
+		}
+		if (request.method === "POST" && url.pathname === "/api/v3/connected_accounts") {
+			const body = JSON.parse(await read(request)) as { auth_config: { id: string }; connection: { user_id: string; state: { authScheme: string; val: Record<string, string> } } };
+			const fields = KEY_FIELDS[body.auth_config.id.replace(/^ackey_/, "")];
+			if (!body.auth_config.id.startsWith("ackey_") || !fields || !body.connection.user_id || body.connection.state.authScheme !== "API_KEY") return json(400, { error: "invalid auth config or user" });
+			if (fields.some((field) => !body.connection.state.val[field.name])) return json(400, { error: "missing fields" });
+			const id = `ca_${++connections}`;
+			owners.set(id, body.connection.user_id);
+			active.add(id);
+			keys.set(id, body.connection.state.val);
+			return json(201, { id, status: "ACTIVE", redirect_url: null });
+		}
+		if (request.method === "GET" && url.pathname === "/api/v3/__keys") return json(200, { keys: Object.fromEntries(keys) });
 		if (request.method === "POST" && url.pathname === "/api/v3/connected_accounts/link") {
 			const body = JSON.parse(await read(request)) as { auth_config_id: string; user_id: string; callback_url: string };
 			if (!body.auth_config_id.startsWith("ac_") || !body.user_id) return json(400, { error: "invalid auth config or user" });

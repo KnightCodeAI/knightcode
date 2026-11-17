@@ -15,7 +15,22 @@ export interface ComposioOptions {
 	fetch?: typeof fetch;
 }
 
-type Toolkit = { slug: string; name: string; meta?: { logo?: string; description?: string; categories?: { name: string }[] } };
+type Toolkit = {
+	slug: string;
+	name: string;
+	/** Every way the app can be signed in to, and the ones Composio runs the sign-in for (its own OAuth client). */
+	auth_schemes?: string[];
+	composio_managed_auth_schemes?: string[];
+	meta?: { logo?: string; description?: string; categories?: { name: string }[] };
+};
+
+/**
+ * How the owner connects a toolkit: Composio's hosted sign-in when it manages one, else the owner's own API key.
+ * Undefined when neither works (an OAuth app that needs a client of its own, a username and password): such a toolkit
+ * is not offered, since nothing on the connect screen could connect it.
+ */
+export const toolkitAuth = (toolkit: Pick<Toolkit, "auth_schemes" | "composio_managed_auth_schemes">): "oauth" | "api_key" | undefined =>
+	toolkit.composio_managed_auth_schemes?.length ? "oauth" : toolkit.auth_schemes?.includes("API_KEY") ? "api_key" : undefined;
 
 export interface ComposioTool {
 	slug: string;
@@ -78,6 +93,8 @@ export class ComposioClient {
 				`/toolkits?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
 			);
 			for (const toolkit of body.items) {
+				const auth = toolkitAuth(toolkit);
+				if (!auth) continue;
 				const category = toolkit.meta?.categories?.map((c) => CATEGORY[c.name.toLowerCase()]).find(Boolean) ?? "productivity";
 				entries.push({
 					id: toolkit.slug,
@@ -86,7 +103,7 @@ export class ComposioClient {
 					category,
 					icon: toolkit.meta?.logo ?? "",
 					description: toolkit.meta?.description ?? "",
-					auth: "oauth",
+					auth,
 					skills: [],
 					permissions: DEFAULT_PERMISSIONS,
 					notice: COMPOSIO_NOTICE,
@@ -120,6 +137,44 @@ export class ComposioClient {
 			body: JSON.stringify({ auth_config_id: authConfigId, user_id: userId, callback_url: callbackUrl }),
 		});
 		return { connectionId: body.connected_account_id, redirectUrl: body.redirect_url };
+	}
+
+	/**
+	 * Connects a toolkit that has no Composio-managed sign-in with the owner's own API key; the connection is usable at
+	 * once. Composio keeps the key, as it keeps OAuth tokens.
+	 */
+	async connectWithKey(toolkit: string, userId: string, apiKey: string): Promise<{ connectionId: string }> {
+		const detail = await this.#call<{
+			name: string;
+			auth_config_details?: { mode: string; fields?: { connected_account_initiation?: { required?: { name: string; displayName?: string }[] } } }[];
+		}>(`/toolkits/${encodeURIComponent(toolkit)}`);
+		const fields = detail.auth_config_details?.find((mode) => mode.mode === "API_KEY")?.fields?.connected_account_initiation?.required;
+		// ponytail: one key field only. A toolkit that also asks for a subdomain or an id is refused by name; add those
+		// fields to the connect screen when such an app is wanted.
+		if (fields?.length !== 1)
+			throw new Error(
+				fields?.length
+					? `${detail.name} needs more than an API key (${fields.map((field) => field.displayName ?? field.name).join(", ")}), so it cannot be connected here yet.`
+					: `${detail.name} cannot be connected with an API key.`,
+			);
+		const configs = await this.#call<{ items: { id: string; status: string; is_composio_managed: boolean; auth_scheme?: string; toolkit?: { slug: string } }[] }>(
+			`/auth_configs?toolkit_slug=${encodeURIComponent(toolkit)}`,
+		);
+		let authConfigId = configs.items.find(
+			(config) => config.toolkit?.slug === toolkit && config.status === "ENABLED" && !config.is_composio_managed && config.auth_scheme === "API_KEY",
+		)?.id;
+		if (!authConfigId) {
+			const created = await this.#call<{ auth_config: { id: string } }>("/auth_configs", {
+				method: "POST",
+				body: JSON.stringify({ toolkit: { slug: toolkit }, auth_config: { type: "use_custom_auth", authScheme: "API_KEY", credentials: {} } }),
+			});
+			authConfigId = created.auth_config.id;
+		}
+		const body = await this.#call<{ id: string }>("/connected_accounts", {
+			method: "POST",
+			body: JSON.stringify({ auth_config: { id: authConfigId }, connection: { user_id: userId, state: { authScheme: "API_KEY", val: { [fields[0]!.name]: apiKey } } } }),
+		});
+		return { connectionId: body.id };
 	}
 
 	/** Reads the provider's connection state without exposing its credentials to the client. */

@@ -1301,16 +1301,17 @@ export class UserObject extends DurableObject<Env> {
 		// A server KnightCode reaches itself (a shipped one, or the user's own): signed in and checked here.
 		const server = source === "composio" ? undefined : this.#servers().config(appId);
 		if (server) return this.#connectServer(appId, server.auth, options);
-		if (options.apiKey) await this.credentials().modify(`app:${appId}`, async () => ({ type: "api_key", key: options.apiKey! }) as Credential);
-		// A Composio-backed app: the user signs in on Composio's page, which holds the app's tokens (spec section 9).
+		// A Composio-backed app: the user signs in on Composio's page, or gives the app's API key when Composio runs no
+		// sign-in for it. Either way Composio holds the credential (spec section 9), so the key is not kept here.
 		let authorizeUrl: string | undefined;
 		const composio = source === "composio" ? this.#composio() : undefined;
+		if (options.apiKey && !composio) await this.credentials().modify(`app:${appId}`, async () => ({ type: "api_key", key: options.apiKey! }) as Credential);
 		if (composio) {
-			const started = await composio.connect(
-				appId,
-				this.#accountId,
-				`${appOrigin(this.env)}/connectors/${encodeURIComponent(appId)}`,
-			);
+			if (entry.auth === "api_key" && !options.apiKey) throw new Error(`${entry.name} needs an API key.`);
+			const started: { connectionId: string; redirectUrl?: string } =
+				entry.auth === "api_key"
+					? await composio.connectWithKey(appId, this.#accountId, options.apiKey!)
+					: await composio.connect(appId, this.#accountId, `${appOrigin(this.env)}/connectors/${encodeURIComponent(appId)}`);
 			await this.env.DB.prepare(
 				"INSERT OR REPLACE INTO composio_accounts (connected_account_id, account_id, app_id) VALUES (?, ?, ?)",
 			)
