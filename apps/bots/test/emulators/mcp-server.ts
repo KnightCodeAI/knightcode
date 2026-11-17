@@ -25,7 +25,33 @@ const TOOLS = [
 ];
 
 export const PANEL_URI = "ui://weather/panel.html";
-export const PANEL_HTML = "<!doctype html><title>Weather</title><p id=t>Weather panel</p>";
+/**
+ * A panel that speaks MCP Apps to its host: it asks `ui/initialize`, says it is ready, shows the tool result it is
+ * sent, and its button asks the host to call `refresh_weather`, showing the host's answer.
+ */
+export const PANEL_HTML = `<!doctype html><title>Weather</title>
+<body style="font:14px system-ui;margin:12px">
+<p id=t>Weather panel: waiting for the host</p>
+<button id=b>Refresh Delhi</button>
+<p id=r></p>
+<script>
+let next = 0;
+const waiting = new Map();
+const host = (method, params) => new Promise((done) => { const id = ++next; waiting.set(id, done); parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*"); });
+window.addEventListener("message", (event) => {
+	const m = event.data;
+	if (m && m.id !== undefined && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); return; }
+	if (m && m.method === "ui/notifications/tool-result") document.getElementById("t").textContent = "Result: " + m.params.content[0].text;
+});
+host("ui/initialize", { appCapabilities: {} }).then((answer) => {
+	document.getElementById("t").textContent = "Connected to " + answer.result.hostInfo.name;
+	parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+	parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: document.body.scrollHeight + 24 } }, "*");
+});
+document.getElementById("b").onclick = () => host("tools/call", { name: "refresh_weather", arguments: { city: "Delhi" } }).then((answer) => {
+	document.getElementById("r").textContent = answer.error ? "Refused: " + answer.error.message : answer.result.content[0].text;
+});
+</script>`;
 
 const APP_TOOLS = [
 	{
