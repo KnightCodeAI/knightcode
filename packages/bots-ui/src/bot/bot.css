@@ -629,7 +629,7 @@
 		display: none;
 	}
 }
-.kb-history {
+.kb-versions {
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-8);
@@ -637,7 +637,7 @@
 	padding: 0;
 	list-style: none;
 }
-.kb-history__item {
+.kb-versions__item {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -646,14 +646,14 @@
 	border-radius: var(--kb-radius-md);
 	background-color: var(--kb-color-fill);
 }
-.kb-history__meta {
+.kb-versions__meta {
 	display: flex;
 	justify-content: space-between;
 	width: 100%;
 	color: var(--kb-color-text-tertiary);
 	font-size: var(--kb-font-size-xs);
 }
-.kb-history__text {
+.kb-versions__text {
 	margin: 0;
 	white-space: pre-wrap;
 }

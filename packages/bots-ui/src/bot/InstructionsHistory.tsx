@@ -17,21 +17,21 @@ export function InstructionsHistory({ bot }: { bot: Bot }) {
 		store.set<BotList>(BOTS, (list) => list && { ...list, bots: list.bots.map((b) => (b.id === next.id ? next : b)) });
 	};
 	return (
-		<ol className="kb-history" aria-label="Instruction versions">
+		<ol className="kb-versions" aria-label="Instruction versions">
 			{versions.map((v) => {
 				const by = v.author;
 				const author =
 					by.kind === "user" ? "You" : `Updated by ${bots?.bots.find((b) => b.id === by.botId)?.name ?? "a bot"}`;
 				const current = v.version === bot.instructionsVersion;
 				return (
-					<li key={v.version} className="kb-history__item">
-						<div className="kb-history__meta">
+					<li key={v.version} className="kb-versions__item">
+						<div className="kb-versions__meta">
 							<span>Version {v.version}</span>
 							<span>
 								{author} · {formatDay(v.createdAt)} {formatTime(v.createdAt)}
 							</span>
 						</div>
-						<p className="kb-history__text">{v.text || "(empty)"}</p>
+						<p className="kb-versions__text">{v.text || "(empty)"}</p>
 						{!current && (
 							<Button variant="subtle" size="sm" onClick={() => void restore(v.version)}>
 								Restore
