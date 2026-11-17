@@ -3,7 +3,7 @@ import { createApiClient, createFakeBackend } from "@knightcode/bots-protocol";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { Sidebar } from "../src/shell/Sidebar.tsx";
+import { Sidebar, sidebarBotOrder } from "../src/shell/Sidebar.tsx";
 import { ThreadSocket } from "../src/state/socket.ts";
 import { BOTS, BotsStore, StoreContext } from "../src/state/store.ts";
 
@@ -36,4 +36,12 @@ it("shows three catalog logo images beside Connect apps", async () => {
 	expect(button).toBeDefined();
 	expect(button?.match(/<img /g)).toHaveLength(3);
 	expect(button).toContain('src="https://logos.example/app-0.svg"');
+});
+
+it("orders bots as the sidebar shows them, so Alt+Down goes to the next row down", () => {
+	const bot = (id: string, at: number, pinned = false) =>
+		({ id, name: id, createdAt: 0, lastActivityAt: at, pinned }) as never;
+	const bots = [bot("old", 1), bot("new", 9), bot("pinned", 0, true), bot("filed", 5)];
+	const sections = [{ id: "s1", name: "Work", itemIds: ["filed"] }];
+	expect(sidebarBotOrder(bots, sections).map((b: { id: string }) => b.id)).toEqual(["filed", "pinned", "new", "old"]);
 });

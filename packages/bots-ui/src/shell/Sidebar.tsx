@@ -119,6 +119,16 @@ export function Sidebar({ route, onSearch, header }: SidebarProps) {
 	);
 }
 
+/** The bots in the order the sidebar shows them: section by section, then the rest pinned first and newest next. */
+export function sidebarBotOrder(bots: readonly Bot[], sections: readonly Section[]): Bot[] {
+	const placed = new Set(sections.flatMap((s) => s.itemIds));
+	const byId = new Map(bots.map((bot) => [bot.id, bot]));
+	return [
+		...sections.flatMap((s) => s.itemIds.map((id) => byId.get(id)).filter((bot) => bot !== undefined)),
+		...bots.filter((bot) => !placed.has(bot.id)).sort(byPinnedThenRecent),
+	];
+}
+
 function byPinnedThenRecent(a: Bot | Group, b: Bot | Group): number {
 	if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
 	const recent = (item: Bot | Group) =>

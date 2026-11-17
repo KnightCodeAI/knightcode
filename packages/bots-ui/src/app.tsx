@@ -27,7 +27,7 @@ import { InfoPane } from "./shell/InfoPane.tsx";
 import { type DesktopHost, DesktopHostContext, PlatformContext } from "./platform.ts";
 import { MobileNav, useIsPhone } from "./shell/MobileNav.tsx";
 import { formatRoute, navigate, type Route, routeInMemory, useQueryParam, useRoute } from "./shell/routes.ts";
-import { Sidebar } from "./shell/Sidebar.tsx";
+import { Sidebar, sidebarBotOrder } from "./shell/Sidebar.tsx";
 import { ThreadSocket } from "./state/socket.ts";
 import { BotsStore, StoreContext, useBots, useResource } from "./state/store.ts";
 
@@ -125,7 +125,11 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 			const arrow =
 				event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
 			if (!tab && !arrow) return;
-			const bots = (data?.bots ?? []).filter((b) => !b.archived);
+			// The next one down the sidebar, as the person sees it.
+			const bots = sidebarBotOrder(
+				(data?.bots ?? []).filter((b) => !b.archived),
+				data?.sections ?? [],
+			);
 			if (bots.length < 2) return;
 			const back = tab ? event.shiftKey : event.key === "ArrowUp";
 			const at = bots.findIndex((b) => b.id === lastBot.current);
@@ -135,7 +139,7 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [data?.bots]);
+	}, [data?.bots, data?.sections]);
 	const catchUp = useCatchUp(route.name === "home");
 	const onboarding = useOnboarding(route.name === "home" && catchUp === null);
 	const toChat = useCallback(
