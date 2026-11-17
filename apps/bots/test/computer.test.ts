@@ -355,6 +355,32 @@ it("after the bot reads a page, its next computer step asks the owner once; allo
 	expect(await lastAnswer("ask-bot")).toBe("Signed in.");
 }, 20_000);
 
+it("after the bot reads a page, a no to the computer card reaches the bot, which finishes without the computer", async () => {
+	const principal: Principal = { accountId: "acct-ask-no", workspaceId: "acct-ask-no", client: "web" };
+	await grant(principal.accountId, 1_000);
+	const models = fakeModels([
+		{ toolCall: { name: "browser_navigate", args: { url: "https://news.example/" } } },
+		{ toolCall: { name: "browser_snapshot", args: {} } },
+		{ text: "Waiting for the owner." },
+		{ text: "[]" },
+		{ text: "Understood, I stopped without the computer." },
+	]);
+	setModelsFactory(() => models);
+	const bot = env.BOT.get(env.BOT.idFromName("ask-no-bot"));
+	await bot.claim(principal, { provider: "fake", modelId: "fake-model" });
+	await bot.updateSettings(principal, { computerAccess: true, approvals: "never" });
+	await bot.submit(principal, "Read the news site", "r-ask-no");
+	expect(await lastAnswer("ask-no-bot")).toBe("Waiting for the owner.");
+	const [card] = await bot.pendingApprovals(principal);
+	expect(await bot.answerApproval(principal, card!.id, "deny")).toBe("revoked");
+	for (let i = 0; i < 200 && (await lastAnswer("ask-no-bot")) !== "Understood, I stopped without the computer."; i++)
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(await lastAnswer("ask-no-bot")).toBe("Understood, I stopped without the computer.");
+	// The note is for the model only: the owner's chat shows the card's answer, not the note.
+	const texts = (await bot.history(principal)).entries.flatMap((entry) => (entry.kind === "message" ? [entry.text] : []));
+	expect(texts.some((text) => text.includes("said no to using the computer"))).toBe(false);
+}, 20_000);
+
 it("after the bot reads a page, computer steps it takes side by side ask the owner with one card", async () => {
 	const principal: Principal = { accountId: "acct-ask-twice", workspaceId: "acct-ask-twice", client: "web" };
 	await grant(principal.accountId, 1_000);

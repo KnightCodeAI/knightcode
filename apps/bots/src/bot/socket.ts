@@ -41,6 +41,9 @@ const NO_EXTRAS: ViewExtras = { entries: [], reactions: {} };
 
 /** What the bot is told when the owner lets it keep using the computer: for the model only, the card shows "Allowed". */
 export const COMPUTER_ALLOWED_NOTE = "The owner allowed you to keep using the computer. Go on with the task.";
+/** And when they say no: the bot finishes without the computer instead of waiting for an answer that came. */
+export const COMPUTER_DENIED_NOTE =
+	"The owner said no to using the computer after reading outside text. Do not use the computer for this task: finish without it, or tell them in one or two lines what you could not do.";
 
 /** How the owner's answer to a card reaches the bot: for the model only, the card itself shows the answer. */
 export function cardAnswerNote(text: string): string {
@@ -60,7 +63,7 @@ const isBotMessageInput = (text: string) => /^Message from .* \(\w+\):\n~~~ outs
 /** The bot's whole answer is PASS: it chose to say nothing. */
 export const isQuiet = (text: string) => /^\s*PASS[.!]?\s*$/.test(text);
 const isHostNote = (text: string) =>
-	text === COMPUTER_ALLOWED_NOTE || /^<card-answer>[\s\S]*<\/card-answer>$/.test(text) ||
+	text === COMPUTER_ALLOWED_NOTE || text === COMPUTER_DENIED_NOTE || /^<card-answer>[\s\S]*<\/card-answer>$/.test(text) ||
 	/^<coding-result>[\s\S]*<\/coding-result>$/.test(text) ||
 	// An approved app tool's result, handed to the bot: the owner sees the card and the bot's answer, not the raw data.
 	/^The approved tool \S+ completed\. [\s\S]*~~~\s*$/.test(text);

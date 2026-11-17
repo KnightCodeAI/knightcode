@@ -144,7 +144,7 @@ import { decide, modelReviewer } from "./policy.ts";
 import { assertOwns, Unauthorized } from "./principal.ts";
 import { createProvenanceTable, isOutside, markOutside, type OutsideSource } from "./provenance.ts";
 import { nextAlarm } from "./scheduler.ts";
-import { botMessageInput, cardAnswerNote, COMPUTER_ALLOWED_NOTE, type Delivery, LiveView, isQuiet, LISTEN_NOTE, codingResultNote } from "./socket.ts";
+import { botMessageInput, cardAnswerNote, COMPUTER_ALLOWED_NOTE, COMPUTER_DENIED_NOTE, type Delivery, LiveView, isQuiet, LISTEN_NOTE, codingResultNote } from "./socket.ts";
 import { withReplyContext } from "./reply-context.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -3455,6 +3455,8 @@ export class BotObject extends DurableObject<Env> {
 		await this.#user().inboxResolveApproval(approvalId).catch(() => undefined);
 		if (decision === "deny") {
 			await this.#write((db) => denyApproval(db, approvalId));
+			// The computer card told the bot it would hear the answer: a no is an answer too, or it waits for ever.
+			if (record.intent.tool === "computer.use") await this.#tellBot(COMPUTER_DENIED_NOTE, "computer-denied");
 			return "revoked";
 		}
 		const digest = await digestOf(record.intent);
@@ -3497,6 +3499,15 @@ export class BotObject extends DurableObject<Env> {
 	}
 
 	/** Adapters for actions only this object can carry out (its own mail, and approved fleet changes). */
+	/** A note for the model only (the card shows the owner's answer), starting the bot again or queued behind its run. */
+	async #tellBot(content: string, kind: string): Promise<void> {
+		const root = await this.#conversation();
+		await this.#arm({ ...this.#harness.wake(), active: true });
+		await this.#admitted(
+			await root.submit({ type: "input", content, requestId: `${kind}:${crypto.randomUUID()}`, whenBusy: "followUp" }, context),
+		);
+	}
+
 	#builtinAdapter(tool: string): WriteAdapter | undefined {
 		if (tool === "computer.use")
 			return {
@@ -3505,19 +3516,7 @@ export class BotObject extends DurableObject<Env> {
 				// Allowed for the rest of this work (cleared with the outside mark), and the bot is told to go on.
 				send: async () => {
 					await this.#write((sql) => markOutside(sql, COMPUTER_ALLOWED_KEY, "web"));
-					const root = await this.#conversation();
-					await this.#arm({ ...this.#harness.wake(), active: true });
-					await this.#admitted(
-						await root.submit(
-							{
-								type: "input",
-								content: COMPUTER_ALLOWED_NOTE,
-								requestId: `computer-allowed:${crypto.randomUUID()}`,
-								whenBusy: "followUp",
-							},
-							context,
-						),
-					);
+					await this.#tellBot(COMPUTER_ALLOWED_NOTE, "computer-allowed");
 					return { ok: true, confirmed: true };
 				},
 			};
