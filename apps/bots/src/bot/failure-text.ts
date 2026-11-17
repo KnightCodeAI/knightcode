@@ -6,7 +6,18 @@ import { redactSecrets } from "../memory/redact.ts";
  * tokens and card numbers a provider echoes back are redacted first: the chat is no place for them.
  */
 export function failureDetail(detail: string, max = 240): string {
-	const text = redactSecrets(detail).replace(/\s+/g, " ").trim();
+	let text = redactSecrets(detail).replace(/\s+/g, " ").trim();
+	// A block page from the provider's front door (a CDN refusing the connection) arrives as a whole HTML document:
+	// its words say what happened; its markup and the visitor's IP do not belong in the chat.
+	if (/^(?:\d{3}:?\s*)?(?:<!doctype html|<html)/i.test(text)) {
+		const words = text
+			.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")
+			.replace(/<[^>]*>/g, " ")
+			.replace(/\[IP:[^\]]*\]/g, " ")
+			.replace(/\s+/g, " ")
+			.trim();
+		text = `its server sent a web page instead of an answer${words ? `: ${words}` : ""}`;
+	}
 	const inner = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
 	let plain = text;
 	if (inner) {

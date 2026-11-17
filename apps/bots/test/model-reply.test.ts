@@ -67,6 +67,14 @@ it("names content filters and region refusals", () => {
 	expect(region.errorMessage).toBe("The provider does not serve this region");
 });
 
+it("reads a web page a provider's front door sent instead of an answer as its words, not its markup", () => {
+	const page =
+		'<html>\n  <head>\n    <meta name="viewport" content="width=device-width" />\n    <style global>body{font-family:Arial}</style>\n  </head>\n  <body><div class="container"><h1>Unable to load site</h1><p>Please try again later. If you are using a VPN, try turning it off.</p><p>[IP:203.0.113.9 | Ray ID:a5bd53b61d0d6e60]</p></div><script>window.x=1</script></body></html>';
+	expect(failureDetail(page)).toBe(
+		"its server sent a web page instead of an answer: Unable to load site Please try again later. If you are using a VPN, try turning it off",
+	);
+});
+
 it("redacts keys, URL credentials and card numbers, and leaves timestamps alone", () => {
 	expect(failureDetail('400 {"error":{"message":"bad key sk-proj-abcdefghijklmnopqrstu at https://x.test/v1?key=AIzaSecret123&alt=sse"}}')).toBe(
 		"bad key [redacted] at https://x.test/v1?key=[redacted]&alt=sse",
