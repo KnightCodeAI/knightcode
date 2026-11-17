@@ -847,3 +847,38 @@
 	height: 1px;
 	background-color: var(--kb-color-border);
 }
+
+/* Phone width (MobileNav's PHONE_QUERY): a row's control goes under its text instead of squeezing it to a word a line
+   and running off the edge (an API key field, Save and Sign in side by side). */
+@media (width <= 639px) {
+	.kb-set-row {
+		flex-wrap: wrap;
+	}
+	.kb-set-row__control {
+		flex: 1 1 100%;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		min-width: 0;
+	}
+	.kb-set-inline--wrap {
+		flex: 1 1 100%;
+	}
+	.kb-set-inline .kb-input {
+		flex: 1 1 140px;
+		min-width: 0;
+	}
+	/* The vault's kind tabs fill the row; its search box goes on a line of its own. */
+	.kb-vault__bar {
+		flex-wrap: wrap;
+		height: auto;
+		margin-bottom: 0;
+	}
+	.kb-vault__search {
+		flex: 1 1 100%;
+		margin-left: 0;
+	}
+	.kb-vault__search input {
+		flex: 1;
+		width: auto;
+	}
+}
