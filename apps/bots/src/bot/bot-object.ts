@@ -37,6 +37,7 @@ import {
 	previewLine,
 	ProtocolError,
 	type Routine,
+	type ServerEvent,
 	type ServerFrame,
 	type Skill,
 	type SkillDraft,
@@ -92,6 +93,8 @@ import { emailAdapter } from "../routines/email-trigger.ts";
 import { githubAdapter } from "../routines/github-app.ts";
 import { indexRoutine, RoutineConflict, type RoutineInput, RoutineStore, routineNow } from "../routines/routines.ts";
 import { parseCron } from "../routines/schedule.ts";
+import { botEntity } from "../api/bots.ts";
+import { groupEntity } from "../api/groups.ts";
 import { nameTaken } from "../api/http.ts";
 import { INDEX_MAX_LINES } from "../memory/index-file.ts";
 import { slackAdapter } from "../routines/slack-events.ts";
@@ -1697,6 +1700,16 @@ export class BotObject extends DurableObject<Env> {
 			return this.env.BOT.get(this.env.BOT.idFromName(botId));
 		};
 		const name = () => this.#settings.read().name;
+		// The owner's open apps learn of a change a manager made, as they do of the owner's own (the sidebar follows).
+		const principal = (): Principal => ({ accountId: accountId(), workspaceId: accountId(), client: "web" });
+		const announce = async (event: () => Promise<ServerEvent>) => {
+			try {
+				await this.#user().broadcast(await event());
+			} catch {
+				// The change is made; an app that missed it shows it on its next load.
+			}
+		};
+		const announceBot = (botId: string) => announce(async () => ({ kind: "bot", bot: await botEntity(this.env, principal(), botId) }));
 		return {
 			listBots: async () => {
 				const bots = await this.#accountBots();
@@ -1727,6 +1740,7 @@ export class BotObject extends DurableObject<Env> {
 					{ name: input.name, purpose: input.purpose, instructions: input.instructions, updatedBy: name() },
 					this.#id,
 				);
+				await announceBot(id);
 				return { id, name: input.name };
 			},
 			manageGroup: async (input) => {
@@ -1740,6 +1754,7 @@ export class BotObject extends DurableObject<Env> {
 				)
 					.bind(id, accountId(), input.name, input.lead ?? input.members[0]!, JSON.stringify(input.members), input.rules ?? "", Date.now())
 					.run();
+				await announce(async () => ({ kind: "group", group: await groupEntity(this.env, principal(), id) }));
 				return { id };
 			},
 			organize: async (order) => {
@@ -1750,6 +1765,7 @@ export class BotObject extends DurableObject<Env> {
 				if (patch.name !== undefined && (await nameTaken(this.env.DB, accountId(), patch.name, botId)))
 					throw new Error(`The owner already has a bot called ${patch.name.trim()}; choose another name.`);
 				await target.managerUpdate(this.#id, name(), patch);
+				await announceBot(botId);
 			},
 			proposeInstructions: async (botId, instructions, readVersion) => {
 				if (instructions.length > INSTRUCTIONS_MAX)
@@ -1796,6 +1812,7 @@ export class BotObject extends DurableObject<Env> {
 				const target = await managed(botId);
 				const targetName = (await target.currentSettings()).name;
 				await this.#user().setBotFlags(botId, archived ? { archived: true, pinned: false } : { archived: false });
+				await announceBot(botId);
 				// The owner sees it in this bot's chat, where they can ask why.
 				await addHostEntry(this.#write, { kind: "event", id: `event-${crypto.randomUUID()}`, text: `${archived ? "Archived" : "Restored"} ${targetName}`, createdAt: Date.now() });
 				await this.#refreshView();

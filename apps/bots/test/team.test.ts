@@ -1,6 +1,6 @@
 // apps/bots/test/team.test.ts
 import { env, runInDurableObject } from "cloudflare:test";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import type { Principal } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
@@ -202,4 +202,25 @@ it("gives a member only what came after its own last message, never an old quest
 	await turns.post(group, "user", "second question");
 	await turns.requestTurn(group, "ada", { since: 0, peers, deadline, windingDown: false }, ask);
 	expect(seen).toEqual([["first question"], ["second question"]]);
+});
+
+it("tells the owner's open apps about a bot or group a manager made, so the sidebar shows it", async () => {
+	await claim("announcer");
+	await bot("announcer").updateSettings(owner, { manager: true, name: "Announcer" });
+	await bot("announcer").submit(owner, "set up a team", "r-announce");
+	const events: { kind: string; bot?: { id: string; name: string }; group?: { id: string } }[] = [];
+	// RPC calls only prototype methods, so the recorder goes there (and comes off at the end).
+	const prototype = await runInDurableObject(env.USER.get(env.USER.idFromName(owner.accountId)), (user) => Object.getPrototypeOf(user) as { broadcast(event: unknown): void });
+	const original = prototype.broadcast;
+	prototype.broadcast = function (this: unknown, event: unknown) {
+		events.push(event as never);
+		original.call(this, event);
+	};
+	onTestFinished(() => {
+		prototype.broadcast = original;
+	});
+	const created = JSON.parse((await tool("announcer", "create_bot", { name: "Herald", purpose: "announces", instructions: "Announce." })).text) as { id: string };
+	expect(events).toContainEqual(expect.objectContaining({ kind: "bot", bot: expect.objectContaining({ id: created.id, name: "Herald" }) }));
+	const group = JSON.parse((await tool("announcer", "manage_group", { name: "Heralds", members: ["announcer", created.id] })).text) as { id: string };
+	expect(events).toContainEqual(expect.objectContaining({ kind: "group", group: expect.objectContaining({ id: group.id }) }));
 });
