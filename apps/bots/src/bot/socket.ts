@@ -82,10 +82,14 @@ export function project(
 	// After another bot's message, until the owner speaks: the bot answering that bot. Its rows and the exchange
 	// view show the conversation, not bubbles.
 	let answeringBot = false;
+	// The tools the bot used since the owner's last message: its next reply carries them ("Show tools used").
+	let used: string[] = [];
 	for (const entry of all) {
 		if (entry.kind !== UserEntry.kind && entry.kind !== AssistantEntry.kind) continue;
 		const message = entry.model?.[0] as Message | undefined;
 		if (!message) continue;
+		if (entry.kind === UserEntry.kind) used = [];
+		else for (const { name } of callsOf(entry)) if (name && !used.includes(name)) used.push(name);
 		const shown = splitReplyContext(textOf(message));
 		const text = entry.kind === UserEntry.kind ? shown.text.replace(`\n\n${LISTEN_NOTE}`, "") : textOf(message);
 		if (entry.kind === UserEntry.kind && !isHostNote(text)) answeringBot = isBotMessageInput(text);
@@ -107,7 +111,10 @@ export function project(
 			...(context.quote !== undefined ? { quote: context.quote } : {}),
 			...(requestId ? { requestId } : {}),
 			...(extras.reactions[String(entry.id)]?.length ? { reactions: extras.reactions[String(entry.id)] } : {}),
+			// The screen shows them only when the bot's "Show tools used" is on.
+			...(entry.kind === AssistantEntry.kind && used.length ? { tools: used } : {}),
 		});
+		if (entry.kind === AssistantEntry.kind) used = [];
 	}
 	if (extras.entries.length > 0) {
 		const withReactions = extras.entries.map((entry) =>
