@@ -189,3 +189,17 @@ async function waitIdle(botId: string): Promise<void> {
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
 }
+
+it("gives a member only what came after its own last message, never an old question again", async () => {
+	const turns = new GroupTurns(env.DB);
+	const group = `grp_${crypto.randomUUID()}`;
+	const peers = ["ada", "bea"];
+	const deadline = Date.now() + 2_000;
+	const seen: string[][] = [];
+	const ask = async (_member: string, request: { since: { text: string }[] }) => (seen.push(request.since.map((m) => m.text)), { reply: "ok" });
+	await turns.post(group, "user", "first question");
+	await turns.requestTurn(group, "ada", { since: 0, peers, deadline, windingDown: false }, ask);
+	await turns.post(group, "user", "second question");
+	await turns.requestTurn(group, "ada", { since: 0, peers, deadline, windingDown: false }, ask);
+	expect(seen).toEqual([["first question"], ["second question"]]);
+});

@@ -92,7 +92,13 @@ export class GroupTurns {
 		options: { since: number; peers: string[]; deadline: number; windingDown: boolean },
 		ask: Asker,
 	): Promise<{ outcome: TurnOutcome; turnId?: string; handoff?: string }> {
-		const since = (await this.messages(groupId, options.since)).filter((message) => message.author !== member);
+		// Only what came after the member's own last message: it already answered everything before that, and given the
+		// whole thread it would answer an old question again.
+		const last = await this.#db
+			.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM group_messages WHERE group_id = ? AND author = ?")
+			.bind(groupId, member)
+			.first<{ seq: number }>();
+		const since = (await this.messages(groupId, Math.max(options.since, last?.seq ?? 0))).filter((message) => message.author !== member);
 		if (since.length === 0) return { outcome: "skipped" };
 		const turnId = await this.issue(groupId, member);
 		const timeout = Math.max(0, options.deadline - this.#now());
