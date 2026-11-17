@@ -46,6 +46,38 @@ export function splitReplyContext(text: string): { text: string; replyTo?: strin
 	};
 }
 
+/** A file the owner attached to a message, as the chat shows it. */
+export type AttachedFile = { id: string; name: string; size: number; mime: string; kind: "attachment"; createdAt: number };
+
+const ATTACHMENTS = /^<attachments>([\s\S]*?)<\/attachments>\n?/;
+const ATTACHED_TEXT = /^<attached-file name="[^"]*">[\s\S]*?<\/attached-file>\n?/;
+
+/**
+ * The owner's attached files ahead of the message, like the reply tags: the list (for the chat to show them), then
+ * each text file's contents for the model; images travel as image blocks beside this text.
+ */
+export function withAttachments(text: string, files: readonly AttachedFile[], texts: readonly { name: string; text: string }[]): string {
+	if (files.length === 0) return text;
+	let head = `<attachments>${escape(JSON.stringify(files))}</attachments>\n`;
+	for (const file of texts) head += `<attached-file name="${file.name.replace(/"/g, "")}">${escape(file.text)}</attached-file>\n`;
+	return `${head}\n${text}`;
+}
+
+/** Splits the attachment tags back off a user message: the files for the chat, and the rest of the message. */
+export function splitAttachments(text: string): { text: string; files?: AttachedFile[] } {
+	const list = ATTACHMENTS.exec(text);
+	if (!list) return { text };
+	let rest = text.slice(list[0].length);
+	for (let file = ATTACHED_TEXT.exec(rest); file; file = ATTACHED_TEXT.exec(rest)) rest = rest.slice(file[0].length);
+	let files: AttachedFile[] = [];
+	try {
+		files = JSON.parse(unescape(list[1]!)) as AttachedFile[];
+	} catch {
+		// A list that does not read is shown as no files rather than as raw text.
+	}
+	return { text: rest.replace(/^\n/, ""), files };
+}
+
 export type ToolCall = { id?: string; name?: string; arguments?: Record<string, unknown> };
 
 /** What a running tool call means in a few words (the reference's phrases). */

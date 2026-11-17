@@ -109,7 +109,7 @@ import { RepeatGuard } from "../tools/repeat-guard.ts";
 import { ACCOUNT_LIMITS } from "../billing/limits.ts";
 import { usageByModel } from "../billing/usage.ts";
 import { exportRecipe } from "../recipes/recipes.ts";
-import { defineTool } from "@knightcode/durable";
+import { defineTool, type UserInput } from "@knightcode/durable";
 import { arr, bool, num, obj, opt, str, union, lit, unknown as anyJson } from "@knightcode/schema";
 import { startHelperTool } from "../team/helpers.ts";
 import { type BotMessage, MESSAGE_MAX, messageBotTool } from "../team/message-bot.ts";
@@ -145,11 +145,14 @@ import { assertOwns, Unauthorized } from "./principal.ts";
 import { createProvenanceTable, isOutside, markOutside, type OutsideSource } from "./provenance.ts";
 import { nextAlarm } from "./scheduler.ts";
 import { botMessageInput, cardAnswerNote, COMPUTER_ALLOWED_NOTE, COMPUTER_DENIED_NOTE, type Delivery, LiveView, isQuiet, LISTEN_NOTE, codingResultNote } from "./socket.ts";
-import { withReplyContext } from "./reply-context.ts";
+import { type AttachedFile, withAttachments, withReplyContext } from "./reply-context.ts";
+import { toBase64 as base64Of } from "../skills/files.ts";
 
 const context = BACKGROUND_CONTEXT;
 /** The largest file a bot shares or sends to another bot. */
 const SHARE_FILE_MAX = 25 * 1024 * 1024;
+/** A text file the owner attaches goes to the model inline up to this size; larger ones are only named. */
+const ATTACHED_TEXT_MAX = 100_000;
 /** A recovery wakeup while work runs: an instance lost mid-run is started again within this. */
 const HEARTBEAT_MS = 60_000;
 /** How long a socket trusts its session's last check before asking D1 again (revocation reaches it within this). */
@@ -1031,16 +1034,18 @@ export class BotObject extends DurableObject<Env> {
 		text: string,
 		requestId: string,
 		reply: { replyTo?: string; quote?: string } = {},
+		attachments: readonly string[] = [],
 	): Promise<void> {
 		this.#check(principal, this.#id);
 		// What the person answered travels with the message, so the model reads it and the transcript shows it.
 		const replyText = reply.replyTo
 			? (await this.#startLive()).view.entries.find((entry) => entry.id === reply.replyTo)
 			: undefined;
-		const content = withReplyContext(text, {
+		const typed = withReplyContext(text, {
 			...reply,
 			replyText: replyText?.kind === "message" ? replyText.text : undefined,
 		});
+		const content = attachments.length ? await this.#withAttachedFiles(typed, attachments) : typed;
 		const root = await this.#conversation();
 		const idle = !this.#harness.wake().active;
 		// Armed before the calls that can start work: `onWake` runs after their commits.
@@ -1054,6 +1059,38 @@ export class BotObject extends DurableObject<Env> {
 		// Recall lands just ahead of the input; a failure there never blocks the message.
 		await this.memory.recall(text, requestId).catch((error: unknown) => console.error("recall", error));
 		await this.#admitted(await root.submit({ type: "input", content, requestId, whenBusy: "steer" }, context));
+	}
+
+	/**
+	 * The owner's message with the files they attached (their own uploads only): images as image blocks when the model
+	 * takes images, small text files inline, anything else named so the bot can say what it cannot open.
+	 */
+	async #withAttachedFiles(text: string, ids: readonly string[]): Promise<UserInput> {
+		const user = this.#user();
+		const model = this.#settings.read().model ?? this.#model;
+		const seesImages =
+			model !== undefined &&
+			(modelsFor({ env: this.env, accountId: this.#owner ?? "", local: this.#localModels() }).getModel(model.provider, model.modelId)?.input ?? []).includes("image");
+		const files: AttachedFile[] = [];
+		const texts: { name: string; text: string }[] = [];
+		const images: { type: "image"; data: string; mimeType: string }[] = [];
+		for (const id of ids.slice(0, 10)) {
+			const file = await user.getFile(id);
+			if (!file || file.ref.kind !== "attachment") continue;
+			const { ref, body } = file;
+			files.push({ id: ref.id, name: ref.name, size: ref.size, mime: ref.mime, kind: "attachment", createdAt: ref.createdAt });
+			// What the bot cannot open is said inside the attachment tags, which the chat does not show.
+			if (ref.mime.startsWith("image/")) {
+				if (seesImages) images.push({ type: "image", data: base64Of(body), mimeType: ref.mime });
+				else texts.push({ name: ref.name, text: "(An image: the model this bot runs on cannot see images.)" });
+			} else if (/^text\/|json|csv|xml|yaml|markdown/.test(ref.mime) && body.length <= ATTACHED_TEXT_MAX) {
+				texts.push({ name: ref.name, text: new TextDecoder().decode(body) });
+			} else {
+				texts.push({ name: ref.name, text: `(${ref.mime}, ${ref.size} bytes: its contents cannot be read here.)` });
+			}
+		}
+		const withFiles = withAttachments(text, files, texts);
+		return images.length ? [{ type: "text", text: withFiles }, ...images] : withFiles;
 	}
 
 	/** Records an admitted input and the grant it carries (a routine's), for the run that serves it. */
@@ -3788,7 +3825,7 @@ export class BotObject extends DurableObject<Env> {
 				await this.submit(attachment.principal, frame.text, frame.requestId, {
 					replyTo: frame.replyTo,
 					quote: frame.quote,
-				});
+				}, frame.attachments ?? []);
 			} else if (frame.type === "stop") {
 				await this.stop(attachment.principal);
 			} else if (frame.type === "answer") {

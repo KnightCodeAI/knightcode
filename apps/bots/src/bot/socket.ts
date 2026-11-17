@@ -7,7 +7,7 @@
 import type { Op } from "@knightcode/chord/delta";
 import { diffRevisions } from "@knightcode/chord/delta";
 import type { ConversationView as ProtocolView, Entry } from "@knightcode/bots-protocol";
-import { activityOf, splitReplyContext, statusOf, type ToolCall } from "./reply-context.ts";
+import { activityOf, splitAttachments, splitReplyContext, statusOf, type ToolCall } from "./reply-context.ts";
 import {
 	AssistantEntry,
 	ConversationTranscript,
@@ -90,7 +90,8 @@ export function project(
 		if (!message) continue;
 		if (entry.kind === UserEntry.kind) used = [];
 		else for (const { name } of callsOf(entry)) if (name && !used.includes(name)) used.push(name);
-		const shown = splitReplyContext(textOf(message));
+		const attached = entry.kind === UserEntry.kind ? splitAttachments(textOf(message)) : { text: textOf(message) };
+		const shown = splitReplyContext(attached.text);
 		const text = entry.kind === UserEntry.kind ? shown.text.replace(`\n\n${LISTEN_NOTE}`, "") : textOf(message);
 		if (entry.kind === UserEntry.kind && !isHostNote(text)) answeringBot = isBotMessageInput(text);
 		if (answeringBot) continue;
@@ -109,6 +110,7 @@ export function project(
 			createdAt: message.timestamp ?? 0,
 			...(context.replyTo ? { replyTo: context.replyTo } : {}),
 			...(context.quote !== undefined ? { quote: context.quote } : {}),
+			...(attached.files?.length ? { attachments: attached.files } : {}),
 			...(requestId ? { requestId } : {}),
 			...(extras.reactions[String(entry.id)]?.length ? { reactions: extras.reactions[String(entry.id)] } : {}),
 			// The screen shows them only when the bot's "Show tools used" is on.
