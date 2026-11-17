@@ -172,6 +172,13 @@ it("signs in to an OAuth server: the sign-in page first, connected only after th
 		const after = (await object.catalog()).find((candidate) => candidate.id === "team-hub")!;
 		expect(after.connection).toBeUndefined();
 		expect(after.custom).toBe(true);
+
+		// A sign-in started, then disconnected while its page was still open: finishing that page later says it
+		// expired, instead of failing deep in the token exchange on the sign-in that disconnecting forgot.
+		const again = new URL((await object.connectApp("team-hub", { skills: false })).authorizeUrl!);
+		await object.disconnectApp("team-hub");
+		await expect(object.finishServerSignIn(again.searchParams.get("state")!, "code-2")).rejects.toThrow("This sign-in has expired. Start it again.");
+		expect((await object.catalog()).find((candidate) => candidate.id === "team-hub")!.connection).toBeUndefined();
 	});
 });
 

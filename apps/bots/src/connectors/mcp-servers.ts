@@ -235,6 +235,10 @@ export class McpServers {
 
 	/** Forgets the sign-in but keeps the server (a shipped server, or a user's own they may reconnect). */
 	async signOut(id: string): Promise<void> {
+		// A sign-in page still open from before cannot complete: the registration it needs is deleted below.
+		updateDoc(this.#deps.sql, PENDING, () => ({}) as Record<string, { id: string; at: number }>, (pending) => {
+			for (const [key, value] of Object.entries(pending)) if (value.id === id) delete pending[key];
+		});
 		await this.#deps.credentials().delete(`app:${id}`);
 		this.#patch(id, { health: undefined, tools: undefined });
 	}
