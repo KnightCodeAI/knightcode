@@ -28,7 +28,15 @@ const TOOLS = [
 	{ slug: "GMAIL_SEND_EMAIL", name: "Send Email", description: "Send an email through Gmail.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { to: { type: "string" } } }, tags: [], version: "test-version" },
 ];
 
-const read = (request: IncomingMessage) =>
+/** Event types. The list ignores its toolkit filter, as Composio's auth-config list once did, and has two pages. */
+const TRIGGER_TYPES: { slug: string; name: string; description: string; toolkit: { slug: string; name: string }; config: { required?: string[]; properties?: unknown } }[] = [
+	{ slug: "GMAIL_NEW_GMAIL_MESSAGE", name: "New Gmail Message", description: "A new message arrives in the mailbox.", toolkit: { slug: "gmail", name: "gmail" }, config: { properties: { labelIds: { type: "string", default: "INBOX" } } } },
+	{ slug: "GMAIL_EMAIL_SENT_TRIGGER", name: "Email Sent", description: "The user sends a message.", toolkit: { slug: "gmail", name: "gmail" }, config: {} },
+	{ slug: "GMAIL_LABEL_CHANGED", name: "Label Changed", description: "A chosen label changes.", toolkit: { slug: "gmail", name: "gmail" }, config: { required: ["label"] } },
+	{ slug: "SLACK_RECEIVE_MESSAGE", name: "New Message", description: "A message is posted.", toolkit: { slug: "slack", name: "slack" }, config: {} },
+];
+
+const read =(request: IncomingMessage) =>
 	new Promise<string>((resolve) => {
 		let body = "";
 		request.on("data", (chunk) => (body += chunk));
@@ -44,6 +52,15 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 	const keys = new Map<string, Record<string, string>>();
 	/** How many of the next deletes answer 503, for tests of an outage (POST /api/v3/__fail_deletes {count}). */
 	let failDeletes = 0;
+	/** Trigger instances by id, and how many of a user's next list or upsert calls answer 503 (POST /api/v3/__fail_triggers {count, user_id}; per user, since test files share this emulator). */
+	const instances = new Map<string, { trigger_name: string; connected_account_id: string; user_id: string }>();
+	let triggers = 0;
+	const failTriggers = new Map<string, number>();
+	const failing = (user: string | undefined) => {
+		const left = failTriggers.get(user ?? "") ?? 0;
+		if (left > 0) failTriggers.set(user!, left - 1);
+		return left > 0;
+	};
 	/** Tools run, for tests (GET /api/v3/__executed). */
 	const executed: { tool: string; connected_account_id: string; arguments: Record<string, unknown> }[] = [];
 	const origin = () => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -112,6 +129,39 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 		if (request.method === "POST" && url.pathname === "/api/v3/__fail_deletes") {
 			failDeletes = (JSON.parse(await read(request)) as { count: number }).count;
 			return json(200, { ok: true });
+		}
+		if (request.method === "GET" && url.pathname === "/api/v3/triggers_types") {
+			const second = url.searchParams.get("cursor") === "page-2";
+			return json(200, second ? { items: TRIGGER_TYPES.slice(2), next_cursor: null } : { items: TRIGGER_TYPES.slice(0, 2), next_cursor: "page-2" });
+		}
+		if (request.method === "POST" && url.pathname === "/api/v3/__fail_triggers") {
+			const body = JSON.parse(await read(request)) as { count: number; user_id: string };
+			failTriggers.set(body.user_id, body.count);
+			return json(200, { ok: true });
+		}
+		if (url.pathname.startsWith("/api/v3/trigger_instances/")) {
+			if (request.method === "GET" && url.pathname === "/api/v3/trigger_instances/active") {
+				const users = url.searchParams.get("user_ids")?.split(",");
+				if (users?.some(failing)) return json(503, { error: "unavailable" });
+				const items = [...instances].filter(([, instance]) => !users || users.includes(instance.user_id)).map(([id, instance]) => ({ id, ...instance, disabled_at: null }));
+				return json(200, { items, next_cursor: null });
+			}
+			const upsert = /^\/api\/v3\/trigger_instances\/([^/]+)\/upsert$/.exec(url.pathname);
+			if (request.method === "POST" && upsert) {
+				const body = JSON.parse(await read(request)) as { connected_account_id: string; user_id: string; trigger_config?: unknown };
+				if (failing(body.user_id)) return json(503, { error: "unavailable" });
+				const slug = decodeURIComponent(upsert[1]!);
+				const type = TRIGGER_TYPES.find((candidate) => candidate.slug === slug);
+				if (!type || type.config.required?.length) return json(400, { error: "unknown trigger or missing config" });
+				if (!active.has(body.connected_account_id) || deleted.has(body.connected_account_id) || owners.get(body.connected_account_id) !== body.user_id)
+					return json(400, { error: "no active connected account for this user" });
+				const existing = [...instances].find(([, instance]) => instance.trigger_name === slug && instance.connected_account_id === body.connected_account_id);
+				const id = existing?.[0] ?? `ti_${++triggers}`;
+				instances.set(id, { trigger_name: slug, connected_account_id: body.connected_account_id, user_id: body.user_id });
+				return json(200, { trigger_id: id, type: "poll" });
+			}
+			const manage = /^\/api\/v3\/trigger_instances\/manage\/([^/]+)$/.exec(url.pathname);
+			if (request.method === "DELETE" && manage) return instances.delete(decodeURIComponent(manage[1]!)) ? json(200, { trigger_id: manage[1] }) : json(410, { error: "gone" });
 		}
 		const account = /^\/api\/v3\/connected_accounts\/([^/]+)$/.exec(url.pathname);
 		if (account) {

@@ -36,7 +36,7 @@ import { slackDirectMessages } from "./channels/slack.ts";
 import { telegramChannel, telegramNotice } from "./channels/telegram.ts";
 import { addressOf } from "./routines/email-trigger.ts";
 import { consumeOutbound } from "./delivery/queue.ts";
-import { composioAdapter } from "./routines/composio-events.ts";
+import { composioAdapter, composioNotice } from "./routines/composio-events.ts";
 import { type InboundMail, mailEvent } from "./routines/email-trigger.ts";
 import { githubAdapter } from "./routines/github-app.ts";
 import { slackAdapter, verifySlack } from "./routines/slack-events.ts";
@@ -338,14 +338,13 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 		}
 		return run(slackAdapter);
 	}
-	if (pathname === "/hooks/composio")
-		return run(composioAdapter, async (event) => {
-			// The connected account says whose app it is.
-			const owner = await env.DB.prepare("SELECT account_id, app_id FROM composio_accounts WHERE connected_account_id = ?")
-				.bind(event.routeKey)
-				.first<{ account_id: string; app_id: string }>();
-			return owner ? { ...event, routeKey: `${owner.account_id}:${owner.app_id.toLowerCase()}` } : undefined;
-		});
+	if (pathname === "/hooks/composio") {
+		const copy = request.clone();
+		const response = await run(composioAdapter);
+		// A signed delivery that is not an event may be a notice for the owner (an expired sign-in, an event turned off).
+		if (response.ok) await composioNotice(env, await copy.json()).catch((error: unknown) => console.error("composio notice", error));
+		return response;
+	}
 	if (pathname.startsWith("/hooks/w/")) return run(webhookAdapter);
 	return json({ error: "not_found" }, 404);
 }

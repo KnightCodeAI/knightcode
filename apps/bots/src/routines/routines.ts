@@ -266,7 +266,9 @@ export async function routeKeys(
 	for (const trigger of routine.triggers) {
 		if (trigger.kind === "github") keys.push({ kind: "github", key: trigger.repo.toLowerCase() });
 		else if (trigger.kind === "email" && botAddress) keys.push({ kind: "email", key: botAddress.toLowerCase() });
-		else if (trigger.kind === "composio") keys.push({ kind: "composio", key: `${accountId}:${trigger.appId.toLowerCase()}` });
+		// An app event listens for one event of one app; with no event chosen it cannot fire, so it has no key.
+		else if (trigger.kind === "composio" && trigger.event)
+			keys.push({ kind: "composio", key: `${accountId}:${trigger.appId.toLowerCase()}:${trigger.event.toUpperCase()}` });
 		else if (trigger.kind === "slack") {
 			const teams = await db.prepare("SELECT team_id FROM slack_teams WHERE account_id = ?").bind(accountId).all<{ team_id: string }>();
 			for (const team of teams.results) keys.push({ kind: "slack", key: team.team_id });
@@ -275,18 +277,22 @@ export async function routeKeys(
 	return keys;
 }
 
-/** Replaces a routine's routing rows (webhooks keep theirs: they hold the minted secret). */
+/**
+ * Replaces a routine's routing rows (webhooks keep theirs: they hold the minted secret). True when an app-event row
+ * was removed or written, so the account's registrations with Composio need a look.
+ */
 export async function indexRoutine(
 	db: D1Database,
 	input: { routine: Routine; botId: string; accountId: string; botAddress?: string },
-): Promise<void> {
+): Promise<boolean> {
 	const keys = input.routine.active ? await routeKeys(db, input.routine, input.accountId, input.botAddress) : [];
-	await db.batch([
-		db.prepare("DELETE FROM routine_triggers WHERE routine_id = ? AND kind != 'webhook'").bind(input.routine.id),
+	const [removed] = await db.batch<{ kind: string }>([
+		db.prepare("DELETE FROM routine_triggers WHERE routine_id = ? AND kind != 'webhook' RETURNING kind").bind(input.routine.id),
 		...keys.map((key) =>
 			db
 				.prepare("INSERT OR IGNORE INTO routine_triggers (routine_id, bot_id, account_id, kind, route_key) VALUES (?, ?, ?, ?, ?)")
 				.bind(input.routine.id, input.botId, input.accountId, key.kind, key.key),
 		),
 	]);
+	return keys.some((key) => key.kind === "composio") || (removed?.results ?? []).some((row) => row.kind === "composio");
 }

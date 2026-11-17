@@ -42,6 +42,19 @@ export interface ComposioTool {
 	version: string;
 }
 
+export interface ComposioTriggerType {
+	slug: string;
+	name: string;
+	description: string;
+	requiresConfig: boolean;
+}
+export interface ComposioTriggerInstance {
+	id: string;
+	slug: string;
+	connectedAccountId: string;
+	disabled: boolean;
+}
+
 const CATEGORY: Record<string, CatalogCategory> = {
 	"developer tools": "developer",
 	productivity: "productivity",
@@ -196,6 +209,60 @@ export class ComposioClient {
 			if (!cursor) break;
 		}
 		return tools;
+	}
+
+	/** Every item of a cursor-paged list. */
+	async #all<T>(path: string): Promise<T[]> {
+		const items: T[] = [];
+		let cursor: string | undefined;
+		for (let page = 0; page < 20; page++) {
+			const body = await this.#call<{ items: T[]; next_cursor?: string | null }>(`${path}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+			items.push(...body.items);
+			cursor = body.next_cursor ?? undefined;
+			if (!cursor) break;
+		}
+		return items;
+	}
+
+	/** Event types a toolkit offers (all pages), filtered to that toolkit. */
+	async triggerTypes(toolkit: string): Promise<ComposioTriggerType[]> {
+		const items = await this.#all<{ slug: string; name: string; description?: string; toolkit?: { slug?: string }; config?: { required?: string[] } }>(
+			`/triggers_types?toolkit_slugs=${encodeURIComponent(toolkit)}`,
+		);
+		// Composio has ignored a list filter before (see `connect`), so the toolkit is checked here too.
+		const prefix = `${toolkit.toUpperCase()}_`;
+		return items
+			.filter((item) => (item.toolkit?.slug ? item.toolkit.slug.toLowerCase() === toolkit.toLowerCase() : item.slug.startsWith(prefix)))
+			.map((item) => ({ slug: item.slug, name: item.name, description: item.description ?? "", requiresConfig: (item.config?.required?.length ?? 0) > 0 }));
+	}
+
+	/** Active trigger instances owned by `userId` (all pages). */
+	async triggerInstances(userId: string): Promise<ComposioTriggerInstance[]> {
+		const items = await this.#all<{ id: string; trigger_name: string; connected_account_id: string; user_id?: string; disabled_at?: string | null }>(
+			`/trigger_instances/active?user_ids=${encodeURIComponent(userId)}`,
+		);
+		// The owner is checked here too: an ignored filter would hand over, and then delete, every account's instances.
+		return items
+			.filter((item) => item.user_id === userId)
+			.map((item) => ({ id: item.id, slug: item.trigger_name, connectedAccountId: item.connected_account_id, disabled: !!item.disabled_at }));
+	}
+
+	/** Registers an event on a connected account (or returns the instance already there); the instance's id. */
+	async upsertTrigger(slug: string, input: { connectedAccountId: string; userId: string }): Promise<string> {
+		const body = await this.#call<{ trigger_id: string }>(`/trigger_instances/${encodeURIComponent(slug)}/upsert`, {
+			method: "POST",
+			body: JSON.stringify({ connected_account_id: input.connectedAccountId, user_id: input.userId, trigger_config: {} }),
+		});
+		return body.trigger_id;
+	}
+
+	/** Removes a trigger instance; true when Composio no longer has it (an unknown id answers 404 or 410). */
+	async deleteTrigger(id: string): Promise<boolean> {
+		const response = await (this.#options.fetch ?? fetch)(
+			`${this.#options.baseUrl ?? "https://backend.composio.dev/api/v3"}/trigger_instances/manage/${encodeURIComponent(id)}`,
+			{ method: "DELETE", headers: { "x-api-key": this.#options.apiKey } },
+		);
+		return response.ok || response.status === 404 || response.status === 410;
 	}
 
 	/** Gets the current schema and permission annotations of one tool. */

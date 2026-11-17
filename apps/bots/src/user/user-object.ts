@@ -409,6 +409,8 @@ export class UserObject extends DurableObject<Env> {
 			if (await this.#revokeLeftovers().catch(() => false)) writeDoc(this.#sql, "revoke-pending", false);
 			else await this.#alarmAt(Date.now() + REVOKE_RETRY_MS);
 		}
+		// App events Composio did not register or remove: tried again (a failure arms the next try itself).
+		if (readDoc(this.#sql, "app-triggers-pending", () => false)) await this.syncAppTriggers();
 	}
 
 	// ─── The client's account ─────────────────────────────────────────────────
@@ -1260,6 +1262,8 @@ export class UserObject extends DurableObject<Env> {
 					},
 				);
 				this.markOnboarding("app");
+				// The sign-in completed: events routines already listen for on this app are registered on it.
+				this.ctx.waitUntil(this.syncAppTriggers());
 			}
 			connections = this.#connections();
 		}
@@ -1304,10 +1308,123 @@ export class UserObject extends DurableObject<Env> {
 		});
 		return this.#mcpServers;
 	}
+	/**
+	 * The events a Composio app can start a routine on, kept for a day per app; none for other sources, which have no
+	 * event channel. Only events that need no settings of their own are offered: they are registered as they are.
+	 */
 	async appEvents(appId: string): Promise<{ id: string; name: string; description: string }[]> {
-		const entry = (await this.catalog()).find((candidate) => candidate.id === appId);
-		// ponytail: an app's trigger events come from Composio's trigger catalog, not wired yet; none are listed.
-		return entry ? [] : [];
+		const composio = this.#composio();
+		if (!composio || sourceOf(await this.#sources(), appId) !== "composio") return [];
+		const key = `app-events:${appId}`;
+		const cached = readDoc<{ at: number; events: { id: string; name: string; description: string }[] } | undefined>(this.#sql, key, () => undefined);
+		if (cached && Date.now() - cached.at < 24 * 60 * 60_000) return cached.events;
+		try {
+			const events = (await composio.triggerTypes(appId))
+				.filter((type) => !type.requiresConfig)
+				.map((type) => ({ id: type.slug, name: type.name, description: type.description.replace(/\s+/g, " ").trim().slice(0, 300) }));
+			return writeDoc(this.#sql, key, { at: Date.now(), events }).events;
+		} catch (error) {
+			console.error("composio events", error);
+			return cached?.events ?? [];
+		}
+	}
+	/** "Gmail: New Gmail Message" for run history and notices, from what is already known here (no call to Composio). */
+	appEventTitle(appId: string, slug?: string): string {
+		const app = this.#composioCache?.entries.find((entry) => entry.id === appId)?.name ?? this.#appName(appId);
+		if (!slug) return app;
+		const events = readDoc<{ events: { id: string; name: string }[] } | undefined>(this.#sql, `app-events:${appId}`, () => undefined)?.events ?? [];
+		return `${app}: ${events.find((event) => event.id === slug)?.name ?? slug}`;
+	}
+
+	#triggerSync?: Promise<boolean>;
+	#triggerSyncAgain = false;
+	/**
+	 * Makes Composio's active trigger instances for this account match the app-event routing rows; false if anything
+	 * failed, and then the alarm tries again. One runs at a time: a change during a run is picked up by one more pass.
+	 */
+	syncAppTriggers(): Promise<boolean> {
+		if (this.#triggerSync) {
+			this.#triggerSyncAgain = true;
+			return this.#triggerSync;
+		}
+		this.#triggerSync = (async () => {
+			try {
+				let ok: boolean;
+				do {
+					this.#triggerSyncAgain = false;
+					ok = await this.#reconcileAppTriggers().catch((error: unknown) => (console.error("app triggers", error), false));
+				} while (this.#triggerSyncAgain);
+				if (this.#deleted) return ok;
+				if (!ok) {
+					writeDoc(this.#sql, "app-triggers-pending", true);
+					await this.#alarmAt(Date.now() + REVOKE_RETRY_MS);
+				} else if (readDoc(this.#sql, "app-triggers-pending", () => false)) writeDoc(this.#sql, "app-triggers-pending", false);
+				return ok;
+			} finally {
+				this.#triggerSync = undefined;
+			}
+		})();
+		return this.#triggerSync;
+	}
+	async #reconcileAppTriggers(): Promise<boolean> {
+		const composio = this.#composio();
+		// A deleted account registers nothing: its deletion removes what it had, and routing rows may outlive that briefly.
+		if (!composio || this.#deleted || (await isDeleted(this.env.DB, this.#accountId))) return true;
+		// Wanted: every event some routine of the account listens for, as "<app>:<SLUG>".
+		const prefix = `${this.#accountId}:`;
+		const rows = await this.env.DB.prepare("SELECT DISTINCT route_key FROM routine_triggers WHERE kind = 'composio' AND account_id = ?").bind(this.#accountId).all<{ route_key: string }>();
+		const wanted = new Set(rows.results.flatMap((row) => (row.route_key.startsWith(prefix) && row.route_key.slice(prefix.length).includes(":") ? [row.route_key.slice(prefix.length)] : [])));
+		// Each connected app's latest connected account is the only one that may hold its events.
+		const held = await this.env.DB.prepare(
+			"SELECT connected_account_id, app_id FROM composio_accounts WHERE rowid IN (SELECT MAX(rowid) FROM composio_accounts WHERE account_id = ? GROUP BY app_id)",
+		)
+			.bind(this.#accountId)
+			.all<{ connected_account_id: string; app_id: string }>();
+		const connections = this.#connections();
+		const accounts = held.results.filter((row) => connections[row.app_id]?.status === "connected");
+		// Nothing wanted and nothing connected through Composio: no instance can exist, so Composio is not asked.
+		if (wanted.size === 0 && held.results.length === 0) return true;
+		const appOf = new Map(accounts.map((row) => [row.connected_account_id, row.app_id.toLowerCase()]));
+		let ok = true;
+		const have = new Set<string>();
+		for (const instance of await composio.triggerInstances(this.#accountId)) {
+			const app = appOf.get(instance.connectedAccountId);
+			const key = `${app}:${instance.slug.toUpperCase()}`;
+			if (app && wanted.has(key) && !have.has(key)) {
+				// One Composio turned off is registered again below, since it is still wanted.
+				if (!instance.disabled) have.add(key);
+			} else if (!(await composio.deleteTrigger(instance.id).catch(() => false))) ok = false;
+		}
+		for (const row of accounts)
+			for (const key of wanted) {
+				const app = row.app_id.toLowerCase();
+				if (!key.startsWith(`${app}:`) || have.has(key)) continue;
+				await composio.upsertTrigger(key.slice(app.length + 1), { connectedAccountId: row.connected_account_id, userId: this.#accountId }).catch((error: unknown) => {
+					console.error("app trigger", key, error);
+					ok = false;
+				});
+			}
+		return ok;
+	}
+	/** Composio says an app's sign-in expired or it turned an event off: the owner is told, since routines stop firing. */
+	async appTriggerNotice(notice: { kind: "disabled" | "expired"; appId: string; slug?: string; connectedAccountId: string }): Promise<void> {
+		if (this.#deleted) return;
+		if (notice.kind === "disabled") {
+			this.inboxAdd({
+				kind: "review",
+				botId: "account",
+				title: `${this.appEventTitle(notice.appId, notice.slug)} was turned off`.slice(0, 200),
+				detail: "Composio stopped sending this event, so routines that start on it will not run. Save one of those routines again to turn it back on.",
+			});
+			return;
+		}
+		// Only the app's current sign-in matters; an older one expiring changes nothing.
+		const latest = await this.env.DB.prepare("SELECT connected_account_id AS id FROM composio_accounts WHERE account_id = ? AND app_id = ? ORDER BY rowid DESC LIMIT 1")
+			.bind(this.#accountId, notice.appId)
+			.first<{ id: string }>();
+		if (latest?.id !== notice.connectedAccountId || this.#connections()[notice.appId]?.status !== "connected") return;
+		this.#setConnection(notice.appId, "reconnect");
+		this.inboxAdd({ kind: "review", botId: "account", title: `Reconnect ${this.appEventTitle(notice.appId)} to keep its events coming`, detail: "Its sign-in expired, so routines that start on its events will not run until you connect it again." });
 	}
 	async connectApp(appId: string, options: { skills: boolean; apiKey?: string }): Promise<{ entry: CatalogEntry; authorizeUrl?: string }> {
 		const entry = (await this.catalog()).find((candidate) => candidate.id === appId);
@@ -1518,6 +1635,8 @@ export class UserObject extends DurableObject<Env> {
 		updateDoc(this.#sql, "connections", () => ({}) as ReturnType<UserObject["connectionsDoc"]>, (connections) => {
 			delete connections[appId];
 		});
+		// Its events are removed from Composio first, while the connection they hang on still exists.
+		await this.syncAppTriggers();
 		// A Composio connection is revoked there too, so its tokens do not outlive the connection. When Composio does not
 		// answer, the app is disconnected here all the same and the revoke is tried again until it goes through.
 		if (!(await this.#revokeLeftovers())) {

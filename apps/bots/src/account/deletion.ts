@@ -63,6 +63,9 @@ export async function deleteAccount(env: Env, principal: Principal): Promise<Del
 	if (connections.length > 0) {
 		if (!env.COMPOSIO_API_KEY) throw new Error("Composio connections cannot be revoked without its key; deletion stopped");
 		const composio = new ComposioClient({ apiKey: env.COMPOSIO_API_KEY, baseUrl: env.COMPOSIO_BASE_URL });
+		// The events registered for routines go first, while the connections they hang on still exist.
+		for (const instance of await composio.triggerInstances(accountId))
+			if (!(await composio.deleteTrigger(instance.id))) throw new Error(`Composio did not remove the event ${instance.id}; deletion stopped`);
 		for (const connection of connections) {
 			if (!(await composio.deleteConnection(connection.id))) throw new Error(`Composio did not revoke ${connection.id}; deletion stopped`);
 			await env.DB.prepare("DELETE FROM composio_accounts WHERE connected_account_id = ?").bind(connection.id).run();

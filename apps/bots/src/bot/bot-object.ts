@@ -1088,7 +1088,22 @@ export class BotObject extends DurableObject<Env> {
 	}
 
 	async #index(routine: Routine): Promise<void> {
-		await indexRoutine(this.env.DB, { routine, botId: this.#id, accountId: this.#owner!, botAddress: this.#meta("address") });
+		if (await indexRoutine(this.env.DB, { routine, botId: this.#id, accountId: this.#owner!, botAddress: this.#meta("address") })) this.#syncAppTriggers();
+	}
+
+	/** Removes a deleted routine's routing rows. */
+	async #unindex(routineId: string): Promise<void> {
+		const removed = await this.env.DB.prepare("DELETE FROM routine_triggers WHERE routine_id = ? RETURNING kind").bind(routineId).all<{ kind: string }>();
+		if (removed.results.some((row) => row.kind === "composio")) this.#syncAppTriggers();
+	}
+
+	/** App-event routing changed: the account registers or removes the events with Composio, behind this call. */
+	#syncAppTriggers(): void {
+		this.ctx.waitUntil(
+			this.#user()
+				.syncAppTriggers()
+				.catch((error: unknown) => console.error("app triggers", error)),
+		);
 	}
 
 	async createRoutine(principal: Principal, input: RoutineInput): Promise<Routine> {
@@ -1110,7 +1125,7 @@ export class BotObject extends DurableObject<Env> {
 	async deleteRoutine(principal: Principal, id: string): Promise<void> {
 		this.#check(principal, this.#id);
 		await this.#routines.delete(id);
-		await this.env.DB.prepare("DELETE FROM routine_triggers WHERE routine_id = ?").bind(id).run();
+		await this.#unindex(id);
 		await this.#arm(this.#harness.wake());
 	}
 
@@ -2859,7 +2874,7 @@ export class BotObject extends DurableObject<Env> {
 				if (!routine.madeByBot) return say(`"${routine.name}" is the owner's routine; ask them to change it.`, true);
 				if (args.action === "cancel") {
 					await this.#routines.delete(routine.id);
-					await this.env.DB.prepare("DELETE FROM routine_triggers WHERE routine_id = ?").bind(routine.id).run();
+					await this.#unindex(routine.id);
 					await this.#arm(this.#harness.wake());
 					await note(`Cancelled the routine "${routine.name}"`);
 					await this.#refreshView();

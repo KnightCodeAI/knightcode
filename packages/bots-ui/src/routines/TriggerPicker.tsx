@@ -296,6 +296,7 @@ function AppEventFields({
 	const { data: events } = useResource(`events:${trigger.appId}`, (api) =>
 		trigger.appId ? api.listAppEvents({ appId: trigger.appId }) : Promise.resolve({ events: [] }),
 	);
+	const chosen = trigger.event ? events?.events.find((e) => e.id === trigger.event) : undefined;
 	if (apps.length === 0) return <p className="kb-settings__hint">Connect an app that offers events first.</p>;
 	return (
 		<div className="kb-trigger__fields">
@@ -305,7 +306,10 @@ function AppEventFields({
 				onValueChange={(appId) => onChange({ ...trigger, appId, event: "" })}
 				options={[{ value: " ", label: "Choose an app" }, ...apps.map((a) => ({ value: a.id, label: a.name }))]}
 			/>
-			{trigger.appId && (
+			{trigger.appId && events?.events.length === 0 && (
+				<p className="kb-settings__hint">This app has no events KnightCode can use yet.</p>
+			)}
+			{trigger.appId && events?.events.length !== 0 && (
 				<Select
 					label="Event"
 					value={trigger.event || " "}
@@ -316,6 +320,7 @@ function AppEventFields({
 					]}
 				/>
 			)}
+			{chosen?.description && <p className="kb-settings__hint">{chosen.description}</p>}
 		</div>
 	);
 }

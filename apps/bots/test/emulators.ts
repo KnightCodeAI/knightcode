@@ -40,6 +40,7 @@ export async function emulatorBindings(): Promise<Record<string, string>> {
 		EMULATE_MCP_URL: running.mcp!.url,
 		COMPOSIO_BASE_URL: running.composio!.url,
 		COMPOSIO_API_KEY: COMPOSIO_TEST_KEY,
+		COMPOSIO_WEBHOOK_SECRET: "test-composio-webhook-secret",
 		TELEGRAM_API_URL: running.telegram!.url,
 		TELEGRAM_BOT_TOKEN: TELEGRAM_TEST_TOKEN,
 		TELEGRAM_WEBHOOK_SECRET: TELEGRAM_TEST_SECRET,
