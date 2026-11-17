@@ -101,8 +101,10 @@ export class BotsStore {
 				(list) => list && { ...list, bots: list.bots.map((b) => (b.id === botId ? { ...b, ...change } : b)) },
 			);
 		} else if (event.kind === "bot-activity") {
-			// New activity can be a file the bot made (share_file, a screenshot): its file list, if loaded, is stale.
+			// New activity can be a file the bot made (share_file, a screenshot) or a note it saved: those lists, if
+			// loaded, are stale.
 			this.reload(`files:${event.botId}:bot-output`);
+			this.reload(`notes:${event.botId}`);
 			this.set<BotList>(
 				BOTS,
 				(list) =>

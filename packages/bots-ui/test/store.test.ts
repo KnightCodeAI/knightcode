@@ -21,3 +21,15 @@ it("reloads a loaded file list when its bot has new activity", async () => {
 	emit({ kind: "bot-activity", botId: "b2", preview: "x", at: 2 } as ServerEvent);
 	expect(loads).toBe(2);
 });
+
+it("reloads a loaded memory list when its bot has new activity (a note it saved, maybe waiting for the owner)", async () => {
+	let emit: (event: ServerEvent) => void = () => {};
+	const socket = {
+		onEvent: (listener: (event: ServerEvent) => void) => ((emit = listener), () => {}),
+	} as unknown as ThreadSocket;
+	let loads = 0;
+	const store = new BotsStore({} as ApiClient, socket);
+	store.read("notes:b1", async () => ({ notes: Array.from({ length: loads++ }) }));
+	emit({ kind: "bot-activity", botId: "b1", preview: "I drafted a note", at: 1 } as ServerEvent);
+	expect(loads).toBe(2);
+});
