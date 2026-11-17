@@ -152,7 +152,7 @@ it("always asks before replacing a managed bot's instructions, with the full cha
 	expect(card!.action).toMatchObject({ tool: "fleet.replace_instructions", change: { before: "Take notes.", after: "Take short notes." } });
 	expect((await bot(created.id).currentSettings()).instructions).toBe("Take notes.");
 	expect(await bot("cos").answerApproval(owner, card!.id, "allow")).toBe("ok");
-	expect(await bot(created.id).currentSettings()).toMatchObject({ instructions: "Take short notes.", updatedBy: expect.any(String) });
+	expect(await bot(created.id).currentSettings()).toMatchObject({ instructions: "Take short notes.", updatedBy: "cos" });
 	// It cannot touch a bot it does not manage.
 	await claim("unmanaged");
 	expect((await tool("cos", "replace_instructions", { botId: "unmanaged", instructions: "x", readVersion: 1 })).text).toMatch(/manage only/);
@@ -163,6 +163,13 @@ it("always asks before replacing a managed bot's instructions, with the full cha
 	// One bot in full by its id; the list says how many there are.
 	expect(JSON.parse((await tool("cos", "list_bots", { botId: created.id })).text)).toMatchObject({ id: created.id, managed: true, instructions: "Take short notes." });
 	expect(JSON.parse((await tool("cos", "list_bots", {})).text)).toMatchObject({ total: expect.any(Number) });
+	// The history names the manager by id (the screen shows its name); the owner's own edit after is the owner's.
+	await bot(created.id).updateSettings(owner, { instructions: "Take tidy notes." });
+	expect((await bot(created.id).instructionVersions(owner)).map((v) => v.author)).toEqual([
+		{ kind: "bot", botId: "cos" },
+		{ kind: "bot", botId: "cos" },
+		{ kind: "user" },
+	]);
 });
 
 it("pages a long list of bots and says when there are more", () => {

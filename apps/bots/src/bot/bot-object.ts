@@ -502,7 +502,8 @@ export class BotObject extends DurableObject<Env> {
 		const before = this.#settings.read();
 		if (patch.instructions !== undefined && patch.readVersion !== before.instructionsVersion)
 			throw new Error("The instructions changed since they were read; read them again.");
-		const next: BotSettings = { ...before, updatedBy: managerName };
+		// The manager's id, which the instruction history shows as "Updated by <its name>".
+		const next: BotSettings = { ...before, updatedBy: managerId };
 		if (patch.name !== undefined) next.name = patch.name.trim().slice(0, 60) || before.name;
 		if (patch.purpose !== undefined) next.purpose = patch.purpose.trim().slice(0, 200);
 		if (patch.instructions !== undefined) {
@@ -530,6 +531,8 @@ export class BotObject extends DurableObject<Env> {
 		const before = this.#settings.read();
 		if (patch.privateComputer !== undefined && Boolean(patch.privateComputer) !== Boolean(before.privateComputer)) await this.#leaveComputer();
 		const next = { ...before, ...patch };
+		// The owner's own change: no longer the manager's.
+		delete next.updatedBy;
 		if (patch.instructions !== undefined && patch.instructions !== before.instructions)
 			next.instructionsVersion = before.instructionsVersion + 1;
 		await this.#settings.write(next);
@@ -1737,7 +1740,7 @@ export class BotObject extends DurableObject<Env> {
 				await this.env.BOT.get(this.env.BOT.idFromName(id)).claimManaged(
 					accountId(),
 					this.#model!,
-					{ name: input.name, purpose: input.purpose, instructions: input.instructions, updatedBy: name() },
+					{ name: input.name, purpose: input.purpose, instructions: input.instructions, updatedBy: this.#id },
 					this.#id,
 				);
 				await announceBot(id);
@@ -2109,12 +2112,15 @@ export class BotObject extends DurableObject<Env> {
 	/** Every version of the instructions, oldest first. */
 	instructionVersions(principal: Principal) {
 		this.#check(principal, this.#id);
-		const versions: { version: number; text: string; createdAt: number; author: { kind: "user" } | { kind: "bot"; botId: string } }[] = [];
+		type Author = { kind: "user" } | { kind: "bot"; botId: string };
+		const authorOf = (settings: BotSettings): Author => (settings.updatedBy ? { kind: "bot", botId: settings.updatedBy } : { kind: "user" });
+		const versions: { version: number; text: string; createdAt: number; author: Author }[] = [];
 		for (const entry of this.#settings.history()) {
 			const last = versions.at(-1);
 			if (last?.version === entry.settings.instructionsVersion) {
 				// The same version again: the bot's first settings replace the empty defaults the history began with
 				// (a bot made from a template has instructions at version 1). Later rows of a version only repeat it.
+				if (last.text !== entry.settings.instructions) last.author = authorOf(entry.settings);
 				last.text = entry.settings.instructions;
 				continue;
 			}
@@ -2122,7 +2128,7 @@ export class BotObject extends DurableObject<Env> {
 				version: entry.settings.instructionsVersion,
 				text: entry.settings.instructions,
 				createdAt: entry.at,
-				author: entry.settings.updatedBy ? { kind: "bot", botId: entry.settings.updatedBy } : { kind: "user" },
+				author: authorOf(entry.settings),
 			});
 		}
 		return versions;
