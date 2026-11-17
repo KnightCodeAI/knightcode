@@ -37,6 +37,21 @@ it("records credentials, servers and approval changes in words, without values",
 	expect((await SELF.fetch("https://bots.knightcode.dev/api/security-events")).status).toBe(401);
 });
 
+it("records a provider key being removed as well as added, and nothing when there was none", async () => {
+	const stub = env.USER.get(env.USER.idFromName("acct-security-log-provider"));
+	await runInDurableObject(stub, async (instance) => {
+		const user = instance as unknown as UserObject;
+		await user.connectApiKey("cerebras", "csk-never-logged");
+		await user.credentialDelete("cerebras");
+		await user.credentialDelete("cerebras");
+		expect(user.securityEvents().map((event) => `${event.kind}: ${event.text}`)).toEqual([
+			"provider: Disconnected cerebras",
+			"provider: Connected cerebras with an API key",
+		]);
+		expect(JSON.stringify(user.securityEvents())).not.toContain("csk-never-logged");
+	});
+});
+
 it("offers the apps most people connect first, then the rest as they were", () => {
 	const entry = (id: string) => ({ id, name: id, maker: id, category: "developer" as const, icon: "", description: "", auth: "none" as const, skills: [], permissions: { reads: "auto" as const, writes: "approval" as const, tools: {} } });
 	expect(featuredFirst(["0codekit", "abstract", "notion", "google-calendar", "zeta", "gmail"].map(entry)).map((item) => item.id)).toEqual([

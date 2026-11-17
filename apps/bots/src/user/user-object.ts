@@ -331,8 +331,11 @@ export class UserObject extends DurableObject<Env> {
 	): Promise<Credential | undefined> {
 		return this.credentials().modify(provider, fn);
 	}
-	credentialDelete(provider: string): Promise<void> {
-		return this.credentials().delete(provider);
+	/** Removing a provider's key or sign-in is a security event, like adding it (the owner's Disconnect, or a revoked sign-in). */
+	async credentialDelete(provider: string): Promise<void> {
+		const had = (await this.credentials().list()).some((credential) => credential.providerId === provider);
+		await this.credentials().delete(provider);
+		if (had) this.#log("provider", `Disconnected ${provider}`);
 	}
 
 	/** Whether `provider` has usable auth, refreshing an expired OAuth token (once, however many ask at a time). */
