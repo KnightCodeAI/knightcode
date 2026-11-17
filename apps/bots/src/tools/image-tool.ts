@@ -21,7 +21,10 @@ export async function availableImageModels(models: Models): Promise<ImageModel[]
 
 const extension = (mime: string) => (mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
 
-export function imageTool(input: { models: Models; available: ImageModel[]; save: SaveImage }) {
+/** Puts saved images in the chat, as the bot's message with them attached. */
+export type ShowImages = (files: FileRef[]) => Promise<void>;
+
+export function imageTool(input: { models: Models; available: ImageModel[]; save: SaveImage; show?: ShowImages }) {
 	const ids = input.available.map((model) => `${model.provider}/${model.id}`);
 	return defineTool({
 		name: "generate_image",
@@ -53,7 +56,10 @@ export function imageTool(input: { models: Models; available: ImageModel[]; save
 				const bytes = Uint8Array.from(atob(block.data), (c) => c.charCodeAt(0));
 				saved.push(await input.save({ name: `image-${Date.now()}-${index + 1}.${extension(block.mimeType)}`, mime: block.mimeType, bytes }));
 			}
-			return { output: [{ type: "text" as const, text: JSON.stringify({ saved: saved.map((file) => ({ id: file.id, name: file.name })) }) }] };
+			// The owner sees the picture where they asked for it, not only in their files.
+			if (input.show && saved.length) await input.show(saved);
+			const shown = input.show && saved.length ? " They are shown in the chat already; do not link or describe them unless asked." : "";
+			return { output: [{ type: "text" as const, text: `${JSON.stringify({ saved: saved.map((file) => ({ id: file.id, name: file.name })) })}${shown}` }] };
 		},
 	});
 }

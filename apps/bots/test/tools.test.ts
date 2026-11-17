@@ -7,6 +7,7 @@ import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { TOOL_BUDGET_BYTES, visibleToolBytes as bytesOf } from "../src/tools/catalog.ts";
 import { HELP_DOCS } from "../src/tools/help-docs.ts";
+import { imageTool } from "../src/tools/image-tool.ts";
 import { fakeModels } from "./fake-model.ts";
 
 const principal: Principal = { accountId: "acct-a", workspaceId: "acct-a", client: "web" };
@@ -102,3 +103,18 @@ async function callTool(botId: string, name: string, args: Record<string, unknow
 	if ("error" in text) throw new Error(text.error);
 	return JSON.parse(text.ok) as unknown;
 }
+it("shows a generated image in the chat as well as saving it", async () => {
+	const image = { id: "fake-image", provider: "fake", api: "fake-images", type: "image", name: "Fake image" } as never;
+	const models = { generateImages: async () => ({ stopReason: "stop", output: [{ type: "image", data: btoa("png"), mimeType: "image/png" }] }) } as unknown as Models;
+	const shown: string[][] = [];
+	const tool = imageTool({
+		models,
+		available: [image],
+		save: async ({ name, mime, bytes }) => ({ id: `file_${name}`, name, mime, size: bytes.length, kind: "bot-output", createdAt: 0 }),
+		show: async (files) => void shown.push(files.map((file) => file.name)),
+	});
+	const result = (await tool.execute({ prompt: "a red boat" } as never, {} as never, undefined as never)) as { output: { text: string }[] };
+	expect(shown).toHaveLength(1);
+	expect(shown[0]![0]).toMatch(/^image-.*\.png$/);
+	expect(result.output[0]!.text).toContain("shown in the chat");
+});

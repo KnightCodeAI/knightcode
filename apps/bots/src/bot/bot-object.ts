@@ -1018,6 +1018,10 @@ export class BotObject extends DurableObject<Env> {
 				models,
 				available: await availableImageModels(models),
 				save: ({ name, mime, bytes }) => user.putFile({ name, mime, kind: "bot-output", botId }, bytes),
+				show: async (files) => {
+					await addHostEntry(this.#write, { kind: "message", id: `image-${crypto.randomUUID()}`, role: "assistant", text: "", createdAt: Date.now(), attachments: files });
+					await this.#refreshView();
+				},
 			},
 		});
 		this.#registry.install(extensions.core);
