@@ -10,15 +10,16 @@ import type { AssistantMessage } from "@knightcode/ai";
  * - A content filter or a region refusal reads as what it is, not as a server error, and is not retried (the provider's
  *   own text could carry a status code the retry patterns match).
  */
-/** Tools whose card waits for the owner: the bot ends its turn after calling them. */
-const WAITS_FOR_OWNER = new Set(["ask_owner", "request_takeover"]);
+/** What every tool that put up a card waiting for the owner returns: the bot ends its turn and waits. */
+export const ASKED_OWNER = "Asked. End your turn now; the owner's answer arrives as your next message.";
 
-/** Whether the request's newest step (the tool results after the last reply) asked the owner and so ends the turn. */
-export function askedOwner(messages: readonly { role: string; toolName?: string }[]): boolean {
+/** Whether the request's newest step (the tool results after the last reply) put up a card for the owner. */
+export function askedOwner(messages: readonly { role: string; content?: unknown }[]): boolean {
 	for (let index = messages.length - 1; index >= 0; index--) {
 		const message = messages[index]!;
 		if (message.role !== "toolResult") return false;
-		if (message.toolName && WAITS_FOR_OWNER.has(message.toolName)) return true;
+		const blocks = Array.isArray(message.content) ? (message.content as { type?: string; text?: string }[]) : [];
+		if (blocks.some((block) => block.type === "text" && block.text?.includes(ASKED_OWNER))) return true;
 	}
 	return false;
 }

@@ -21,7 +21,7 @@ import { type HelpDocs, helpTool } from "./help-skill.ts";
 import { imageTool } from "./image-tool.ts";
 import type { RepeatGuard } from "./repeat-guard.ts";
 import { type BotSettings, type SettingsStore, type UpdateRules, updateBotTool } from "./settings-tool.ts";
-import { webTools } from "./web-fetch.ts";
+import { type AskOwner, webTools } from "./web-fetch.ts";
 
 /**
  * The visible tool definitions may take at most this much of every request. Raised from 6 KB when pages and the
@@ -70,6 +70,8 @@ export interface BotToolDeps {
 	provenance?: { outside(): boolean; enter(source: "web"): Promise<void> };
 	/** Present only when the owner gave this bot computer access. */
 	computer?: ComputerAccess;
+	/** Puts a question card up for the owner (what ask_owner does); a tool that hits a decision only they can make uses it. */
+	askOwner?: AskOwner;
 	/** Refuses a call the bot keeps repeating with the same result. */
 	repeats?: RepeatGuard;
 	/** Tools the owner turned off for this bot. */
@@ -307,7 +309,7 @@ function allTools(deps: BotToolDeps): ToolRegistration[] {
 		...memoryTools(deps.memory, () => deps.provenance?.outside() ?? false),
 		...historyTools(deps.memory.history),
 		knowledgeTool(deps.knowledge), ...(deps.skills ? [skillTool(deps.skills, deps.computer ? { allowed: deps.computerAllowed } : undefined)] : []),
-		...webTools(() => deps.provenance?.enter("web") ?? Promise.resolve()),
+		...webTools(() => deps.provenance?.enter("web") ?? Promise.resolve(), deps.computer ? deps.askOwner : undefined),
 		...(deps.gate ? [sendEmailTool(deps.gate), githubCommentTool(deps.gate)] : []),
 		...(deps.extraTools ?? []),
 		helpTool(deps.help),
@@ -353,7 +355,7 @@ export function botExtensions(deps: BotToolDeps): { core: Extension; toolSearch:
 			hooks: [
 				hook(GenerationTask, {
 					beforeRequest: (request) => {
-						waitingForOwner = askedOwner(request.messages as readonly { role: string; toolName?: string }[]);
+						waitingForOwner = askedOwner(request.messages as readonly { role: string; content?: unknown }[]);
 						return { messages: reasoning.messages(shortenOldMessages(request.messages)) };
 					},
 					afterResponse: (message) => {

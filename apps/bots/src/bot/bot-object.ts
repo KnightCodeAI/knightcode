@@ -72,6 +72,7 @@ import { signRunToken } from "../coding/run-token.ts";
 import { allCodingRuns, type CodingRun, codingRun, createCodingRunsTable, insertCodingRun, LIVE, liveCodingRuns, moveCodingRun, RUN_LIMIT_MS, type RunState, setRunLease } from "../coding/runs.ts";
 import { computerName } from "../computer/identity.ts";
 import { failureDetail } from "./failure-text.ts";
+import { ASKED_OWNER } from "./model-reply.ts";
 import { replyWithCharts } from "../charts/render.ts";
 import type { ChannelAdapter, ChannelId, ChannelLink, InboundMessage } from "../channels/contract.ts";
 import { emailChannel, emailWriteAdapter } from "../channels/email.ts";
@@ -882,6 +883,7 @@ export class BotObject extends DurableObject<Env> {
 		const user = this.env.USER.get(this.env.USER.idFromName(owner));
 		const botId = this.#id;
 		const extensions = botExtensions({
+			askOwner: (card) => this.#askOwner(card),
 			settings: this.#settings,
 			memory: this.memory,
 			help: HELP_DOCS,
@@ -2952,13 +2954,27 @@ export class BotObject extends DurableObject<Env> {
 		}) as ToolRegistration;
 	}
 
+	/** A question card for the owner, also in their inbox: ask_owner's, and a tool's that hits a choice only they make. */
+	async #askOwner(args: { question: string; choices: string[]; allowOther?: boolean; content?: string }): Promise<void> {
+		const entry = await addCard(this.#write, {
+			type: "question",
+			question: args.question.slice(0, 300),
+			choices: args.choices.slice(0, 6).map((choice) => choice.slice(0, 80)),
+			allowOther: args.allowOther ?? true,
+			...(args.content?.trim() ? { content: args.content.trim().slice(0, 4000) } : {}),
+		});
+		await this.#user().inboxAdd({
+			kind: "question",
+			botId: this.#id,
+			title: args.question.slice(0, 200),
+			entryId: entry.id,
+		});
+		await this.#refreshView();
+	}
+
 	/** Cards that wait for the owner: a question with choices, and a request to take control of the screen. */
 	#cardTools(): ToolRegistration[] {
-		const asked = {
-			output: [
-				{ type: "text" as const, text: "Asked. End your turn now; the owner's answer arrives as your next message." },
-			],
-		};
+		const asked = { output: [{ type: "text" as const, text: ASKED_OWNER }] };
 		return [
 			defineTool({
 				name: "ask_owner",
@@ -2971,20 +2987,7 @@ export class BotObject extends DurableObject<Env> {
 					content: opt(str()),
 				}),
 				execute: async (args) => {
-					const entry = await addCard(this.#write, {
-						type: "question",
-						question: args.question.slice(0, 300),
-						choices: args.choices.slice(0, 6).map((choice) => choice.slice(0, 80)),
-						allowOther: args.allowOther ?? true,
-						...(args.content?.trim() ? { content: args.content.trim().slice(0, 4000) } : {}),
-					});
-					await this.#user().inboxAdd({
-						kind: "question",
-						botId: this.#id,
-						title: args.question.slice(0, 200),
-						entryId: entry.id,
-					});
-					await this.#refreshView();
+					await this.#askOwner(args);
 					return asked;
 				},
 			}) as ToolRegistration,
