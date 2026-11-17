@@ -1,6 +1,14 @@
 // web_fetch text: the declared charset, no HTML comments, JSON kept as JSON, and no half surrogate pairs at the cut.
 import { expect, it } from "vitest";
-import { clip, decodeBody, htmlToText } from "../src/tools/web-fetch.ts";
+import { clip, decodeBody, htmlToText, searchResults } from "../src/tools/web-fetch.ts";
+
+it("reports the search engine's bot check as an error, not as no results", () => {
+	const challenge = '<html><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div></html>';
+	expect(() => searchResults(challenge)).toThrow(/Web search is unavailable/);
+	expect(searchResults("<html><p>No results.</p></html>")).toEqual([]);
+	const page = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fbun.sh%2F">Bun</a><a class="result__snippet">Fast</a>';
+	expect(searchResults(page)).toEqual([{ title: "Bun", url: "https://bun.sh/", snippet: "Fast" }]);
+});
 
 it("decodes the charset the page declares", () => {
 	// "café" in windows-1252.

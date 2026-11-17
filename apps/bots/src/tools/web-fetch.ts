@@ -123,13 +123,25 @@ export function parseDuckDuckGo(html: string): SearchResult[] {
 	return results;
 }
 
+/**
+ * DuckDuckGo's results, or an error when it sent its "are you a bot" check instead (status 202, no results): that is
+ * not an empty search, and the bot must not tell the owner nothing was found.
+ */
+export function searchResults(html: string): SearchResult[] {
+	const results = parseDuckDuckGo(html);
+	if (results.length === 0 && (html.includes("anomaly-modal") || /bots use DuckDuckGo/i.test(html))) {
+		throw new Error("Web search is unavailable right now: the search engine asked for a human check instead of answering. Say so; do not report it as no results.");
+	}
+	return results;
+}
+
 export async function webSearch(query: string): Promise<SearchResult[]> {
 	const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
 		headers: { "user-agent": USER_AGENT },
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!response.ok) throw new Error(`Search failed (${response.status}).`);
-	return parseDuckDuckGo(await readCapped(response)).slice(0, 8);
+	return searchResults(await readCapped(response)).slice(0, 8);
 }
 
 const text = (value: unknown) => ({ output: [{ type: "text" as const, text: JSON.stringify(value) }] });
