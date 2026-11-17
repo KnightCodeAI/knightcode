@@ -88,8 +88,13 @@ export interface LinkDeps {
 	settings: { read(): LinkSettings; write(settings: LinkSettings): void };
 	/** The native confirmation; true when the user confirms. */
 	confirm(message: string): Promise<boolean>;
-	/** Opens the outbound socket with a fresh ticket; closing it is how access is revoked. */
-	open(): Promise<{ close(): void }>;
+	/**
+	 * Opens the outbound socket with a fresh ticket; closing it is how access is revoked. `dropped` is called when the
+	 * socket ends any other way (the network, a restart of the service).
+	 */
+	open(dropped: () => void): Promise<{ close(): void }>;
+	/** How long after a drop to connect again; ten seconds unless set. */
+	retryMs?: number;
 }
 
 /** The setting and the socket that goes with it. */
@@ -109,8 +114,28 @@ export class ComputerLink {
 	async enable(): Promise<boolean> {
 		if (!(await this.#deps.confirm(ACCESS_WARNING))) return false;
 		this.#deps.settings.write({ enabled: true });
-		this.#socket = await this.#deps.open();
+		await this.#open();
 		return true;
+	}
+
+	async #open(): Promise<void> {
+		const socket = await this.#deps.open(() => {
+			if (this.#socket !== socket) return;
+			this.#socket = undefined;
+			this.#again();
+		});
+		this.#socket = socket;
+	}
+
+	/**
+	 * A link that dropped comes back by itself while access is on: without this the computer stayed offline to its
+	 * bots until the app was restarted.
+	 */
+	#again(): void {
+		// ponytail: a fixed wait, no backoff. One small request every ten seconds while the service is away.
+		setTimeout(() => {
+			if (this.enabled && !this.#socket) this.#open().catch(() => this.#again());
+		}, this.#deps.retryMs ?? 10_000).unref?.();
 	}
 
 	/** Turns access off locally at once: the socket closes, so the cloud sees the computer offline. */
@@ -122,7 +147,7 @@ export class ComputerLink {
 
 	/** At app start: reconnects only when the user had turned access on. */
 	async start(): Promise<void> {
-		if (this.enabled && !this.#socket) this.#socket = await this.#deps.open();
+		if (this.enabled && !this.#socket) await this.#open();
 	}
 }
 
@@ -149,6 +174,8 @@ export async function connectComputerLink(input: {
 	socket?: (url: string) => LinkSocket;
 	/** Home routing: connections the cloud asks this computer to make, public destinations only unless authorized. */
 	egress?: { policy(): Promise<EgressPolicy>; localAddress?: string };
+	/** The socket ended without `close()` being called here. */
+	dropped?: () => void;
 }): Promise<{ close(): void }> {
 	const url = `${input.origin.replace(/^http/, "ws")}/api/desktop/${encodeURIComponent(input.accountId)}/link`;
 	// The ticket first: a socket opened before its listener is attached would never send the auth frame.
@@ -186,7 +213,7 @@ export async function connectComputerLink(input: {
 	const tunnels = new Map<string, Socket>();
 	const opening = new Map<string, Buffer[]>();
 	const send = (frame: LinkFrame) => socket.send(JSON.stringify(frame));
-	/** One connection for home routing, to the address the name resolved to (so a second lookup cannot redirect it). */
+	/** One connection for home routing, to the addresses the name resolved to (so a second lookup cannot redirect it). */
 	async function openTunnel(id: string, host: string, port: number): Promise<void> {
 		const refuse = (reason: string) => {
 			opening.delete(id);
@@ -203,8 +230,24 @@ export async function connectComputerLink(input: {
 		if (!waiting) return;
 		opening.delete(id);
 		const connection = connectTcp({
-			host: addresses[0] ?? host,
+			host,
 			port,
+			// The addresses checked above and no others, each tried in turn: "localhost" often lists ::1 first while a
+			// model server listens on 127.0.0.1 only. A second lookup could hand back an address that was never checked.
+			...(addresses.length
+				? {
+						autoSelectFamily: true,
+						lookup: (
+							_name: string,
+							_options: unknown,
+							done: (error: null, found: { address: string; family: number }[]) => void,
+						) =>
+							done(
+								null,
+								addresses.map((address) => ({ address, family: isIP(address) })),
+							),
+					}
+				: {}),
 			...(input.egress.localAddress ? { localAddress: input.egress.localAddress } : {}),
 		});
 		tunnels.set(id, connection);
@@ -217,10 +260,20 @@ export async function connectComputerLink(input: {
 		connection.on("close", () => finish("end"));
 		connection.on("error", (error) => finish(error.message));
 	}
+	let closing = false;
+	const end = () => {
+		for (const connection of tunnels.values()) connection.destroy();
+		tunnels.clear();
+	};
+	socket.addEventListener("close", () => {
+		if (closing) return;
+		end();
+		input.dropped?.();
+	});
 	return {
 		close: () => {
-			for (const connection of tunnels.values()) connection.destroy();
-			tunnels.clear();
+			closing = true;
+			end();
 			socket.close();
 		},
 	};

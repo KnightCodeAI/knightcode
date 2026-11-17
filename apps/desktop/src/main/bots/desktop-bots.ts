@@ -155,7 +155,7 @@ export class DesktopBots {
 				},
 			},
 			confirm: deps.confirm,
-			open: async () => {
+			open: async (dropped) => {
 				const { accountId } = this.status();
 				if (!accountId) throw new Error("Sign in to KnightCode Bots first.");
 				return connectComputerLink({
@@ -165,6 +165,7 @@ export class DesktopBots {
 					policy,
 					ask: deps.ask,
 					run: (command) => runInShell(command, { cwd: deps.home }),
+					dropped,
 					// Hosts the owner allowed to be private, from their home-routing settings (none by default).
 					egress: {
 						policy: async () => {

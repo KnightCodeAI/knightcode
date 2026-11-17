@@ -2,7 +2,23 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+
+// A name whose first address has nothing listening, as "localhost" is on a computer that lists ::1 first while the
+// model server listens on 127.0.0.1 only. Every other name resolves as usual.
+vi.mock("node:dns/promises", async (real) => {
+	const actual = await real<typeof import("node:dns/promises")>();
+	return {
+		...actual,
+		lookup: (async (host: string, options: object) =>
+			host === "two-addresses.test"
+				? [
+						{ address: "::1", family: 6 },
+						{ address: "127.0.0.1", family: 4 },
+					]
+				: actual.lookup(host, options as never)) as typeof actual.lookup,
+	};
+});
 import {
 	ComputerLink,
 	connectComputerLink,
@@ -154,6 +170,46 @@ test("computer access is off by default, needs the native confirmation, and clos
 	link.disable();
 	expect(link.enabled).toBe(false);
 	expect(sockets[0]!.closed).toBe(true);
+});
+
+test("a link that drops connects again by itself while access is on, and not after it is revoked", async () => {
+	let settings = { enabled: true };
+	const drops: (() => void)[] = [];
+	let failNext = false;
+	const link = new ComputerLink({
+		settings: { read: () => settings, write: (next) => void (settings = next) },
+		confirm: async () => true,
+		retryMs: 5,
+		open: async (dropped) => {
+			if (failNext) {
+				failNext = false;
+				throw new Error("offline");
+			}
+			drops.push(dropped);
+			return { close: () => {} };
+		},
+	});
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+	await link.start();
+	expect(drops).toHaveLength(1);
+	// The service restarts: the socket ends without the app closing it.
+	drops[0]!();
+	await settle();
+	expect(drops).toHaveLength(2);
+	// An attempt that cannot connect is tried again.
+	failNext = true;
+	drops[1]!();
+	await settle();
+	expect(drops).toHaveLength(3);
+	// A late close of a socket already replaced changes nothing.
+	drops[0]!();
+	await settle();
+	expect(drops).toHaveLength(3);
+	// Revoked: the drop is final.
+	link.disable();
+	drops[2]!();
+	await settle();
+	expect(drops).toHaveLength(3);
 });
 
 test("the session is kept only through the keychain, and passkeys relay on Windows only", async () => {
@@ -321,6 +377,17 @@ test("home routing: the link makes a connection only to an allowed destination a
 			.join("");
 		expect(back).toBe("echo:hi");
 		expect(sent.find((entry) => entry.id === "t2" && entry.kind === "proxy-close")?.reason).toBe("end");
+		// A name with two addresses, the first refusing: the next one checked is tried, and nothing is looked up again.
+		authorized = [`two-addresses.test:${port}`];
+		frame({ kind: "proxy-open", id: "t3", host: "two-addresses.test", port });
+		frame({ kind: "proxy-data", id: "t3", data: Buffer.from("again").toString("base64") });
+		await waitFor(() => sent.some((entry) => entry.id === "t3" && entry.kind === "proxy-close"));
+		expect(
+			sent
+				.filter((entry) => entry.id === "t3" && entry.kind === "proxy-data")
+				.map((entry) => Buffer.from(entry.data!, "base64").toString())
+				.join(""),
+		).toBe("echo:again");
 	} finally {
 		link.close();
 		server.close();
