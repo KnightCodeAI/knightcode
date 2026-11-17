@@ -6,17 +6,22 @@ import { asOutsideText, sameSignature, type TriggerAdapter, type TriggerEvent } 
 
 const PATH = /^\/hooks\/w\/([a-z0-9_]+)\/([A-Za-z0-9_-]+)$/;
 
-/** A new webhook for a routine: its id, and the secret URL to show the user once. */
+/**
+ * A new webhook for a routine: its id, and the secret URL to show the user once. A routine has one webhook URL:
+ * minting again replaces it, and the old URL stops working (a leaked URL is rotated this way).
+ */
 export async function mintWebhook(
 	db: D1Database,
 	input: { routineId: string; botId: string; accountId: string; origin: string },
 ): Promise<{ id: string; url: string }> {
 	const id = `wh_${randomToken(9).toLowerCase().replace(/[^a-z0-9]/g, "")}`;
 	const secret = randomToken(24);
-	await db
-		.prepare("INSERT INTO routine_triggers (routine_id, bot_id, account_id, kind, route_key, secret_hash) VALUES (?, ?, ?, 'webhook', ?, ?)")
-		.bind(input.routineId, input.botId, input.accountId, id, await sha256(secret))
-		.run();
+	await db.batch([
+		db.prepare("DELETE FROM routine_triggers WHERE routine_id = ? AND kind = 'webhook'").bind(input.routineId),
+		db
+			.prepare("INSERT INTO routine_triggers (routine_id, bot_id, account_id, kind, route_key, secret_hash) VALUES (?, ?, ?, 'webhook', ?, ?)")
+			.bind(input.routineId, input.botId, input.accountId, id, await sha256(secret)),
+	]);
 	return { id, url: `${input.origin}/hooks/w/${id}/${secret}` };
 }
 

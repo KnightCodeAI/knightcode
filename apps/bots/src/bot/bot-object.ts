@@ -2406,7 +2406,8 @@ export class BotObject extends DurableObject<Env> {
 		if (!routine) throw new Error(`no routine ${id}`);
 		const minted = await mintWebhook(this.env.DB, { routineId: id, botId: this.#id, accountId: this.#owner!, origin: this.env.APP_ORIGIN ?? "https://bots.knightcode.dev" });
 		const trigger = { kind: "webhook" as const, id: minted.id };
-		await this.#routines.update(id, { triggers: [...routine.triggers, trigger] });
+		// The new URL takes the place of the editor's "webhook" placeholder and of any earlier URL, which no longer works.
+		await this.#routines.update(id, { triggers: [...routine.triggers.filter((existing) => existing.kind !== "webhook"), trigger] });
 		return { trigger, url: minted.url };
 	}
 

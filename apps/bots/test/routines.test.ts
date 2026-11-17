@@ -225,3 +225,16 @@ async function postSlackRaw(payload: unknown, signed: boolean): Promise<Response
 
 const postSlackEvent = (input: { signed: boolean; text: string }) =>
 	postSlackRaw({ type: "event_callback", team_id: "T1", event: { type: "message", text: input.text, channel: "C1", user: "U2" } }, input.signed);
+
+it("keeps one webhook URL per routine: minting again replaces the trigger and the old URL stops working", async () => {
+	quietModel();
+	await claim("b-hook");
+	const routine = await bot("b-hook").createRoutine(owner, { name: "Hook", prompt: "Say ok.", triggers: [{ kind: "webhook" }], grant: { actions: [], targets: [], limits: {} } });
+	const first = await bot("b-hook").mintWebhook(owner, routine.id);
+	const second = await bot("b-hook").mintWebhook(owner, routine.id);
+	const post = (url: string) => SELF.fetch(url.replace(/^https?:\/\/[^/]+/, "https://bots.knightcode.dev"), { method: "POST", body: "{}" });
+	expect((await post(first.url)).status).toBe(401);
+	expect((await post(second.url)).status).toBe(200);
+	const triggers = (await bot("b-hook").listRoutines(owner)).find((r) => r.id === routine.id)!.triggers;
+	expect(triggers).toEqual([{ kind: "webhook", id: second.trigger.id }]);
+});
