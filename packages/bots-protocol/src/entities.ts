@@ -820,7 +820,12 @@ export const CodingSettingsSchema = Type.Object({
 });
 export type CodingSettings = Static<typeof CodingSettingsSchema>;
 
-export const OnePasswordSchema = Type.Object({ connected: Type.Boolean(), account: Opt(Type.String()) });
+export const OnePasswordSchema = Type.Object({
+	connected: Type.Boolean(),
+	account: Opt(Type.String()),
+	/** False while the service cannot connect 1Password at all: the screen then says so and offers no Connect. */
+	available: Opt(Type.Boolean()),
+});
 export type OnePassword = Static<typeof OnePasswordSchema>;
 
 // ─── Conversations ──────────────────────────────────────────────────────────

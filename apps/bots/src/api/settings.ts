@@ -37,7 +37,7 @@ export const settingsHandlers: Handlers = {
 	getApprovalSettings: async (env, principal) => userOf(env, principal).approvalSettings(),
 	updateApprovalSettings: async (env, principal, patch) => userOf(env, principal).updateApprovalSettings(defined(patch)),
 	// 1Password's agent sign-in is not built until its integration is settled (a human task).
-	getOnePassword: async () => ({ connected: false }),
+	getOnePassword: async () => ({ connected: false, available: false }),
 	connectOnePassword: async () => {
 		throw new HttpError(503, "unavailable", "1Password sign-in is not available yet");
 	},

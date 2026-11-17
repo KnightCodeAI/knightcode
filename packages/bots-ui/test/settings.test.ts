@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openItems } from "../src/onboarding/Checklist.tsx";
 import { previewAction } from "../src/settings/Approvals.tsx";
+import { onePasswordRow } from "../src/settings/OnePassword.tsx";
 import { validTopUp } from "../src/settings/Billing.tsx";
 import { anchorOf } from "../src/settings/parts.tsx";
 
@@ -17,6 +18,20 @@ describe("settings", () => {
 		expect(previewAction({ mode: "ask", ...rules }, "email.send")).toMatch(/^Asks first/);
 		expect(previewAction({ mode: "auto", ...rules }, "email.send")).toMatch(/reviewer/);
 		expect(previewAction({ mode: "ask", ...rules }, "  ")).toBe("");
+	});
+	it("offers 1Password's Connect only when it can work, and otherwise says what to use instead", () => {
+		expect(onePasswordRow({ connected: false, available: false })).toMatchObject({
+			title: "Not available yet",
+			connect: false,
+		});
+		expect(onePasswordRow({ connected: false, available: false }).hint).toMatch(/website login/);
+		expect(onePasswordRow({ connected: false })).toMatchObject({ title: "Not connected", connect: true });
+		expect(onePasswordRow({ connected: true, account: "a@example.com" })).toMatchObject({
+			title: "Connected · a@example.com",
+			connect: false,
+		});
+		// Still loading: no button yet.
+		expect(onePasswordRow(undefined).connect).toBe(false);
 	});
 	it("refuses top-ups under $5", () => {
 		expect(validTopUp(4)).toBe(false);
