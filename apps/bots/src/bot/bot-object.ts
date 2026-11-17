@@ -2037,7 +2037,13 @@ export class BotObject extends DurableObject<Env> {
 		this.#check(principal, this.#id);
 		const versions: { version: number; text: string; createdAt: number; author: { kind: "user" } | { kind: "bot"; botId: string } }[] = [];
 		for (const entry of this.#settings.history()) {
-			if (versions.at(-1)?.version === entry.settings.instructionsVersion) continue;
+			const last = versions.at(-1);
+			if (last?.version === entry.settings.instructionsVersion) {
+				// The same version again: the bot's first settings replace the empty defaults the history began with
+				// (a bot made from a template has instructions at version 1). Later rows of a version only repeat it.
+				last.text = entry.settings.instructions;
+				continue;
+			}
 			versions.push({
 				version: entry.settings.instructionsVersion,
 				text: entry.settings.instructions,

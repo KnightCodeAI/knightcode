@@ -138,6 +138,12 @@ it("creates a bot through the API and lists it with the account's sidebar", asyn
 	const { bots } = await client.listBots({});
 	expect(bots.find((candidate) => candidate.id === bot.id)).toMatchObject({ pinned: true, instructions: "Be brief.", instructionsVersion: 2 });
 	expect((await client.listInstructionVersions({ botId: bot.id })).versions.map((version) => version.text)).toEqual(["", "Be brief."]);
+	// A bot made from a template starts with the template's instructions as version 1, not an empty one to restore.
+	const fromTemplate = await client.createBot({ name: "Triager", templateId: "issue-triager" });
+	await client.updateBot({ botId: fromTemplate.id, instructions: "Changed." });
+	const versions = (await client.listInstructionVersions({ botId: fromTemplate.id })).versions;
+	expect(versions.map((version) => version.text)).toEqual([fromTemplate.instructions, "Changed."]);
+	expect(fromTemplate.instructions).not.toBe("");
 	await client.archiveBot({ botId: bot.id });
 	expect((await client.listBots({ archived: true })).bots.map((candidate) => candidate.id)).toContain(bot.id);
 });
