@@ -21,7 +21,7 @@ export function ConnectorPage({ appId }: { appId: string }) {
 	const refresh = () => {
 		store.reload(key);
 		store.reload("catalog");
-		store.reload("skills:all");
+		store.reloadAll("skills:");
 	};
 	// The sign-in happens in another window: coming back to this one shows where it got to.
 	const waiting = entry?.connection?.status === "reconnect";

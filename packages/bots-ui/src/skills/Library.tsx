@@ -31,7 +31,7 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 	const skills = (data?.skills ?? []).filter(
 		(s) => !needle || `${s.name} ${s.description}`.toLowerCase().includes(needle),
 	);
-	const refresh = () => store.reload("skills:all");
+	const refresh = () => store.reloadAll("skills:");
 	return (
 		<BrowserDialog
 			title="Skills"

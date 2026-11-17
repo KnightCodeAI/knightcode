@@ -58,6 +58,11 @@ export class BotsStore {
 		if (entry?.loader) this.load(key, entry);
 	}
 
+	/** Loads again every loaded key that starts with `prefix`: one list read under several keys (skills per bot). */
+	reloadAll(prefix: string): void {
+		for (const key of this.entries.keys()) if (key.startsWith(prefix)) this.reload(key);
+	}
+
 	/** Replaces a cached value, as a write's response or a live event does. */
 	set<T>(key: string, update: (current: T | undefined) => T | undefined): void {
 		const entry = this.entries.get(key) ?? {};
@@ -105,6 +110,8 @@ export class BotsStore {
 			// loaded, are stale.
 			this.reload(`files:${event.botId}:bot-output`);
 			this.reload(`notes:${event.botId}`);
+			// Or a skill it saved, which the `/` menus of every bot read.
+			this.reloadAll("skills:");
 			this.set<BotList>(
 				BOTS,
 				(list) =>

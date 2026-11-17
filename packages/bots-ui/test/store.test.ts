@@ -33,3 +33,14 @@ it("reloads a loaded memory list when its bot has new activity (a note it saved,
 	emit({ kind: "bot-activity", botId: "b1", preview: "I drafted a note", at: 1 } as ServerEvent);
 	expect(loads).toBe(2);
 });
+
+it("reloads every bot's loaded skill list when skills change, so each `/` menu shows a new skill", () => {
+	const socket = { onEvent: () => () => {} } as unknown as ThreadSocket;
+	const store = new BotsStore({} as ApiClient, socket);
+	const loads: string[] = [];
+	for (const key of ["skills:all", "skills:b1", "skills:b2", "notes:b1"])
+		store.read(key, async () => void loads.push(key));
+	loads.length = 0;
+	store.reloadAll("skills:");
+	expect(loads.sort()).toEqual(["skills:all", "skills:b1", "skills:b2"]);
+});
