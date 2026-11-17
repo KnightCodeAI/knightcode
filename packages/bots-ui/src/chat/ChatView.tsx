@@ -327,7 +327,8 @@ function PageActivity({ view, since, bot }: { view: ConversationView | undefined
 	const latest = view?.entries.findLast(
 		(entry) => entry.kind === "message" && entry.role === "assistant" && (entry.streaming || entry.createdAt >= since),
 	);
-	const text = latest?.kind === "message" ? latest.text.replace(/\s+/g, " ").trim() : "";
+	// One plain line, as the sidebar shows it: no Markdown marks.
+	const text = latest?.kind === "message" ? previewLine(latest.text, 500) : "";
 	if (!view?.running && !text) return null;
 	return (
 		// Pressing it closes the page, back to the chat where the whole reply is.
