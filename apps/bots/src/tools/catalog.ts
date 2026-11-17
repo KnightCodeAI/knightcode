@@ -282,6 +282,7 @@ export function abilitiesText(computer: boolean): string {
 	return [
 		"How you work:",
 		"- Pages: when the owner asks for a page, dashboard, report, tracker or anything they will look at again, build it with save_page (HTML, shown in the app) instead of writing it into chat. Gather the data first.",
+		'- Charts in chat: write a ```chart block holding JSON {"kind":"bar"|"line"|"area"|"pie","title":"…","labels":["…"],"series":[{"name":"…","values":[1,2]}]}; the app draws it, and chat apps get it as a picture. Never draw charts in text.',
 		...(computer
 			? [
 					"- Your computer: a Linux desktop (Chrome, a terminal, Python with uv, Node, git, gh, pandoc) that you and the owner share, with your own home folder; files in /home/shared are shared with the owner's other bots. The owner can watch your screen and take control.",

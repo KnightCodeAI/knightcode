@@ -6,6 +6,7 @@ import { chartSvg, chartText, drawable, extractCharts, parseChart } from "../src
 import { chartPng, replyWithCharts } from "../src/charts/render.ts";
 import { emailChannel } from "../src/channels/email.ts";
 import { slackChannel } from "../src/channels/slack.ts";
+import { abilitiesText } from "../src/tools/catalog.ts";
 import { signedInPrincipal } from "./helpers.ts";
 
 const bar = { kind: "bar" as const, title: "Sales", labels: ["Jan", "Feb"], series: [{ name: "Units", values: [3, 5] }] };
@@ -115,4 +116,11 @@ it("attaches a chart to an email reply", async () => {
 	expect(result.ok).toBe(true);
 	// A mail of only a picture still says what it is.
 	expect(sent[0]).toMatchObject({ text: "[Chart: Sales]", subject: "Re: Numbers", attachments: [{ disposition: "attachment", filename: "chart-1.png", type: "image/png" }] });
+});
+
+it("tells the bot the chart block's shape, and that shape is one the app draws", () => {
+	const line = abilitiesText(false).split("\n").find((text) => text.includes("```chart"))!;
+	const json = line.slice(line.indexOf("{"), line.lastIndexOf("}") + 1).replace('"bar"|"line"|"area"|"pie"', '"bar"').replaceAll("…", "x");
+	const spec = parseChart(json);
+	expect(spec).toMatchObject({ kind: "bar", labels: ["x"], series: [{ name: "x", values: [1, 2] }] });
 });
