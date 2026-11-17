@@ -100,7 +100,9 @@ export class BotsStore {
 				BOTS,
 				(list) => list && { ...list, bots: list.bots.map((b) => (b.id === botId ? { ...b, ...change } : b)) },
 			);
-		} else if (event.kind === "bot-activity")
+		} else if (event.kind === "bot-activity") {
+			// New activity can be a file the bot made (share_file, a screenshot): its file list, if loaded, is stale.
+			this.reload(`files:${event.botId}:bot-output`);
 			this.set<BotList>(
 				BOTS,
 				(list) =>
@@ -111,7 +113,7 @@ export class BotsStore {
 						),
 					},
 			);
-		else if (event.kind === "group")
+		} else if (event.kind === "group")
 			this.set<BotList>(BOTS, (list) => list && { ...list, groups: upsert(list.groups, event.group) });
 		else if (event.kind === "computer")
 			this.set(event.botId ? `${COMPUTER}:${event.botId}` : COMPUTER, () => event.state);
