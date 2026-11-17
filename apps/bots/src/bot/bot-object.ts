@@ -1411,10 +1411,12 @@ export class BotObject extends DurableObject<Env> {
 		if (record && record.status !== "done" && record.status !== "unanswered") return;
 		await this.#setMeta("routine_input", "");
 		const clear = () => this.#write((sql) => void sql.exec("DELETE FROM routine_retries WHERE routine_id = ?", pending.routineId));
-		if (!record || record.status === "done") return clear();
 		const live = (await this.#startLive()).durable?.docs["knightcode.live"] as { runFailure?: { inputs?: unknown[]; reason: string; detail?: string } } | undefined;
 		const failure = live?.runFailure;
 		const ours = failure?.inputs?.map(String).includes(pending.submission);
+		// The run is over: its history shows how long it took, and a run the owner stopped says so.
+		await this.#routines.markEnded(pending.routineId, record?.status !== "done" && ours === true && failure?.reason === "aborted");
+		if (!record || record.status === "done") return clear();
 		if (!ours || failure!.reason === "aborted" || failure!.reason === "nothing_to_answer") return clear();
 		const routine = this.#routines.get(pending.routineId);
 		if (!routine) return clear();
@@ -2422,8 +2424,9 @@ export class BotObject extends DurableObject<Env> {
 				routineId: run.routineId,
 				title: run.title,
 				startedBy: run.startedBy,
-				status: (run.failed ? "failed" : index === 0 && running ? "running" : "succeeded") as RunStatus,
+				status: (run.stopped ? "stopped" : run.failed ? "failed" : index === 0 && running && run.endedAt === undefined ? "running" : "succeeded") as RunStatus,
 				startedAt: run.firedAt,
+				...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
 				...(run.lateMs > LATE_MS ? { late: true } : {}),
 			}));
 	}

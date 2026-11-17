@@ -238,3 +238,17 @@ it("keeps one webhook URL per routine: minting again replaces the trigger and th
 	const triggers = (await bot("b-hook").listRoutines(owner)).find((r) => r.id === routine.id)!.triggers;
 	expect(triggers).toEqual([{ kind: "webhook", id: second.trigger.id }]);
 });
+
+it("records when a routine run ended, so its length stops growing once it is done", async () => {
+	quietModel();
+	await claim("b-ended");
+	const routine = await bot("b-ended").createRoutine(owner, { name: "Ends", prompt: "Say ok.", triggers: [], grant: { actions: [], targets: [], limits: {} } });
+	await bot("b-ended").testRoutine(owner, routine.id);
+	let run = (await bot("b-ended").clientRuns(owner, { routineId: routine.id }))[0]!;
+	for (let i = 0; i < 300 && run.endedAt === undefined; i++) {
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		run = (await bot("b-ended").clientRuns(owner, { routineId: routine.id }))[0]!;
+	}
+	expect(run.status).toBe("succeeded");
+	expect(run.endedAt).toBeGreaterThanOrEqual(run.startedAt);
+}, 20_000);

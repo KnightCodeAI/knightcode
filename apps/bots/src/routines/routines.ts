@@ -31,6 +31,10 @@ export interface RoutineRun {
 	lateMs: number;
 	/** The run ended without an answer (the model failed, or the run broke). */
 	failed?: boolean;
+	/** When the run ended; unset while it runs (and for runs recorded before this was kept). */
+	endedAt?: number;
+	/** The owner stopped it. */
+	stopped?: boolean;
 }
 
 type Row = {
@@ -118,7 +122,11 @@ export class RoutineStore {
 			late_ms INTEGER NOT NULL
 		)`);
 		// Added later: whether the run failed.
-		if (!sql.exec<{ name: string }>("PRAGMA table_info(routine_runs)").toArray().some((column) => column.name === "failed")) sql.exec("ALTER TABLE routine_runs ADD COLUMN failed INTEGER NOT NULL DEFAULT 0");
+		const runColumns = new Set(sql.exec<{ name: string }>("PRAGMA table_info(routine_runs)").toArray().map((column) => column.name));
+		if (!runColumns.has("failed")) sql.exec("ALTER TABLE routine_runs ADD COLUMN failed INTEGER NOT NULL DEFAULT 0");
+		// Added later: when the run ended, and whether the owner stopped it (a run's length is not "until now").
+		if (!runColumns.has("ended_at")) sql.exec("ALTER TABLE routine_runs ADD COLUMN ended_at INTEGER");
+		if (!runColumns.has("stopped")) sql.exec("ALTER TABLE routine_runs ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0");
 		// Added later: when it last changed (a save from an older copy is refused), and whether the bot made it itself.
 		const columns = new Set(sql.exec<{ name: string }>("PRAGMA table_info(routines)").toArray().map((column) => column.name));
 		if (!columns.has("updated_at")) sql.exec("ALTER TABLE routines ADD COLUMN updated_at INTEGER");
@@ -244,14 +252,37 @@ export class RoutineStore {
 		);
 	}
 
+	/** Marks the routine's newest unfinished run as ended now, stopped by the owner or not. */
+	markEnded(routineId: string, stopped: boolean, at = Date.now()): Promise<void> {
+		return this.#write(
+			(sql) =>
+				void sql.exec(
+					"UPDATE routine_runs SET ended_at = ?, stopped = ? WHERE id = (SELECT id FROM routine_runs WHERE routine_id = ? AND ended_at IS NULL ORDER BY fired_at DESC LIMIT 1)",
+					at,
+					stopped ? 1 : 0,
+					routineId,
+				),
+		);
+	}
+
 	runs(routineId: string): RoutineRun[] {
 		return this.#sql
-			.exec<{ id: string; routine_id: string; fired_at: number; title: string; started_by: RoutineRun["startedBy"]; late_ms: number; failed: number }>(
+			.exec<{ id: string; routine_id: string; fired_at: number; title: string; started_by: RoutineRun["startedBy"]; late_ms: number; failed: number; ended_at: number | null; stopped: number }>(
 				"SELECT * FROM routine_runs WHERE routine_id = ? ORDER BY fired_at DESC",
 				routineId,
 			)
 			.toArray()
-			.map((row) => ({ id: row.id, routineId: row.routine_id, firedAt: row.fired_at, title: row.title, startedBy: row.started_by, lateMs: row.late_ms, ...(row.failed ? { failed: true } : {}) }));
+			.map((row) => ({
+				id: row.id,
+				routineId: row.routine_id,
+				firedAt: row.fired_at,
+				title: row.title,
+				startedBy: row.started_by,
+				lateMs: row.late_ms,
+				...(row.failed ? { failed: true } : {}),
+				...(row.ended_at !== null ? { endedAt: row.ended_at } : {}),
+				...(row.stopped ? { stopped: true } : {}),
+			}));
 	}
 }
 
