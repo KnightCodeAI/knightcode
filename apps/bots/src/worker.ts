@@ -406,7 +406,8 @@ async function servePanel(request: Request, env: Env, pathname: string): Promise
 	const claim = match && request.method === "GET" ? await readPanelToken(env.SESSION_SECRET, match[1]!) : undefined;
 	const body = claim ? await env.FILES.get(panelKey(claim.accountId, claim.resource)) : null;
 	if (!body) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
-	return panelResponse(await body.text(), [appOrigin(env), desktopOrigin(env)]);
+	const extra = (env.PANEL_ANCESTORS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean);
+	return panelResponse(await body.text(), [appOrigin(env), desktopOrigin(env), ...extra]);
 }
 
 function withCors(response: Response, origin: string): Response {

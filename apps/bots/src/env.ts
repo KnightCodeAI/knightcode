@@ -49,6 +49,11 @@ export interface Env {
 	STRIPE_API_URL?: string;
 	/** The desktop app renderer's origin (app://desktop unless set): its ticketed API calls get CORS. */
 	DESKTOP_ORIGIN?: string;
+	/**
+	 * More origins that may frame MCP App panels, comma-separated: development only, for the desktop app's renderer
+	 * served by its dev server (http://localhost:5174) instead of `DESKTOP_ORIGIN`.
+	 */
+	PANEL_ANCESTORS?: string;
 	/** Slack's OAuth client id, for installing the app into a workspace. */
 	SLACK_CLIENT_ID?: string;
 	/** Slack's OAuth client secret (a secret), and (tests) the emulator's web origin for its authorize page. */

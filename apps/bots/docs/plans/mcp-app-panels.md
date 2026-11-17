@@ -35,7 +35,9 @@ in between. This package adds the middle:
 - Panel route: `GET <sandbox>/panel/<token>` (`/p/` is taken by shared pages).
   The token is HMAC-signed with `SESSION_SECRET`, names the account and the
   body's SHA-256, and lasts an hour. Anything else on the sandbox host is 404.
-  `frame-ancestors` is the app origin and `DESKTOP_ORIGIN`.
+  `frame-ancestors` is the app origin and `DESKTOP_ORIGIN`, plus `PANEL_ANCESTORS`
+  (comma-separated, development only): the desktop dev app's renderer runs at
+  its Vite server (`http://localhost:5174`), not `app://desktop`.
 - Card: `{ appId, title, tool, resource, input?, result? }`, with `input` and
   `result` as JSON text (Durable Object RPC cannot carry `unknown`), each up to
   64 KB.
