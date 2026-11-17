@@ -1,6 +1,6 @@
 // The store keeps a bot's file list current: a file the bot makes arrives as bot activity, not as a file event.
-import type { ApiClient, ServerEvent } from "@knightcode/bots-protocol";
-import { expect, it } from "vitest";
+import { ApiError, type ApiClient, type ServerEvent } from "@knightcode/bots-protocol";
+import { expect, it, vi } from "vitest";
 import type { ThreadSocket } from "../src/state/socket.ts";
 import { BotsStore } from "../src/state/store.ts";
 
@@ -43,4 +43,30 @@ it("reloads every bot's loaded skill list when skills change, so each `/` menu s
 	loads.length = 0;
 	store.reloadAll("skills:");
 	expect(loads.sort()).toEqual(["skills:all", "skills:b1", "skills:b2"]);
+});
+
+it("tries a read again after a passing failure, and takes a refusal as the answer", async () => {
+	vi.useFakeTimers();
+	try {
+		const socket = { onEvent: () => () => {} } as unknown as ThreadSocket;
+		const store = new BotsStore({} as ApiClient, socket);
+		let calls = 0;
+		store.read("models", async () => {
+			calls++;
+			if (calls < 3) throw new ApiError(200, "bad_response", "The answer was cut off.");
+			return { models: ["m"] };
+		});
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(calls).toBe(3);
+		expect(store.peek("models")).toEqual({ models: ["m"] });
+		let refused = 0;
+		store.read("bot:x", async () => {
+			refused++;
+			throw new ApiError(404, "not_found");
+		});
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(refused).toBe(1);
+	} finally {
+		vi.useRealTimers();
+	}
 });

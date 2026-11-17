@@ -8,11 +8,15 @@ import type {
 	ServerEvent,
 	WebSocketLike,
 } from "@knightcode/bots-protocol";
+import { ApiError } from "@knightcode/bots-protocol";
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { type BotCursor, cursorKey, stepCursor } from "./cursor.ts";
 import { type ThreadSocket, type ThreadTarget, threadKey } from "./socket.ts";
 
 type Entry = { data?: unknown; error?: Error; pending?: Promise<void>; loader?: () => Promise<unknown> };
+
+/** Times a read that failed for a passing reason (the server restarting) is tried again before the error stays. */
+const LOAD_RETRIES = 3;
 
 /** What every screen reads and writes through. */
 export class BotsStore {
@@ -71,7 +75,7 @@ export class BotsStore {
 		this.changed();
 	}
 
-	private load(key: string, entry: Entry): void {
+	private load(key: string, entry: Entry, attempt = 0): void {
 		const loader = entry.loader;
 		if (!loader) return;
 		entry.pending = loader().then(
@@ -85,6 +89,15 @@ export class BotsStore {
 				entry.error = error instanceof Error ? error : new Error(String(error));
 				entry.pending = undefined;
 				this.changed();
+				// A dropped connection or a server hiccup is tried again (1, 2, 4 s); a refusal (4xx) is the answer.
+				const transient = !(error instanceof ApiError) || error.status >= 500 || error.code === "bad_response";
+				if (transient && attempt < LOAD_RETRIES)
+					setTimeout(
+						() => {
+							if (this.entries.get(key) === entry && !entry.pending) this.load(key, entry, attempt + 1);
+						},
+						1000 * 2 ** attempt,
+					);
 			},
 		);
 	}
