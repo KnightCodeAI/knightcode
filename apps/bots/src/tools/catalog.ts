@@ -70,6 +70,8 @@ export interface BotToolDeps {
 	provenance?: { outside(): boolean; enter(source: "web"): Promise<void> };
 	/** Present only when the owner gave this bot computer access. */
 	computer?: ComputerAccess;
+	/** The owner's command variables (vault), exported into every `bash` command the bot runs. */
+	commandVariables?: () => Promise<Record<string, string>>;
 	/** Puts a question card up for the owner (what ask_owner does); a tool that hits a decision only they can make uses it. */
 	askOwner?: AskOwner;
 	/** Refuses a call the bot keeps repeating with the same result. */
@@ -317,7 +319,11 @@ function allTools(deps: BotToolDeps): ToolRegistration[] {
 		// Shell and files run on the bot's computer (the harness's env), the browser and desktop through the bridge.
 		...(deps.computer
 			? [
-					createBashTool(),
+					createBashTool(
+						deps.commandVariables
+							? { prepare: async (execution) => void Object.assign(execution.env, await deps.commandVariables!()) }
+							: undefined,
+					),
 					createReadTool(),
 					createWriteTool(),
 					// The largest definition; bots that edit code load it through tool_search.

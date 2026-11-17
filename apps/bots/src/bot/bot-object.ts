@@ -884,6 +884,7 @@ export class BotObject extends DurableObject<Env> {
 		const botId = this.#id;
 		const extensions = botExtensions({
 			askOwner: (card) => this.#askOwner(card),
+			commandVariables: () => user.vaultEnvironment(),
 			settings: this.#settings,
 			memory: this.memory,
 			help: HELP_DOCS,

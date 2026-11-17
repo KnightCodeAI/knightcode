@@ -310,6 +310,17 @@ export class UserObject extends DurableObject<Env> {
 		return value;
 	}
 
+	/**
+	 * The command variables, exported into the bot's own shell (design section 21): server-side only. Each reveal is
+	 * recorded; the security log is not written per command, or every `ls` would add a line.
+	 */
+	async vaultEnvironment(): Promise<Record<string, string>> {
+		const env: Record<string, string> = {};
+		for (const item of vaultList(this.#sql).filter((candidate) => candidate.kind === "env"))
+			env[item.name] = await vaultReveal(this.#sql, await this.#key(), item.id, "inject");
+		return env;
+	}
+
 	// ─── Model provider credentials ───────────────────────────────────────────
 
 	/** The account's provider credentials for @knightcode/ai, with `modify` serialized per provider. */

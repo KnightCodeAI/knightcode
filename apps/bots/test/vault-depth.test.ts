@@ -68,3 +68,13 @@ it("makes a password the model never sees and saves it as a login", async () => 
 		expect(/[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value) && /[^A-Za-z0-9]/.test(value)).toBe(true);
 	}
 });
+
+it("hands the bot's shell its command variables, and nothing of the other kinds", async () => {
+	const stub = env.USER.get(env.USER.idFromName("acct-vault-env"));
+	await runInDurableObject(stub, async (instance) => {
+		const user = instance as unknown as UserObject;
+		await user.vaultPut({ kind: "env", name: "T_GREETING", value: "hello-env" });
+		await user.vaultPut({ kind: "api", name: "Billing", origin: "https://api.example.com", injection: "bearer", value: "sk_never_exported" });
+		expect(await user.vaultEnvironment()).toEqual({ T_GREETING: "hello-env" });
+	});
+});
