@@ -58,7 +58,10 @@ export function previewStage(
 	computer: ComputerState | undefined,
 	requested: boolean,
 	screen: Omit<ScreenState, "retry">,
+	stateFailed = false,
 ): Stage {
+	// The computer's state never arrived: say so, with Retry, never "Waking up" forever.
+	if (!computer && stateFailed) return { kind: "unreachable", title: "Can't reach the screen" };
 	if (computer?.job) return { kind: "starting", label: `${computer.job.step ?? JOB_LABELS[computer.job.action]}…` };
 	if (computer?.status === "saving") return { kind: "starting", label: "Saving…" };
 	if (screen.failure)
@@ -81,9 +84,11 @@ type Dock = "terminal" | "files";
 /** The panel content of the Computer tab. */
 export function ComputerPane({ bot }: { bot: Bot }) {
 	const store = useStore();
-	const { data: computer } = useResource(computerKey(bot), (api) =>
-		api.getComputer(bot.privateComputer ? { botId: bot.id } : {}),
-	);
+	const {
+		data: computer,
+		error: stateError,
+		reload: reloadState,
+	} = useResource(computerKey(bot), (api) => api.getComputer(bot.privateComputer ? { botId: bot.id } : {}));
 	const askControl = useQueryParam("control") !== null;
 	const handoff = useQueryParam("handoff");
 	const armed = useQueryParam("teach") !== null;
@@ -140,7 +145,7 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 
 	// What the pane's frame draws over the screen: its stage, the bot's pointer, a recording, and the frame as a button.
 	const paneOverlay = (state: ScreenState) => {
-		const stage = previewStage(computer, requested, state);
+		const stage = previewStage(computer, requested, state, stateError !== undefined);
 		const action =
 			stage.kind === "live"
 				? "open"
@@ -156,7 +161,7 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 						stage={stage}
 						shape={bot.avatar.shape}
 						computer={computer}
-						onRetry={() => (setWoken(true), state.retry())}
+						onRetry={() => (setWoken(true), computer ? state.retry() : reloadState())}
 					/>
 				)}
 				{stage.kind === "live" && (

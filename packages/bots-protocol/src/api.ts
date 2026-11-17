@@ -1053,8 +1053,8 @@ async function call(
 		headers: hasBody ? { "content-type": "application/json" } : undefined,
 		body: hasBody ? JSON.stringify(rest) : undefined,
 	});
-	const body: unknown = await response.json().catch(() => undefined);
 	if (!response.ok) {
+		const body: unknown = await response.json().catch(() => undefined);
 		const error = isRecord(body) ? body : {};
 		throw new ApiError(
 			response.status,
@@ -1062,7 +1062,20 @@ async function call(
 			typeof error.message === "string" ? error.message : undefined,
 		);
 	}
-	return body;
+	// A success whose body breaks off or is not JSON (the server dropped mid-answer) is a failure, not an empty answer:
+	// as `undefined` it would sit in a screen's cache as if loaded. An empty body is a route that answers nothing.
+	let text: string;
+	try {
+		text = await response.text();
+	} catch {
+		throw new ApiError(response.status, "bad_response", "The answer was cut off.");
+	}
+	if (text === "") return undefined;
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		throw new ApiError(response.status, "bad_response", "The answer was not readable.");
+	}
 }
 
 /** Finds the route for a request, with its path params. Query and body values are the caller's to parse. */

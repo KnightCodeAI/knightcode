@@ -39,6 +39,26 @@ describe("createApiClient", () => {
 	});
 });
 
+describe("a success whose body is broken", () => {
+	it("fails instead of resolving to nothing, and an empty body still answers nothing", async () => {
+		const cut = recordingFetch(() => new Response('{"status":"aw', { status: 200 }));
+		await expect(createApiClient(cut.fetch, "https://bots.test").getComputer({})).rejects.toMatchObject({
+			code: "bad_response",
+		});
+		const dropped = recordingFetch(
+			() =>
+				new Response(new ReadableStream({ start: (controller) => controller.error(new Error("reset")) }), {
+					status: 200,
+				}),
+		);
+		await expect(createApiClient(dropped.fetch, "https://bots.test").getComputer({})).rejects.toMatchObject({
+			code: "bad_response",
+		});
+		const empty = recordingFetch(() => new Response(null, { status: 204 }));
+		await expect(createApiClient(empty.fetch, "https://bots.test").deleteFile({ id: "f1" })).resolves.toBeUndefined();
+	});
+});
+
 describe("matchRoute", () => {
 	it("finds the route and its path params", () => {
 		expect(matchRoute("PATCH", "/api/bots/b1")).toMatchObject({

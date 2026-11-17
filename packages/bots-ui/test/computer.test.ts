@@ -35,6 +35,11 @@ describe("the computer preview", () => {
 	it("an asleep computer waits for a press, then wakes, then shows the live screen", () => {
 		// Before the computer's state is known it is starting, never asleep (an awake one flashed "asleep" on load).
 		expect(previewStage(undefined, false, loading)).toEqual({ kind: "starting", label: "Waking up…" });
+		// The state failed to load: say so with Retry instead of waiting forever.
+		expect(previewStage(undefined, false, loading, true)).toEqual({
+			kind: "unreachable",
+			title: "Can't reach the screen",
+		});
 		expect(previewStage(computer("sleeping"), false, loading)).toEqual({ kind: "asleep" });
 		expect(previewStage(computer("off"), false, loading)).toEqual({ kind: "asleep" });
 		expect(previewStage(computer("starting"), true, loading)).toEqual({ kind: "starting", label: "Waking up…" });
