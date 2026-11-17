@@ -55,7 +55,17 @@ export function ImageLightbox({
 		<DialogPrimitive.Root open={layer !== undefined} onOpenChange={(open) => !open && onClose()}>
 			<DialogPrimitive.Portal container={layer}>
 				<DialogPrimitive.Overlay className="kb-lightbox__scrim" />
-				<DialogPrimitive.Content className="kb-lightbox" data-theme="dark" aria-describedby={undefined}>
+				<DialogPrimitive.Content
+					className="kb-lightbox"
+					data-theme="dark"
+					aria-describedby={undefined}
+					// Focus the viewer, not its first button: a focused Download shows its tooltip (which takes the first
+					// Escape) and downloads again on every Space or Enter.
+					onOpenAutoFocus={(event) => {
+						event.preventDefault();
+						(event.currentTarget as HTMLElement).focus();
+					}}
+				>
 					<DialogPrimitive.Title className="kb-visually-hidden">{caption || name}</DialogPrimitive.Title>
 					<div className="kb-lightbox__actions">
 						<IconButton
