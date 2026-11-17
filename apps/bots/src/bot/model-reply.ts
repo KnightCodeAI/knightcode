@@ -4,12 +4,26 @@ import type { AssistantMessage } from "@knightcode/ai";
  * Fix up a model's finished reply before the harness classifies it.
  *
  * - An empty or thinking-only reply (stop, no words, no tool calls) becomes a retryable error, so the harness's retry
- *   policy asks again instead of the bot answering with nothing.
+ *   policy asks again instead of the bot answering with nothing. Not when `waitingForOwner`: right after a card that
+ *   waits for the owner (ask_owner, request_takeover) the bot was told to end its turn, and silence is the answer.
  * - Tool calls with an empty or repeated id get their own id: two calls sharing one would share one result slot.
  * - A content filter or a region refusal reads as what it is, not as a server error, and is not retried (the provider's
  *   own text could carry a status code the retry patterns match).
  */
-export function guardModelReply(message: AssistantMessage): void {
+/** Tools whose card waits for the owner: the bot ends its turn after calling them. */
+const WAITS_FOR_OWNER = new Set(["ask_owner", "request_takeover"]);
+
+/** Whether the request's newest step (the tool results after the last reply) asked the owner and so ends the turn. */
+export function askedOwner(messages: readonly { role: string; toolName?: string }[]): boolean {
+	for (let index = messages.length - 1; index >= 0; index--) {
+		const message = messages[index]!;
+		if (message.role !== "toolResult") return false;
+		if (message.toolName && WAITS_FOR_OWNER.has(message.toolName)) return true;
+	}
+	return false;
+}
+
+export function guardModelReply(message: AssistantMessage, waitingForOwner = false): void {
 	const seen = new Set<string>();
 	for (const block of message.content) {
 		if (block.type !== "toolCall") continue;
@@ -18,7 +32,7 @@ export function guardModelReply(message: AssistantMessage): void {
 	}
 	if (message.stopReason === "stop") {
 		const said = message.content.some((block) => (block.type === "text" && block.text.trim() !== "") || block.type === "toolCall");
-		if (!said) {
+		if (!said && !waitingForOwner) {
 			message.stopReason = "error";
 			// "ended without" is one of the harness's retryable patterns.
 			message.errorMessage = "The model ended without a reply (an empty or thinking-only response)";

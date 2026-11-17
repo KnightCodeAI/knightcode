@@ -130,7 +130,9 @@ export function parseDuckDuckGo(html: string): SearchResult[] {
 export function searchResults(html: string): SearchResult[] {
 	const results = parseDuckDuckGo(html);
 	if (results.length === 0 && (html.includes("anomaly-modal") || /bots use DuckDuckGo/i.test(html))) {
-		throw new Error("Web search is unavailable right now: the search engine asked for a human check instead of answering. Say so; do not report it as no results.");
+		throw new Error(
+			"Web search is unavailable right now: the search engine asked for a human check instead of answering. This is not 'no results'. Ask the owner with ask_owner what to do: search with your computer's browser instead (offer it only if you have a computer), or carry on without the web.",
+		);
 	}
 	return results;
 }

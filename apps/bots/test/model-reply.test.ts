@@ -8,7 +8,7 @@ import { createModels } from "@knightcode/ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@knightcode/ai/providers/faux";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { failureDetail } from "../src/bot/failure-text.ts";
-import { guardModelReply, reasoningGuard } from "../src/bot/model-reply.ts";
+import { askedOwner, guardModelReply, reasoningGuard } from "../src/bot/model-reply.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { redactSecrets } from "../src/memory/redact.ts";
 import { fakeModels } from "./fake-model.ts";
@@ -40,6 +40,22 @@ it("turns empty and thinking-only replies into retryable errors and leaves real 
 	const real = reply([{ type: "text", text: "Hi" }], "stop");
 	guardModelReply(real);
 	expect(real.stopReason).toBe("stop");
+});
+
+it("lets the bot end its turn quietly right after a card that waits for the owner", () => {
+	const asked = [
+		{ role: "user" },
+		{ role: "assistant" },
+		{ role: "toolResult", toolName: "set_status" },
+		{ role: "toolResult", toolName: "ask_owner" },
+	];
+	expect(askedOwner(asked)).toBe(true);
+	expect(askedOwner([...asked, { role: "assistant" }, { role: "toolResult", toolName: "web_search" }])).toBe(false);
+	expect(askedOwner([{ role: "toolResult", toolName: "request_takeover" }])).toBe(true);
+	expect(askedOwner([{ role: "user" }])).toBe(false);
+	const quiet = reply([], "stop");
+	guardModelReply(quiet, true);
+	expect(quiet.stopReason).toBe("stop");
 });
 
 it("gives repeated and empty tool call ids their own", () => {
