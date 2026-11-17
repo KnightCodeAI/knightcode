@@ -228,3 +228,10 @@ it("tells the owner's open apps about a bot or group a manager made, so the side
 	expect((await tool("announcer", "manage_group", { name: "Nobody", members: ["Announcer", "Ghost"] })).text).toMatch(/not found: Ghost/);
 	expect(events).toContainEqual(expect.objectContaining({ kind: "group", group: expect.objectContaining({ id: group.id }) }));
 });
+
+it("points from the profile tool to the instructions tool, which a search may not have loaded", async () => {
+	await claim("pointer-chief");
+	await bot("pointer-chief").updateSettings(owner, { manager: true });
+	const profile = await runInDurableObject(bot("pointer-chief"), (instance) => (instance as unknown as BotObject).tools().find((tool) => tool.name === "edit_bot_profile"));
+	expect(profile?.description).toContain("replace_instructions");
+});

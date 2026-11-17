@@ -130,7 +130,7 @@ export function fleetTools(deps: FleetDeps) {
 		}),
 		defineTool({
 			name: "edit_bot_profile",
-			description: "Change a managed bot's name or purpose line.",
+			description: "Change a managed bot's name or purpose line. Its instructions change with replace_instructions, its model with set_bot_model.",
 			deferred: true,
 			parameters: obj({ botId: str(), name: opt(str()), purpose: opt(str()) }),
 			execute: (args) => safely(async () => (await deps.editProfile(args.botId, { name: args.name, purpose: args.purpose }), "Done.")),
