@@ -819,10 +819,15 @@ export class UserObject extends DurableObject<Env> {
 	localModels(): LocalModels {
 		return { servers: this.localModelServers(), desktopOnline: this.#desktop.online() };
 	}
-	/** host:port of each server, as the desktop app's allow-list spells them. */
+	/**
+	 * host:port of each server, as the desktop app's allow-list spells them, and of any address whose models are being
+	 * looked up right now: that happens before a server is saved, and the desktop app connects only where this list says.
+	 */
 	#localHosts(): string[] {
-		return this.localModelServers().map((server) => hostPort(new URL(server.url)));
+		return [...new Set([...this.localModelServers().map((server) => hostPort(new URL(server.url))), ...this.#probing.keys()])];
 	}
+	/** Addresses with a model lookup on its way, and how many. In memory only: never a standing allowance. */
+	#probing = new Map<string, number>();
 
 	/** Adds a server, or changes the one with `id`. */
 	async saveLocalServer(input: { id?: string; name: string; url: string; key?: string; models: string[]; contextWindow?: number }): Promise<LocalModels> {
@@ -872,8 +877,18 @@ export class UserObject extends DurableObject<Env> {
 	async findLocalModels(rawUrl: string, key?: string, id?: string): Promise<string[]> {
 		const url = localServerUrl(rawUrl);
 		const secret = key || (id ? await this.#localKey(id) : undefined);
-		const response = await this.#tunnelFetch(new URL(`${url}/models`), { method: "GET", headers: { accept: "application/json", ...(secret ? { authorization: `Bearer ${secret}` } : {}) } });
-		const text = await response.text();
+		const host = hostPort(new URL(url));
+		this.#probing.set(host, (this.#probing.get(host) ?? 0) + 1);
+		let response: Response;
+		let text: string;
+		try {
+			response = await this.#tunnelFetch(new URL(`${url}/models`), { method: "GET", headers: { accept: "application/json", ...(secret ? { authorization: `Bearer ${secret}` } : {}) } });
+			text = await response.text();
+		} finally {
+			const left = this.#probing.get(host)! - 1;
+			if (left > 0) this.#probing.set(host, left);
+			else this.#probing.delete(host);
+		}
 		if (response.status === 401 || response.status === 403) throw new Error("The server wants an API key, or did not accept this one.");
 		if (!response.ok) throw new Error(`The server answered ${response.status}. Check the address: it usually ends in /v1.`);
 		let listed: unknown;

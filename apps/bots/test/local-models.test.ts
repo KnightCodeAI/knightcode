@@ -27,16 +27,24 @@ const chunk = (delta: Record<string, unknown>, finish: string | null) =>
 const chunked = (parts: string[]) => `${parts.map((part) => `${new TextEncoder().encode(part).length.toString(16)}\r\n${part}\r\n`).join("")}0\r\n\r\n`;
 
 /** A desktop app that links, and answers each connection the cloud asks for as the model server at that address. */
-async function linkDesktop(accountId: string, ticket: string) {
+async function linkDesktop(accountId: string, ticket: string, allowedHosts?: () => Promise<string[]>) {
 	const response = await SELF.fetch(`https://bots.knightcode.dev/api/desktop/${accountId}/link`, { headers: { upgrade: "websocket" } });
 	const socket = response.webSocket!;
 	socket.accept();
 	const seen: { target: string; request: string }[] = [];
 	const open = new Map<string, { target: string; request: string }>();
-	socket.addEventListener("message", (event) => {
+	// As the real app: a private address is connected to only if the account's settings, read at that moment, allow it.
+	const allowed = new Map<string, Promise<boolean>>();
+	socket.addEventListener("message", async (event) => {
 		const frame = JSON.parse(String(event.data)) as { kind: string; id: string; host: string; port: number; data: string };
-		if (frame.kind === "proxy-open") open.set(frame.id, { target: `${frame.host}:${frame.port}`, request: "" });
-		if (frame.kind !== "proxy-data") return;
+		if (frame.kind === "proxy-open") {
+			open.set(frame.id, { target: `${frame.host}:${frame.port}`, request: "" });
+			if (allowedHosts) {
+				allowed.set(frame.id, allowedHosts().then((hosts) => hosts.includes(`${frame.host}:${frame.port}`)));
+				if (!(await allowed.get(frame.id))) socket.send(JSON.stringify({ kind: "proxy-close", id: frame.id, reason: "refused: not a public address" }));
+			}
+		}
+		if (frame.kind !== "proxy-data" || (await allowed.get(frame.id)) === false) return;
 		const connection = open.get(frame.id);
 		if (!connection) return;
 		connection.request += unb64(frame.data);
@@ -122,4 +130,22 @@ it("says a model's error as a person can read it", () => {
 	const long = failureDetail(`rate limited ${"again and again ".repeat(40)}`);
 	expect(long.length).toBeLessThanOrEqual(241);
 	expect(long).toMatch(/(again|and)…$/);
+});
+
+it("finds the models of a server that is not saved yet: the desktop app may reach it for that one request only", async () => {
+	const owner = await signedInPrincipal();
+	const user = env.USER.get(env.USER.idFromName(owner.accountId));
+	const desktopHosts = async () => (await user.homeRoutingForDesktop()).allowedPrivateHosts;
+	const desktop = await linkDesktop(owner.accountId, await issueTicket(env, owner, "socket"), desktopHosts);
+	// Nothing is saved, so nothing private is allowed before the request...
+	expect(await desktopHosts()).toEqual([]);
+	expect(await user.findLocalModels("localhost:11434/v1")).toEqual(["llama3.1:8b", "qwen2.5-coder:14b"]);
+	// ...and nothing stays allowed after it, in what the desktop reads or in the owner's own list.
+	expect(await desktopHosts()).toEqual([]);
+	expect((await user.homeRouting()).allowedPrivateHosts).toEqual([]);
+	// A request that fails gives the address up too.
+	const refused = await runInDurableObject(user, (instance) => (instance as unknown as UserObject).findLocalModels("localhost:11434/other").then(() => "", (error: Error) => error.message));
+	expect(refused).toMatch(/404/);
+	expect(await desktopHosts()).toEqual([]);
+	desktop.socket.close();
 });
