@@ -316,7 +316,15 @@ export class BotObject extends DurableObject<Env> {
 					botId: this.#id,
 					title: `${this.#settings.read().name} wants to remember: ${note.description}`.slice(0, 200),
 					detail: "It was written after reading outside text, so the bot does not use it until you keep it. Keep or delete it in the bot's Memory.",
+					entryId: this.#pendingNoteEntry(note.name),
 				})
+				.catch((error: unknown) => console.error("pending note", error));
+		};
+		// Kept or deleted, the note no longer waits: its inbox item is done.
+		this.memory.notes.onSettled = (name) => {
+			if (!this.#owner) return;
+			void this.#user()
+				.inboxResolveEntry(this.#pendingNoteEntry(name))
 				.catch((error: unknown) => console.error("pending note", error));
 		};
 		void ctx.blockConcurrencyWhile(async () => {
@@ -2263,6 +2271,10 @@ export class BotObject extends DurableObject<Env> {
 			outside: note.outside ?? false,
 			...(note.pending ? { pending: true } : !indexed.has(note.name) ? { searchOnly: true } : {}),
 		}));
+	}
+	/** The inbox item of a note waiting for the owner: one per bot and note name. */
+	#pendingNoteEntry(name: string): string {
+		return `note:${this.#id}:${name}`;
 	}
 	async deleteNote(principal: Principal, name: string): Promise<void> {
 		this.#check(principal, this.#id);

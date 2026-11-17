@@ -86,6 +86,8 @@ export class NotesStore {
 
 	/** Called after a write leaves a note waiting for the owner's OK. */
 	onPending?: (note: StoredNote) => void;
+	/** Called after a waiting note is kept or deleted (by the owner, or by the bot forgetting it): the wait is over. */
+	onSettled?: (name: string) => void;
 
 	/**
 	 * Creates or replaces the note named `note.name`; `at` sets its time (imports, tests). Versions come from one
@@ -126,11 +128,14 @@ export class NotesStore {
 	}
 
 	/** The owner kept a waiting note: the bot sees it from now on. */
-	approve(name: string): Promise<StoredNote | undefined> {
-		return this.#write((sql) => {
+	async approve(name: string): Promise<StoredNote | undefined> {
+		const waited = this.get(name)?.pending;
+		const note = await this.#write((sql) => {
 			sql.exec("UPDATE notes SET pending = 0 WHERE name = ?", name);
 			return this.get(name);
 		});
+		if (waited) this.onSettled?.(name);
+		return note;
 	}
 
 	/** The notes the bot sees: all but those waiting for the owner's OK. */
@@ -147,12 +152,14 @@ export class NotesStore {
 		return this.#sql.exec<Row>("SELECT * FROM notes ORDER BY updated_at DESC").toArray().map(toNote);
 	}
 
-	delete(name: string): Promise<void> {
-		return this.#write((sql) => {
+	async delete(name: string): Promise<void> {
+		const waited = this.get(name)?.pending;
+		await this.#write((sql) => {
 			sql.exec("DELETE FROM notes WHERE name = ?", name);
 			sql.exec("DELETE FROM notes_fts WHERE name = ?", name);
 			sql.exec("DELETE FROM note_vectors WHERE name = ?", name);
 		});
+		if (waited) this.onSettled?.(name);
 	}
 
 	/** The index the bot always sees: one line per note, name and description, never the content. */
