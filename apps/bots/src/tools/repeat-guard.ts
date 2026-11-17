@@ -31,10 +31,19 @@ export class RepeatGuard {
 							: `Not run: you made this exact ${tool.name} call ${last.count} times and got the same result each time. Repeating it will not change anything. Try a different approach, or tell the owner what is blocking you.`;
 					return { output: [{ type: "text", text }], isError: true };
 				}
-				const result = await execute(...args);
-				const signature = stable(result?.output).slice(0, 20_000);
-				if (this.#last && this.#last.key === key && this.#last.result === signature) this.#last.count += 1;
-				else this.#last = { key, result: signature, count: 1, refused: 0 };
+				const count = (signature: string) => {
+					if (this.#last && this.#last.key === key && this.#last.result === signature) this.#last.count += 1;
+					else this.#last = { key, result: signature, count: 1, refused: 0 };
+				};
+				let result: Awaited<ReturnType<typeof execute>>;
+				try {
+					result = await execute(...args);
+				} catch (error) {
+					// A tool that fails by throwing (a missing file) is the commonest loop: its error is its result.
+					count(`error:${error instanceof Error ? error.message : String(error)}`.slice(0, 20_000));
+					throw error;
+				}
+				count(stable(result?.output).slice(0, 20_000));
 				return result;
 			}) as ToolRegistration["execute"],
 		} as ToolRegistration;
