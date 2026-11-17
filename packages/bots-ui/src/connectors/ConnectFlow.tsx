@@ -4,7 +4,9 @@ import type { CatalogEntry } from "@knightcode/bots-protocol";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
+import { usePlatform } from "../platform.ts";
 import { useStore } from "../state/store.ts";
+import { signInWindow } from "./sign-in-window.ts";
 import { USAGE_NOTE_MAX, UsageNote } from "./UsageNote.tsx";
 import { Checkbox } from "../primitives/Checkbox.tsx";
 
@@ -24,16 +26,24 @@ export function ConnectFlow({
 	const [apiKey, setApiKey] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<string>();
+	// The sign-in address, when the browser would not open a window for it.
+	const [blocked, setBlocked] = useState<string>();
+	const platform = usePlatform();
 	const needsKey = entry.auth === "api_key";
 	const connect = async () => {
+		// Opened now, inside the click: after the request below the browser would block it.
+		const signIn = needsKey ? undefined : signInWindow();
 		setBusy(true);
 		setProblem(undefined);
 		try {
 			const result = await store.api.connectApp({ appId: entry.id, skills, apiKey: needsKey ? apiKey : undefined });
-			if (result.authorizeUrl) window.open(result.authorizeUrl, "_blank", "popup,noopener,noreferrer");
 			if (note !== (entry.usageNote ?? "")) await store.api.updateConnection({ appId: entry.id, usageNote: note });
+			if (!result.authorizeUrl) signIn?.close();
+			// The desktop app hands the address to the person's browser and never reports a window.
+			else if (!signIn?.go(result.authorizeUrl) && platform === "web") return setBlocked(result.authorizeUrl);
 			onConnected();
 		} catch (cause) {
+			signIn?.close();
 			setProblem(cause instanceof Error ? cause.message : "Could not connect. Try again.");
 		} finally {
 			setBusy(false);
@@ -73,6 +83,14 @@ export function ConnectFlow({
 			{problem && (
 				<p className="kb-create__error" role="alert">
 					{problem}
+				</p>
+			)}
+			{blocked && (
+				<p className="kb-connect-flow__notice" role="alert" data-testid="sign-in-blocked">
+					Your browser blocked the sign-in window.{" "}
+					<a href={blocked} target="_blank" rel="noopener noreferrer" onClick={onConnected}>
+						Continue to sign in
+					</a>
 				</p>
 			)}
 			<div className="kb-settings__row">
