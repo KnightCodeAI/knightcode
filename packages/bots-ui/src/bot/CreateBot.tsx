@@ -52,6 +52,7 @@ export function CreateBot({ tab, onClose }: { tab: CreateTab; onClose: () => voi
 	const useTemplate = (chosen: Template) => {
 		setTemplate(chosen);
 		setName(chosen.name);
+		setError(undefined);
 		setAvatar(chosen.avatar);
 		go("create");
 	};
@@ -125,6 +126,8 @@ export function CreateBot({ tab, onClose }: { tab: CreateTab; onClose: () => voi
 							maxLength={60}
 							onChange={(event) => {
 								setName(event.target.value);
+								// What was refused was the old name: a new one starts without the old complaint.
+								setError(undefined);
 								onType();
 							}}
 							onKeyDown={(event) => event.key === "Enter" && name.trim() && void create()}
