@@ -24,7 +24,8 @@ const PURCHASE: Kind = { label: "Purchase", verb: "make a purchase", icon: Credi
 
 /** The card's header and question, by a word in the tool's name ("email.send", "send_email", "github.comment"). */
 const KINDS: [RegExp, Kind][] = [
-	[/mail/i, { label: "Email", verb: "send an email", icon: Mail }],
+	// Sending only: a connected mail app's other actions ("gmail.GMAIL_FETCH_EMAILS") are named by the app.
+	[/^(?=.*mail)(?=.*send)/i, { label: "Email", verb: "send an email", icon: Mail }],
 	[/github/i, { label: "GitHub", verb: "comment on GitHub", icon: MessageSquare }],
 	[/computer/i, { label: "Computer", verb: "use the computer", icon: Laptop }],
 	[/vault/i, { label: "Vault", verb: "use a saved key", icon: KeyRound }],
@@ -32,7 +33,7 @@ const KINDS: [RegExp, Kind][] = [
 	[/payment|purchase/i, PURCHASE],
 ];
 
-function kindOf(tool: string): Kind {
+export function kindOf(tool: string): Kind {
 	const known = KINDS.find(([pattern]) => pattern.test(tool));
 	if (known) return known[1];
 	// A connected app's action ("slack.post_message"): the app's id names it.

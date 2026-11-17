@@ -39,3 +39,10 @@ describe("parseChartSpec", () => {
 		expect(parseChartSpec("not json")).toBeUndefined();
 	});
 });
+
+it("names a mail app's read by the app, and only a send as sending an email", async () => {
+	const { kindOf } = await import("../src/chat/cards/ApprovalCard.tsx");
+	expect(kindOf("gmail.GMAIL_FETCH_EMAILS")).toMatchObject({ label: "Gmail", verb: "use Gmail" });
+	expect(kindOf("gmail.GMAIL_SEND_EMAIL")).toMatchObject({ label: "Email", verb: "send an email" });
+	expect(kindOf("email.send")).toMatchObject({ verb: "send an email" });
+});
