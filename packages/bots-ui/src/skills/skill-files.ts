@@ -121,6 +121,8 @@ export interface SkillFolderImport {
 	files: SkillFileUpload[];
 	/** Files of the folder left out (too large, too many, hidden). */
 	skipped: number;
+	/** Why its SKILL.md cannot be read as a skill (broken front matter): such a skill is not added. */
+	problem?: string;
 }
 
 const SKIPPED_PART = /^(\..*|node_modules|__pycache__)$/;
@@ -142,14 +144,26 @@ export const isSkillFile = (path: string, roots: readonly string[]) =>
  * The fields between the leading `---` marks (top-level `key: value`, lower-cased keys; a value may go on over indented
  * lines, or be a block scalar: `>` folds its lines, `|` keeps them), and the text after them.
  */
-export function frontmatter(text: string): { fields: Record<string, string>; body: string } {
+export function frontmatter(text: string): { fields: Record<string, string>; body: string; problem?: string } {
 	const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-	if (!match) return { fields: {}, body: text.trim() };
+	if (!match) {
+		// An opening mark with no closing one is broken front matter, not a body that starts with a rule.
+		if (/^---\r?\n/.test(text))
+			return { fields: {}, body: text.trim(), problem: "its front matter has no closing ---" };
+		return { fields: {}, body: text.trim() };
+	}
 	const lines = match[1]!.split(/\r?\n/);
 	const fields: Record<string, string> = {};
+	let problem: string | undefined;
 	for (let index = 0; index < lines.length; index++) {
-		const pair = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(lines[index]!);
-		if (!pair) continue;
+		const line = lines[index]!;
+		const pair = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
+		if (!pair) {
+			// Blank lines, comments and a value's indented lines are fine; anything else is not `key: value`.
+			if (line.trim() !== "" && !line.trimStart().startsWith("#") && !/^\s/.test(line))
+				problem ??= `front matter line ${index + 2} is not "key: value"`;
+			continue;
+		}
 		let value = pair[2]!.trim();
 		const style = /^([>|])[-+]?\d*$/.exec(value)?.[1];
 		const more: string[] = [];
@@ -162,9 +176,20 @@ export function frontmatter(text: string): { fields: Record<string, string>; bod
 		if (style === "|") value = more.join("\n").trim();
 		else if (style === ">") value = more.join(" ").replace(/\s+/g, " ").trim();
 		else if (more.length) value = [value, ...more].join(" ").trim();
+		if (style === undefined) problem ??= unclosed(pair[1]!, value);
 		fields[pair[1]!.toLowerCase()] = value.replace(/^(["'])([\s\S]*)\1$/, "$2");
 	}
-	return { fields, body: text.slice(match[0].length).trim() };
+	return { fields, body: text.slice(match[0].length).trim(), ...(problem ? { problem } : {}) };
+}
+
+/** A flow list or map, or a quoted string, that a value opens and never closes. */
+function unclosed(key: string, value: string): string | undefined {
+	const quote = /^["']/.exec(value)?.[0];
+	if (quote && (value.length < 2 || !value.endsWith(quote))) return `"${key}" opens a quote it never closes`;
+	if (!/^[[{]/.test(value)) return undefined;
+	let depth = 0;
+	for (const char of value) depth += char === "[" || char === "{" ? 1 : char === "]" || char === "}" ? -1 : 0;
+	return depth === 0 ? undefined : `"${key}" opens a ${value[0]} it never closes`;
 }
 
 /**
@@ -179,7 +204,7 @@ export function skillsFromFiles(files: ReadonlyMap<string, Uint8Array>): SkillFo
 	return roots.flatMap((root) => {
 		const text = decodeText(files.get(`${root}SKILL.md`) ?? files.get(`${root}skill.md`) ?? new Uint8Array());
 		if (text === undefined) return [];
-		const { fields, body } = frontmatter(text);
+		const { fields, body, problem } = frontmatter(text);
 		const folder = root.replace(/\/$/, "").split("/").pop() ?? "";
 		const name = (fields.name || folder || "skill").trim().slice(0, 80);
 		const deeper = roots.filter((other) => other !== root && other.startsWith(root));
@@ -211,6 +236,7 @@ export function skillsFromFiles(files: ReadonlyMap<string, Uint8Array>): SkillFo
 				content: body,
 				files: out,
 				skipped,
+				...(problem ? { problem } : {}),
 			},
 		];
 	});

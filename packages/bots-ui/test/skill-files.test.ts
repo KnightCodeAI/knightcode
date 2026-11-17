@@ -63,6 +63,27 @@ it("reads folded and literal frontmatter values, and values that go on over inde
 		quoted: "x: y",
 	});
 	expect(body).toBe("The steps.");
+	expect(
+		frontmatter('---\nname: pdf\ndescription: >\n  folded\ntags: [a, b]\nq: "x: y"\n---\nok').problem,
+	).toBeUndefined();
+});
+
+it("says what is broken in front matter instead of reading it as text", () => {
+	expect(frontmatter("---\nname: t-bad\ndescription: [unclosed\n  - : :\n---\nBody.").problem).toBe(
+		'"description" opens a [ it never closes',
+	);
+	expect(frontmatter('---\nname: "t-bad\n---\nBody.').problem).toBe('"name" opens a quote it never closes');
+	expect(frontmatter("---\nname: t-bad\njust words\n---\nBody.").problem).toBe(
+		'front matter line 3 is not "key: value"',
+	);
+	expect(frontmatter("---\nname: t-bad\nBody with no closing mark.").problem).toBe(
+		"its front matter has no closing ---",
+	);
+	expect(frontmatter("No front matter at all.").problem).toBeUndefined();
+	const [skill] = skillsFromFiles(
+		new Map([["t-bad/SKILL.md", text("---\nname: t-bad\ndescription: [unclosed\n---\nBody.")]]),
+	);
+	expect(skill!.problem).toMatch(/never closes/);
 });
 
 it("finds every skill in a set of files, each with its own folder's files and no hidden or secret ones", () => {

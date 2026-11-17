@@ -29,8 +29,15 @@ export function UploadSkills({ onClose, onAdded }: { onClose: () => void; onAdde
 		setProblem(undefined);
 		setBusy("reading");
 		try {
-			const skills = skillsFromFiles(await files());
-			if (skills.length === 0) setProblem("No skills there: a skill is a folder with a SKILL.md file in it.");
+			const all = skillsFromFiles(await files());
+			// A SKILL.md whose front matter is broken is refused by name, never added half-read.
+			const broken = all.filter((skill) => skill.problem);
+			const skills = all.filter((skill) => !skill.problem);
+			if (broken.length)
+				setProblem(
+					broken.map((skill) => `${skill.root || skill.name}SKILL.md cannot be read: ${skill.problem}.`).join(" "),
+				);
+			else if (skills.length === 0) setProblem("No skills there: a skill is a folder with a SKILL.md file in it.");
 			setFound(skills.length ? skills : undefined);
 			setChosen(skills.map((_, index) => index));
 		} catch (error) {
