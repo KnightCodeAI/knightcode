@@ -127,7 +127,7 @@ export function emailWriteAdapter(env: Env, bot: { accountId: string; botId: str
 			const args = action.intent.args as { to: string; subject: string; body: string };
 			const link: ChannelLink = { channel: "email", externalChat: args.to, accountId: bot.accountId, botId: bot.botId, mode: "direct" };
 			const result = await emailChannel.send(env, link, { text: args.body, subject: args.subject });
-			return result.ok ? { ok: true } : { ok: false, error: result.error };
+			return result.ok ? { ok: true } : { ok: false, error: result.error, ...(result.retryable === false ? { retryable: false } : {}) };
 		},
 	};
 }

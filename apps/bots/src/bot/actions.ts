@@ -33,7 +33,8 @@ export interface ActionRecord {
 }
 
 /** What one send reports: sent (confirmed when the destination acknowledged it), or not sent at all. */
-export type DeliveryResult = { ok: true; confirmed?: boolean } | { ok: false; error: string };
+/** `retryable: false`: definitely not sent and never will be as things stand (no mail set up, say), so it is not tried again. */
+export type DeliveryResult = { ok: true; confirmed?: boolean } | { ok: false; error: string; retryable?: boolean };
 
 export type WriteAdapter = {
 	id: string;
@@ -147,7 +148,8 @@ export async function dispatch(
 		await setState(write, current.id, state);
 		return state;
 	}
-	// Definitely not sent: safe to try again.
-	await setState(write, current.id, "pending", result.error);
-	return "pending";
+	// Definitely not sent: safe to try again, unless trying again cannot help.
+	const state = result.retryable === false ? "failed" : "pending";
+	await setState(write, current.id, state, result.error);
+	return state;
 }

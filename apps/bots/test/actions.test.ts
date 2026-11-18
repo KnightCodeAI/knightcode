@@ -52,6 +52,24 @@ it("never re-sends a 'neither' action with an unknown outcome", async () => {
 	expect(adapter.sends).toBe(1);
 	expect(await actionState(actionId)).toBe("unknown");
 });
+it("settles a send that can never work as failed, once, instead of retrying it for ever", async () => {
+	let sends = 0;
+	const adapter: WriteAdapter = {
+		id: "final",
+		kind: "neither",
+		send: async () => {
+			sends++;
+			return { ok: false, error: "email sending is not set up", retryable: false };
+		},
+	};
+	const actionId = await deliverWithRetries_(adapter, sendEmail("a@b.c"));
+	expect(sends).toBe(1);
+	expect(await actionState(actionId)).toBe("failed");
+	expect(await withSql((sql) => getAction(sql, actionId)?.error)).toBe("email sending is not set up");
+	// A failure that may pass is still tried again.
+	const passing = { ...adapter, send: async () => ({ ok: false as const, error: "busy" }) };
+	expect(await actionState(await deliverWithRetries_(passing, sendEmail("x@y.z")))).toBe("pending");
+});
 it("decides by mode, lists, grant and provenance", async () => {
 	const post = commentOnPr("owner/repo");
 	expect(await decide({ action: post, mode: "never", allow: [], block: [rule(post)], outside: false })).toBe("refuse");

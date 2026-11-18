@@ -3580,14 +3580,22 @@ export class BotObject extends DurableObject<Env> {
 		const previous = this.#deliveries.get(actionId) ?? Promise.resolve("pending" as ActionState);
 		const next = previous
 			.catch(() => "pending" as ActionState)
-			.then(() => {
+			.then(async () => {
 				const record = getAction(this.ctx.storage.sql, actionId);
 				if (!record) return "failed" as ActionState;
 				const adapter =
 					adapterFor(record.intent.tool) ??
 					this.#builtinAdapter(record.intent.tool);
 				if (!adapter) return record.state;
-				return dispatch(this.ctx.storage.sql, record, adapter, this.#write);
+				const state = await dispatch(this.ctx.storage.sql, record, adapter, this.#write);
+				// An allowed action that cannot be done: the card says Allowed, so the bot tells the owner it did not happen.
+				if (state === "failed" && record.state !== "failed") {
+					const error = getAction(this.ctx.storage.sql, actionId)?.error ?? "it failed";
+					await this.#tellBot(`"${record.intent.title}" was allowed but could not be done: ${error}. Tell the owner it did not happen.`, "action-failed").catch(
+						(failure: unknown) => console.error("action failed note", failure),
+					);
+				}
+				return state;
 			});
 		this.#deliveries.set(actionId, next);
 		void next.finally(() => {
