@@ -29,7 +29,7 @@ it("reads a mail's own words: no headers, the plain part of multipart mail, tran
 	const html = ["Content-Type: text/html", "Content-Transfer-Encoding: base64", "", btoa("<p>Hello <b>there</b></p>")].join("\n");
 	expect(mailText(html)).toBe("Hello there");
 });
-import { issueLinkCode, setLink } from "../src/channels/linking.ts";
+import { issueLinkCode, linkFor, setLink } from "../src/channels/linking.ts";
 import { hmacHex } from "../src/routines/triggers.ts";
 import { receiveEmail } from "../src/worker.ts";
 import { TELEGRAM_TEST_SECRET } from "./emulators/telegram.ts";
@@ -67,6 +67,17 @@ it("links a Telegram chat with a code, then its messages reach the bot and repli
 	await waitFor(async () => (await telegramSent(555)).some((m) => m.text === "hi from the bot"));
 	const reply = (await telegramSent(555)).find((m) => m.text === "hi from the bot")!;
 	expect(reply.reply_parameters?.message_id).toBe(42);
+});
+
+it("moves a linked Telegram chat to another bot when a new code is sent", async () => {
+	await claim("tg-first");
+	await claim("tg-second");
+	const first = await issueLinkCode(env.DB, { channel: "telegram", accountId: owner.accountId, botId: "tg-first" });
+	await postTelegramUpdate(556, first.code);
+	const second = await issueLinkCode(env.DB, { channel: "telegram", accountId: owner.accountId, botId: "tg-second" });
+	await postTelegramUpdate(556, second.code);
+	expect((await telegramSent(556)).map((m) => m.text)).toEqual([expect.stringMatching(/^Linked/), expect.stringMatching(/^Linked/)]);
+	expect((await linkFor(env.DB, "telegram", "556"))?.botId).toBe("tg-second");
 });
 
 it("sends a chart to Telegram as a picture, and as its data when the picture is refused", async () => {

@@ -309,13 +309,14 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 		const messages = await telegramChannel.verify(request, env);
 		if (messages === undefined) return json({ error: "unauthorized" }, 401);
 		for (const message of messages) {
-			const link = await linkFor(env.DB, "telegram", message.externalChat);
+			// A code is tried first, so a chat already linked can move to another bot.
+			const linked = await consumeLinkCode(env.DB, { channel: "telegram", code: message.text, externalChat: message.externalChat });
+			const link = linked ? undefined : await linkFor(env.DB, "telegram", message.externalChat);
 			if (link) {
 				// Group chats (negative ids) carry other people's words: outside text.
 				await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: message.externalChat.startsWith("-") });
 				continue;
 			}
-			const linked = await consumeLinkCode(env.DB, { channel: "telegram", code: message.text, externalChat: message.externalChat });
 			// A chat app linked: the getting-started step is done.
 			if (linked) await env.USER.get(env.USER.idFromName(linked.accountId)).markOnboarding("chat-app");
 			await telegramNotice(
