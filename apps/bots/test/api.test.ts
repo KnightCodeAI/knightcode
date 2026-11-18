@@ -54,6 +54,21 @@ it("refuses a second bot with a name the account already uses, and numbers copie
 	expect((await client.duplicateBot({ botId: scout.id })).name).toBe("scout copy 2");
 });
 
+it("gives a renamed bot its new name's address, and its old address keeps delivering", async () => {
+	const account = await createAccount(env.DB, { email: `${crypto.randomUUID()}@example.com`, name: "Lin" });
+	const client = clientFor(`${SESSION_COOKIE}=${await issueSession(env, account.accountId)}`);
+	await client.connectProvider({ provider: "openrouter", apiKey: "test-key" });
+	const handle = `lin${crypto.randomUUID().slice(0, 8)}`;
+	expect((await client.claimHandle({ handle })).result).toBe("ok");
+	const bot = await client.createBot({ name: "Pixel" });
+	expect(bot.email).toBe(`pixel.${handle}@bots.knightcode.dev`);
+	expect((await client.updateBot({ botId: bot.id, name: "Pixie" })).email).toBe(`pixie.${handle}@bots.knightcode.dev`);
+	const route = (address: string) => env.DB.prepare("SELECT bot_id FROM bot_addresses WHERE address = ?").bind(address).first<{ bot_id: string }>();
+	expect((await route(`pixel.${handle}@bots.knightcode.dev`))?.bot_id).toBe(bot.id);
+	// A name whose address cannot be had keeps the current one.
+	expect((await client.updateBot({ botId: bot.id, name: "Admin" })).email).toBe(`pixie.${handle}@bots.knightcode.dev`);
+});
+
 it("takes an API key from every provider that accepts one, and offers each sign-in", async () => {
 	const client = api();
 	const row = async (id: string) => (await client.listProviders({})).providers.find((provider) => provider.provider === id);

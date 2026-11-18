@@ -3,7 +3,7 @@
 import { type Bot, checkName, type RouteResponse } from "@knightcode/bots-protocol";
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import type { Principal } from "../auth/session.ts";
-import { AddressRefused, claimBotAddress, MAIL_DOMAIN } from "../channels/addresses.ts";
+import { AddressRefused, claimBotAddress, claimNameAddress, MAIL_DOMAIN } from "../channels/addresses.ts";
 import type { Env } from "../env.ts";
 import { exportRecipe } from "../recipes/recipes.ts";
 import { listGroups } from "./groups.ts";
@@ -21,7 +21,8 @@ const slug = (name: string) =>
 export async function botEntity(env: Env, principal: Principal, botId: string, sidebar?: Sidebar): Promise<Bot> {
 	const core = await botOf(env, botId).entity(principal);
 	const flags = (sidebar ?? (await userOf(env, principal).sidebar())).bots[botId] ?? {};
-	const email = await env.DB.prepare("SELECT address FROM bot_addresses WHERE bot_id = ? AND account_id = ?")
+	// The newest address: the one it sends from (earlier ones keep delivering).
+	const email = await env.DB.prepare("SELECT address FROM bot_addresses WHERE bot_id = ? AND account_id = ? ORDER BY rowid DESC LIMIT 1")
 		.bind(botId, principal.accountId)
 		.first<{ address: string }>();
 	return {
@@ -62,12 +63,10 @@ async function createBot(env: Env, principal: Principal, fields: Partial<Bot> & 
 	const sidebar = await user.sidebar();
 	// The account's first bot is its main bot.
 	if (!Object.values(sidebar.bots).some((flags) => flags.main)) await user.setBotFlags(botId, { main: true });
-	// The address comes from the name when it is valid and free; otherwise the user picks one later.
-	const local = slug(fields.name);
-	if (checkName(local) === "ok" && account.handle)
-		await claimBotAddress(env.DB, { address: `${local}.${account.handle}@${MAIL_DOMAIN}`, botId, accountId: principal.accountId }).catch(() => undefined);
+	await claimNameAddress(env.DB, account.handle, botId, principal.accountId, fields.name);
 	return changed(env, principal, botId);
 }
+
 
 export const botHandlers: Handlers = {
 	listBots: async (env, principal, { archived }) => {

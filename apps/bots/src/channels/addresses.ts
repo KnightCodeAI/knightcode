@@ -2,6 +2,8 @@
 // a clash between one user's bots is the user's to resolve (no number suffixes, ever). A renamed bot keeps its old
 // address delivering, and no address is ever reassigned. Reserved words and brand lookalikes are refused.
 
+import { checkName } from "@knightcode/bots-protocol";
+
 export const MAIL_DOMAIN = "bots.knightcode.dev";
 
 const RESERVED = new Set([
@@ -64,4 +66,13 @@ export async function claimBotAddress(db: D1Database, input: { address: string; 
 		if (owner?.bot_id !== input.botId) throw new AddressRefused("That address is taken. Pick another name for this bot's address.");
 	}
 	return address;
+}
+
+/**
+ * The address from a bot's name, when the name makes a valid one and it is free; otherwise the bot keeps the address it
+ * has (or the user picks one). Earlier addresses keep delivering.
+ */
+export async function claimNameAddress(db: D1Database, handle: string | undefined, botId: string, accountId: string, name: string): Promise<void> {
+	const local = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+	if (local && checkName(local) === "ok" && handle) await claimBotAddress(db, { address: `${local}.${handle}@${MAIL_DOMAIN}`, botId, accountId }).catch(() => undefined);
 }

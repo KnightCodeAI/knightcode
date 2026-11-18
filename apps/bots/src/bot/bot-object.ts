@@ -66,7 +66,7 @@ import { type Principal, sessionLive } from "../auth/session.ts";
 import { verifyTicket } from "../auth/tickets.ts";
 import { appOrigin } from "../auth/oauth.ts";
 import { PANEL_LINK_TTL_MS, panelToken, sandboxOrigin } from "../connectors/mcp-apps.ts";
-import { claimBotAddress, MAIL_DOMAIN } from "../channels/addresses.ts";
+import { claimBotAddress, claimNameAddress, MAIL_DOMAIN } from "../channels/addresses.ts";
 import { defaultBranch, GitHubRefused, installationFor, openPullRequest, parseRepo, repoToken } from "../coding/github.ts";
 import { branchFor, CLI_TIMEOUT_SECONDS, CLI_VERSION, CLOUD_AUTH_EXTENSION, NODE_SHA256, NODE_VERSION, RUN_SCRIPT, runRules, titleFor } from "../coding/run-script.ts";
 import { signRunToken } from "../coding/run-token.ts";
@@ -566,6 +566,11 @@ export class BotObject extends DurableObject<Env> {
 			);
 			await this.#setMeta("model", JSON.stringify(model));
 		}
+		// A new name brings its address (by the owner, a manager or the bot itself); the old one keeps delivering.
+		if (settings.name !== before.name && this.#owner)
+			await claimNameAddress(this.env.DB, (await this.#user().account()).handle, this.#id, this.#owner, settings.name).catch((error: unknown) =>
+				console.error("rename address", error),
+			);
 		await this.#installTools();
 	}
 
