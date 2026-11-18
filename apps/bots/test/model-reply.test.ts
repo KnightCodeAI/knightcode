@@ -46,7 +46,9 @@ it("lets the bot end its turn quietly right after a card that waits for the owne
 	const result = (text: string) => ({ role: "toolResult", content: [{ type: "text", text }] });
 	const asked = [{ role: "user" }, { role: "assistant" }, result("Status set."), result(`Blocked, so the owner was asked. ${ASKED_OWNER}`)];
 	expect(askedOwner(asked)).toBe(true);
-	expect(askedOwner([...asked, { role: "assistant" }, result("[]")])).toBe(false);
+	// A call after the card (a status line) does not end the wait; the owner's next message does.
+	expect(askedOwner([...asked, { role: "assistant" }, result("Shown.")])).toBe(true);
+	expect(askedOwner([...asked, { role: "user" }, { role: "assistant" }, result("[]")])).toBe(false);
 	expect(askedOwner([result(ASKED_OWNER)])).toBe(true);
 	expect(askedOwner([{ role: "user" }])).toBe(false);
 	const quiet = reply([], "stop");

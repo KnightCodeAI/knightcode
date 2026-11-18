@@ -13,11 +13,15 @@ import type { AssistantMessage } from "@knightcode/ai";
 /** What every tool that put up a card waiting for the owner returns: the bot ends its turn and waits. */
 export const ASKED_OWNER = "Asked. End your turn now; the owner's answer arrives as your next message.";
 
-/** Whether the request's newest step (the tool results after the last reply) put up a card for the owner. */
+/**
+ * Whether a card for the owner went up since the owner last spoke: the bot may make a call or two after it (a status
+ * line), and the card is still the question.
+ */
 export function askedOwner(messages: readonly { role: string; content?: unknown }[]): boolean {
 	for (let index = messages.length - 1; index >= 0; index--) {
 		const message = messages[index]!;
-		if (message.role !== "toolResult") return false;
+		if (message.role === "user") return false;
+		if (message.role !== "toolResult") continue;
 		const blocks = Array.isArray(message.content) ? (message.content as { type?: string; text?: string }[]) : [];
 		if (blocks.some((block) => block.type === "text" && block.text?.includes(ASKED_OWNER))) return true;
 	}

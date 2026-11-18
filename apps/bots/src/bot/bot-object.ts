@@ -648,7 +648,7 @@ export class BotObject extends DurableObject<Env> {
 
 	async #askForComputer(): Promise<string | undefined> {
 		const asking =
-			"The owner was asked to let you keep using the computer after reading outside text. Stop here; you will be told when they answer.";
+			`The owner was asked to let you keep using the computer after reading outside text. ${ASKED_OWNER}`;
 		const pending = this.pendingApprovals({ accountId: this.#owner!, workspaceId: this.#owner!, client: "web" }).filter(
 			(approval) => approval.action.tool === "computer.use",
 		);
