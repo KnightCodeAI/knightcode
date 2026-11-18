@@ -104,11 +104,11 @@ export function Usage() {
 								<div className="kb-usage-meter__header" data-ref="usage-meter-header">
 									<span>Computer hours this month</span>
 								</div>
+								{/* With no hours included (no plan) a share means nothing: "0% used" beside hours used read as none. */}
 								<div className="kb-usage-meter__value">
-									<span className="kb-usage-meter__number">{percent}%</span>
+									<span className="kb-usage-meter__number">{included > 0 ? `${percent}%` : formatHours(used)}</span>
 									<span className="kb-usage-meter__unit">
-										used · {formatHours(used)}
-										{included > 0 && ` of ${formatHours(included)}`}
+										{included > 0 ? `used · ${formatHours(used)} of ${formatHours(included)}` : "used, on credits"}
 									</span>
 								</div>
 							</div>
