@@ -8,7 +8,6 @@ import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { useToast } from "../primitives/Toast.tsx";
-import { navigate } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme.ts";
 import { PlanCard } from "../usage/Usage.tsx";
@@ -247,15 +246,16 @@ export function Account() {
 					/>
 				</SettingsCard>
 			</SettingsSection>
-			{deleting && <DeleteAccount email={account?.email ?? ""} onClose={() => setDeleting(false)} />}
+			{deleting && account?.handle && <DeleteAccount handle={account.handle} onClose={() => setDeleting(false)} />}
 		</>
 	);
 }
 
-/** Typing the email confirms deletion. */
-function DeleteAccount({ email, onClose }: { email: string; onClose: () => void }) {
+/** Typing the handle confirms deletion (every account has one; not every account has an email). */
+function DeleteAccount({ handle, onClose }: { handle: string; onClose: () => void }) {
 	const store = useStore();
 	const [confirm, setConfirm] = useState("");
+	const [problem, setProblem] = useState<string>();
 	return (
 		<Dialog
 			open
@@ -269,8 +269,16 @@ function DeleteAccount({ email, onClose }: { email: string; onClose: () => void 
 					</Button>
 					<Button
 						variant="primary"
-						disabled={confirm !== email}
-						onClick={() => void store.api.deleteAccount({ confirm }).then(() => navigate("/"))}
+						disabled={confirm !== handle}
+						onClick={() =>
+							void store.api
+								.deleteAccount({ confirm })
+								// A full load: the session is gone, so the app starts again at sign-in.
+								.then(() => location.assign("/"))
+								.catch((cause: unknown) =>
+									setProblem(cause instanceof Error ? cause.message : "Could not delete the account. Try again."),
+								)
+						}
 					>
 						Delete everything
 					</Button>
@@ -279,9 +287,10 @@ function DeleteAccount({ email, onClose }: { email: string; onClose: () => void 
 		>
 			<div className="kb-dialog__body kb-settings">
 				<p className="kb-dialog__text">
-					Type {email} to confirm. Your bots, their computer, chats, memory, pages and files are deleted.
+					Type your handle, {handle}, to confirm. Your bots, their computer, chats, memory, pages and files are deleted.
 				</p>
-				<Input aria-label="Confirm email" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+				<Input aria-label="Confirm handle" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+				{problem && <p className="kb-create__error">{problem}</p>}
 			</div>
 		</Dialog>
 	);
