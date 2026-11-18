@@ -51,3 +51,12 @@ it("names a mail app's read by the app, and only a send as sending an email", as
 		verb: "use T-Context7",
 	});
 });
+
+it("previews only a bare link: a labelled one already shows inline with its icon", async () => {
+	const { firstLink } = await import("../src/chat/LinkPreview.tsx");
+	expect(
+		firstLink("Latest is v1.4.4: [Bun releases](https://github.com/oven-sh/bun/releases/latest)."),
+	).toBeUndefined();
+	expect(firstLink("See [docs](https://a.dev/x) and https://b.dev/y")).toBe("https://b.dev/y");
+	expect(firstLink("Read https://bun.sh/blog for more")).toBe("https://bun.sh/blog");
+});

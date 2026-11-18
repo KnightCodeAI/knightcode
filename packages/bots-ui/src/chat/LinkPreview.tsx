@@ -1,9 +1,12 @@
-// A small card for the first link in a reply, fetched server-side (the browser never loads the page).
+// A small card for the first bare link in a reply, fetched server-side (the browser never loads the page).
 import { useResource } from "../state/store.ts";
 
-/** The first http(s) link in `text`, if any. */
+/**
+ * The first bare http(s) link in `text`, if any. A link with a label ("[Bun releases](https://...)") already shows
+ * inline with its site's icon, so a card for it would only repeat it.
+ */
 export function firstLink(text: string): string | undefined {
-	return /https?:\/\/[^\s)<>\]]+/.exec(text)?.[0];
+	return /https?:\/\/[^\s)<>\]]+/.exec(text.replace(/\[[^\]]*\]\([^)]*\)/g, ""))?.[0];
 }
 
 /** Title, site and description; nothing until the preview arrives. */
