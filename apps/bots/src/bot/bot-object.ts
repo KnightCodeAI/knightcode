@@ -551,7 +551,16 @@ export class BotObject extends DurableObject<Env> {
 		await this.#settingsChanged(settings, before);
 		if (this.#owner) await this.#register(this.#owner);
 		const shown = (value: unknown) =>
-			value === undefined ? "none" : typeof value === "object" && value ? Object.values(value).join("/") : String(value);
+			value === undefined
+				? "none"
+				: typeof value === "boolean"
+					? value
+						? "on"
+						: "off"
+					: typeof value === "object" && value
+						? Object.values(value).join("/")
+						: String(value);
+		const label = { name: "name", purpose: "purpose", instructions: "instructions", model: "model", thinking: "thinking", computerAccess: "computer access" };
 		const fields = (["name", "purpose", "instructions", "model", "thinking", "computerAccess"] as const).filter(
 			(field) => JSON.stringify(settings[field]) !== JSON.stringify(before[field]),
 		);
@@ -559,7 +568,7 @@ export class BotObject extends DurableObject<Env> {
 		const clip = (text: string) => (text.length > 80 ? `${text.slice(0, 79)}…` : text);
 		await addCard(this.#write, {
 			type: "settings-change",
-			field: fields.join(", "),
+			field: fields.map((field) => label[field]).join(", "),
 			before: clip(fields.map((field) => shown(before[field])).join(" · ")),
 			after: clip(fields.map((field) => shown(settings[field])).join(" · ")),
 			undone: false,
