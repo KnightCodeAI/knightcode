@@ -9,3 +9,8 @@ it("reads a chart block as its title, and the rest as plain words", () => {
 	expect(previewLine('```chart\n{"kind":"pie","labels":[],"series":[]}\n```')).toBe("Chart: untitled");
 	expect(previewLine("See [the docs](https://x.test) and `code`.")).toBe("See the docs and code.");
 });
+
+it("reads a table as its cells, without the pipes and the divider row", () => {
+	const table = "| URL | Title |\n|---|:---:|\n| https://example.com | Example Domain |";
+	expect(previewLine(table)).toBe("URL · Title https://example.com · Example Domain");
+});
