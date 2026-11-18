@@ -36,7 +36,8 @@ export function Catalog({ appId, onClose }: { appId?: string; onClose: () => voi
 	const entries = data?.entries ?? [];
 	return (
 		<BrowserDialog title="Connect Apps" onClose={onClose} side={data && <ConnectedButton entries={entries} />}>
-			{appId ? <ConnectorPage appId={appId} /> : <CatalogBrowser entries={entries} />}
+			{/* Nothing listed until the catalog arrives: an empty list would say "No apps connected yet" while loading. */}
+			{appId ? <ConnectorPage appId={appId} /> : data && <CatalogBrowser entries={entries} />}
 		</BrowserDialog>
 	);
 }
