@@ -119,12 +119,14 @@ export function settle(sql: SqlStorage, reservationId: string, usedUnits: number
 }
 
 /** Adds credit once per `key` (a top-up's payment id), so a replayed webhook never adds it twice. */
-export function grantCredits(sql: SqlStorage, cents: number, key: string, journal: (entry: JournalEntry) => void): void {
+/** Adds credit once per `key`; true when this call added it (false for a replay). */
+export function grantCredits(sql: SqlStorage, cents: number, key: string, journal: (entry: JournalEntry) => void): boolean {
 	if (!Number.isInteger(cents) || cents <= 0) throw new Error("a grant is a positive number of cents");
 	const inserted = sql.exec("INSERT OR IGNORE INTO grants (key, cents, at) VALUES (?, ?, ?)", key, cents, Date.now()).rowsWritten;
-	if (inserted === 0) return;
+	if (inserted === 0) return false;
 	sql.exec("UPDATE balance SET credits = credits + ? WHERE id = 1", cents);
 	journal({ key: `grant:${key}`, kind: "grant", cents, ref: key });
+	return true;
 }
 
 /** Takes refunded credit back once per `key`; the balance may go below zero, which stops metered work until topped up. */

@@ -2072,7 +2072,12 @@ export class UserObject extends DurableObject<Env> {
 				}
 			}
 			else if (change.type === "customer") this.#sql.exec("INSERT OR REPLACE INTO user_meta (key, value) VALUES ('stripe_customer', ?)", change.id);
-			else if (change.type === "grant") balance.grantCredits(this.#sql, change.cents, change.key, this.#journal);
+			else if (change.type === "grant") {
+				const added = balance.grantCredits(this.#sql, change.cents, change.key, this.#journal);
+				// The Receipts list (dollars), once per payment.
+				if (added && change.receipt)
+					this.#state.addReceipt({ id: change.key, at: Date.now(), amount: change.receipt.amount / 100, fee: change.receipt.fee / 100, credited: change.cents / 100 });
+			}
 			else if (change.type === "refund") {
 				// What was refunded comes off at the rate it was bought; only the part not already taken back.
 				const key = `refunded:${change.chargeId}`;

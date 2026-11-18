@@ -17,7 +17,8 @@ export async function verifyStripeSignature(secret: string, header: string | nul
 }
 
 export type BillingChange =
-	| { type: "grant"; cents: number; key: string }
+	/** `receipt` (cents) for a payment the owner made: what they paid and the processor's fee. */
+	| { type: "grant"; cents: number; key: string; receipt?: { amount: number; fee: number } }
 	/** A charge's refunds so far (Stripe reports the cumulative amount); only what is new comes off. */
 	| { type: "refund"; chargeId: string; refundedTotal: number }
 	/** `at` is the event's time: an older event never overrides a newer plan state. */
@@ -53,8 +54,10 @@ export async function billingChanges(
 		case "checkout.session.completed": {
 			if (object.metadata?.kind !== "topup" || object.payment_status !== "paid") return undefined;
 			const intent = String(object.payment_intent);
-			const cents = creditsForPayment(Number(object.amount_total), await deps.fee(intent));
-			return { accountId, changes: cents > 0 ? [{ type: "grant", cents, key: `topup:${intent}` }] : [] };
+			const amount = Number(object.amount_total);
+			const fee = await deps.fee(intent);
+			const cents = creditsForPayment(amount, fee);
+			return { accountId, changes: cents > 0 ? [{ type: "grant", cents, key: `topup:${intent}`, receipt: { amount, fee } }] : [] };
 		}
 		case "customer.subscription.created":
 		case "customer.subscription.updated": {

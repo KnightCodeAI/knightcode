@@ -49,10 +49,12 @@ it("a $5 top-up with a $0.45 fee credits (5 - 0.45) / 1.1 dollars of cost, and a
 	const account = "acct-topup";
 	const completed = event("checkout.session.completed", { metadata: { account, kind: "topup" }, payment_status: "paid", amount_total: 500, payment_intent: "pi_5" });
 	const changes = await billingChanges(completed, { fee: async (intent) => (intent === "pi_5" ? 45 : 0) });
-	expect(changes).toEqual({ accountId: account, changes: [{ type: "grant", cents: 413, key: "topup:pi_5" }] });
+	expect(changes).toEqual({ accountId: account, changes: [{ type: "grant", cents: 413, key: "topup:pi_5", receipt: { amount: 500, fee: 45 } }] });
 	await userOf(account).applyBilling(changes!.changes);
 	await userOf(account).applyBilling(changes!.changes);
 	expect((await userOf(account).balance()).credits).toBe(413);
+	// One receipt, though the event came twice.
+	expect((await userOf(account).billing()).receipts).toEqual([{ id: "topup:pi_5", at: expect.any(Number), amount: 5, fee: 0.45, credited: 4.13 }]);
 
 	// A refund comes off once.
 	const refund = await billingChanges(event("charge.refunded", { id: "ch_5", amount_refunded: 500, metadata: { account } }), { fee: async () => 0 });
