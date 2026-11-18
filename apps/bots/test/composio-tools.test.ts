@@ -56,6 +56,26 @@ it("a bot on Default follows the account's approval mode", async () => {
 	});
 });
 
+it("Auto-Review judges an action against the owner's own words", async () => {
+	const { bot, user, owner } = await setup("composio-auto-review", "ask");
+	const models = fakeModels([{ text: "On it." }, { text: "PASS" }, { text: "[]" }]);
+	const asked: string[] = [];
+	const complete = models.completeSimple.bind(models);
+	models.completeSimple = (model, context, options) => {
+		asked.push(JSON.stringify(context.messages));
+		return complete(model, context, options);
+	};
+	setModelsFactory(() => models);
+	await bot.updateSettings(owner, { approvals: "auto" });
+	await user.updateApprovalSettings({ reviewer: { provider: "fake", modelId: "fake-model" } });
+	await bot.submit(owner, "Please check which address my Gmail uses", "r-auto");
+	await runInDurableObject(bot, async (instance) => {
+		const tool = (instance as unknown as BotObject).tools().find((candidate) => candidate.name === "GMAIL_GET_PROFILE")!;
+		await tool.execute({ user_id: "me" } as never, undefined as never, undefined as never);
+	});
+	expect(asked.some((messages) => messages.includes("Please check which address my Gmail uses"))).toBe(true);
+});
+
 it("discovers a different selected toolkit without a production tool-name list", async () => {
 	const { bot, user, owner } = await setup("composio-dynamic");
 	const started = await user.connectApp("workday", { skills: false });
