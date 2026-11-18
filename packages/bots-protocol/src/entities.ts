@@ -717,6 +717,8 @@ export const BillingSchema = Type.Object({
 	plan: PlanStateSchema,
 	trialEndsAt: Opt(Time),
 	renewsAt: Opt(Time),
+	/** Set once the plan is cancelled: the day it ends instead of renewing. */
+	endsAt: Opt(Time),
 	computerHours: Type.Object({ used: Type.Number(), included: Type.Number() }),
 	storage: Type.Object({ usedBytes: Type.Number(), includedBytes: Type.Number() }),
 	credits: Type.Number(),

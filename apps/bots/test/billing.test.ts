@@ -1,6 +1,6 @@
 // apps/bots/test/billing.test.ts
 import { env, SELF } from "cloudflare:test";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import type { Principal } from "../src/auth/session.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { computerHoursCredits, creditsForPayment, PLAN, planAllows } from "../src/billing/plans.ts";
@@ -97,7 +97,9 @@ it("the plan shows the subscription's trial end and renewal, and an ending plan 
 	expect(active).toMatchObject({ plan: "active", renewsAt: 1_802_000_000_000 });
 	expect(active.trialEndsAt).toBeUndefined();
 	await user.applyBilling((await billingChanges({ ...event("customer.subscription.updated", { id: "sub_d", status: "active", cancel_at_period_end: true, items: { data: [{ current_period_end: 1_802_000_000 }] }, metadata: { account } }), created: 3 }, { fee: async () => 0 }))!.changes);
-	expect((await user.billing()).renewsAt).toBeUndefined();
+	const ending = await user.billing();
+	expect(ending.renewsAt).toBeUndefined();
+	expect(ending.endsAt).toBe(1_802_000_000_000);
 });
 
 it("a failed renewal stops routines and the computer, while sign-in, history and export still work", async () => {
@@ -170,4 +172,20 @@ it("review 3.11 and 3.12: cumulative refunds come off once each, and an old even
 	// Stripe redelivers the old invoice.paid: its credit was already given, and it does not reactivate the plan.
 	await apply(at(100, "invoice.paid", { id: "in_old", amount_paid: 1000 }));
 	expect(await user.plan()).toBe("lapsed");
+});
+
+it("cancelling the plan tells Stripe to end each live subscription at its period end", async () => {
+	const calls: string[] = [];
+	const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		const url = String(input);
+		calls.push(`${init?.method ?? "GET"} ${url.replace("https://stripe.test", "")} ${init?.body ? String(init.body) : ""}`.trim());
+		const data = [{ id: "sub_trial", status: "trialing" }, { id: "sub_old", status: "canceled" }];
+		return Response.json(url.includes("?customer=") ? { data } : {});
+	});
+	try {
+		await new StripeBilling({ secretKey: "sk_test_x", apiUrl: "https://stripe.test" }).cancelAtPeriodEnd("cus_1");
+	} finally {
+		spy.mockRestore();
+	}
+	expect(calls).toEqual(["GET /v1/subscriptions?customer=cus_1&status=all&limit=100", "POST /v1/subscriptions/sub_trial cancel_at_period_end=true"]);
 });

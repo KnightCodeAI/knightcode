@@ -87,7 +87,14 @@ export const settingsHandlers: Handlers = {
 
 	getBilling: async (env, principal) => userOf(env, principal).billing(),
 	subscribe: async (env, principal) => stripeFor(env).checkoutPlan({ accountId: principal.accountId, returnUrl: `${appOrigin(env)}/settings/billing` }),
-	cancelSubscription: async (env, principal) => userOf(env, principal).cancelAtPeriodEnd(),
+	// Stripe first: the plan shows as ending only once Stripe will no longer charge for it.
+	cancelSubscription: async (env, principal) => {
+		const user = userOf(env, principal);
+		const customer = await user.stripeCustomer();
+		if (!customer) throw new HttpError(409, "no_plan", "there is no plan to cancel");
+		await stripeFor(env).cancelAtPeriodEnd(customer);
+		return user.cancelAtPeriodEnd();
+	},
 	topUp: async (env, principal, { amount }) => {
 		try {
 			return await stripeFor(env).checkoutTopUp({ accountId: principal.accountId, amountCents: Math.round(amount * 100), returnUrl: `${appOrigin(env)}/settings/billing` });

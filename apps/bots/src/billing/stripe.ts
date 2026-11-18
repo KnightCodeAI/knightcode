@@ -71,6 +71,17 @@ export class StripeBilling {
 		});
 	}
 
+	/** Ends the customer's plan at the end of its period (the trial's end during the trial): nothing more is charged. */
+	async cancelAtPeriodEnd(customerId: string): Promise<void> {
+		const { data } = await this.#call<{ data: { id: string; status: string }[] }>(
+			"GET",
+			`/v1/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=100`,
+		);
+		for (const subscription of data)
+			if (["trialing", "active", "past_due"].includes(subscription.status))
+				await this.#call("POST", `/v1/subscriptions/${encodeURIComponent(subscription.id)}`, { cancel_at_period_end: "true" });
+	}
+
 	/** Deletes a customer, which cancels their subscriptions and detaches their payment methods. */
 	async deleteCustomer(id: string): Promise<boolean> {
 		const response = await fetch(`${this.#base}/v1/customers/${encodeURIComponent(id)}`, {

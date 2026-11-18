@@ -46,16 +46,18 @@ export function Billing() {
 										: "No plan"
 						}
 						hint={
-							plan === "trial" && billing?.trialEndsAt
-								? `Your 3-day trial ends on ${formatDay(billing.trialEndsAt)} and then becomes the paid plan unless you cancel.`
-								: plan === "active" && billing?.renewsAt
-									? `Renews on ${formatDay(billing.renewsAt)}. Includes ${billing.computerHours.included} computer hours a month and 10 GB of storage.`
-									: plan === "lapsed"
-										? "Routines and the computer are paused. Your bots' history is still here."
-										: "Subscribe for the computer, storage and every connector."
+							billing.endsAt
+								? `Cancelled. It ends on ${formatDay(billing.endsAt)}, and nothing more is charged.`
+								: plan === "trial" && billing?.trialEndsAt
+									? `Your 3-day trial ends on ${formatDay(billing.trialEndsAt)} and then becomes the paid plan unless you cancel.`
+									: plan === "active" && billing?.renewsAt
+										? `Renews on ${formatDay(billing.renewsAt)}. Includes ${billing.computerHours.included} computer hours a month and 10 GB of storage.`
+										: plan === "lapsed"
+											? "Routines and the computer are paused. Your bots' history is still here."
+											: "Subscribe for the computer, storage and every connector."
 						}
 						control={
-							plan === "active" || plan === "trial" ? (
+							billing.endsAt ? null : plan === "active" || plan === "trial" ? (
 								<Button
 									variant="subtle"
 									size="sm"

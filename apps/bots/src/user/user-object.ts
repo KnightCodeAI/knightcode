@@ -1167,6 +1167,9 @@ export class UserObject extends DurableObject<Env> {
 			plan: plan === "trialing" ? "trial" : plan,
 			...(meta("trial_ends_at") ? { trialEndsAt: Number(meta("trial_ends_at")) } : {}),
 			...(meta("renews_at") && meta("cancel_at_period_end") !== "1" ? { renewsAt: Number(meta("renews_at")) } : {}),
+			...(meta("cancel_at_period_end") === "1" && (plan === "trialing" || plan === "active") && (meta("trial_ends_at") ?? meta("renews_at"))
+				? { endsAt: Number(meta("trial_ends_at") ?? meta("renews_at")) }
+				: {}),
 			// Hours come only with a plan: the trial's few, or the paid plan's; without one the computer runs on credits.
 			computerHours: {
 				used: Math.round((computerCents / unitCost("computer") / 12) * 10) / 10,

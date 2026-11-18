@@ -87,8 +87,9 @@ export function Usage() {
 	const subscribed = plan === "active" || plan === "trial";
 	const limit = billing?.spendingLimit == null ? "none" : String(billing.spendingLimit);
 	const limits = LIMITS.some((l) => l.value === limit) ? LIMITS : [...LIMITS, { value: limit, label: `$${limit}` }];
-	const planHint =
-		plan === "trial" && billing?.trialEndsAt
+	const planHint = billing.endsAt
+		? `Cancelled, ends on ${formatDay(billing.endsAt)}.`
+		: plan === "trial" && billing?.trialEndsAt
 			? `Trial ends on ${formatDay(billing.trialEndsAt)}.`
 			: billing?.renewsAt
 				? `Renews on ${formatDay(billing.renewsAt)}.`
