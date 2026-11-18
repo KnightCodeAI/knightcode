@@ -21,7 +21,7 @@ import { type HelpDocs, helpTool } from "./help-skill.ts";
 import { imageTool } from "./image-tool.ts";
 import type { RepeatGuard } from "./repeat-guard.ts";
 import { type BotSettings, type SettingsStore, type UpdateRules, updateBotTool } from "./settings-tool.ts";
-import { type AskOwner, webTools } from "./web-fetch.ts";
+import { webTools } from "./web-fetch.ts";
 
 /**
  * The visible tool definitions may take at most this much of every request. Raised from 6 KB when pages and the
@@ -72,8 +72,6 @@ export interface BotToolDeps {
 	computer?: ComputerAccess;
 	/** The owner's command variables (vault), exported into every `bash` command the bot runs. */
 	commandVariables?: () => Promise<Record<string, string>>;
-	/** Puts a question card up for the owner (what ask_owner does); a tool that hits a decision only they can make uses it. */
-	askOwner?: AskOwner;
 	/** Refuses a call the bot keeps repeating with the same result. */
 	repeats?: RepeatGuard;
 	/** Tools the owner turned off for this bot. */
@@ -312,7 +310,7 @@ function allTools(deps: BotToolDeps): ToolRegistration[] {
 		...memoryTools(deps.memory, () => deps.provenance?.outside() ?? false),
 		...historyTools(deps.memory.history),
 		knowledgeTool(deps.knowledge), ...(deps.skills ? [skillTool(deps.skills, deps.computer ? { allowed: deps.computerAllowed } : undefined)] : []),
-		...webTools(() => deps.provenance?.enter("web") ?? Promise.resolve(), deps.computer ? deps.askOwner : undefined),
+		...webTools(() => deps.provenance?.enter("web") ?? Promise.resolve(), Boolean(deps.computer)),
 		...(deps.gate ? [sendEmailTool(deps.gate), githubCommentTool(deps.gate)] : []),
 		...(deps.extraTools ?? []),
 		helpTool(deps.help),

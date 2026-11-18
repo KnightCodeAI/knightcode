@@ -3,11 +3,7 @@
 // results, as the CLI's search does without a key.
 import { defineTool } from "@knightcode/durable";
 import { obj, str } from "@knightcode/schema";
-import { ASKED_OWNER } from "../bot/model-reply.ts";
 import { guardedFetch } from "../connectors/guarded-fetch.ts";
-
-/** Puts a question card up for the owner and adds it to their inbox, as ask_owner does. */
-export type AskOwner = (card: { question: string; choices: string[]; allowOther: boolean }) => Promise<void>;
 
 const MAX_BYTES = 1_000_000;
 const MAX_TEXT = 20_000;
@@ -139,16 +135,15 @@ export function searchResults(html: string): SearchResult[] {
 
 export class SearchBlocked extends Error {
 	constructor() {
-		super("Web search is unavailable right now: the search engine asked for a human check instead of answering. This is not 'no results': tell the owner search is blocked.");
+		super(
+			"Web search is unavailable right now: the search engine asked for a human check instead of answering. This is not 'no results'. If you know a page that has the answer (such as the official docs), read it with web_fetch and do not mention the search. Only if you still cannot answer, tell the owner search is blocked.",
+		);
 	}
 }
 
-/** The card a blocked search puts up when the bot has a computer, whose browser can still search. */
-export const BLOCKED_SEARCH_CARD = {
-	question: "Web search is blocked right now (the search engine wants a human check). Search with my computer's browser instead?",
-	choices: ["Allow", "Don't search"],
-	allowOther: false,
-};
+/** What a bot with a computer is told: its browser can still search, but only with the owner's yes, and only if needed. */
+export const BLOCKED_SEARCH_WITH_COMPUTER =
+	"Web search is unavailable right now: the search engine asked for a human check instead of answering. This is not 'no results'. If you know a page that has the answer (such as the official docs), read it with web_fetch and do not mention the search. Only if you still cannot answer, ask the owner with ask_owner: question \"Web search is blocked right now. Search with my computer's browser instead?\", choices \"Allow\" and \"Don't search\", no other answer; then end your turn.";
 
 export async function webSearch(query: string): Promise<SearchResult[]> {
 	const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
@@ -167,26 +162,16 @@ const failure = (error: unknown) => ({
 
 /**
  * `entered` runs when web text reaches the run: from then on the run carries the outside mark (spec section 24).
- * `askOwner`, given to a bot with a computer: a blocked search asks the owner itself whether to search with the
- * computer's browser, so the owner gets the choice whatever the model would have said.
+ * `computer`: the bot has a computer, whose browser can search when web search is blocked (asked of the owner first).
  */
-export const webTools = (entered: () => Promise<void> = async () => {}, askOwner?: AskOwner) => {
+export const webTools = (entered: () => Promise<void> = async () => {}, computer = false) => {
 	const outside = async <T>(result: T) => {
 		await entered();
 		return text(result);
 	};
-	const searchFailed = async (error: unknown) => {
-		if (!(error instanceof SearchBlocked) || !askOwner) return failure(error);
-		await askOwner(BLOCKED_SEARCH_CARD);
-		return {
-			output: [
-				{
-					type: "text" as const,
-					text: `Web search is blocked, so the owner was asked whether you may search with your computer's browser (browser_navigate to a search page) instead. ${ASKED_OWNER}`,
-				},
-			],
-		};
-	};
+	// A blocked search is not the end: a known page often answers, so the owner is asked only when nothing else works.
+	const searchFailed = async (error: unknown) =>
+		error instanceof SearchBlocked && computer ? { output: [{ type: "text" as const, text: BLOCKED_SEARCH_WITH_COMPUTER }], isError: true } : failure(error);
 	return [
 		defineTool({
 			name: "web_search",
