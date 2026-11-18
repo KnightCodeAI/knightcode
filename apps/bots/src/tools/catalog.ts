@@ -318,11 +318,18 @@ function allTools(deps: BotToolDeps): ToolRegistration[] {
 		// Shell and files run on the bot's computer (the harness's env), the browser and desktop through the bridge.
 		...(deps.computer
 			? [
-					createBashTool(
-						deps.commandVariables
-							? { prepare: async (execution) => void Object.assign(execution.env, await deps.commandVariables!()) }
-							: undefined,
-					),
+					(() => {
+						const bash = createBashTool(
+							deps.commandVariables
+								? { prepare: async (execution) => void Object.assign(execution.env, await deps.commandVariables!()) }
+								: undefined,
+						);
+						// Bots reached for this when asked to run something on the owner's own PC.
+						return {
+							...bash,
+							description: `${bash.description} It runs on your own cloud computer, never the owner's; for the owner's own computer use run_on_my_computer.`,
+						};
+					})(),
 					createReadTool(),
 					createWriteTool(),
 					// The largest definition; bots that edit code load it through tool_search.
