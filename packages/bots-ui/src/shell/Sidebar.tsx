@@ -139,9 +139,10 @@ function byPinnedThenRecent(a: Bot | Group, b: Bot | Group): number {
 function BotRow({ bot, active, sections }: { bot: Bot; active: boolean; sections: Section[] }) {
 	const store = useStore();
 	// The open chat shows what its header shows (approval, question, reply, helper, thinking); other rows follow the
-	// status the server pushes, with work shown as the thinking dots the chat's working row first shows.
+	// status the server pushes, with work shown as the face at work, the same as the chat's working row.
 	const view = useConversation(active ? { botId: bot.id } : undefined);
-	const state = (view && threadState(view)) ?? (bot.status === "working" && !bot.needsYou ? "thinking" : undefined);
+	const live = (view && threadState(view)) ?? (bot.status === "working" && !bot.needsYou ? "working" : undefined);
+	const state = live === "thinking" ? "working" : live;
 	const toast = useToast();
 	const patch = async (update: Promise<Bot>) => {
 		const next = await update;
