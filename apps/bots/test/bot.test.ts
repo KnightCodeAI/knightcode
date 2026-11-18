@@ -195,3 +195,32 @@ async function openSocket(botId: string, resume?: ResumeToken, ticket?: Promise<
 		drop: () => socket.close(1000, "drop"),
 	};
 }
+
+it("a socket resuming after a dropped connection does not count as the owner being here", async () => {
+	const activeUntil = () =>
+		runInDurableObject(env.USER.get(env.USER.idFromName(principal.accountId)), async (_, state) =>
+			Number(state.storage.sql.exec<{ value: string }>("SELECT value FROM user_meta WHERE key = 'active_until'").toArray()[0]?.value ?? 0),
+		);
+	const user = env.USER.get(env.USER.idFromName(principal.accountId));
+	await botStub("p-resume").claim(principal, { provider: "fake", modelId: "fake-model" });
+	await user.presence(false);
+	const first = await openSocket("p-resume");
+	await until(() => (first.views > 0 ? true : undefined), "a view");
+	first.drop();
+	await user.presence(false);
+	// A fresh bot object, so the 15-second presence throttle does not hide the result either way.
+	await botStub("p-resume-2").claim(principal, { provider: "fake", modelId: "fake-model" });
+	const resumed = await openSocket("p-resume-2", { version: 0, view: first.resumeToken.view });
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(await activeUntil()).toBe(0);
+	resumed.drop();
+	await botStub("p-fresh").claim(principal, { provider: "fake", modelId: "fake-model" });
+	const fresh = await openSocket("p-fresh");
+	let until_ = 0;
+	for (let i = 0; i < 50 && until_ <= Date.now(); i++) {
+		until_ = await activeUntil();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+	expect(until_).toBeGreaterThan(Date.now());
+	fresh.drop();
+});

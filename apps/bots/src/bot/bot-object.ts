@@ -3933,7 +3933,10 @@ export class BotObject extends DurableObject<Env> {
 			send({ type: "ready", accountId: principal!.accountId });
 			return;
 		}
-		if (Date.now() - this.#presenceAt > 15_000) {
+		// Only what the owner did counts as being here: a socket resuming after a dropped connection (a subscribe with
+		// `since`) or leaving a chat is not, or an idle open app would hold every push forever.
+		const byOwner = frame.type !== "unsubscribe" && !(frame.type === "subscribe" && "since" in frame && frame.since !== undefined);
+		if (byOwner && Date.now() - this.#presenceAt > 15_000) {
 			this.#presenceAt = Date.now();
 			void this.#user().presence(true).catch(() => {});
 		}
