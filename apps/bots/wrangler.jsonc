@@ -41,6 +41,8 @@
 	},
 	// The key-encryption key. SESSION_SECRET is a plain Worker secret (wrangler secret put).
 	"secrets_store_secrets": [{ "binding": "KEK", "store_id": "00000000000000000000000000000000", "secret_name": "bots-kek" }],
+	// Bots' outbound mail. In local development wrangler only simulates the send and writes the message to a file.
+	"send_email": [{ "name": "EMAIL" }],
 	// Daily: re-index the plugin marketplaces for the connector catalog.
 	"triggers": { "crons": ["17 4 * * *"] },
 	"observability": { "enabled": true },
