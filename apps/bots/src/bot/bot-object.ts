@@ -3416,13 +3416,13 @@ export class BotObject extends DurableObject<Env> {
 	 */
 	async #gate(intent: ActionIntent, options: { alwaysAsk?: boolean } = {}): Promise<GateResult> {
 		const settings = this.#settings.read();
-		const mode = settings.approvals === "default" ? "ask" : settings.approvals;
+		// The owner's mode, Allow and Block lists (Settings and "Always allow"); a bot on Default follows the account's mode.
+		const rules = await this.#user().approvalSettings();
+		const mode = settings.approvals === "default" ? rules.mode : settings.approvals;
 		const run = await this.#runGrant();
 		const grant = run?.grant;
 		const owner = this.#owner!;
 		const model = this.#model;
-		// The owner's Allow and Block lists (Settings and "Always allow").
-		const rules = await this.#user().approvalSettings();
 		const decision = await decide({
 			action: intent,
 			mode,

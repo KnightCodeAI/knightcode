@@ -43,6 +43,19 @@ it("registers Gmail tools behind tool search and returns a real profile result",
 	});
 });
 
+it("a bot on Default follows the account's approval mode", async () => {
+	const { bot, user, owner } = await setup("composio-default-mode");
+	await bot.updateSettings(owner, { approvals: "default" });
+	await user.updateApprovalSettings({ mode: "never" });
+	await runInDurableObject(bot, async (instance) => {
+		const tool = (instance as unknown as BotObject).tools().find((candidate) => candidate.name === "GMAIL_GET_PROFILE")!;
+		const result = await tool.execute({ user_id: "me" } as never, undefined as never, undefined as never);
+		// Never ask on the account: the read runs, with no card.
+		expect(JSON.stringify(result.output)).toContain("owner@example.com");
+		expect((instance as unknown as BotObject).pendingApprovals(owner)).toEqual([]);
+	});
+});
+
 it("discovers a different selected toolkit without a production tool-name list", async () => {
 	const { bot, user, owner } = await setup("composio-dynamic");
 	const started = await user.connectApp("workday", { skills: false });
