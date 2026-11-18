@@ -61,7 +61,7 @@ export function Billing() {
 								<Button
 									variant="subtle"
 									size="sm"
-									onClick={() => void store.api.cancelSubscription({}).then(() => store.reload("billing"))}
+									onClick={() => void store.api.cancelSubscription({}).then((next) => store.set("billing", () => next))}
 								>
 									Cancel plan
 								</Button>
@@ -138,7 +138,7 @@ export function Billing() {
 											threshold: enabled ? Math.max(1, Number(threshold)) : undefined,
 											amount: enabled ? Math.max(MIN_TOP_UP, Number(refill)) : undefined,
 										})
-										.then(() => store.reload("billing"))
+										.then((next) => store.set("billing", () => next))
 								}
 							/>
 						}

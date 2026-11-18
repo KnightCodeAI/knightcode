@@ -1,6 +1,6 @@
 // Usage: the plan, this month's computer hours against what the plan includes, the spending limit for credits, and what
 // each bot used. Model costs are the providers' own; the user pays them directly.
-import type { Bot, UsageRow } from "@knightcode/bots-protocol";
+import type { Billing, Bot, UsageRow } from "@knightcode/bots-protocol";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Select } from "../primitives/Select.tsx";
@@ -165,11 +165,15 @@ export function Usage() {
 								label="Spending limit"
 								value={limit}
 								options={limits}
-								onValueChange={(value) =>
+								onValueChange={(value) => {
+									const next = value === "none" ? null : Number(value);
+									// Shown at once: saving waits on the computer, which can take seconds to answer.
+									store.set<Billing>("billing", (current) => current && { ...current, spendingLimit: next });
 									void store.api
-										.setSpendingLimit({ limit: value === "none" ? null : Number(value) })
-										.then(() => store.reload("billing"))
-								}
+										.setSpendingLimit({ limit: next })
+										.then((saved) => store.set("billing", () => saved))
+										.catch(() => store.reload("billing"));
+								}}
 							/>
 						</div>
 					</div>
