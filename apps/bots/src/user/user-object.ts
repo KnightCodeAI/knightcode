@@ -93,7 +93,7 @@ import { type Editor, PageStore } from "../pages/pages.ts";
 import { deleteSkillFile, readSkillFile } from "../skills/files.ts";
 import { asUpload } from "../skills/github-import.ts";
 import { addSkill, createSkillsTable, deleteSkill, getSkill, listSkills, putSkillFiles, replaceSkillFiles, shareSkill, type SkillInput, updateSkill } from "../skills/library.ts";
-import { createFilesTable, type FileMeta, getFile, listFiles, pinFile, putFile } from "./files.ts";
+import { byteStream, createFilesTable, type FileMeta, getFile, listFiles, pinFile, putFile } from "./files.ts";
 import { createOutboxTable, flushJournal, type JournalEntry, recordJournal } from "./journal.ts";
 import { createVaultTable, type RevealPurpose, type VaultInput, vaultDelete, vaultList, vaultPut, vaultReveal } from "./vault.ts";
 import { PLAN } from "../billing/plans.ts";
@@ -1917,12 +1917,20 @@ export class UserObject extends DurableObject<Env> {
 
 	// ─── Files ────────────────────────────────────────────────────────────────
 
-	async putFile(meta: FileMeta, body: string | Uint8Array | ArrayBuffer): Promise<FileRef> {
-		return putFile(this.#sql, this.env.FILES, await this.#key(), this.#accountId, meta, body);
+	/** A large body comes as a byte stream (an RPC value is capped at 32 MiB). */
+	async putFile(meta: FileMeta, body: string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>): Promise<FileRef> {
+		const bytes = body instanceof ReadableStream ? await new Response(body).arrayBuffer() : body;
+		return putFile(this.#sql, this.env.FILES, await this.#key(), this.#accountId, meta, bytes);
 	}
 
 	async getFile(id: string): Promise<{ ref: FileRef; body: Uint8Array } | undefined> {
 		return getFile(this.#sql, this.env.FILES, await this.#key(), this.#accountId, id);
+	}
+
+	/** The file for a download, its body as a byte stream so a file of any size crosses RPC. */
+	async fileForDownload(id: string): Promise<{ ref: FileRef; body: ReadableStream<Uint8Array> } | undefined> {
+		const file = await this.getFile(id);
+		return file && { ref: file.ref, body: byteStream(file.body) };
 	}
 
 	listFiles(filter: { botId?: string; kind?: FileKind } = {}): FileRef[] {

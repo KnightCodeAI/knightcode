@@ -8,6 +8,7 @@ import { handleOf } from "../auth/accounts.ts";
 import { claimHandle } from "../auth/handle.ts";
 import { beginPasskey, finishPasskey } from "../auth/passkeys.ts";
 import { issueTicket } from "../auth/tickets.ts";
+import { byteStream } from "../user/files.ts";
 import { accountBotIds } from "./bots.ts";
 import { botOf, defined, type Handlers, HttpError, userOf } from "./http.ts";
 
@@ -44,7 +45,9 @@ export const accountHandlers: Handlers = {
 	},
 	exportAccount: async (env, principal) => {
 		const data = await exportAccount(env, principal);
-		const file = await userOf(env, principal).putFile({ name: `knightcode-bots-export-${data.exportedAt.slice(0, 10)}.json`, kind: "bot-output", mime: "application/json" }, JSON.stringify(data));
+		// As a stream: a whole account easily passes the 32 MiB an RPC value may be.
+		const body = byteStream(new TextEncoder().encode(JSON.stringify(data)));
+		const file = await userOf(env, principal).putFile({ name: `knightcode-bots-export-${data.exportedAt.slice(0, 10)}.json`, kind: "bot-output", mime: "application/json" }, body);
 		return { fileId: file.id };
 	},
 	deleteAccount: async (env, principal, { confirm }) => {

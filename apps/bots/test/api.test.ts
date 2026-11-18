@@ -9,6 +9,7 @@ import { issueSession, SESSION_COOKIE } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { PageStore } from "../src/pages/pages.ts";
+import { byteStream } from "../src/user/files.ts";
 import { SignIns } from "../src/user/sign-in.ts";
 import { fakeModels } from "./fake-model.ts";
 
@@ -233,6 +234,19 @@ it("pins and deletes a page, and pins a file, as the Library's menu does", async
 	expect(content.headers.get("content-disposition")).toBe(
 		`attachment; filename="Wikipedia_s History section.png"; filename*=UTF-8''Wikipedia%E2%80%99s%20History%20section.png`,
 	);
+});
+
+it("stores and serves a file larger than an RPC value may be (a whole-account export)", async () => {
+	const account = await createAccount(env.DB, { email: `${crypto.randomUUID()}@example.com`, name: "Big" });
+	const cookie = `${SESSION_COOKIE}=${await issueSession(env, account.accountId)}`;
+	const user = env.USER.get(env.USER.idFromName(account.accountId));
+	const size = 33 * 1024 * 1024;
+	const bytes = new Uint8Array(size).fill(97);
+	const file = await user.putFile({ name: "big.json", kind: "bot-output", mime: "application/json" }, byteStream(bytes));
+	expect(file.size).toBe(size);
+	const content = await SELF.fetch(`${ORIGIN}/api/files/${file.id}/content`, { headers: { cookie } });
+	expect(content.status).toBe(200);
+	expect((await content.arrayBuffer()).byteLength).toBe(size);
 });
 
 it("takes and releases control of a bot's screen", async () => {

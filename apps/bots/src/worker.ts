@@ -221,7 +221,7 @@ async function api(request: Request, env: Env, pathname: string): Promise<Respon
 async function fileContent(request: Request, env: Env, id: string): Promise<Response> {
 	const principal = await readSession(env, request);
 	if (!principal) return json({ error: "unauthorized" }, 401);
-	const file = await userOf(env, principal).getFile(id);
+	const file = await userOf(env, principal).fileForDownload(id);
 	if (!file) return json({ error: "not_found" }, 404);
 	return new Response(file.body, {
 		headers: {

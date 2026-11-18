@@ -125,3 +125,19 @@ export function listFiles(sql: SqlStorage, filter: { botId?: string; kind?: File
 	const clause = where.length ? ` WHERE ${where.join(" AND ")}` : "";
 	return sql.exec<Row>(`SELECT * FROM files${clause} ORDER BY created_at`, ...values).toArray().map(toRef);
 }
+
+/**
+ * Bytes as a byte stream, in 1 MiB pieces. A file body crosses RPC this way: a plain value there is capped at 32 MiB
+ * (a whole-account export passes that), a stream is not.
+ */
+export function byteStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
+	let at = 0;
+	return new ReadableStream({
+		type: "bytes",
+		pull(controller) {
+			if (at >= bytes.length) return controller.close();
+			controller.enqueue(bytes.slice(at, at + 1024 * 1024));
+			at += 1024 * 1024;
+		},
+	});
+}
