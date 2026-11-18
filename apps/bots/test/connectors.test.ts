@@ -196,6 +196,10 @@ it("lists Gmail (Composio), Linear and Notion in one catalog; a Composio app con
 		const object = instance as unknown as UserObject;
 		const catalog = await object.catalog();
 		for (const id of ["gmail", "linear", "notion"]) expect(catalog.map((entry) => entry.id)).toContain(id);
+		// A bot asks for just its apps, and gets the same entries the full catalog has.
+		const some = await object.catalog({ ids: ["gmail", "notion"] });
+		expect(some.map((entry) => entry.id).sort()).toEqual(["gmail", "notion"]);
+		expect(some).toEqual(catalog.filter((entry) => entry.id === "gmail" || entry.id === "notion"));
 		const connected = await object.connectApp("gmail", { skills: false });
 		expect(connected.authorizeUrl).toMatch(/\/connect\/ca_\d+\?next=/);
 		expect(connected.entry.connection?.status).toBe("reconnect");

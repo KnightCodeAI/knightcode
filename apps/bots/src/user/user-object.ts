@@ -49,7 +49,7 @@ import type {
 	UsageRow,
 } from "@knightcode/bots-protocol";
 import { appOrigin } from "../auth/oauth.ts";
-import { appSkills, type CatalogSource, CURATED, curatedEntries, featuredFirst, mergeCatalog, sourceOf } from "../connectors/catalog.ts";
+import { appKey, appSkills, type CatalogSource, CURATED, curatedEntries, featuredFirst, mergeCatalog, sourceOf } from "../connectors/catalog.ts";
 import { McpServers, type ServerTool } from "../connectors/mcp-servers.ts";
 import { appUrl, installationDetails } from "../coding/github.ts";
 import { DEFAULT_PERMISSIONS, permissionFor } from "../connectors/permissions.ts";
@@ -1228,17 +1228,40 @@ export class UserObject extends DurableObject<Env> {
 		return this.env.COMPOSIO_API_KEY ? new ComposioClient({ apiKey: this.env.COMPOSIO_API_KEY, ...(this.env.COMPOSIO_BASE_URL ? { baseUrl: this.env.COMPOSIO_BASE_URL } : {}) }) : undefined;
 	}
 	#composioCache?: { at: number; entries: CatalogEntry[] };
-	/** Composio's toolkits, kept for ten minutes; the catalog works without them when Composio is down. */
+	#composioFetch?: Promise<CatalogEntry[]>;
+	/**
+	 * Composio's toolkits, refreshed every ten minutes; the catalog works without them when Composio is down. The list is
+	 * stored, so a cold start answers from the last copy and refreshes it behind: every bot asks for it while opening,
+	 * and waiting on Composio for the whole list made the bot list time out.
+	 */
 	async #composioEntries(): Promise<CatalogEntry[]> {
 		const client = this.#composio();
 		if (!client) return [];
+		this.#composioCache ??= readDoc<{ at: number; entries: CatalogEntry[] } | undefined>(this.#sql, "composio-catalog", () => undefined);
 		if (this.#composioCache && Date.now() - this.#composioCache.at < 10 * 60_000) return this.#composioCache.entries;
-		const entries = await client.catalog().catch((error: unknown) => {
-			console.error("composio catalog", error);
-			return this.#composioCache?.entries ?? [];
-		});
-		this.#composioCache = { at: Date.now(), entries };
-		return entries;
+		this.#composioFetch ??= client
+			.catalog()
+			.then(
+				(entries) => {
+					this.#composioCache = { at: Date.now(), entries };
+					try {
+						writeDoc(this.#sql, "composio-catalog", this.#composioCache);
+					} catch (error) {
+						console.error("composio catalog store", error);
+					}
+					return entries;
+				},
+				(error: unknown) => {
+					console.error("composio catalog", error);
+					return this.#composioCache?.entries ?? [];
+				},
+			)
+			.finally(() => {
+				this.#composioFetch = undefined;
+			});
+		if (!this.#composioCache) return this.#composioFetch;
+		this.ctx.waitUntil(this.#composioFetch);
+		return this.#composioCache.entries;
 	}
 	async #sources(): Promise<CatalogSource[]> {
 		const plugins = await this.env.DB.prepare("SELECT entry FROM plugin_catalog").all<{ entry: string }>().catch(() => ({ results: [] as { entry: string }[] }));
@@ -1248,11 +1271,15 @@ export class UserObject extends DurableObject<Env> {
 			{ kind: "composio", entries: await this.#composioEntries() },
 		];
 	}
-	async catalog(filter: { q?: string; category?: CatalogEntry["category"] } = {}): Promise<CatalogEntry[]> {
+	async catalog(filter: { q?: string; category?: CatalogEntry["category"]; ids?: readonly string[] } = {}): Promise<CatalogEntry[]> {
 		const custom = readDoc(this.#sql, "custom-servers", () => [] as CatalogEntry[]);
 		// One entry per app: a server added by hand never duplicates an app a source already offers. Apps without skills
 		// of their own get the ones KnightCode writes for the most used apps (spec section 9).
-		const sourced = mergeCatalog(await this.#sources()).map((entry) => (entry.skills.length > 0 ? entry : { ...entry, skills: appSkills(entry.id) }));
+		// A bot asking for its few apps gets only those: the whole catalog is over a thousand entries, merged and sent
+		// over RPC to every bot opening.
+		const only = filter.ids && new Set(filter.ids.map(appKey));
+		const sources = (await this.#sources()).map((source) => (only ? { ...source, entries: source.entries.filter((entry) => only.has(appKey(entry.id))) } : source));
+		const sourced = mergeCatalog(sources).map((entry) => (entry.skills.length > 0 ? entry : { ...entry, skills: appSkills(entry.id) }));
 		const known = new Set(sourced.map((entry) => entry.id));
 		const merged = featuredFirst([...sourced, ...custom.filter((entry) => !known.has(entry.id))]);
 		let connections = this.#connections();
@@ -1289,7 +1316,7 @@ export class UserObject extends DurableObject<Env> {
 		// One read for the whole catalog: it has well over a thousand entries.
 		const serverOf = this.#servers().reader();
 		return merged
-			.filter((entry) => (filter.category === undefined || entry.category === filter.category) && (!needle || `${entry.name} ${entry.maker} ${entry.description}`.toLowerCase().includes(needle)))
+			.filter((entry) => (filter.ids === undefined || filter.ids.includes(entry.id)) && (filter.category === undefined || entry.category === filter.category) && (!needle || `${entry.name} ${entry.maker} ${entry.description}`.toLowerCase().includes(needle)))
 			.map((entry) => {
 				// A server KnightCode reaches itself: its health and tools, and for the user's own, its address.
 				const server = serverOf(entry.id);
@@ -1589,7 +1616,7 @@ export class UserObject extends DurableObject<Env> {
 		const connections = this.#connections();
 		const wanted = appIds.filter((id) => connections[id]?.status === "connected" && this.#servers().config(id));
 		if (wanted.length === 0) return [];
-		const catalog = await this.catalog();
+		const catalog = await this.catalog({ ids: wanted });
 		const out = [];
 		for (const appId of wanted) {
 			let config = this.#servers().config(appId)!;

@@ -18,18 +18,32 @@ interface ToolDeps extends ComposioToolContext {
 	takeResult(actionId: string): string | undefined;
 }
 
+/** An app's tool definitions are the same for every account: one fetch serves every bot opening for ten minutes. */
+const definitionsCache = new Map<string, { at: number; definitions: ReturnType<ComposioClient["tools"]> }>();
+function appDefinitions(client: ComposioClient, baseUrl: string | undefined, appId: string): ReturnType<ComposioClient["tools"]> {
+	const key = `${baseUrl ?? ""} ${appId}`;
+	const held = definitionsCache.get(key);
+	if (held && Date.now() - held.at < 10 * 60_000) return held.definitions;
+	const definitions = client.tools(appId);
+	definitionsCache.set(key, { at: Date.now(), definitions });
+	// A failed fetch is not kept: the next bot asks again.
+	definitions.catch(() => definitionsCache.delete(key));
+	return definitions;
+}
+
 /** Registers only selected, connected apps; tool schemas stay behind tool_search until needed. */
 export async function composioTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 	if (!deps.env.COMPOSIO_API_KEY || deps.appIds().length === 0) return [];
 	const client = new ComposioClient({ apiKey: deps.env.COMPOSIO_API_KEY, baseUrl: deps.env.COMPOSIO_BASE_URL });
-	const catalog = await deps.env.USER.get(deps.env.USER.idFromName(deps.accountId)).catalog();
+	// Only this bot's apps cross over: the whole catalog is well over a thousand entries, sent to every bot opening.
+	const catalog = await deps.env.USER.get(deps.env.USER.idFromName(deps.accountId)).catalog({ ids: deps.appIds() });
 	const held = await deps.env.DB.prepare("SELECT app_id FROM composio_accounts WHERE account_id = ?").bind(deps.accountId).all<{ app_id: string }>();
 	const connected = new Set(held.results.map((row) => row.app_id));
 	const tools: ToolRegistration[] = [];
 	for (const app of catalog) {
 		if (!deps.appIds().includes(app.id) || !connected.has(app.id) || app.connection?.status !== "connected") continue;
 		// An app outage must not prevent the bot from starting with its other tools.
-		const definitions = await client.tools(app.id).catch((error: unknown) => {
+		const definitions = await appDefinitions(client, deps.env.COMPOSIO_BASE_URL, app.id).catch((error: unknown) => {
 			console.error("Composio tool discovery", app.id, error);
 			return [];
 		});
@@ -82,7 +96,7 @@ export async function executeComposioTool(
 async function resolveTool(appId: string, slug: string, context: ComposioToolContext) {
 	if (!context.appIds().includes(appId)) throw new Error(`This bot has no access to ${appId}. Enable it in the bot's settings.`);
 	if (!context.env.COMPOSIO_API_KEY) throw new Error("Composio is not configured.");
-	const app = (await context.env.USER.get(context.env.USER.idFromName(context.accountId)).catalog()).find((entry) => entry.id === appId);
+	const app = (await context.env.USER.get(context.env.USER.idFromName(context.accountId)).catalog({ ids: [appId] }))[0];
 	if (app?.connection?.status !== "connected") throw new Error(`${appId} needs to be connected first.`);
 	// A reconnect supersedes earlier attempts; old rows remain until their credentials are revoked.
 	const held = await context.env.DB.prepare("SELECT connected_account_id FROM composio_accounts WHERE account_id = ? AND app_id = ? ORDER BY rowid DESC LIMIT 1")

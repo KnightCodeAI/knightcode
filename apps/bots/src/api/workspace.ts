@@ -64,7 +64,7 @@ export const workspaceHandlers: Handlers = {
 
 	listCatalog: async (env, principal, filter) => ({ entries: await userOf(env, principal).catalog(filter) }),
 	getCatalogEntry: async (env, principal, { appId }) => {
-		const entry = (await userOf(env, principal).catalog({})).find((candidate) => candidate.id === appId);
+		const entry = (await userOf(env, principal).catalog({ ids: [appId] }))[0];
 		if (!entry) throw notFound(`app ${appId}`);
 		return entry;
 	},

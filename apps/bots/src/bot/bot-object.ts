@@ -3216,9 +3216,7 @@ export class BotObject extends DurableObject<Env> {
 				execute: async () => {
 					const skills = await this.#user().skillList({ botId: this.#id });
 					const presets = await this.#user().helperPresets();
-					const catalog = await this.#user().catalog({});
-					const appIds = new Set(this.#settings.read().appIds ?? []);
-					const apps = catalog.filter((entry) => appIds.has(entry.id));
+					const apps = await this.#user().catalog({ ids: this.#settings.read().appIds ?? [] });
 					const owner = (skill: { scope: string; botId?: string }) =>
 						skill.scope === "bot" ? (skill.botId === this.#id ? "yours, you may change it" : "another bot's") : skill.scope === "app" ? "an app's" : "the owner's";
 					const when = (at: number | undefined) => (at ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "");
