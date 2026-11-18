@@ -31,8 +31,9 @@ it("starts the chat again: nothing older shows, the old question is closed, and 
 	const texts = async () => (await bot.history(owner)).entries.flatMap((entry) => (entry.kind === "message" ? [entry.text] : [`card:${entry.kind === "card" ? entry.card.type : ""}`]));
 	await bot.claim(owner, { provider: "fake", modelId: "fake-model" });
 	await bot.submit(owner, "what should I drink", "r-1");
-	await waitFor(async () => (await texts()).includes("Asked you."));
-	expect(await texts()).toEqual(expect.arrayContaining(["what should I drink", "card:question", "Asked you."]));
+	await waitFor(async () => (await bot.history(owner)).entries.some((entry) => entry.kind === "card" && entry.card.type === "question"));
+	// The words after the card only repeated it, so they are not shown.
+	expect(await texts()).toEqual(["what should I drink", "card:question"]);
 	expect((await user.inboxList()).some((item) => item.kind === "question")).toBe(true);
 	await waitFor(async () => !(await bot.history(owner)).running);
 

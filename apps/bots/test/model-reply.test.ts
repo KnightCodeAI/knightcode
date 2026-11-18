@@ -52,6 +52,15 @@ it("lets the bot end its turn quietly right after a card that waits for the owne
 	const quiet = reply([], "stop");
 	guardModelReply(quiet, true);
 	expect(quiet.stopReason).toBe("stop");
+	// Words after the card only repeat it ("What location should I use?"): the card is the question, so they go.
+	const repeat = reply([fauxText("What location should I use for the weather checks?")], "stop");
+	guardModelReply(repeat, true);
+	expect(repeat.content).toEqual([]);
+	expect(repeat.stopReason).toBe("stop");
+	// Not after a card, the words stay.
+	const answer = reply([fauxText("Lisbon is 31°C.")], "stop");
+	guardModelReply(answer, false);
+	expect(answer.content).toHaveLength(1);
 });
 
 it("gives repeated and empty tool call ids their own", () => {

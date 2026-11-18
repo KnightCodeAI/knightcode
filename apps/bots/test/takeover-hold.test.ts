@@ -30,7 +30,7 @@ it("holds the computer awake while a takeover request is open, and lets go when 
 		runInDurableObject(computer, (_instance, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM leases WHERE bot_id = ?", "takeover-hold-bot").one().n);
 
 	await bot.submit(owner, "sign me in", "r-hold");
-	await waitFor(async () => (await bot.history(owner)).entries.some((entry) => entry.kind === "message" && entry.text === "Waiting for you."));
+	await waitFor(async () => (await bot.history(owner)).entries.some((entry) => entry.kind === "card" && entry.card.type === "takeover"));
 	// The run is over, yet the computer is still held for the owner.
 	await waitFor(async () => !(await bot.history(owner)).running);
 	expect(await leases()).toBe(1);

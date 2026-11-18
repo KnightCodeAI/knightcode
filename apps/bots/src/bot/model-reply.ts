@@ -32,6 +32,9 @@ export function guardModelReply(message: AssistantMessage, waitingForOwner = fal
 		seen.add(block.id);
 	}
 	if (message.stopReason === "stop") {
+		// Right after a card that waits for the owner the card is the question: words beside it only say it again.
+		if (waitingForOwner && !message.content.some((block) => block.type === "toolCall"))
+			message.content = message.content.filter((block) => block.type !== "text");
 		const said = message.content.some((block) => (block.type === "text" && block.text.trim() !== "") || block.type === "toolCall");
 		if (!said && !waitingForOwner) {
 			message.stopReason = "error";

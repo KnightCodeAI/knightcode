@@ -43,7 +43,8 @@ it("a takeover request waits for the owner, and their answer resumes the bot wit
 	setModelsFactory(() => models);
 	await bot("cards-take").claim(owner, { provider: "fake", modelId: "fake-model" });
 	await bot("cards-take").submit(owner, "sign me in", "r-take");
-	await waitFor(said("cards-take", "Waiting for you."));
+	// The words after the card only repeat it and are dropped: the card is what the owner sees.
+	await waitFor(async () => (await cardOf("cards-take", "takeover")) !== undefined);
 	const card = await cardOf("cards-take", "takeover");
 	expect(card).toMatchObject({ card: { reason: "Sign in to example.com", state: "requested" } });
 	expect((await user().inboxList()).some((item) => item.kind === "takeover" && item.entryId === card!.id)).toBe(true);
@@ -57,7 +58,7 @@ it("a takeover request waits for the owner, and their answer resumes the bot wit
 	// A released card takes no second answer.
 	await bot("cards-take").answerOwnerCard(owner, card!.id, "done");
 	const replies = (await bot("cards-take").history(owner)).entries.filter((entry) => entry.kind === "message" && entry.role === "assistant");
-	expect(replies).toHaveLength(2);
+	expect(replies).toHaveLength(1);
 });
 
 it("a question card shows the owner's answer and the bot goes on with it", async () => {
@@ -69,7 +70,7 @@ it("a question card shows the owner's answer and the bot goes on with it", async
 	setModelsFactory(() => models);
 	await bot("cards-ask").claim(owner, { provider: "fake", modelId: "fake-model" });
 	await bot("cards-ask").submit(owner, "plan a trip", "r-ask");
-	await waitFor(said("cards-ask", "Asked."));
+	await waitFor(async () => (await cardOf("cards-ask", "question")) !== undefined);
 	const card = await cardOf("cards-ask", "question");
 	expect(card).toMatchObject({ card: { question: "Which city?", choices: ["Paris", "Rome"], allowOther: true } });
 
@@ -88,7 +89,7 @@ it("a typed reply answers a question that is still open, and it leaves the inbox
 	setModelsFactory(() => models);
 	await bot("cards-typed").claim(owner, { provider: "fake", modelId: "fake-model" });
 	await bot("cards-typed").submit(owner, "email me a note", "r-typed-1");
-	await waitFor(said("cards-typed", "Asked for the address."));
+	await waitFor(async () => (await cardOf("cards-typed", "question")) !== undefined);
 	const card = await cardOf("cards-typed", "question");
 	expect((await user().inboxList()).some((item) => item.entryId === card!.id)).toBe(true);
 	await bot("cards-typed").submit(owner, "Use a@b.c", "r-typed-2");
