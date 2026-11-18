@@ -91,7 +91,7 @@ import { redactSecrets } from "../memory/redact.ts";
 import { composioAdapter } from "../routines/composio-events.ts";
 import { emailAdapter } from "../routines/email-trigger.ts";
 import { githubAdapter } from "../routines/github-app.ts";
-import { indexRoutine, RoutineConflict, type RoutineInput, RoutineStore, routineNow } from "../routines/routines.ts";
+import { indexRoutine, isReminder, RoutineConflict, type RoutineInput, RoutineStore, routineNow } from "../routines/routines.ts";
 import { parseCron } from "../routines/schedule.ts";
 import { botEntity } from "../api/bots.ts";
 import { groupEntity } from "../api/groups.ts";
@@ -1317,7 +1317,8 @@ export class BotObject extends DurableObject<Env> {
 		await this.#offerFleet(false);
 		if (run.event) await this.#enterOutside(run.event.kind === "email" ? "email" : run.event.kind === "slack" ? "channel" : "webhook");
 		const late = run.lateMs > LATE_MS ? `\n(This scheduled run is ${Math.round(run.lateMs / 60_000)} minutes late; earlier firings were missed and are covered by this one run.)` : "";
-		const content = `Routine "${routine.name}": ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}`;
+		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
+		const content = `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}`;
 		await this.#setMeta(OWNER_REQUEST, `Routine "${routine.name}": ${routine.prompt}`.slice(0, 4000));
 		// Admitted before the schedule advances: a crash between the two fires the same deadline again, which admits nothing new.
 		const submission = await root.submit(
@@ -2992,7 +2993,7 @@ export class BotObject extends DurableObject<Env> {
 				.map((trigger) => (trigger.kind === "schedule" ? (trigger.cron ? `cron "${trigger.cron}" ${trigger.timeZone}` : `once at ${new Date(trigger.at ?? 0).toISOString()}`) : trigger.kind))
 				.join(", ");
 			const next = routine.nextRunAt ? `; next ${new Date(routine.nextRunAt).toISOString()}` : "";
-			return `- ${routine.id} "${routine.name}" (${routine.active ? "on" : "paused"}; ${when || "no trigger"}${next}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
+			return `- ${routine.id} "${routine.name}" (${routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "paused"};${when || "no trigger"}${next}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
 		};
 		const note = (text: string) => addHostEntry(this.#write, { kind: "event", id: `event-${crypto.randomUUID()}`, text, createdAt: Date.now() });
 		const schedule = (args: { cron?: string; at?: string; timeZone?: string }): Trigger | string => {
@@ -3294,7 +3295,7 @@ export class BotObject extends DurableObject<Env> {
 							...(routines.length
 								? routines.map(
 										(routine) =>
-											`- ${routine.name} (${routine.active ? "on" : "off"}; ${routine.triggers.map((trigger) => (trigger.kind === "schedule" ? (trigger.cron ? `schedule ${trigger.cron} ${trigger.timeZone}` : "once") : trigger.kind)).join(", ") || "no trigger"}${routine.nextRunAt ? `; next ${when(routine.nextRunAt)}` : ""})`,
+											`- ${routine.name} (${routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "off"};${routine.triggers.map((trigger) => (trigger.kind === "schedule" ? (trigger.cron ? `schedule ${trigger.cron} ${trigger.timeZone}` : "once") : trigger.kind)).join(", ") || "no trigger"}${routine.nextRunAt ? `; next ${when(routine.nextRunAt)}` : ""})`,
 									)
 								: ["- none"]),
 							`Apps you may use (${apps.length}):`,
