@@ -2993,7 +2993,7 @@ export class BotObject extends DurableObject<Env> {
 				.map((trigger) => (trigger.kind === "schedule" ? (trigger.cron ? `cron "${trigger.cron}" ${trigger.timeZone}` : `once at ${new Date(trigger.at ?? 0).toISOString()}`) : trigger.kind))
 				.join(", ");
 			const next = routine.nextRunAt ? `; next ${new Date(routine.nextRunAt).toISOString()}` : "";
-			return `- ${routine.id} "${routine.name}" (${routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "paused"};${when || "no trigger"}${next}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
+			return `- ${routine.id} "${routine.name}" (${routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "paused"}; ${when || "no trigger"}${next}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
 		};
 		const note = (text: string) => addHostEntry(this.#write, { kind: "event", id: `event-${crypto.randomUUID()}`, text, createdAt: Date.now() });
 		const schedule = (args: { cron?: string; at?: string; timeZone?: string }): Trigger | string => {
@@ -3295,7 +3295,7 @@ export class BotObject extends DurableObject<Env> {
 							...(routines.length
 								? routines.map(
 										(routine) =>
-											`- ${routine.name} (${routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "off"};${routine.triggers.map((trigger) => (trigger.kind === "schedule" ? (trigger.cron ? `schedule ${trigger.cron} ${trigger.timeZone}` : "once") : trigger.kind)).join(", ") || "no trigger"}${routine.nextRunAt ? `; next ${when(routine.nextRunAt)}` : ""})`,
+											`- ${routine.name} (${routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "off"}; ${routine.triggers.map((trigger) => (trigger.kind === "schedule" ? (trigger.cron ? `schedule ${trigger.cron} ${trigger.timeZone}` : "once") : trigger.kind)).join(", ") || "no trigger"}${routine.nextRunAt ? `; next ${when(routine.nextRunAt)}` : ""})`,
 									)
 								: ["- none"]),
 							`Apps you may use (${apps.length}):`,
