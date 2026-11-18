@@ -1279,6 +1279,8 @@ export class UserObject extends DurableObject<Env> {
 				this.markOnboarding("app");
 				// The sign-in completed: events routines already listen for on this app are registered on it.
 				this.ctx.waitUntil(this.syncAppTriggers());
+				// Earlier attempts for the app, finished or abandoned, are superseded: revoked so their tokens do not linger.
+				this.ctx.waitUntil(this.#revokeSuperseded(row.app_id, row.connected_account_id));
 			}
 			connections = this.#connections();
 		}
@@ -1664,6 +1666,16 @@ export class UserObject extends DurableObject<Env> {
 			else clean = false;
 		}
 		return clean;
+	}
+	/** Revokes an app's Composio connections other than `keep`; one Composio refuses stays listed. */
+	async #revokeSuperseded(appId: string, keep: string): Promise<void> {
+		const composio = this.#composio();
+		if (!composio) return;
+		const older = await this.env.DB.prepare("SELECT connected_account_id AS id FROM composio_accounts WHERE account_id = ? AND app_id = ? AND connected_account_id != ?")
+			.bind(this.#accountId, appId, keep)
+			.all<{ id: string }>();
+		for (const { id } of older.results)
+			if (await composio.deleteConnection(id).catch(() => false)) await this.env.DB.prepare("DELETE FROM composio_accounts WHERE connected_account_id = ?").bind(id).run();
 	}
 	async disconnectApp(appId: string): Promise<void> {
 		if (this.#connections()[appId]) this.#log("app", `Disconnected ${this.#appName(appId)}`);

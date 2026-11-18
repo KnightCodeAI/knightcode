@@ -1,7 +1,7 @@
 // apps/bots/test/connectors.test.ts
 import type { CatalogEntry } from "@knightcode/bots-protocol";
 import { env, runInDurableObject } from "cloudflare:test";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { type CatalogSource, curatedEntries, mergeCatalog } from "../src/connectors/catalog.ts";
 import { COMPOSIO_NOTICE, ComposioClient } from "../src/connectors/composio.ts";
 import { guardedFetch } from "../src/connectors/guarded-fetch.ts";
@@ -207,6 +207,25 @@ it("lists Gmail (Composio), Linear and Notion in one catalog; a Composio app con
 		expect((await held()).results).toEqual([{ app_id: "gmail" }]);
 		await object.disconnectApp("gmail");
 		expect((await held()).results).toEqual([]);
+	});
+});
+
+it("revokes an app's older Composio connections once a new sign-in completes", async () => {
+	const user = env.USER.get(env.USER.idFromName("acct-resign"));
+	await runInDurableObject(user, async (instance) => {
+		const object = instance as unknown as UserObject;
+		const held = async () =>
+			(await env.DB.prepare("SELECT connected_account_id AS id FROM composio_accounts WHERE account_id = ?").bind("acct-resign").all<{ id: string }>()).results.map((row) => row.id);
+		const first = await object.connectApp("gmail", { skills: false });
+		await realFetch(`${first.authorizeUrl}&allow=1`, { redirect: "manual" });
+		// An abandoned attempt, then a sign-in that completes.
+		await object.connectApp("gmail", { skills: false });
+		const third = await object.connectApp("gmail", { skills: false });
+		await realFetch(`${third.authorizeUrl}&allow=1`, { redirect: "manual" });
+		expect((await object.catalog()).find((entry) => entry.id === "gmail")?.connection?.status).toBe("connected");
+		await vi.waitFor(async () => expect(await held()).toHaveLength(1));
+		expect(third.authorizeUrl).toContain(`/connect/${(await held())[0]}?`);
+		await object.disconnectApp("gmail");
 	});
 });
 
