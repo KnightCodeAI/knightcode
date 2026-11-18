@@ -160,3 +160,20 @@
 .kb-runs__summary {
 	color: var(--kb-color-text-secondary);
 }
+/* In Activity a run's title opens its bot's chat: it reads as the title, not as a button. */
+.kb-runs__open {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.kb-runs__open:hover {
+	text-decoration: underline;
+}
+.kb-runs__open:focus-visible {
+	outline: var(--kb-focus-outline);
+	outline-offset: 2px;
+}

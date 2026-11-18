@@ -7,6 +7,7 @@ import { SettingsCard, SettingsRow } from "../settings/parts.tsx";
 import { Chips } from "../connectors/Catalog.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { RunHistory } from "../routines/RunHistory.tsx";
+import { navigate } from "../shell/routes.ts";
 import { useBots, useResource, useStore } from "../state/store.ts";
 
 const DAY = 86_400_000;
@@ -78,6 +79,8 @@ export function Activity() {
 				runs={runs}
 				label={(run) => bots?.bots.find((b) => b.id === run.botId)?.name ?? "A bot"}
 				onChange={() => store.reload(key)}
+				// A run's transcript is its bot's chat.
+				onOpen={(run) => navigate(`/bots/${encodeURIComponent(run.botId)}`)}
 			/>
 		</div>
 	);

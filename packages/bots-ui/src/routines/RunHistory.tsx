@@ -20,15 +20,17 @@ export function runDuration(run: Pick<Run, "startedAt" | "endedAt">, now = Date.
 	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-/** The list; `label` names each run's bot when runs span bots. */
+/** The list; `label` names each run's bot when runs span bots, and `onOpen` makes a run open where it happened. */
 export function RunHistory({
 	runs,
 	label,
 	onChange,
+	onOpen,
 }: {
 	runs: Run[];
 	label?: (run: Run) => string;
 	onChange: () => void;
+	onOpen?: (run: Run) => void;
 }) {
 	const store = useStore();
 	if (runs.length === 0) return <p className="kb-settings__hint">No runs yet.</p>;
@@ -38,11 +40,22 @@ export function RunHistory({
 				<li key={run.id} className="kb-runs__item" data-status={run.status}>
 					<span className="kb-runs__dot" aria-hidden />
 					<div className="kb-runs__main">
-						<span className="kb-runs__title">
-							{label ? `${label(run)} · ` : ""}
-							{run.title}
-							{run.late && <span className="kb-runs__late"> · late</span>}
-						</span>
+						{(() => {
+							const title = (
+								<>
+									{label ? `${label(run)} · ` : ""}
+									{run.title}
+									{run.late && <span className="kb-runs__late"> · late</span>}
+								</>
+							);
+							return onOpen ? (
+								<button type="button" className="kb-runs__title kb-runs__open" onClick={() => onOpen(run)}>
+									{title}
+								</button>
+							) : (
+								<span className="kb-runs__title">{title}</span>
+							);
+						})()}
 						<span className="kb-runs__meta">
 							{STATUS[run.status]} · {formatDay(run.startedAt)} · {runDuration(run)}
 						</span>
