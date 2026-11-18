@@ -803,7 +803,13 @@ export class UserObject extends DurableObject<Env> {
 	updateApprovalSettings(patch: Partial<ApprovalSettings>): ApprovalSettings {
 		this.markOnboarding("approvals");
 		const before = this.#state.approvalSettings();
-		const after = this.#state.updateApprovalSettings(patch);
+		// A rule already on a list is not added again (each "Always allow" on the same tool used to add one more).
+		const once = (rules: ApprovalSettings["allow"]) => rules.filter((rule, i) => rules.findIndex((other) => other.kind === rule.kind && other.value === rule.value) === i);
+		const after = this.#state.updateApprovalSettings({
+			...patch,
+			...(patch.allow ? { allow: once(patch.allow) } : {}),
+			...(patch.block ? { block: once(patch.block) } : {}),
+		});
 		// What changed, in the owner's words: the mode, and rules added to or removed from each list.
 		if (after.mode !== before.mode) this.#log("approvals", `Approval mode changed from ${MODE_NAME[before.mode]} to ${MODE_NAME[after.mode]}`);
 		for (const [list, label] of [["allow", "Always allow"], ["block", "Block"]] as const) {

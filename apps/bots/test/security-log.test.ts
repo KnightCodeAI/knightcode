@@ -63,3 +63,14 @@ it("offers the apps most people connect first, then the rest as they were", () =
 		"zeta",
 	]);
 });
+
+it("keeps one rule per tool or site on an approval list", async () => {
+	const stub = env.USER.get(env.USER.idFromName("acct-rules-once"));
+	await runInDurableObject(stub, async (instance) => {
+		const user = instance as unknown as UserObject;
+		const rule = (id: string) => ({ id, kind: "tool" as const, value: "computer.use" });
+		user.updateApprovalSettings({ allow: [rule("a")] });
+		const after = user.updateApprovalSettings({ allow: [...user.approvalSettings().allow, rule("b")] });
+		expect(after.allow.map((r) => r.id)).toEqual(["a"]);
+	});
+});
