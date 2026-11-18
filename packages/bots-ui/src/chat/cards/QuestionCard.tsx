@@ -22,7 +22,9 @@ export function QuestionCard({ card, onAnswer }: { card: QuestionCardData; onAns
 				{card.content && <Markdown className="kb-prose kb-card-body" text={card.content} />}
 				<div className="kb-answers" role="group" aria-label="Your answer" data-ref="card-answer">
 					{answerShown.map((choice) => {
-						const letter = LETTERS[Math.max(0, card.choices.indexOf(choice))] ?? "•";
+						// An answer typed instead of picked has no letter of its own.
+						const index = card.choices.indexOf(choice);
+						const letter = index >= 0 ? (LETTERS[index] ?? "•") : "•";
 						return (
 							<button
 								key={choice}
