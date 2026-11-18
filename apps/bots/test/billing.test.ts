@@ -189,3 +189,14 @@ it("cancelling the plan tells Stripe to end each live subscription at its period
 	}
 	expect(calls).toEqual(["GET /v1/subscriptions?customer=cus_1&status=all&limit=100", "POST /v1/subscriptions/sub_trial cancel_at_period_end=true"]);
 });
+
+it("a fee Stripe reports in the settlement currency comes back in the payment's cents", async () => {
+	const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+		Response.json({ latest_charge: { balance_transaction: { fee: 200, currency: "aed", exchange_rate: 3.67255 } } }),
+	);
+	try {
+		expect(await new StripeBilling({ secretKey: "sk_test_x", apiUrl: "https://stripe.test" }).fee("pi_aed")).toBe(54);
+	} finally {
+		spy.mockRestore();
+	}
+});

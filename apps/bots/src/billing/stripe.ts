@@ -91,14 +91,17 @@ export class StripeBilling {
 		return response.ok || response.status === 404;
 	}
 
-	/** The actual fee Stripe took on a payment, in cents. */
+	/**
+	 * The actual fee Stripe took on a payment, in the payment's cents. Stripe reports it in the account's settlement
+	 * currency; when that differs (an account settling in AED), the transaction's exchange rate converts it back.
+	 */
 	async fee(paymentIntentId: string): Promise<number> {
-		const intent = await this.#call<{ latest_charge?: { balance_transaction?: { fee?: number } } }>(
+		const intent = await this.#call<{ latest_charge?: { balance_transaction?: { fee?: number; exchange_rate?: number | null } } }>(
 			"GET",
 			`/v1/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`,
 		);
-		const fee = intent.latest_charge?.balance_transaction?.fee;
-		if (typeof fee !== "number") throw new Error("Stripe reported no fee for this payment yet");
-		return fee;
+		const transaction = intent.latest_charge?.balance_transaction;
+		if (typeof transaction?.fee !== "number") throw new Error("Stripe reported no fee for this payment yet");
+		return Math.round(transaction.fee / (transaction.exchange_rate || 1));
 	}
 }
