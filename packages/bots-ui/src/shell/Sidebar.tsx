@@ -383,13 +383,14 @@ function Footer({ onShowArchived }: { onShowArchived: () => void }) {
 						icon={<Gauge size={14} />}
 						hint={
 							<>
-								{/* No hours included (no plan): the hours, as "0% used" would read as none used. */}
-								{included > 0 ? `${percent}% used` : `${Math.round(used * 10) / 10} h used`} <ChevronRight size={14} />
+								{/* No hours included (no plan): the hours, as "0% used" would read as none used. Nothing until billing loads. */}
+								{!billing ? null : included > 0 ? `${percent}% used` : `${Math.round(used * 10) / 10} h used`}{" "}
+								<ChevronRight size={14} />
 							</>
 						}
 						onSelect={() => navigate({ name: "settings", section: "usage" })}
 					>
-						{planLabel}
+						{billing ? planLabel : "Plan and usage"}
 					</MenuItem>
 					<MenuItem icon={<Smartphone size={14} />} onSelect={() => setMobile(true)}>
 						Get Bots for mobile
