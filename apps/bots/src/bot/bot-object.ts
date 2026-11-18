@@ -1082,6 +1082,14 @@ export class BotObject extends DurableObject<Env> {
 		// The owner's own new run gets the management tools (a steer stays in a run outside text may have touched).
 		if (idle) await this.#offerFleet(true);
 		await this.#setMeta(OWNER_REQUEST, text.slice(0, 4000));
+		// A typed reply answers a question still open (one without choices can only be answered so): its card shows the
+		// answer and it leaves the inbox.
+		for (const entry of hostEntries(this.ctx.storage.sql)) {
+			if (entry.kind !== "card" || entry.card.type !== "question" || entry.card.answer !== undefined || !text.trim()) continue;
+			const card = entry.card;
+			await patchCard(this.#write, this.ctx.storage.sql, entry.id, () => ({ ...card, answer: text.trim().slice(0, 500) }));
+			await this.#user().inboxResolveEntry(entry.id).catch((error: unknown) => console.error("inbox", error));
+		}
 		// Recall lands just ahead of the input; a failure there never blocks the message.
 		await this.memory.recall(text, requestId).catch((error: unknown) => console.error("recall", error));
 		await this.#admitted(await root.submit({ type: "input", content, requestId, whenBusy: "steer" }, context));

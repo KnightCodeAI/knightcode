@@ -79,6 +79,23 @@ it("a question card shows the owner's answer and the bot goes on with it", async
 	expect(await hidden("cards-ask")).toBe(false);
 });
 
+it("a typed reply answers a question that is still open, and it leaves the inbox", async () => {
+	const models = fakeModels([
+		{ toolCall: { name: "ask_owner", args: { question: "What address should I use?", choices: [] } } },
+		{ text: "Asked for the address." },
+		{ text: "Using it." },
+	]);
+	setModelsFactory(() => models);
+	await bot("cards-typed").claim(owner, { provider: "fake", modelId: "fake-model" });
+	await bot("cards-typed").submit(owner, "email me a note", "r-typed-1");
+	await waitFor(said("cards-typed", "Asked for the address."));
+	const card = await cardOf("cards-typed", "question");
+	expect((await user().inboxList()).some((item) => item.entryId === card!.id)).toBe(true);
+	await bot("cards-typed").submit(owner, "Use a@b.c", "r-typed-2");
+	expect(await cardOf("cards-typed", "question")).toMatchObject({ card: { answer: "Use a@b.c" } });
+	expect((await user().inboxList()).some((item) => item.entryId === card!.id)).toBe(false);
+});
+
 it("a reply carries the provider's response id, for Copy request ID", async () => {
 	const models = fakeModels([{ text: "Hello there.", responseId: "resp_abc123" }]);
 	setModelsFactory(() => models);
