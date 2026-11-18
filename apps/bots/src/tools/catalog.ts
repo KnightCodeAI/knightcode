@@ -72,6 +72,8 @@ export interface BotToolDeps {
 	computer?: ComputerAccess;
 	/** The owner's command variables (vault), exported into every `bash` command the bot runs. */
 	commandVariables?: () => Promise<Record<string, string>>;
+	/** The owner's IANA time zone, when the account has one. */
+	timeZone?: () => Promise<string | undefined>;
 	/** Refuses a call the bot keeps repeating with the same result. */
 	repeats?: RepeatGuard;
 	/** Tools the owner turned off for this bot. */
@@ -275,6 +277,21 @@ function knowledgeTool(knowledge: Knowledge) {
 	});
 }
 
+/** Today's date where the owner is, and their time zone for anything the bot schedules. */
+export function todayText(zone: string, now = new Date()): string {
+	// A zone the runtime does not know reads as UTC rather than dropping the section.
+	const timeZone = (() => {
+		try {
+			new Intl.DateTimeFormat("en", { timeZone: zone });
+			return zone;
+		} catch {
+			return "UTC";
+		}
+	})();
+	const day = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
+	return `The owner's time zone is ${timeZone}; today there is ${day}. Give dates and times in it, and pass it as timeZone when you schedule.`;
+}
+
 /** What the bot can do beyond chat, said once in the prompt so it reaches for the right tool instead of replying in text. */
 export function abilitiesText(computer: boolean): string {
 	return [
@@ -406,6 +423,8 @@ export function botExtensions(deps: BotToolDeps): { core: Extension; toolSearch:
 				}),
 				// Last: it changes the most, and the provider's cached prefix ends before it.
 				section("memory", () => memoryText(deps.memory.notes, deps.memory.openWork)),
+				// After memory: it changes once a day. Without it the bot guesses the date and schedules in UTC.
+				section("today", async () => todayText((await deps.timeZone?.().catch(() => undefined)) || "UTC")),
 			],
 		}),
 		toolSearch: createToolSearchExtension(),
