@@ -21,8 +21,11 @@ export type BillingChange =
 	/** A charge's refunds so far (Stripe reports the cumulative amount); only what is new comes off. */
 	| { type: "refund"; chargeId: string; refundedTotal: number }
 	/** `at` is the event's time: an older event never overrides a newer plan state. */
-	| { type: "plan"; status: PlanStatus; at: number }
+	| { type: "plan"; status: PlanStatus; at: number; dates?: PlanDates }
 	| { type: "customer"; id: string };
+
+/** A subscription's dates (ms), shown with the plan: when the trial ends, when it renews, and whether it ends instead. */
+export type PlanDates = { trialEndsAt?: number; renewsAt?: number; cancelAtPeriodEnd: boolean };
 
 type StripeObject = Record<string, unknown> & { id: string; metadata?: Record<string, string> };
 export type StripeEvent = { id: string; type: string; created?: number; data: { object: StripeObject } };
@@ -56,7 +59,15 @@ export async function billingChanges(
 		case "customer.subscription.created":
 		case "customer.subscription.updated": {
 			const status = planStatus(object.status);
-			const changes: BillingChange[] = [{ type: "plan", status, at }, ...(typeof object.customer === "string" ? [{ type: "customer" as const, id: object.customer }] : [])];
+			// The period end sits on the subscription's item in newer Stripe API versions.
+			const items = (object.items as { data?: { current_period_end?: number }[] } | undefined)?.data;
+			const periodEnd = Number(object.current_period_end ?? items?.[0]?.current_period_end);
+			const dates: PlanDates = {
+				...(typeof object.trial_end === "number" ? { trialEndsAt: object.trial_end * 1000 } : {}),
+				...(periodEnd > 0 ? { renewsAt: periodEnd * 1000 } : {}),
+				cancelAtPeriodEnd: object.cancel_at_period_end === true,
+			};
+			const changes: BillingChange[] = [{ type: "plan", status, at, dates }, ...(typeof object.customer === "string" ? [{ type: "customer" as const, id: object.customer }] : [])];
 			// The trial's capped computer time, once per subscription.
 			if (status === "trialing") changes.push({ type: "grant", cents: computerHoursCredits(PLAN.trialComputerHours), key: `trial:${object.id}` });
 			return { accountId, changes };

@@ -2056,6 +2056,17 @@ export class UserObject extends DurableObject<Env> {
 				const last = Number(this.#sql.exec<{ value: string }>("SELECT value FROM user_meta WHERE key = 'plan_at'").toArray()[0]?.value ?? -1);
 				if (change.at < last) continue;
 				this.#sql.exec("INSERT OR REPLACE INTO user_meta (key, value) VALUES ('plan', ?), ('plan_at', ?)", change.status, String(change.at));
+				// A subscription event brings its dates: the trial's end, the next renewal, and whether it ends there instead.
+				if (change.dates) {
+					const { trialEndsAt, renewsAt, cancelAtPeriodEnd } = change.dates;
+					const put = (key: string, value: number | undefined) =>
+						value === undefined
+							? this.#sql.exec("DELETE FROM user_meta WHERE key = ?", key)
+							: this.#sql.exec("INSERT OR REPLACE INTO user_meta (key, value) VALUES (?, ?)", key, String(value));
+					put("trial_ends_at", change.status === "trialing" ? trialEndsAt : undefined);
+					put("renews_at", renewsAt);
+					put("cancel_at_period_end", cancelAtPeriodEnd ? 1 : undefined);
+				}
 			}
 			else if (change.type === "customer") this.#sql.exec("INSERT OR REPLACE INTO user_meta (key, value) VALUES ('stripe_customer', ?)", change.id);
 			else if (change.type === "grant") balance.grantCredits(this.#sql, change.cents, change.key, this.#journal);

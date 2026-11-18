@@ -87,6 +87,19 @@ it("bank links and Composio overage are unavailable during the trial", async () 
 	expect(await userOf(account).reserve("computer", 1)).toMatchObject({ kind: "computer" });
 });
 
+it("the plan shows the subscription's trial end and renewal, and an ending plan no renewal", async () => {
+	const account = (await signedInPrincipal()).accountId;
+	const user = userOf(account);
+	await user.applyBilling((await billingChanges({ ...event("customer.subscription.created", { id: "sub_d", status: "trialing", trial_end: 1_800_000_000, items: { data: [{ current_period_end: 1_800_000_000 }] }, metadata: { account } }), created: 1 }, { fee: async () => 0 }))!.changes);
+	expect(await user.billing()).toMatchObject({ plan: "trial", trialEndsAt: 1_800_000_000_000, renewsAt: 1_800_000_000_000 });
+	await user.applyBilling((await billingChanges({ ...event("customer.subscription.updated", { id: "sub_d", status: "active", items: { data: [{ current_period_end: 1_802_000_000 }] }, metadata: { account } }), created: 2 }, { fee: async () => 0 }))!.changes);
+	const active = await user.billing();
+	expect(active).toMatchObject({ plan: "active", renewsAt: 1_802_000_000_000 });
+	expect(active.trialEndsAt).toBeUndefined();
+	await user.applyBilling((await billingChanges({ ...event("customer.subscription.updated", { id: "sub_d", status: "active", cancel_at_period_end: true, items: { data: [{ current_period_end: 1_802_000_000 }] }, metadata: { account } }), created: 3 }, { fee: async () => 0 }))!.changes);
+	expect((await user.billing()).renewsAt).toBeUndefined();
+});
+
 it("a failed renewal stops routines and the computer, while sign-in, history and export still work", async () => {
 	const userObject = userOf(owner.accountId);
 	await userObject.applyBilling([{ type: "grant", cents: 1000, key: "seed-lapse" }, { type: "plan", status: "active", at: Date.now() }]);
