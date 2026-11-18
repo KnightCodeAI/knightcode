@@ -69,11 +69,28 @@ export function PlanCard() {
 /** The usage page. */
 export function Usage() {
 	const store = useStore();
-	const { data: billing } = useResource("billing", (api) => api.getBilling({}));
+	const {
+		data: billing,
+		error: billingError,
+		reload: reloadBilling,
+	} = useResource("billing", (api) => api.getBilling({}));
 	const { data: usage } = useResource("usage", (api) => api.listUsage({ from: Date.now() - 30 * DAY }));
 	const { data: bots } = useBots();
 	// Only the plan card until billing loads: zero hours and $0.00 in credits would read as the account's real state.
-	if (!billing) return <PlanCard />;
+	if (!billing)
+		return (
+			<>
+				<PlanCard />
+				{billingError ? (
+					<p className="kb-usage-note">
+						Couldn't load your usage.{" "}
+						<Button variant="subtle" size="sm" onClick={reloadBilling}>
+							Try again
+						</Button>
+					</p>
+				) : null}
+			</>
+		);
 	const used = billing?.computerHours.used ?? 0;
 	const included = billing?.computerHours.included ?? 0;
 	const percent = included ? Math.min(100, Math.round((used / included) * 100)) : 0;
@@ -177,7 +194,8 @@ export function Usage() {
 					</div>
 				</section>
 			</div>
-			<UsageByBot rows={usage?.rows ?? []} bots={bots?.bots ?? []} />
+			{/* After the bots load, so each row shows its bot's name rather than its id. */}
+			{bots && <UsageByBot rows={usage?.rows ?? []} bots={bots.bots} />}
 		</>
 	);
 }
