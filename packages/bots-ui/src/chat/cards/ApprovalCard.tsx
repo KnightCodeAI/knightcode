@@ -33,12 +33,14 @@ const KINDS: [RegExp, Kind][] = [
 	[/payment|purchase/i, PURCHASE],
 ];
 
-export function kindOf(tool: string): Kind {
+export function kindOf(tool: string, title?: string): Kind {
 	const known = KINDS.find(([pattern]) => pattern.test(tool));
 	if (known) return known[1];
-	// A connected app's action ("slack.post_message"): the app's id names it.
+	// A connected app's action ("slack.post_message", titled "Slack: Post message"): the app's own name from the title,
+	// else its id ("t-context7" would read "T context7").
+	const named = tool.includes(".") ? title?.split(": ")[0]?.trim() : undefined;
 	const app = (tool.split(".")[0] ?? tool).replace(/[_-]+/g, " ");
-	const label = app.charAt(0).toUpperCase() + app.slice(1);
+	const label = named || app.charAt(0).toUpperCase() + app.slice(1);
 	return { label, verb: `use ${label}`, icon: Blocks };
 }
 
@@ -80,7 +82,7 @@ export function ApprovalCard({
 	const { action, state } = approval;
 	const pending = state === "pending";
 	const spend = action.spend;
-	const kind = spend ? PURCHASE : kindOf(action.tool);
+	const kind = spend ? PURCHASE : kindOf(action.tool, action.title);
 	const Icon = kind.icon;
 	const open = pending || expanded;
 	const detail = spend

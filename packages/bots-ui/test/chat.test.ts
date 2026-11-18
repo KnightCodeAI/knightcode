@@ -45,4 +45,9 @@ it("names a mail app's read by the app, and only a send as sending an email", as
 	expect(kindOf("gmail.GMAIL_FETCH_EMAILS")).toMatchObject({ label: "Gmail", verb: "use Gmail" });
 	expect(kindOf("gmail.GMAIL_SEND_EMAIL")).toMatchObject({ label: "Email", verb: "send an email" });
 	expect(kindOf("email.send")).toMatchObject({ verb: "send an email" });
+	// The app's own name from the action's title, not its id.
+	expect(kindOf("t-context7.query-docs", "T-Context7: query-docs")).toMatchObject({
+		label: "T-Context7",
+		verb: "use T-Context7",
+	});
 });
