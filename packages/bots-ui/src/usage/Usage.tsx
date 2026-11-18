@@ -72,6 +72,8 @@ export function Usage() {
 	const { data: billing } = useResource("billing", (api) => api.getBilling({}));
 	const { data: usage } = useResource("usage", (api) => api.listUsage({ from: Date.now() - 30 * DAY }));
 	const { data: bots } = useBots();
+	// Only the plan card until billing loads: zero hours and $0.00 in credits would read as the account's real state.
+	if (!billing) return <PlanCard />;
 	const used = billing?.computerHours.used ?? 0;
 	const included = billing?.computerHours.included ?? 0;
 	const percent = included ? Math.min(100, Math.round((used / included) * 100)) : 0;

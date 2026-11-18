@@ -28,7 +28,9 @@ export function Billing() {
 		const { url } = await store.api.topUp({ amount: dollars });
 		window.open(url, "_blank", "noopener");
 	};
-	const plan = billing?.plan ?? "none";
+	// Nothing until it loads: a balance of $0.00 and "No payments yet" would read as the account's real state.
+	if (!billing) return null;
+	const plan = billing.plan;
 	return (
 		<div className="kb-billing" id="kb-billing">
 			<SettingsSection title="Plan">
