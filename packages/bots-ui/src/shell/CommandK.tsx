@@ -51,7 +51,7 @@ export function CommandK({ open, onOpenChange }: CommandKProps) {
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState(0);
 	const [shortcuts, setShortcuts] = useState(false);
-	const hits = useSearch(query);
+	const { hits, searching } = useSearch(query);
 	const route = useRoute();
 	useEffect(() => {
 		if (!open) setQuery("");
@@ -150,7 +150,7 @@ export function CommandK({ open, onOpenChange }: CommandKProps) {
 							/>
 						</div>
 						{rows.length === 0 ? (
-							<div className="kb-palette__empty">Nothing matches</div>
+							<div className="kb-palette__empty">{searching ? "Searching…" : "Nothing matches"}</div>
 						) : (
 							<div className="kb-palette__results" id="kb-palette-results" role="listbox" aria-label="Results">
 								{rows.map((row, i) => (

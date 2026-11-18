@@ -13,17 +13,23 @@ export interface Hit {
 	route: Route | string;
 }
 
-/** Hits for `query`: bots and groups first (instant), then messages, pages and skills. */
-export function useSearch(query: string): Hit[] {
+/**
+ * Hits for `query`: bots and groups first (instant), then messages, pages and skills; `searching` while the server has
+ * not answered for this query yet, so an empty list does not read as "nothing matches".
+ */
+export function useSearch(query: string): { hits: Hit[]; searching: boolean } {
 	const store = useStore();
 	const { data } = useBots();
-	const [remote, setRemote] = useState<SearchHit[]>([]);
+	const [remote, setRemote] = useState<{ q: string; hits: SearchHit[] }>({ q: "", hits: [] });
 	const needle = query.trim().toLowerCase();
 	useEffect(() => {
-		if (needle.length < 2) return setRemote([]);
+		if (needle.length < 2) return setRemote({ q: needle, hits: [] });
 		let live = true;
 		const timer = setTimeout(() => {
-			void store.api.search({ q: needle }).then((result) => live && setRemote(result.hits));
+			void store.api
+				.search({ q: needle })
+				.then((result) => live && setRemote({ q: needle, hits: result.hits }))
+				.catch(() => live && setRemote({ q: needle, hits: [] }));
 		}, 150);
 		return () => {
 			live = false;
@@ -49,10 +55,10 @@ export function useSearch(query: string): Hit[] {
 			})),
 		];
 		const seen = new Set(local.map((h) => h.key));
-		const fromServer = remote
+		const fromServer = remote.hits
 			.map((hit) => toHit(hit))
 			.filter((hit): hit is Hit => hit !== undefined && !seen.has(hit.key));
-		return [...local, ...fromServer];
+		return { hits: [...local, ...fromServer], searching: needle.length >= 2 && remote.q !== needle };
 	}, [data, needle, remote]);
 }
 
