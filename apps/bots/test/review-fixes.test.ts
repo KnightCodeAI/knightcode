@@ -8,6 +8,7 @@ import { issueTicket, verifyTicket } from "../src/auth/tickets.ts";
 import { safeNext } from "../src/auth/util.ts";
 import { recordAction } from "../src/bot/actions.ts";
 import { createApproval } from "../src/bot/approvals.ts";
+import { findCard } from "../src/bot/host-entries.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { LiveView } from "../src/bot/socket.ts";
@@ -291,3 +292,16 @@ const waitIdle = (botId: string) =>
 		}),
 	);
 
+
+it("a rename from chat shows a card with Undo and reaches the bot list both ways", async () => {
+	await claim("renamer");
+	expect((await tool("renamer", "update_bot", { name: "Renamer Prime" })).isError).toBe(false);
+	const listed = () => env.DB.prepare("SELECT name FROM bots WHERE id = ?").bind("renamer").first<{ name: string }>();
+	expect(await listed()).toEqual({ name: "Renamer Prime" });
+	const card = await runInDurableObject(bot("renamer"), async (_, state) => findCard(state.storage.sql, (c) => c.type === "settings-change"));
+	expect(card?.card).toMatchObject({ type: "settings-change", field: "name", after: "Renamer Prime", undone: false });
+	await bot("renamer").answerCard(owner, card!.id, { type: "undo" });
+	expect((await listed())?.name).not.toBe("Renamer Prime");
+	const undone = await runInDurableObject(bot("renamer"), async (_, state) => findCard(state.storage.sql, (c) => c.type === "settings-change"));
+	expect(undone?.card).toMatchObject({ undone: true });
+});

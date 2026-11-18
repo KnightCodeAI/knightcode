@@ -543,12 +543,40 @@ export class BotObject extends DurableObject<Env> {
 		return next;
 	}
 
+	/**
+	 * The bot changed its own settings from chat (update_bot): applied like any change, the bot list refreshed (its new
+	 * name in the sidebar), and one card in the chat showing what changed, with Undo.
+	 */
+	async #changedFromChat(settings: BotSettings, before: BotSettings): Promise<void> {
+		await this.#settingsChanged(settings, before);
+		if (this.#owner) await this.#register(this.#owner);
+		const shown = (value: unknown) =>
+			value === undefined ? "none" : typeof value === "object" && value ? Object.values(value).join("/") : String(value);
+		const fields = (["name", "purpose", "instructions", "model", "thinking", "computerAccess"] as const).filter(
+			(field) => JSON.stringify(settings[field]) !== JSON.stringify(before[field]),
+		);
+		if (fields.length === 0) return;
+		const clip = (text: string) => (text.length > 80 ? `${text.slice(0, 79)}…` : text);
+		await addCard(this.#write, {
+			type: "settings-change",
+			field: fields.join(", "),
+			before: clip(fields.map((field) => shown(before[field])).join(" · ")),
+			after: clip(fields.map((field) => shown(settings[field])).join(" · ")),
+			undone: false,
+		});
+		await this.#refreshView();
+	}
+
 	/** Undoes the newest settings change (from chat or the settings screen). */
 	async undoSettings(principal: Principal): Promise<BotSettings | undefined> {
 		this.#check(principal, this.#id);
 		const before = this.#settings.read();
 		const restored = await this.#settings.undo();
-		if (restored) await this.#settingsChanged(restored, before);
+		if (restored) {
+			await this.#settingsChanged(restored, before);
+			// The bot list too: an undone rename shows the old name again.
+			await this.#register(principal.accountId);
+		}
 		return restored;
 	}
 
@@ -933,7 +961,7 @@ export class BotObject extends DurableObject<Env> {
 				},
 			},
 			...(this.#settings.read().computerAccess ? { computer: this.#computerAccess() } : {}),
-			settingsChanged: (settings, before) => this.#settingsChanged(settings, before),
+			settingsChanged: (settings, before) => this.#changedFromChat(settings, before),
 			nameRefused: async (next) =>
 				this.#owner && (await nameTaken(this.env.DB, this.#owner, next, this.#id)) ? `The owner already has a bot called ${next.trim()}; keep your name or choose another.` : undefined,
 			computerAllowed: () => this.#computerAllowed(),
