@@ -290,8 +290,9 @@ export const openNextNeedingAttention = () =>
 
 const sameView = (a: View, b: View) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Show a view and record it for back/forward. */
+/** Show a view and record it for back/forward. Every view is KnightCode's, so it leaves Bots (Home, Settings from the rail). */
 export function navigate(view: View): void {
+	if (state.desktop?.product === "bots") setProduct("coding");
 	set((s) => {
 		if (sameView(s.view, view)) return s;
 		const stack = [...s.history.stack.slice(0, s.history.index + 1), view].slice(-50);

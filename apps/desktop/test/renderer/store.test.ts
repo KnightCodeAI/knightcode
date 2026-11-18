@@ -52,7 +52,15 @@ const fake = vi.hoisted(() => {
 vi.mock("../../src/renderer/client.ts", () => ({ client: fake.client, RequestError: class extends Error {} }));
 
 import type { UiSnapshot } from "@knightcode/app-server-protocol";
-import { deleteThread, getState, openThread, refreshThreads, startThread } from "../../src/renderer/store.ts";
+import {
+	deleteThread,
+	getState,
+	navigate,
+	openThread,
+	refreshThreads,
+	setProduct,
+	startThread,
+} from "../../src/renderer/store.ts";
 
 const resumed = () => fake.requests.filter((r) => r.method === "thread/resume").map((r) => r.params);
 
@@ -313,4 +321,16 @@ test("an opened thread lists its background commands, each update replaces the l
 	} finally {
 		fake.results["thread/resume"] = saved;
 	}
+});
+
+test("Settings or Home from the rail while Bots is showing switches back to KnightCode", async () => {
+	await vi.waitFor(() => expect(getState().desktop).toBeDefined());
+	setProduct("bots");
+	expect(getState().desktop?.product).toBe("bots");
+	navigate({ kind: "settings", page: "general" });
+	expect(getState().desktop?.product).toBe("coding");
+	expect(getState().view).toEqual({ kind: "settings", page: "general" });
+	setProduct("bots");
+	navigate({ kind: "settings", page: "general" });
+	expect(getState().desktop?.product).toBe("coding");
 });
