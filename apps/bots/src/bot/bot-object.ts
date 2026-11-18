@@ -103,7 +103,7 @@ import { webhookAdapter } from "../routines/webhook.ts";
 import { asUpload } from "../skills/github-import.ts";
 import { type TeachEvent, Teaching } from "../skills/teach.ts";
 import { FLEET_TOOL_NAMES, type FleetDeps, fleetTools, INSTRUCTIONS_MAX } from "../team/fleet.ts";
-import { createSuggestionTables, maySuggest, recordSuggestion } from "../inbox/suggestions.ts";
+import { createSuggestionTables, maySuggest, recordDismissal, recordSuggestion } from "../inbox/suggestions.ts";
 import { financeAvailable, PlaidClient } from "../finance/plaid.ts";
 import { CardsUnavailable, type PaymentCredential, paymentsAvailable, type PaymentsProvider, paymentsProviderFor, type Purchase } from "../payments/link.ts";
 import { verifySpendAssertion } from "../payments/spend-approvals.ts";
@@ -2318,8 +2318,17 @@ export class BotObject extends DurableObject<Env> {
 		const found = findCard(this.ctx.storage.sql, (card) => card.type === "suggestion" && card.suggestionId === suggestionId);
 		if (!found || found.card.type !== "suggestion") return false;
 		const card = found.card;
+		if (card.state !== "open") return true;
 		await patchCard(this.#write, this.ctx.storage.sql, found.id, () => ({ ...card, state: accept ? "accepted" : "dismissed" }));
+		await this.#user().inboxResolveEntry(found.id).catch((error: unknown) => console.error("inbox", error));
 		await this.#refreshView();
+		// Accepted: the bot starts on it. Dismissed: that kind of suggestion comes less often.
+		// For the model only: the card itself shows the owner's answer.
+		if (accept) await this.#tellBot(cardAnswerNote(`The owner accepted your suggestion: "${card.text}". Do it now.`), "suggestion-accepted");
+		else {
+			const kind = this.ctx.storage.sql.exec<{ kind: string }>("SELECT kind FROM suggestions_made WHERE id = ?", suggestionId).toArray()[0]?.kind;
+			if (kind) await this.#write((sql) => recordDismissal(sql, kind));
+		}
 		return true;
 	}
 
@@ -3398,9 +3407,17 @@ export class BotObject extends DurableObject<Env> {
 					const allowed = maySuggest(this.ctx.storage.sql, { enabled: this.#settings.read().suggestions === true, kind: args.kind });
 					// Silent when not allowed: the owner sees nothing, and the bot is told not to retry.
 					if (!allowed.ok) return text(`Not shown: ${allowed.reason}`);
-					await this.#write((sql) => void recordSuggestion(sql, { kind: args.kind, title: args.title }));
-					await this.#user().inboxAdd({ kind: "suggestion", botId: this.#id, title: args.title, ...(args.detail ? { detail: args.detail } : {}) });
-					return text("Shown to the owner as a suggestion.");
+					const suggestionId = await this.#write((sql) => recordSuggestion(sql, { kind: args.kind, title: args.title }));
+					// A card the owner answers in the chat (Do it / Not now), and the same item in their inbox.
+					const entry = await addCard(this.#write, {
+						type: "suggestion",
+						suggestionId,
+						text: (args.detail ? `${args.title}: ${args.detail}` : args.title).slice(0, 500),
+						state: "open",
+					});
+					await this.#user().inboxAdd({ kind: "suggestion", botId: this.#id, title: args.title, entryId: entry.id, ...(args.detail ? { detail: args.detail } : {}) });
+					await this.#refreshView();
+					return text("Shown to the owner as a suggestion card. Do not start the work unless they accept it.");
 				},
 			}) as ToolRegistration,
 		];

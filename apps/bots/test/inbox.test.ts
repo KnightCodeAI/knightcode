@@ -71,6 +71,37 @@ it("keeps suggestions silent until enabled and stops at the daily cap", async ()
 	expect((await user().inboxList()).filter((i) => i.kind === "suggestion").length).toBe(before);
 });
 
+it("a suggestion is a card with Do it / Not now: accepting starts the bot on it, dismissing makes that kind rarer", async () => {
+	setModelsFactory(() => fakeModels([{ text: "On it." }]));
+	const id = "suggest-card";
+	await bot(id).claim(owner, { provider: "fake", modelId: "fake-model" });
+	await bot(id).updateSettings(owner, { suggestions: true });
+	const suggest = (title: string, kind: string) =>
+		runInDurableObject(bot(id), async (instance) => {
+			const tool = (instance as unknown as BotObject).tools().find((t) => t.name === "suggest_work")!;
+			await tool.execute({ title, kind } as never, undefined as never, undefined as never);
+		});
+	const cards = async () =>
+		(await bot(id).history(owner)).entries.flatMap((entry) => (entry.kind === "card" && entry.card.type === "suggestion" ? [{ entryId: entry.id, ...entry.card }] : []));
+	await suggest("Daily inbox digest", "digest");
+	const [card] = await cards();
+	expect(card).toMatchObject({ text: "Daily inbox digest", state: "open" });
+	expect((await user().inboxList()).some((item) => item.entryId === card!.entryId)).toBe(true);
+	expect(await bot(id).answerSuggestion(owner, card!.suggestionId, true)).toBe(true);
+	expect((await cards())[0]).toMatchObject({ state: "accepted" });
+	expect((await user().inboxList()).some((item) => item.entryId === card!.entryId)).toBe(false);
+	await waitFor(async () => (await bot(id).history(owner)).entries.some((entry) => entry.kind === "message" && entry.text === "On it."));
+	// The note telling the bot is not shown as a message from the owner.
+	expect((await bot(id).history(owner)).entries.some((entry) => entry.kind === "message" && entry.text.includes("accepted your suggestion"))).toBe(false);
+	// Dismissed: the same kind is not suggested again straight away.
+	await suggest("Weekly report", "report");
+	const report = (await cards()).find((c) => c.text === "Weekly report")!;
+	await bot(id).answerSuggestion(owner, report.suggestionId, false);
+	await runInDurableObject(bot(id), (_instance, state) => {
+		expect(maySuggest(state.storage.sql, { enabled: true, kind: "report" }).ok).toBe(false);
+	});
+});
+
 it("writes no catch-up when nothing happened, and one after four hours away when something did", async () => {
 	let calls = 0;
 	const helper = async () => {
