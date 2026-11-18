@@ -5,7 +5,30 @@ import type { Principal } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { AddressRefused, botAddress, claimBotAddress } from "../src/channels/addresses.ts";
-import { emailChannel, NEW_RECIPIENTS_PER_DAY, recordBounce, sendMail } from "../src/channels/email.ts";
+import { emailChannel, mailText, NEW_RECIPIENTS_PER_DAY, recordBounce, sendMail } from "../src/channels/email.ts";
+
+it("reads a mail's own words: no headers, the plain part of multipart mail, transfer encodings undone", () => {
+	expect(mailText("From: a@b.c\r\nSubject: Hi\r\n\r\nWhat is 7 times 6?\r\n")).toBe("What is 7 times 6?");
+	expect(mailText("From: a@b.c\nSubject: Hi\n\nLF only\n")).toBe("LF only");
+	const multipart = [
+		'Content-Type: multipart/alternative; boundary="b1"',
+		"",
+		"--b1",
+		"Content-Type: text/plain; charset=utf-8",
+		"Content-Transfer-Encoding: quoted-printable",
+		"",
+		"Caf=C3=A9 at 9? A long line that was =",
+		"wrapped.",
+		"--b1",
+		"Content-Type: text/html; charset=utf-8",
+		"",
+		"<p>Café at 9?</p>",
+		"--b1--",
+	].join("\r\n");
+	expect(mailText(multipart)).toBe("Café at 9? A long line that was wrapped.");
+	const html = ["Content-Type: text/html", "Content-Transfer-Encoding: base64", "", btoa("<p>Hello <b>there</b></p>")].join("\n");
+	expect(mailText(html)).toBe("Hello there");
+});
 import { issueLinkCode, setLink } from "../src/channels/linking.ts";
 import { hmacHex } from "../src/routines/triggers.ts";
 import { receiveEmail } from "../src/worker.ts";

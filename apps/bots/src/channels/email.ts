@@ -7,6 +7,67 @@ import type { Env } from "../env.ts";
 import { MAIL_DOMAIN } from "./addresses.ts";
 import type { ChannelAdapter, ChannelDelivery, ChannelLink, ChannelOutbound } from "./contract.ts";
 import type { OutboundImage } from "../charts/render.ts";
+import { htmlToText } from "../tools/web-fetch.ts";
+
+/** Splits a MIME entity into its headers (lower-case names, folded lines joined) and its body. */
+function entity(raw: string): { headers: Map<string, string>; body: string } {
+	const cut = /\r?\n\r?\n/.exec(raw);
+	const head = cut ? raw.slice(0, cut.index) : raw;
+	const headers = new Map<string, string>();
+	for (const line of head.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) {
+		const colon = line.indexOf(":");
+		if (colon > 0) headers.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim());
+	}
+	return { headers, body: cut ? raw.slice(cut.index + cut[0].length) : "" };
+}
+
+/** A part's body with its transfer encoding undone, read in its charset. */
+function decodeBody(headers: Map<string, string>, body: string): string {
+	const encoding = (headers.get("content-transfer-encoding") ?? "").toLowerCase();
+	const charset = /charset="?([^";\s]+)/i.exec(headers.get("content-type") ?? "")?.[1] ?? "utf-8";
+	let bytes: Uint8Array | undefined;
+	if (encoding === "base64") bytes = Uint8Array.from(atob(body.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+	else if (encoding === "quoted-printable") {
+		const flat = body.replace(/=\r?\n/g, "");
+		const out: number[] = [];
+		for (let i = 0; i < flat.length; i++) {
+			const hex = flat[i] === "=" ? /^[0-9A-Fa-f]{2}$/.exec(flat.slice(i + 1, i + 3)) : null;
+			if (hex) {
+				out.push(parseInt(hex[0], 16));
+				i += 2;
+			} else out.push(flat.charCodeAt(i) & 0xff);
+		}
+		bytes = Uint8Array.from(out);
+	}
+	if (!bytes) return body;
+	try {
+		return new TextDecoder(charset).decode(bytes);
+	} catch {
+		return new TextDecoder().decode(bytes);
+	}
+}
+
+/**
+ * What a mail says, as text for the bot: no headers, the plain part of a multipart mail (else its HTML as text), and
+ * transfer encodings undone. Attachments are left out.
+ */
+export function mailText(raw: string): string {
+	const find = (part: string, depth = 0): { type: "plain" | "html"; text: string } | undefined => {
+		const { headers, body } = entity(part);
+		const type = (headers.get("content-type") ?? "text/plain").toLowerCase();
+		const boundary = /boundary="?([^";]+)"?/i.exec(headers.get("content-type") ?? "")?.[1];
+		if (type.startsWith("multipart/") && boundary && depth < 5) {
+			const parts = body.split(`--${boundary}`).slice(1).filter((piece) => !piece.startsWith("--"));
+			const found = parts.map((piece) => find(piece.replace(/^\r?\n/, ""), depth + 1)).filter((hit) => hit !== undefined);
+			return found.find((hit) => hit.type === "plain") ?? found[0];
+		}
+		if (/^attachment/i.test(headers.get("content-disposition") ?? "")) return undefined;
+		if (type.startsWith("text/html")) return { type: "html", text: htmlToText(decodeBody(headers, body)) };
+		if (type.startsWith("text/")) return { type: "plain", text: decodeBody(headers, body) };
+		return undefined;
+	};
+	return (find(raw)?.text ?? "").trim();
+}
 
 export const NEW_RECIPIENTS_PER_DAY = 50;
 /** Bounces and complaints above this share of mail sent (after enough mail to judge) pause sending for a day. */

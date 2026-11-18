@@ -31,7 +31,7 @@ import { screenFailure } from "./computer/screen-page.ts";
 import { codingCredential, codingStatus } from "./coding/routes.ts";
 import { guardedFetch } from "./connectors/guarded-fetch.ts";
 import { indexPlugins } from "./connectors/plugin-indexer.ts";
-import { recordBounce, recordCorrespondent } from "./channels/email.ts";
+import { mailText, recordBounce, recordCorrespondent } from "./channels/email.ts";
 import { consumeLinkCode, linkFor } from "./channels/linking.ts";
 import { slackDirectMessages } from "./channels/slack.ts";
 import { telegramChannel, telegramNotice } from "./channels/telegram.ts";
@@ -570,7 +570,7 @@ export default {
 	queue: (batch, env) => consumeOutbound(batch, env),
 	async email(message, env) {
 		const text = await new Response(message.raw).text();
-		await receiveEmail(env, { from: message.from, to: message.to, headers: message.headers, text: text.slice(0, 200_000) });
+		await receiveEmail(env, { from: message.from, to: message.to, headers: message.headers, text: mailText(text.slice(0, 2_000_000)).slice(0, 200_000) });
 	},
 	async scheduled(_controller, env, ctx) {
 		ctx.waitUntil(indexPlugins(env).catch((error: unknown) => console.error("plugin index", error)));
