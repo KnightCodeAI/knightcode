@@ -33,6 +33,8 @@ const ITEMS: Record<OnboardingItem["id"], { title: string; detail: string; to: R
 };
 
 const SKIPPED = "kb.onboardingSkipped";
+/** The window event Skip sends, so the home screen stops showing the list at once. */
+export const ONBOARDING_SKIPPED = "kb:onboarding-skipped";
 
 /** The items still to do, in order. */
 export const openItems = (items: OnboardingItem[]) => items.filter((item) => !item.done);
@@ -80,6 +82,7 @@ export function Checklist({ items, onSkip }: { items: OnboardingItem[]; onSkip: 
 							} catch {
 								// Without storage the checklist comes back next time.
 							}
+							window.dispatchEvent(new Event(ONBOARDING_SKIPPED));
 							onSkip();
 						}}
 					>

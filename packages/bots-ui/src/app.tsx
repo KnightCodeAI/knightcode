@@ -14,7 +14,13 @@ import { GroupPane } from "./groups/GroupPane.tsx";
 import { CreateGroup } from "./groups/CreateGroup.tsx";
 import { awayFor, CatchUp, isAway, markActive } from "./inbox/CatchUp.tsx";
 import { Inbox } from "./inbox/Inbox.tsx";
-import { Checklist, type OnboardingItem, onboardingSkipped, openItems } from "./onboarding/Checklist.tsx";
+import {
+	Checklist,
+	ONBOARDING_SKIPPED,
+	type OnboardingItem,
+	onboardingSkipped,
+	openItems,
+} from "./onboarding/Checklist.tsx";
 import { PagesLibrary } from "./pages/Library.tsx";
 import { PageView } from "./pages/PageView.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
@@ -279,7 +285,13 @@ function MainContent({
 /** On the home screen, the onboarding items still to do (unless skipped; ?onboarding=1 shows them anyway); null when none. */
 function useOnboarding(home: boolean): OnboardingItem[] | null | undefined {
 	const forced = useQueryParam("onboarding") !== null;
-	const [skipped] = useState(onboardingSkipped);
+	// Skip with no bot yet stays on home, which must stop showing the list: the skip is state, not only storage.
+	const [skipped, setSkipped] = useState(onboardingSkipped);
+	useEffect(() => {
+		const skip = () => setSkipped(true);
+		window.addEventListener(ONBOARDING_SKIPPED, skip);
+		return () => window.removeEventListener(ONBOARDING_SKIPPED, skip);
+	}, []);
 	const wanted = home && (forced || !skipped);
 	const { data } = useResource(wanted ? "onboarding" : null, (api) => api.getOnboarding({}));
 	if (!home) return undefined;
