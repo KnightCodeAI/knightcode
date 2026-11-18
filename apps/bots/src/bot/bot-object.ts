@@ -3633,7 +3633,9 @@ export class BotObject extends DurableObject<Env> {
 				// An allowed action that cannot be done: the card says Allowed, so the bot tells the owner it did not happen.
 				if (state === "failed" && record.state !== "failed") {
 					const error = getAction(this.ctx.storage.sql, actionId)?.error ?? "it failed";
-					await this.#tellBot(`"${record.intent.title}" was allowed but could not be done: ${error}. Tell the owner it did not happen.`, "action-failed").catch(
+					// For the model only (hidden from the transcript, like a card answer).
+					const note = cardAnswerNote(`"${record.intent.title}" was allowed but could not be done: ${error}. Tell the owner it did not happen.`);
+					await this.#tellBot(note, "action-failed").catch(
 						(failure: unknown) => console.error("action failed note", failure),
 					);
 				}
