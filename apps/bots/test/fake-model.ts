@@ -34,7 +34,8 @@ export function fakeModelProvider(script: FakeTurn[]): Provider {
 export type FakeReply =
 	| { text: string; delayMs?: number; responseId?: string }
 	| { error: string; delayMs?: number }
-	| { toolCall: { name: string; args: Parameters<typeof fauxToolCall>[1] }; delayMs?: number }
+	/** A tool call, with what the model says beside it (`say`). */
+	| { toolCall: { name: string; args: Parameters<typeof fauxToolCall>[1] }; say?: string; delayMs?: number }
 	/** Several calls in one reply, which the harness runs side by side. */
 	| { toolCalls: { name: string; args: Parameters<typeof fauxToolCall>[1] }[]; delayMs?: number };
 
@@ -54,7 +55,8 @@ export function fakeModels(replies: FakeReply[], tokensPerSecond = 40): Models {
 		const reply = replies[Math.min(calls++, replies.length - 1)]!;
 		if (reply.delayMs) await new Promise((resolve) => setTimeout(resolve, reply.delayMs));
 		if ("error" in reply) return fauxAssistantMessage([], { stopReason: "error", errorMessage: reply.error });
-		if ("toolCall" in reply) return fauxAssistantMessage([fauxToolCall(reply.toolCall.name, reply.toolCall.args)], { stopReason: "toolUse" });
+		if ("toolCall" in reply)
+			return fauxAssistantMessage([...(reply.say ? [fauxText(reply.say)] : []), fauxToolCall(reply.toolCall.name, reply.toolCall.args)], { stopReason: "toolUse" });
 		if ("toolCalls" in reply) return fauxAssistantMessage(reply.toolCalls.map((call) => fauxToolCall(call.name, call.args)), { stopReason: "toolUse" });
 		return fauxAssistantMessage(reply.text, reply.responseId ? { responseId: reply.responseId } : {});
 	};

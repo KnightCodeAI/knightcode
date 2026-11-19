@@ -81,6 +81,20 @@ it("tells a Telegram chat where to answer when its run stops for the owner", asy
 	expect(notice.text).toMatch(/\nReply here, or answer in KnightCode Bots: https?:\/\/\S+\/bots\/tg-asks$/);
 });
 
+it("posts what the bot says between steps to the chat, at most one line every 20 seconds", async () => {
+	const models = fakeModels([
+		{ toolCall: { name: "list_abilities", args: {} }, say: "Looking at what I can do." },
+		{ toolCall: { name: "list_abilities", args: {} }, say: "Checking once more." },
+		{ text: "All done." },
+	]);
+	setModelsFactory(() => models);
+	await claim("tg-progress");
+	await setLink(env.DB, { channel: "telegram", externalChat: "5160", accountId: owner.accountId, botId: "tg-progress", mode: "direct" });
+	await postTelegramUpdate(5160, "Do the thing");
+	await waitFor(async () => (await telegramSent(5160)).some((m) => m.text === "All done."));
+	expect((await telegramSent(5160)).map((m) => m.text)).toEqual(["Looking at what I can do.", "All done."]);
+});
+
 it("moves a linked Telegram chat to another bot when a new code is sent", async () => {
 	await claim("tg-first");
 	await claim("tg-second");
