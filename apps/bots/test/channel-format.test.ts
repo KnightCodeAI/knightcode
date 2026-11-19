@@ -33,4 +33,6 @@ it("turns Markdown into Telegram HTML, escaping the rest", () => {
 
 it("turns Markdown into Slack mrkdwn", () => {
 	expect(toSlackMrkdwn("**Bold**, *it*, ~~gone~~, [docs](https://x.dev) and `x*y` & <tag>")).toBe("*Bold*, _it_, ~gone~, <https://x.dev|docs> and `x*y` &amp; &lt;tag&gt;");
+	// Headings are bold, not italic, also when the heading itself was written bold.
+	expect(toSlackMrkdwn("### 1. Choose a spot\n## **Water**\ntext")).toBe("*1. Choose a spot*\n*Water*\ntext");
 });

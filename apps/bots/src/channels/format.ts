@@ -81,7 +81,8 @@ export function toSlackMrkdwn(markdown: string): string {
 		.replace(/<(?!https?:)/g, "&lt;")
 		.replace(/(?<!https?:[^\s]*)>/g, "&gt;")
 		.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_match, label: string, url: string) => `<${url}|${label.replace(/\|/g, "/")}>`)
-		.replace(/^#{1,6}\s+(.+)$/gm, "*$1*")
+		// A heading is bold: written as Markdown bold here, so the italic rule below leaves it alone.
+		.replace(/^#{1,6}\s+(.+)$/gm, (_match, heading: string) => `**${heading.replaceAll("**", "")}**`)
 		.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\w)/g, "$1_$2_")
 		.replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_match, a: string | undefined, b: string | undefined) => `*${a ?? b}*`)
 		.replace(/~~([^~\n]+)~~/g, "~$1~")
