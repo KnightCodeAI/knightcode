@@ -348,7 +348,9 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 		const body = await verifySlack(request.clone(), env.SLACK_SIGNING_SECRET);
 		if (body === undefined) return json({ error: "unauthorized" }, 401);
 		const parsed = JSON.parse(body) as { type?: string; challenge?: string };
-		if (parsed.type === "url_verification") return json({ challenge: parsed.challenge });		// The user's DMs with the app go to the bot they linked ("Link DMs").
+		if (parsed.type === "url_verification") return json({ challenge: parsed.challenge });
+		// Slack resends an event it did not hear back about within 3 s; the first delivery is still being handled.
+		if (request.headers.get("x-slack-retry-reason") === "http_timeout") return json({ ok: true, fired: 0 });		// The user's DMs with the app go to the bot they linked ("Link DMs").
 		for (const message of slackDirectMessages(body)) {
 			const link = await linkFor(env.DB, "slack", message.externalChat);
 			if (link) await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: false });

@@ -132,6 +132,10 @@ it("rejects an unsigned Slack event and fires on a signed keyword message", asyn
 	expect((await postSlackEvent({ signed: false, text: "deploy" })).status).toBe(401);
 	await postSlackEvent({ signed: true, text: "please deploy" });
 	expect(await runsFor("b-slack", routine.id)).toHaveLength(1);
+	// Slack resending the same message because the first answer was slow starts nothing more.
+	const resent = { type: "event_callback", team_id: "T1", event: { type: "message", text: "please deploy", channel: "C1", user: "U2" } };
+	await postSlackRaw(resent, true, { "x-slack-retry-num": "1", "x-slack-retry-reason": "http_timeout" });
+	expect(await runsFor("b-slack", routine.id)).toHaveLength(1);
 	await postSlackEvent({ signed: true, text: "hello there" });
 	expect(await runsFor("b-slack", routine.id)).toHaveLength(1);
 	// Slack's endpoint check is answered only when signed.
@@ -247,13 +251,13 @@ async function postGitHub(event: string, payload: unknown, secret = "test-github
 	});
 }
 
-async function postSlackRaw(payload: unknown, signed: boolean): Promise<Response> {
+async function postSlackRaw(payload: unknown, signed: boolean, extra: Record<string, string> = {}): Promise<Response> {
 	const body = JSON.stringify(payload);
 	const timestamp = String(Math.floor(Date.now() / 1000));
 	const signature = signed ? `v0=${await hmacHex("test-slack-signing-secret", `v0:${timestamp}:${body}`)}` : "v0=0000";
 	return SELF.fetch("https://bots.knightcode.dev/hooks/slack", {
 		method: "POST",
-		headers: { "x-slack-request-timestamp": timestamp, "x-slack-signature": signature, "content-type": "application/json" },
+		headers: { "x-slack-request-timestamp": timestamp, "x-slack-signature": signature, "content-type": "application/json", ...extra },
 		body,
 	});
 }
