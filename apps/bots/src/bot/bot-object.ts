@@ -147,7 +147,7 @@ import { decide, modelReviewer } from "./policy.ts";
 import { assertOwns, Unauthorized } from "./principal.ts";
 import { createProvenanceTable, isOutside, markOutside, type OutsideSource } from "./provenance.ts";
 import { nextAlarm } from "./scheduler.ts";
-import { botMessageInput, cardAnswerNote, COMPUTER_ALLOWED_NOTE, COMPUTER_DENIED_NOTE, type Delivery, LiveView, isQuiet, LISTEN_NOTE, codingResultNote } from "./socket.ts";
+import { botMessageInput, cardAnswerNote, COMPUTER_ALLOWED_NOTE, COMPUTER_DENIED_NOTE, type Delivery, LiveView, isQuiet, LISTEN_NOTE, ROOM_RULES_NOTE, codingResultNote } from "./socket.ts";
 import { type AttachedFile, withAttachments, withReplyContext } from "./reply-context.ts";
 import { toBase64 as base64Of } from "../skills/files.ts";
 
@@ -1389,7 +1389,7 @@ export class BotObject extends DurableObject<Env> {
 			: inbound.text;
 		// In a room the bot only listens in, most messages are not for it: it may stay quiet. A room's rules are the owner's.
 		const rules = link.mode === "direct" ? undefined : await this.#user().channelRules(`${link.channel}:${link.externalChat}`);
-		const notes = [link.mode === "listen" ? LISTEN_NOTE : "", rules ? `(The owner's rules for this chat: ${rules})` : ""].filter(Boolean);
+		const notes = [link.mode === "listen" ? LISTEN_NOTE : "", rules ? `${ROOM_RULES_NOTE}${rules})` : ""].filter(Boolean);
 		const content = notes.length ? `${said}\n\n${notes.join("\n")}` : said;
 		const submission = await root.submit(
 			{ type: "input", content, requestId: `channel:${inbound.channel}:${inbound.externalChat}:${inbound.messageId ?? crypto.randomUUID()}`, whenBusy: "steer" },

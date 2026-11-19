@@ -4,6 +4,7 @@ import { afterEach, beforeAll, expect, it } from "vitest";
 import type { Principal } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
+import { withoutRoomNotes } from "../src/bot/socket.ts";
 import { AddressRefused, botAddress, claimBotAddress } from "../src/channels/addresses.ts";
 import { emailChannel, mailText, NEW_RECIPIENTS_PER_DAY, recordBounce, sendMail } from "../src/channels/email.ts";
 
@@ -140,6 +141,8 @@ it("links a Telegram group in Mentions only, and passes on only what names the b
 	expect(heard).toContain("(The owner's rules for this chat: Only answer in French.)");
 	expect(heard).toContain("reply with exactly PASS");
 	expect(heard).toMatch(/^~~~ outside text/);
+	// The owner's transcript shows the message as written, without the notes for the bot.
+	expect(withoutRoomNotes(heard)).toMatch(/anyone free tonight\?\n~~~$/);
 	// The owner, known by their linked private chat, speaks in the group as the owner.
 	await setLink(env.DB, { channel: "telegram", externalChat: "88", accountId: owner.accountId, botId: "tg-group", mode: "direct" });
 	await group("book the usual table", { from: 88 });
