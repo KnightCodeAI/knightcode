@@ -3,6 +3,7 @@
 // Object without waking the computer. File and command checks need the computer: they run when it is already awake,
 // and otherwise at most once an hour, so a 5-minute check cannot keep the computer up around the clock.
 import type { Trigger } from "@knightcode/bots-protocol";
+import { IDLE_MS } from "../computer/computer-object.ts";
 
 type Watch = Extract<Trigger, { kind: "watch" }>;
 
@@ -18,9 +19,9 @@ export function nextCheck(watch: Watch, lastCheckedAt: number, computerAwake: bo
 /** Computer hours a file or command watch costs per day at most (shown in the routine editor). */
 export function computerHoursPerDay(watch: Watch): number {
 	if (watch.target === "connector") return 0;
-	// Each check that wakes the computer keeps it up for its 10-minute idle time.
+	// Each check that wakes the computer keeps it up for its idle time (10 minutes).
 	const checksPerDay = (24 * 60) / Math.max(watch.everyMinutes, 60);
-	return Math.round(checksPerDay * (10 / 60) * 10) / 10;
+	return Math.round(checksPerDay * (IDLE_MS / HOUR_MS) * 10) / 10;
 }
 
 async function digest(text: string): Promise<string> {

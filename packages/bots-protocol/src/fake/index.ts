@@ -1024,9 +1024,9 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		},
 		estimateWatch: ({ trigger }) => {
 			if (trigger.kind !== "watch" || trigger.target === "connector") return { computerHoursPerMonth: 0 };
-			// Checks that need the computer run at most hourly while it sleeps; each wakes it for one 5-minute block.
+			// Checks that need the computer run at most hourly while it sleeps; each keeps it up for its 10-minute idle time.
 			const checksPerMonth = (30 * 24 * 60) / Math.max(60, trigger.everyMinutes);
-			return { computerHoursPerMonth: Math.round(((checksPerMonth * 5) / 60) * 10) / 10 };
+			return { computerHoursPerMonth: Math.round(((checksPerMonth * 10) / 60) * 10) / 10 };
 		},
 		listRuns: ({ botId, routineId, status, from, to }) => ({
 			runs: state.runs.filter(

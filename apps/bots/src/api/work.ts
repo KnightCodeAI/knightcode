@@ -3,6 +3,7 @@ import type { Page } from "@knightcode/bots-protocol";
 import type { Principal } from "../auth/session.ts";
 import { randomToken } from "../auth/util.ts";
 import type { Env } from "../env.ts";
+import { computerHoursPerDay } from "../routines/watch.ts";
 import { accountBotIds } from "./bots.ts";
 import { botOf, defined, type Handlers, HttpError, notFound, ownedBot, userOf } from "./http.ts";
 
@@ -43,10 +44,9 @@ export const workHandlers: Handlers = {
 	testRoutine: async (env, principal, { id }) => botOf(env, await routineBot(env, principal, id)).testRoutine(principal, id),
 	mintWebhook: async (env, principal, { id }) => botOf(env, await routineBot(env, principal, id)).mintWebhook(principal, id),
 	estimateWatch: async (_env, _principal, { trigger }) => {
-		if (trigger.kind !== "watch" || trigger.target === "connector") return { computerHoursPerMonth: 0 };
-		// Checks that need the computer run at most hourly while it sleeps; each wakes it for one 5-minute block.
-		const checksPerMonth = (30 * 24 * 60) / Math.max(60, trigger.everyMinutes);
-		return { computerHoursPerMonth: Math.round(((checksPerMonth * 5) / 60) * 10) / 10 };
+		if (trigger.kind !== "watch") return { computerHoursPerMonth: 0 };
+		// Each check that wakes the computer keeps it up for its idle time, not one 5-minute block.
+		return { computerHoursPerMonth: Math.round(computerHoursPerDay(trigger) * 30 * 10) / 10 };
 	},
 	listRuns: async (env, principal, filter) => {
 		const ids = filter.botId ? [await ownedBot(env, principal, filter.botId)] : await accountBotIds(env, principal);
