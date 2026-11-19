@@ -14,6 +14,25 @@ type ComposioV3 = {
 
 /** A long run of base64 or hex: an attachment or encoded body, unreadable to the owner and the bot alike. */
 const ENCODED = /^[A-Za-z0-9+/_=-]{120,}$/;
+/** A value that is HTML (a bank's alert mail is a table layout), not text that mentions a tag. */
+const HTML = /<(?:html|body|table|div|p|br|td|span)\b[^>]*>/i;
+
+/** HTML as its readable text: no tags, styles or scripts, entities decoded, whitespace collapsed. */
+function htmlText(html: string): string {
+	return html
+		.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, " ")
+		.replace(/<br\s*\/?>|<\/(?:p|div|tr|li|h\d)>/gi, "\n")
+		.replace(/<[^>]+>/g, " ")
+		.replace(/&nbsp;/g, " ")
+		.replace(/&amp;/g, "&")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;/g, "'")
+		.replace(/[ \t]+/g, " ")
+		.replace(/\s*\n\s*/g, "\n")
+		.trim();
+}
 
 /**
  * An app event as the run shows it: "field: value" lines, one level of nesting deep ("preview.subject"), without
@@ -24,7 +43,8 @@ export function readableEvent(data: unknown): string {
 	const add = (key: string, value: unknown, depth: number) => {
 		if (value === null || value === undefined || value === "") return;
 		if (typeof value === "string") {
-			if (!ENCODED.test(value)) lines.push(`${key}: ${value.length > 4000 ? `${value.slice(0, 4000)}…` : value}`);
+			const text = HTML.test(value) ? htmlText(value) : value;
+			if (!ENCODED.test(text) && text) lines.push(`${key}: ${text.length > 4000 ? `${text.slice(0, 4000)}…` : text}`);
 		} else if (typeof value === "number" || typeof value === "boolean") lines.push(`${key}: ${value}`);
 		else if (Array.isArray(value)) {
 			if (value.length > 0 && value.every((item) => typeof item !== "object")) lines.push(`${key}: ${value.slice(0, 20).join(", ")}`);

@@ -280,3 +280,12 @@ it("shows an app event as readable fields, without the message's encoded parts",
 	expect(text).not.toContain("PGRpdiBk");
 	expect(text).not.toContain("parts");
 });
+
+it("reads an HTML-only mail as its text", () => {
+	const html = `<html><head><style>td{color:red}</style></head><body><table><tr><td valign="top">Dear Customer,</td></tr><tr><td>Rs.300.00 is debited &amp; credited.</td></tr></table></body></html>`;
+	const text = readableEvent({ message_text: html, subject: "Use <b> for bold" });
+	expect(text).toContain("message_text: Dear Customer,\nRs.300.00 is debited & credited.");
+	expect(text).not.toMatch(/<td|valign|color:red/);
+	// Text that only mentions a tag is left as it is.
+	expect(text).toContain("subject: Use <b> for bold");
+});
