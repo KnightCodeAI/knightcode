@@ -38,6 +38,8 @@ export function PaneLibrary({ bot }: { bot: Bot }) {
 			.map((page) => ({ key: page.id, at: page.updatedAt, pinned: page.pinned, page })),
 		...(files?.files ?? []).map((file) => ({ key: file.id, at: file.createdAt, pinned: file.pinned ?? false, file })),
 	].sort((a, b) => b.at - a.at);
+	// Nothing until both lists arrive: "show up here" while they load says the bot made nothing.
+	if (pages === undefined || files === undefined) return null;
 	if (items.length === 0) return <p className="kb-pane__empty">Pages, files, and apps this Bot makes show up here</p>;
 	const now = Date.now();
 	const groups = [

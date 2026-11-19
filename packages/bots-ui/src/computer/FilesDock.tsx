@@ -15,7 +15,7 @@ export function FilesDock({ botId, onClose }: { botId: string; onClose: () => vo
 				</button>
 			</header>
 			<div className="kb-dock__body">
-				{files.length === 0 ? (
+				{data === undefined ? null : files.length === 0 ? (
 					<p className="kb-settings__hint">Files this bot makes show up here.</p>
 				) : (
 					<FileList files={files} />

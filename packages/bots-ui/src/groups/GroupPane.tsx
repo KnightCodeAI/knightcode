@@ -157,7 +157,7 @@ function GroupLibrary({ group }: { group: Group }) {
 	];
 	return (
 		<>
-			{files.length > 0 ? (
+			{view === undefined ? null : files.length > 0 ? (
 				<FileList files={files} />
 			) : (
 				<p className="kb-pane__empty">Files shared in this conversation show up here</p>

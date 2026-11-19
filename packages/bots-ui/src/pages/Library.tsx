@@ -34,7 +34,7 @@ export function PagesLibrary() {
 						onChange={(e) => setQuery(e.target.value)}
 					/>
 				</label>
-				{pages.length === 0 ? (
+				{data === undefined ? null : pages.length === 0 ? (
 					<p className="kb-settings__hint">
 						{needle ? `No pages match "${query}".` : "Pages your bots make show up here."}
 					</p>
