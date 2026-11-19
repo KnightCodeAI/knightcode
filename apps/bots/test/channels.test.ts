@@ -113,6 +113,11 @@ it("links a Telegram group in Mentions only, and passes on only what names the b
 	const heard = (await userMessages("tg-group")).find((text) => text.includes("anyone free tonight?"))!;
 	expect(heard).toContain("(The owner's rules for this chat: Only answer in French.)");
 	expect(heard).toContain("reply with exactly PASS");
+	expect(heard).toMatch(/^~~~ outside text/);
+	// The owner, known by their linked private chat, speaks in the group as the owner.
+	await setLink(env.DB, { channel: "telegram", externalChat: "88", accountId: owner.accountId, botId: "tg-group", mode: "direct" });
+	await group("book the usual table", { from: 88 });
+	await waitFor(async () => (await userMessages("tg-group")).some((text) => text.startsWith("book the usual table")));
 });
 
 it("sends a chart to Telegram as a picture, and as its data when the picture is refused", async () => {

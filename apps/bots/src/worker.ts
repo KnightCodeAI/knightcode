@@ -315,8 +315,11 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 			if (link) {
 				// "Mentions only": the rest of the group's talk is not for the bot.
 				if (link.mode === "mentions" && message.mentioned === false) continue;
-				// Group chats (negative ids) carry other people's words: outside text.
-				await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: message.externalChat.startsWith("-") });
+				// Group chats (negative ids) carry other people's words: outside text. The owner is known by their own
+				// linked private chat, whose id is their Telegram user id.
+				const outside =
+					message.externalChat.startsWith("-") && (await linkFor(env.DB, "telegram", message.externalUser))?.accountId !== link.accountId;
+				await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside });
 				continue;
 			}
 			// A chat app linked: the getting-started step is done.
