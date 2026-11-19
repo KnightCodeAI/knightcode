@@ -133,6 +133,7 @@ import {
 	recordAction,
 } from "./actions.ts";
 import {
+	APPROVAL_TTL_MS,
 	consumeApproval,
 	type ConsumeResult,
 	createApproval,
@@ -189,8 +190,6 @@ const ADAPTERS: Partial<Record<Trigger["kind"], Pick<TriggerAdapter<never>, "mat
 };
 const CHANNELS: Record<ChannelId, ChannelAdapter> = { telegram: telegramChannel, slack: slackChannel, email: emailChannel };
 
-/** An approval card stays answerable for a day. */
-const APPROVAL_TTL_MS = 24 * 60 * 60_000;
 /** A pending "keep using the computer" card older than this belongs to earlier work; asking again replaces it. */
 const COMPUTER_REASK_MS = 10 * 60_000;
 /** A scheduled run this late is told so. */

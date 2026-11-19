@@ -126,3 +126,14 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs = 5_000): Promis
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
 }
+
+it("drops an approval no one answered within its day from Waiting", async () => {
+	const item = await user().inboxAdd({ kind: "approval", botId: "inbox-expired", title: "Keep using the computer", approvalId: `apr_${crypto.randomUUID()}` });
+	expect((await user().inboxList()).some((i) => i.id === item.id)).toBe(true);
+	// Asked 25 hours ago: the card can no longer be answered.
+	await runInDurableObject(user(), (_instance, state) => {
+		state.storage.sql.exec("UPDATE inbox SET created_at = ? WHERE id = ?", Date.now() - 25 * 60 * 60_000, item.id);
+	});
+	expect((await user().inboxList()).some((i) => i.id === item.id)).toBe(false);
+	expect((await user().sidebar()).bots["inbox-expired"]?.needsYou).toBeFalsy();
+});

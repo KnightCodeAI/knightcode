@@ -2,6 +2,7 @@
 // questions, takeover requests, results marked for review, failed runs, suggestions) plus tasks. Items link to their
 // place in the chat and can be pinned, marked done or marked read. Answering a card in chat clears its item.
 import type { InboxItem, InboxKind, Task } from "@knightcode/bots-protocol";
+import { APPROVAL_TTL_MS } from "../bot/approvals.ts";
 
 type ItemRow = {
 	id: string;
@@ -77,8 +78,14 @@ export class Inbox {
 		return toItem(row);
 	}
 
+	/** An approval no one answered within its lifetime can no longer be answered: it is not waiting on the owner. */
+	#closeExpired(now = Date.now()): void {
+		this.#sql.exec("UPDATE inbox SET done = 1 WHERE kind = 'approval' AND done = 0 AND created_at < ?", now - APPROVAL_TTL_MS);
+	}
+
 	/** Open items, pinned first, newest first; done items only when asked for. */
 	list(options: { includeDone?: boolean } = {}): InboxItem[] {
+		this.#closeExpired();
 		return this.#sql
 			.exec<ItemRow>(`SELECT * FROM inbox ${options.includeDone ? "" : "WHERE done = 0"} ORDER BY pinned DESC, created_at DESC`)
 			.toArray()
@@ -97,6 +104,7 @@ export class Inbox {
 
 	/** Bots with an open approval, question or takeover request: they wait on the owner. */
 	waiting(): Set<string> {
+		this.#closeExpired();
 		return new Set(this.#botIds(this.#sql.exec<{ bot_id: string }>(`SELECT DISTINCT bot_id FROM inbox WHERE done = 0 AND kind IN ${WAITING_KINDS}`)));
 	}
 
