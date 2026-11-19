@@ -1,5 +1,5 @@
 // A bot's routines at the top of its details: each opens its editor; New routine adds one, also when there are none.
-import type { Bot } from "@knightcode/bots-protocol";
+import { type Bot, isReminder } from "@knightcode/bots-protocol";
 import { Plus } from "../icons/index.ts";
 import { navigate } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
@@ -41,7 +41,9 @@ export function RoutineList({ bot }: { bot: Bot }) {
 							onClick={() => navigate(routinePath(bot.id, routine.id))}
 						>
 							<span>{routine.name}</span>
-							<span className="kb-group__value">{routine.active ? "On" : "Paused"}</span>
+							<span className="kb-group__value">
+								{routine.active ? "On" : isReminder(routine.triggers) && routine.lastRunAt ? "Done" : "Paused"}
+							</span>
 						</button>
 					</li>
 				))}

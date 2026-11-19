@@ -89,8 +89,9 @@ export class RoutineConflict extends Error {
 	}
 }
 
-/** A reminder: only one-off schedule triggers, so the routine ends after its run. */
-export const isReminder = (triggers: Trigger[]) => triggers.length > 0 && triggers.every((t) => t.kind === "schedule" && !t.cron && t.at !== undefined);
+import { isReminder } from "@knightcode/bots-protocol";
+
+export { isReminder };
 
 export class RoutineStore {
 	readonly #sql: SqlStorage;
