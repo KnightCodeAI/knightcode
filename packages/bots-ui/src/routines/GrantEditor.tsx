@@ -5,13 +5,8 @@ import { Input } from "../primitives/Input.tsx";
 import { Checkbox } from "../primitives/Checkbox.tsx";
 
 const ACTIONS: [string, string][] = [
-	["comment", "Comment on issues and pull requests"],
-	["post", "Post messages"],
+	["github.comment", "Comment on GitHub issues and pull requests"],
 	["email.send", "Send email"],
-	["email.draft", "Draft email"],
-	["issue.create", "Create issues"],
-	["files.write", "Change files"],
-	["connector.write", "Write to connected apps"],
 ];
 
 /** The grant fields. */
