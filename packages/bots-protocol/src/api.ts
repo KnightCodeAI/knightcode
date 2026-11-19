@@ -1024,7 +1024,13 @@ export class ApiError extends Error {
 	readonly code: string;
 
 	constructor(status: number, code: string, message?: string) {
-		super(message ?? `${status} ${code}`);
+		// Screens show `message`: without one from the server it is a sentence, not "500 http_error".
+		super(
+			message ??
+				(status >= 500
+					? "The server did not answer. Try again in a moment."
+					: `The request was refused (${code.replaceAll("_", " ")}).`),
+		);
 		this.name = "ApiError";
 		this.status = status;
 		this.code = code;
