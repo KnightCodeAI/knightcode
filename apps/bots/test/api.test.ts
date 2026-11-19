@@ -359,3 +359,33 @@ it("names each model's provider and marks sign-ins, so pickers can group and bad
 		await client.disconnectProvider({ provider: "anthropic" });
 	}
 });
+
+it("shows a reaction in an open group chat at once, and after reopening it", async () => {
+	const client = api();
+	const groupId = `g-react-${crypto.randomUUID().slice(0, 8)}`;
+	await env.DB.prepare("INSERT INTO groups (id, account_id, name, lead_bot, members, created_at) VALUES (?, ?, 'React', 'a', '[\"a\",\"b\"]', 1)").bind(groupId, accountId).run();
+	await env.DB.prepare("INSERT INTO group_messages (group_id, seq, author, text, at) VALUES (?, 1, 'a', 'Hello', 1)").bind(groupId).run();
+	const { ticket } = await client.issueTicket({ scope: "socket" });
+	const socket = (await SELF.fetch(`${ORIGIN}/api/socket`, { headers: { upgrade: "websocket", cookie } })).webSocket!;
+	socket.accept();
+	const frames: ServerFrame[] = [];
+	socket.addEventListener("message", (event) => frames.push(decodeFrame(String(event.data)) as ServerFrame));
+	socket.send(encodeFrame({ type: "auth", ticket }));
+	socket.send(encodeFrame({ type: "subscribe", groupId }));
+	const reactionsInView = () =>
+		frames.flatMap((frame) => (frame.type === "view" && "groupId" in frame && frame.groupId === groupId ? [frame.view.entries.find((e) => e.id === `${groupId}-1`)] : []));
+	const until = async (check: () => boolean) => {
+		const deadline = Date.now() + 5_000;
+		while (!check() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+	};
+	await until(() => reactionsInView().length > 0);
+	await client.reactInGroup({ groupId, entryId: `${groupId}-1`, emoji: "👍" });
+	await until(() => reactionsInView().some((entry) => entry && "reactions" in entry && !!entry.reactions?.length));
+	expect(reactionsInView().at(-1)).toMatchObject({ reactions: [{ emoji: "👍", count: 1, mine: true }] });
+	// A client that opens the group later gets it too.
+	frames.length = 0;
+	socket.send(encodeFrame({ type: "subscribe", groupId }));
+	await until(() => reactionsInView().length > 0);
+	expect(reactionsInView().at(-1)).toMatchObject({ reactions: [{ emoji: "👍" }] });
+	socket.close();
+});

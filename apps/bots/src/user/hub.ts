@@ -21,10 +21,24 @@ export class ThreadHub {
 	// on the client's next frame (the UI resubscribes with its version after any reconnect).
 	readonly #upstreams = new Map<string, Upstream>();
 
-	constructor(ctx: DurableObjectState, env: Env, accountId: () => string) {
+	/** The owner's reactions on a thread ("group:<id>"), shown on the group's messages. */
+	readonly #reactions: (thread: string) => Record<string, { emoji: string; count: number; mine: boolean }[]>;
+
+	constructor(
+		ctx: DurableObjectState,
+		env: Env,
+		accountId: () => string,
+		reactions: (thread: string) => Record<string, { emoji: string; count: number; mine: boolean }[]> = () => ({}),
+	) {
 		this.#ctx = ctx;
 		this.#env = env;
 		this.#accountId = accountId;
+		this.#reactions = reactions;
+	}
+
+	/** Something about a group changed outside a run (a reaction): its subscribers get the thread again. */
+	groupChanged(groupId: string): Promise<void> {
+		return this.#sendGroup(groupId);
 	}
 
 	accept(): Response {
@@ -154,7 +168,8 @@ export class ThreadHub {
 
 	/** The group's whole thread to its subscribers (or to `only`), as a new version. */
 	async #sendGroup(groupId: string, only?: WebSocket[]): Promise<void> {
-		const view = pageOf(await groupEntries(this.#env.DB, groupId), this.#running.has(groupId), undefined, Number.MAX_SAFE_INTEGER);
+		const entries = await groupEntries(this.#env.DB, groupId, this.#reactions(`group:${groupId}`));
+		const view = pageOf(entries, this.#running.has(groupId), undefined, Number.MAX_SAFE_INTEGER);
 		const text = encodeFrame({ type: "view", groupId, version: (this.#groupVersion = Math.max(this.#groupVersion + 1, Date.now())), view });
 		const targets = only ?? this.#clients().filter((client) => ((client.deserializeAttachment() as Attachment).groups ?? []).includes(groupId));
 		for (const client of targets) {

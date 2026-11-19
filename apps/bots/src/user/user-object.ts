@@ -187,7 +187,7 @@ export class UserObject extends DurableObject<Env> {
 		super(ctx, env);
 		this.#sql = ctx.storage.sql;
 		this.#desktop = new DesktopLink(ctx, env, () => this.#accountId);
-		this.#hub = new ThreadHub(ctx, env, () => this.#accountId);
+		this.#hub = new ThreadHub(ctx, env, () => this.#accountId, (thread) => this.#state.reactions(thread));
 		this.#state = new AccountState(this.#sql);
 		ctx.blockConcurrencyWhile(async () => {
 			this.#sql.exec("CREATE TABLE IF NOT EXISTS data_key (id INTEGER PRIMARY KEY CHECK (id = 1), wrapped TEXT NOT NULL)");
@@ -492,7 +492,10 @@ export class UserObject extends DurableObject<Env> {
 		return this.#state.reactions(thread);
 	}
 	react(thread: string, entryId: string, emoji: string) {
-		return this.#state.react(thread, entryId, emoji);
+		const result = this.#state.react(thread, entryId, emoji);
+		// A group's open chats show the reaction at once (a bot's chat gets it from its own object).
+		if (thread.startsWith("group:")) this.ctx.waitUntil(this.#hub.groupChanged(thread.slice("group:".length)));
+		return result;
 	}
 	sharedMemory() {
 		return this.#state.sharedMemory();
