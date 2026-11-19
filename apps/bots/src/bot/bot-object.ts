@@ -1429,12 +1429,16 @@ export class BotObject extends DurableObject<Env> {
 	/**
 	 * A card now waits for the owner (approval, question, takeover, secret): their devices hear of it, and a chat app
 	 * waiting on this run, which cannot show the card, is told where to answer. A room only hears that the bot waits.
+	 * `typed`: a question can also be answered by replying in the chat; the others need the card.
 	 */
-	async #waitForOwner(title: string): Promise<void> {
+	async #waitForOwner(title: string, typed = false): Promise<void> {
 		void this.#notify("input", title);
 		const where = `${appOrigin(this.env)}/bots/${encodeURIComponent(this.#id)}`;
 		for (const link of this.#waitingChats()) {
-			const text = link.mode === "direct" ? `${title}\nAnswer in KnightCode Bots: ${where}` : "Waiting for the owner's answer in KnightCode Bots.";
+			const text =
+				link.mode !== "direct"
+					? "Waiting for the owner's answer in KnightCode Bots."
+					: `${title}\n${typed ? "Reply here, or answer" : "Answer"} in KnightCode Bots: ${where}`;
 			await CHANNELS[link.channel].send(this.env, link, { text }).catch((error: unknown) => console.error("waiting notice", error));
 		}
 	}
@@ -3156,7 +3160,7 @@ export class BotObject extends DurableObject<Env> {
 			entryId: entry.id,
 		});
 		await this.#refreshView();
-		await this.#waitForOwner(args.question.slice(0, 300));
+		await this.#waitForOwner(args.question.slice(0, 300), true);
 	}
 
 	/** Cards that wait for the owner: a question with choices, and a request to take control of the screen. */

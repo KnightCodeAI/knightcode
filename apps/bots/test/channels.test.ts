@@ -78,7 +78,7 @@ it("tells a Telegram chat where to answer when its run stops for the owner", asy
 	await postTelegramUpdate(557, "Book me a trip");
 	await waitFor(async () => (await telegramSent(557)).some((m) => m.text.startsWith("Which city?")));
 	const notice = (await telegramSent(557)).find((m) => m.text.startsWith("Which city?"))!;
-	expect(notice.text).toMatch(/Answer in KnightCode Bots: https?:\/\/\S+\/bots\/tg-asks$/);
+	expect(notice.text).toMatch(/\nReply here, or answer in KnightCode Bots: https?:\/\/\S+\/bots\/tg-asks$/);
 });
 
 it("moves a linked Telegram chat to another bot when a new code is sent", async () => {
