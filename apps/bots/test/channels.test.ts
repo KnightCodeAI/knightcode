@@ -106,6 +106,13 @@ it("links a Telegram group in Mentions only, and passes on only what names the b
 	const seen = (await userMessages("tg-group")).join(" | ");
 	expect(seen).toContain("what is 2+2?");
 	expect(seen).not.toContain("lunch at one?");
+	// Set to Listen with room rules: everything reaches the bot, with the rules and the way to stay quiet.
+	await env.USER.get(env.USER.idFromName(owner.accountId)).updateChannelLink("telegram:-4001", { mode: "listen", rules: "Only answer in French." });
+	await group("anyone free tonight?");
+	await waitFor(async () => (await userMessages("tg-group")).some((text) => text.includes("anyone free tonight?")));
+	const heard = (await userMessages("tg-group")).find((text) => text.includes("anyone free tonight?"))!;
+	expect(heard).toContain("(The owner's rules for this chat: Only answer in French.)");
+	expect(heard).toContain("reply with exactly PASS");
 });
 
 it("sends a chart to Telegram as a picture, and as its data when the picture is refused", async () => {

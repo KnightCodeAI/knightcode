@@ -1142,6 +1142,9 @@ export class UserObject extends DurableObject<Env> {
 			});
 		return (await this.channels()).links.find((link) => link.id === id);
 	}
+	channelRules(id: string): string | undefined {
+		return readDoc(this.#sql, "channel-links", () => ({}) as Record<string, { rules?: string }>)[id]?.rules;
+	}
 	async deleteChannelLink(id: string): Promise<void> {
 		const [channel, ...rest] = id.split(":");
 		await this.env.DB.prepare("DELETE FROM channel_links WHERE channel = ? AND external_chat = ? AND account_id = ?").bind(channel, rest.join(":"), this.#accountId).run();
