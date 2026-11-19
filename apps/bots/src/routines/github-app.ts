@@ -119,6 +119,8 @@ export const githubAdapter: TriggerAdapter<"github"> = {
 		const name = eventName(kind, payload);
 		const repo = payload.repository?.full_name as string | undefined;
 		if (!name || !repo) return [];
+		// The app's own comment (a routine's reply) starts nothing: a routine on "PR comment" would answer itself for ever.
+		if (env.GITHUB_APP_ID && String(payload.comment?.performed_via_github_app?.id ?? "") === env.GITHUB_APP_ID) return [];
 		if (name === "pr.merged" || name === "pr.closed") await closeCodingCard(env, payload, repo, name === "pr.merged");
 		const { title, text, branch, user } = describe(name, payload);
 		const event: TriggerEvent = {

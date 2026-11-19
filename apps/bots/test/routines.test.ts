@@ -96,6 +96,29 @@ it("fires on a signed GitHub pull_request.opened and refuses an unsigned one", a
 	expect(await runsFor("b-gh", routine.id)).toHaveLength(1);
 });
 
+it("does not fire a PR comment routine on the app's own comment", async () => {
+	quietModel();
+	await claim("b-gh-self");
+	await bot("b-gh-self").createRoutine(owner, {
+		name: "Answer comments",
+		prompt: "Reply to the comment.",
+		triggers: [{ kind: "github", repo: "owner/self", events: ["pr.comment"] }],
+		grant: reviewGrant,
+	});
+	await env.DB.prepare("INSERT OR IGNORE INTO identities (provider, subject, account_id, created_at) VALUES ('github', '1001', ?, 0)").bind(owner.accountId).run();
+	await postGitHub("installation", { action: "created", installation: { id: 42 }, sender: { id: 1001, login: "owner" } });
+	const comment = (by: object) => ({
+		action: "created",
+		repository: { full_name: "owner/self" },
+		installation: { id: 42 },
+		issue: { number: 7, title: "Add a feature", pull_request: {} },
+		comment: { body: "Looks good", ...by },
+		sender: { login: "someone" },
+	});
+	expect(await (await postGitHub("issue_comment", comment({ performed_via_github_app: { id: 4242 } }))).json()).toMatchObject({ fired: 0 });
+	expect(await (await postGitHub("issue_comment", comment({}))).json()).toMatchObject({ fired: 1 });
+});
+
 it("rejects an unsigned Slack event and fires on a signed keyword message", async () => {
 	quietModel();
 	await claim("b-slack");
