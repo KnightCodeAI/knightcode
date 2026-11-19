@@ -76,6 +76,8 @@ export function Usage() {
 	} = useResource("billing", (api) => api.getBilling({}));
 	const { data: usage } = useResource("usage", (api) => api.listUsage({ from: Date.now() - 30 * DAY }));
 	const { data: bots } = useBots();
+	// Usage also covers archived bots, which the live list leaves out (the sidebar's archive request, shared).
+	const { data: archived } = useResource("bots:archived", (api) => api.listBots({ archived: true }));
 	// Only the plan card until billing loads: zero hours and $0.00 in credits would read as the account's real state.
 	if (!billing)
 		return (
@@ -199,7 +201,12 @@ export function Usage() {
 				</section>
 			</div>
 			{/* After the bots load, so each row shows its bot's name rather than its id. */}
-			{bots && <UsageByBot rows={usage?.rows ?? []} bots={bots.bots} />}
+			{bots && archived && (
+				<UsageByBot
+					rows={usage?.rows ?? []}
+					bots={[...bots.bots, ...archived.bots.map((bot) => ({ ...bot, name: `${bot.name} (archived)` }))]}
+				/>
+			)}
 		</>
 	);
 }
@@ -232,7 +239,7 @@ function UsageByBot({ rows, bots }: { rows: UsageRow[]; bots: Bot[] }) {
 				<tbody>
 					{[...byBot].map(([botId, total]) => (
 						<tr key={botId}>
-							<td>{bots.find((b) => b.id === botId)?.name ?? botId}</td>
+							<td>{bots.find((b) => b.id === botId)?.name ?? "A deleted bot"}</td>
 							<td>{total.runs}</td>
 							<td>{total.tokens.toLocaleString()}</td>
 							<td>{formatCredits(total.cost)}</td>
