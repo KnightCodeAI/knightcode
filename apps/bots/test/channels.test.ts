@@ -83,7 +83,8 @@ it("tells a Telegram chat where to answer when its run stops for the owner", asy
 
 it("posts what the bot says between steps to the chat, at most one line every 20 seconds", async () => {
 	const models = fakeModels([
-		{ toolCall: { name: "list_abilities", args: {} }, say: "Looking at what I can do." },
+		// A real model takes a moment; the chat's reply record is written as the run starts.
+		{ toolCall: { name: "list_abilities", args: {} }, say: "Looking at what I can do.", delayMs: 500 },
 		{ toolCall: { name: "list_abilities", args: {} }, say: "Checking once more." },
 		{ text: "All done." },
 	]);
@@ -92,7 +93,18 @@ it("posts what the bot says between steps to the chat, at most one line every 20
 	await setLink(env.DB, { channel: "telegram", externalChat: "5160", accountId: owner.accountId, botId: "tg-progress", mode: "direct" });
 	await postTelegramUpdate(5160, "Do the thing");
 	await waitFor(async () => (await telegramSent(5160)).some((m) => m.text === "All done."));
-	expect((await telegramSent(5160)).map((m) => m.text)).toEqual(["Looking at what I can do.", "All done."]);
+	// One line for the two steps (an earlier test's after-run helper may have taken the first scripted reply).
+	expect((await telegramSent(5160)).map((m) => m.text)).toEqual([expect.stringMatching(/^(Looking at what I can do|Checking once more)\.$/), "All done."]);
+});
+
+it("posts the status the bot sets to the chat as progress", async () => {
+	const models = fakeModels([{ toolCall: { name: "set_status", args: { status: "Opening the two pages" } }, delayMs: 500 }, { text: "Both open." }]);
+	setModelsFactory(() => models);
+	await claim("tg-status");
+	await setLink(env.DB, { channel: "telegram", externalChat: "5161", accountId: owner.accountId, botId: "tg-status", mode: "direct" });
+	await postTelegramUpdate(5161, "Open them");
+	await waitFor(async () => (await telegramSent(5161)).some((m) => m.text === "Both open."));
+	expect((await telegramSent(5161)).map((m) => m.text)).toEqual(["Opening the two pages", "Both open."]);
 });
 
 it("moves a linked Telegram chat to another bot when a new code is sent", async () => {

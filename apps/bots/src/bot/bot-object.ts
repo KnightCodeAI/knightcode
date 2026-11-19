@@ -987,8 +987,12 @@ export class BotObject extends DurableObject<Env> {
 				const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : [];
 				const text = blocks.filter((block) => block.type === "text").map((block) => block.text ?? "").join("");
 				if (text) this.#lastReply = text;
-				// Words said before more tool calls are progress: a chat app waiting for the answer hears them too.
-				if (text.trim() && blocks.some((block) => block.type === "toolCall")) void this.#sendProgress(text).catch((error: unknown) => console.error("progress", error));
+				// Words said before more tool calls are progress: a chat app waiting for the answer hears them too, and so
+				// does a status the bot sets, which the app shows beside its face.
+				const calls = blocks.filter((block) => block.type === "toolCall") as { name?: string; arguments?: { status?: unknown } }[];
+				const status = calls.find((call) => call.name === "set_status")?.arguments?.status;
+				const progress = text.trim() || (typeof status === "string" ? status : "");
+				if (progress.trim() && calls.length) void this.#sendProgress(progress).catch((error: unknown) => console.error("progress", error));
 			},
 			settingsRules: () => this.#settingsRules(),
 			provenance: { outside: () => this.#outside(), enter: (source) => this.#enterOutside(source) },
