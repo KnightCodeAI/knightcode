@@ -8,12 +8,36 @@ import { safeEqual } from "../auth/util.ts";
 
 const LIMIT = 4_096;
 
-type Update = { message?: { message_id: number; chat: { id: number; type: string }; from?: { id: number }; text?: string } };
+type Message = {
+	message_id: number;
+	chat: { id: number; type: string };
+	from?: { id: number };
+	text?: string;
+	entities?: { type: string; offset: number; length: number }[];
+	reply_to_message?: { from?: { id: number } };
+};
+type Update = { message?: Message };
 
 const api = (env: Env, method: string) => `${env.TELEGRAM_API_URL ?? "https://api.telegram.org"}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`;
 
 /** Markdown per message: HTML tags and escapes make the sent text longer than the Markdown. */
 const MARKDOWN_LIMIT = 3_500;
+
+let username: Promise<string | undefined> | undefined;
+
+/** A group message meant for the bot: it names the bot (`@bot`, `/command@bot`) or replies to one of its messages. */
+async function addressed(env: Env, message: Message): Promise<boolean> {
+	if (message.reply_to_message?.from && String(message.reply_to_message.from.id) === env.TELEGRAM_BOT_TOKEN?.split(":")[0]) return true;
+	const name = await (username ??= fetch(api(env, "getMe"))
+		.then(async (response) => ((await response.json()) as { result?: { username?: string } }).result?.username?.toLowerCase())
+		.catch(() => undefined));
+	if (!name) username = undefined;
+	return (message.entities ?? []).some(
+		(entity) =>
+			(entity.type === "mention" || entity.type === "bot_command") &&
+			message.text!.slice(entity.offset, entity.offset + entity.length).toLowerCase().endsWith(`@${name}`),
+	);
+}
 
 export const telegramChannel: ChannelAdapter = {
 	id: "telegram",
@@ -28,6 +52,7 @@ export const telegramChannel: ChannelAdapter = {
 			externalUser: String(message.from.id),
 			text: message.text,
 			messageId: String(message.message_id),
+			...(message.chat.type === "private" ? {} : { mentioned: await addressed(env, message) }),
 		};
 		return [inbound];
 	},

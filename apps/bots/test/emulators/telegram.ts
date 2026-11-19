@@ -28,6 +28,7 @@ export async function startTelegram(): Promise<{ url: string; close(): Promise<v
 		const url = new URL(request.url ?? "/", "http://telegram");
 		if (request.method === "GET" && url.pathname === "/test/sent") return json(200, sent);
 		if (request.method === "GET" && url.pathname === "/test/photos") return json(200, photos);
+		if (url.pathname === `/bot${TELEGRAM_TEST_TOKEN}/getMe`) return json(200, { ok: true, result: { id: 123456, is_bot: true, username: "KC_Test_Bot" } });
 		if (request.method === "POST" && url.pathname === `/bot${TELEGRAM_TEST_TOKEN}/sendPhoto`) {
 			// The form's parts, read as bytes: the fields as text, the photo by where its bytes start and end.
 			const body = await readBytes(request);

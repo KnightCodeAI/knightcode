@@ -313,6 +313,8 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 			const linked = await consumeLinkCode(env.DB, { channel: "telegram", code: message.text, externalChat: message.externalChat });
 			const link = linked ? undefined : await linkFor(env.DB, "telegram", message.externalChat);
 			if (link) {
+				// "Mentions only": the rest of the group's talk is not for the bot.
+				if (link.mode === "mentions" && message.mentioned === false) continue;
 				// Group chats (negative ids) carry other people's words: outside text.
 				await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: message.externalChat.startsWith("-") });
 				continue;

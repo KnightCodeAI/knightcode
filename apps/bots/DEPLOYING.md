@@ -80,6 +80,10 @@ Each service sends its webhooks to the production origin:
 | Composio webhook | `https://bots.knightcode.dev/hooks/composio` |
 | GitHub and Google OAuth callbacks | `https://bots.knightcode.dev/auth/github/callback`, `/auth/google/callback` |
 
+Turn the Telegram bot's privacy mode off (BotFather, `/setprivacy`, Disable). With it on, Telegram passes a group
+only commands and replies to the bot: a link code sent in a group never arrives, and neither do mentions or a
+listening room's talk. A group that added the bot while privacy was on must remove and re-add it.
+
 ## Human tasks
 
 These need a person, an account owner's decision or a contract, and are not

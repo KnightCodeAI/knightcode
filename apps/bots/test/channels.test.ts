@@ -92,6 +92,22 @@ it("moves a linked Telegram chat to another bot when a new code is sent", async 
 	expect((await linkFor(env.DB, "telegram", "556"))?.botId).toBe("tg-second");
 });
 
+it("links a Telegram group in Mentions only, and passes on only what names the bot or answers it", async () => {
+	answering("group answer");
+	await claim("tg-group");
+	const { code } = await issueLinkCode(env.DB, { channel: "telegram", accountId: owner.accountId, botId: "tg-group" });
+	const group = (text: string, extra: Record<string, unknown> = {}) => postTelegramUpdate(-4001, text, undefined, { type: "group", from: 77, ...extra });
+	await group(code);
+	expect((await linkFor(env.DB, "telegram", "-4001"))?.mode).toBe("mentions");
+	await group("lunch at one?");
+	await group("@kc_test_bot what is 2+2?", { entities: [{ type: "mention", offset: 0, length: 12 }] });
+	await group("and 3+3?", { reply_to_message: { from: { id: 123456 } } });
+	await waitFor(async () => (await userMessages("tg-group")).some((text) => text.includes("and 3+3?")));
+	const seen = (await userMessages("tg-group")).join(" | ");
+	expect(seen).toContain("what is 2+2?");
+	expect(seen).not.toContain("lunch at one?");
+});
+
 it("sends a chart to Telegram as a picture, and as its data when the picture is refused", async () => {
 	const chart = '```chart\n{"kind":"bar","title":"Sales","labels":["Jan","Feb"],"series":[{"name":"Units","values":[3,5]}]}\n```';
 	answering(`Sales so far:\n\n${chart}\n\nFebruary was better.`);
@@ -226,11 +242,16 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs = 5_000): Promis
 	}
 }
 
-async function postTelegramUpdate(chatId: number, text: string, messageId = Math.floor(Math.random() * 1e6)): Promise<void> {
+async function postTelegramUpdate(
+	chatId: number,
+	text: string,
+	messageId = Math.floor(Math.random() * 1e6),
+	{ type = "private", from = chatId, ...extra }: { type?: string; from?: number } & Record<string, unknown> = {},
+): Promise<void> {
 	const response = await SELF.fetch("https://bots.knightcode.dev/hooks/telegram", {
 		method: "POST",
 		headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": TELEGRAM_TEST_SECRET },
-		body: JSON.stringify({ update_id: messageId, message: { message_id: messageId, chat: { id: chatId, type: "private" }, from: { id: chatId }, text } }),
+		body: JSON.stringify({ update_id: messageId, message: { message_id: messageId, chat: { id: chatId, type }, from: { id: from }, text, ...extra } }),
 	});
 	expect(response.status).toBe(200);
 }

@@ -25,6 +25,8 @@ export interface InboundMessage {
 	/** Email threading of the message received. */
 	references?: string[];
 	subject?: string;
+	/** In a group: whether the message names the bot or replies to it. */
+	mentioned?: boolean;
 }
 
 export interface ChannelLink {

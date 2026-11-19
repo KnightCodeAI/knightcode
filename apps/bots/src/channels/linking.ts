@@ -36,7 +36,9 @@ export async function consumeLinkCode(
 		.bind(await sha256(code), input.channel, now)
 		.first<{ account_id: string; bot_id: string }>();
 	if (!row) return undefined;
-	return setLink(db, { channel: input.channel, externalChat: input.externalChat, accountId: row.account_id, botId: row.bot_id, mode: "direct" });
+	// A group (a negative Telegram chat id) starts with the bot answering only when it is named.
+	const mode = input.externalChat.startsWith("-") ? "mentions" : "direct";
+	return setLink(db, { channel: input.channel, externalChat: input.externalChat, accountId: row.account_id, botId: row.bot_id, mode });
 }
 
 export async function setLink(db: D1Database, link: ChannelLink): Promise<ChannelLink> {
