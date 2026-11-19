@@ -62,6 +62,18 @@ it("only fires email routines on mail that passes SPF or DKIM, unless the trigge
 	expect(await runsFor("b-mail", routine.id)).toHaveLength(1);
 });
 
+it("fires an email routine at an address the bot got from its name, and at an older one", async () => {
+	quietModel();
+	await claim("b-named");
+	// Addresses claimed in D1 (from the bot's name, or picked by the owner), never through setAddress.
+	for (const address of ["old-name.raghav@bots.knightcode.dev", "named.raghav@bots.knightcode.dev"])
+		await env.DB.prepare("INSERT INTO bot_addresses (address, bot_id, account_id) VALUES (?, 'b-named', ?)").bind(address, owner.accountId).run();
+	const routine = await bot("b-named").createRoutine(owner, { name: "Inbox", prompt: "Read it.", triggers: [{ kind: "email" }], grant: reviewGrant });
+	expect(await receiveEmail(env, mail("named.raghav@bots.knightcode.dev", "hi", true))).toBe(1);
+	expect(await receiveEmail(env, mail("old-name.raghav@bots.knightcode.dev", "again", true))).toBe(1);
+	expect(await runsFor("b-named", routine.id)).toHaveLength(2);
+});
+
 it("fires on a signed GitHub pull_request.opened and refuses an unsigned one", async () => {
 	quietModel();
 	await claim("b-gh");

@@ -1216,7 +1216,7 @@ export class BotObject extends DurableObject<Env> {
 	}
 
 	async #index(routine: Routine): Promise<void> {
-		if (await indexRoutine(this.env.DB, { routine, botId: this.#id, accountId: this.#owner!, botAddress: this.#meta("address") })) this.#syncAppTriggers();
+		if (await indexRoutine(this.env.DB, { routine, botId: this.#id, accountId: this.#owner! })) this.#syncAppTriggers();
 	}
 
 	/** Removes a deleted routine's routing rows. */

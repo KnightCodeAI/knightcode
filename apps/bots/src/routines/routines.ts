@@ -292,12 +292,13 @@ export async function routeKeys(
 	db: D1Database,
 	routine: Routine,
 	accountId: string,
-	botAddress: string | undefined,
+	botId: string,
 ): Promise<{ kind: Trigger["kind"]; key: string }[]> {
 	const keys: { kind: Trigger["kind"]; key: string }[] = [];
 	for (const trigger of routine.triggers) {
 		if (trigger.kind === "github") keys.push({ kind: "github", key: trigger.repo.toLowerCase() });
-		else if (trigger.kind === "email" && botAddress) keys.push({ kind: "email", key: botAddress.toLowerCase() });
+		// Mail reaches a bot at any of its addresses (an old one keeps delivering): email routines listen on the bot.
+		else if (trigger.kind === "email") keys.push({ kind: "email", key: botId });
 		// An app event listens for one event of one app; with no event chosen it cannot fire, so it has no key.
 		else if (trigger.kind === "composio" && trigger.event)
 			keys.push({ kind: "composio", key: `${accountId}:${trigger.appId.toLowerCase()}:${trigger.event.toUpperCase()}` });
@@ -315,9 +316,9 @@ export async function routeKeys(
  */
 export async function indexRoutine(
 	db: D1Database,
-	input: { routine: Routine; botId: string; accountId: string; botAddress?: string },
+	input: { routine: Routine; botId: string; accountId: string },
 ): Promise<boolean> {
-	const keys = input.routine.active ? await routeKeys(db, input.routine, input.accountId, input.botAddress) : [];
+	const keys = input.routine.active ? await routeKeys(db, input.routine, input.accountId, input.botId) : [];
 	const [removed] = await db.batch<{ kind: string }>([
 		db.prepare("DELETE FROM routine_triggers WHERE routine_id = ? AND kind != 'webhook' RETURNING kind").bind(input.routine.id),
 		...keys.map((key) =>

@@ -427,7 +427,7 @@ export async function receiveEmail(env: Env, mail: InboundMail): Promise<number>
 		return 0;
 	}
 	await recordCorrespondent(env.DB, bot.account_id, from);
-	const fired = await dispatchEvent(env, mailEvent(mail));
+	const fired = await dispatchEvent(env, { ...mailEvent(mail), routeKey: bot.bot_id });
 	if (fired > 0) return fired;
 	const messageId = mail.headers.get("message-id") ?? undefined;
 	const references = (mail.headers.get("references") ?? "").split(/\s+/).filter(Boolean);
