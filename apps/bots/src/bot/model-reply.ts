@@ -13,6 +13,10 @@ import type { AssistantMessage } from "@knightcode/ai";
 /** What every tool that put up a card waiting for the owner returns: the bot ends its turn and waits. */
 export const ASKED_OWNER = "Asked. End your turn now; the owner's answer arrives as your next message.";
 
+/** What an action waiting for the owner's approval returns: the card is the message, so the bot adds none. */
+export const APPROVAL_WAITING =
+	"Waiting for the owner's approval: a card shows them this action. Carry on with other work if there is any (do not try this action another way); otherwise end your turn without a reply.";
+
 /**
  * Whether a card for the owner went up since the owner last spoke: the bot may make a call or two after it (a status
  * line), and the card is still the question.
@@ -23,7 +27,7 @@ export function askedOwner(messages: readonly { role: string; content?: unknown 
 		if (message.role === "user") return false;
 		if (message.role !== "toolResult") continue;
 		const blocks = Array.isArray(message.content) ? (message.content as { type?: string; text?: string }[]) : [];
-		if (blocks.some((block) => block.type === "text" && block.text?.includes(ASKED_OWNER))) return true;
+		if (blocks.some((block) => block.type === "text" && (block.text?.includes(ASKED_OWNER) || block.text?.includes(APPROVAL_WAITING)))) return true;
 	}
 	return false;
 }

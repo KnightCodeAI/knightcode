@@ -4,6 +4,7 @@
 import { defineTool } from "@knightcode/durable";
 import { num, obj, str } from "@knightcode/schema";
 import type { ActionIntent, ActionState } from "./actions.ts";
+import { APPROVAL_WAITING } from "./model-reply.ts";
 
 export type GateResult =
 	| { decision: "refuse"; reason: string }
@@ -21,7 +22,7 @@ export function gateMessage(result: GateResult): { text: string; isError: boolea
 			return { text: `Not done: ${result.reason}`, isError: true };
 		case "ask":
 			return {
-				text: "Waiting for the owner's approval; a card is shown to them. Carry on with other work; do not try this action another way.",
+				text: APPROVAL_WAITING,
 				isError: false,
 			};
 		case "run":

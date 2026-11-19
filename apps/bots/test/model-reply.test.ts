@@ -8,7 +8,7 @@ import { createModels } from "@knightcode/ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@knightcode/ai/providers/faux";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { failureDetail } from "../src/bot/failure-text.ts";
-import { ASKED_OWNER, askedOwner, guardModelReply, reasoningGuard } from "../src/bot/model-reply.ts";
+import { APPROVAL_WAITING, ASKED_OWNER, askedOwner, guardModelReply, reasoningGuard } from "../src/bot/model-reply.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
 import { redactSecrets } from "../src/memory/redact.ts";
 import { fakeModels } from "./fake-model.ts";
@@ -50,6 +50,8 @@ it("lets the bot end its turn quietly right after a card that waits for the owne
 	expect(askedOwner([...asked, { role: "assistant" }, result("Shown.")])).toBe(true);
 	expect(askedOwner([...asked, { role: "user" }, { role: "assistant" }, result("[]")])).toBe(false);
 	expect(askedOwner([result(ASKED_OWNER)])).toBe(true);
+	// An approval card is a card for the owner too: no words beside it.
+	expect(askedOwner([{ role: "user" }, { role: "assistant" }, result(APPROVAL_WAITING)])).toBe(true);
 	expect(askedOwner([{ role: "user" }])).toBe(false);
 	const quiet = reply([], "stop");
 	guardModelReply(quiet, true);
