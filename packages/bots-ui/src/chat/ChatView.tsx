@@ -241,17 +241,44 @@ export function Thread({
 					).id,
 			),
 		).finally(() => onUploading?.(false));
-		store.socket.submit(target, text, {
+		const id = store.socket.submit(target, text, {
 			attachments: attachments.length ? attachments : undefined,
 			replyTo: draft.replyTo?.id,
 			quote: draft.quote,
 		});
+		// The server writes the message only after recalling memory (seconds); it shows here until then.
+		if (text)
+			setPending((p) => ({ base: p?.base ?? sent.length, rows: [...(p?.rows ?? []), { id, text, at: Date.now() }] }));
 	};
 
 	const streamReplies = usePref("streamReplies");
 	const sent: HistoryMessage[] = (view?.entries ?? []).flatMap((e) =>
 		e.kind === "message" && e.role === "user" ? [{ id: e.id, text: e.text }] : [],
 	);
+	// Sent messages the server has not written yet: the nth new user message in the view confirms the nth one sent.
+	const [pending, setPending] = useState<{ base: number; rows: { id: string; text: string; at: number }[] }>();
+	const unconfirmed = pending ? pending.rows.slice(Math.max(0, sent.length - pending.base)) : [];
+	useEffect(() => {
+		if (pending && unconfirmed.length === 0) setPending(undefined);
+	}, [pending, unconfirmed.length]);
+	// A refused message never arrives.
+	useEffect(() => store.socket.onError(() => setPending(undefined)), [store]);
+	const shown: ConversationView | undefined =
+		view && unconfirmed.length
+			? {
+					...view,
+					entries: [
+						...view.entries,
+						...unconfirmed.map((row) => ({
+							kind: "message" as const,
+							id: `pending:${row.id}`,
+							role: "user" as const,
+							text: row.text,
+							createdAt: row.at,
+						})),
+					],
+				}
+			: view;
 	return (
 		<>
 			{cover}
@@ -261,7 +288,7 @@ export function Thread({
 					<PageStage pageId={openPage} onClose={() => setQueryParam("page", null)} />
 				) : (
 					<Transcript
-						view={streamReplies || !view ? view : withoutStreaming(view)}
+						view={streamReplies || !shown ? shown : withoutStreaming(shown)}
 						bots={bots}
 						botId={botId}
 						botName={name}
