@@ -5,7 +5,7 @@
 import { splitHandoff } from "../team/groups.ts";
 import { composioTools, executeComposioTool } from "../connectors/composio-tools.ts";
 import { mcpServerTools } from "../connectors/mcp-tools.ts";
-import { commentAsApp } from "../routines/github-app.ts";
+import { codingPrMarker, commentAsApp } from "../routines/github-app.ts";
 import type { LocalModelServer, RunStatus, Card,
 	Bot,
 	ConversationView as ConversationViewProtocol,
@@ -2935,6 +2935,8 @@ export class BotObject extends DurableObject<Env> {
 					"",
 					"---",
 					`Opened by ${name}, a KnightCode bot, with KnightCode. The commits are in ${name}'s name.`,
+					// Hidden: when GitHub says the pull request was merged or closed, the card of the bot that opened it says so.
+					codingPrMarker(this.#id),
 				].join("\n"),
 			});
 			await this.#finishCoding(run, "opened", { summary: update.summary, prUrl: pull.url, prNumber: pull.number });
@@ -2973,6 +2975,16 @@ export class BotObject extends DurableObject<Env> {
 				if ("leaseId" in held) await setRunLease(this.#write, run.id, held.leaseId);
 			}
 		}
+	}
+
+	/** GitHub says a pull request a coding run opened was merged or closed: its card says so. */
+	async codingPullRequestClosed(repo: string, number: number, merged: boolean): Promise<void> {
+		const rows = this.ctx.storage.sql.exec<{ card_id: string }>("SELECT card_id FROM coding_runs WHERE lower(repo) = lower(?) AND state = 'opened'", repo).toArray();
+		for (const { card_id } of rows)
+			await patchCard(this.#write, this.ctx.storage.sql, card_id, (card) =>
+				card.type === "coding" && card.prNumber === number ? { ...card, prState: merged ? "merged" : "closed" } : card,
+			);
+		if (rows.length) await this.#refreshView();
 	}
 
 	async #patchCodingCard(run: CodingRun, patch: Partial<Extract<Card, { type: "coding" }>>): Promise<void> {

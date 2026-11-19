@@ -52,7 +52,7 @@ export function CodingCard({ card, onStop }: { card: CodingData; onStop: () => v
 					<div className="kb-connect-card__text">
 						<p className="kb-connect-card__name">{card.repo}</p>
 						<div className="kb-connect-card__description" role="status">
-							{STATE[card.state]}
+							{card.state === "opened" && card.prState ? `Pull request ${card.prState}` : STATE[card.state]}
 							{card.state === "opened" && card.prNumber ? ` · #${card.prNumber}` : ""} ·{" "}
 							{runLength(card.startedAt, card.finishedAt)}
 						</div>

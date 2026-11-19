@@ -11,6 +11,7 @@ import { parseRepo } from "../src/coding/github.ts";
 import { branchFor, CLOUD_AUTH_EXTENSION, RUN_SCRIPT, runRules, titleFor } from "../src/coding/run-script.ts";
 import { signRunToken, verifyRunToken } from "../src/coding/run-token.ts";
 import { insertCodingRun } from "../src/coding/runs.ts";
+import { hmacHex } from "../src/routines/triggers.ts";
 import type { UserObject } from "../src/user/user-object.ts";
 import { fakeModels } from "./fake-model.ts";
 import { signedInPrincipal } from "./helpers.ts";
@@ -171,6 +172,26 @@ it("hands a live run one shared sign-in, refreshed once and never with its refre
 
 	// Activity lists the coding task with how it ended.
 	expect(await bot.clientRuns(owner, {})).toMatchObject([{ id: "code_aaaaaaaaaaaaaaaa", title: "Coding task in ada/site: Fix the footer link on the About page", startedBy: "bot", status: "succeeded" }]);
+
+	// GitHub says the pull request was closed: the card says so, but only for the installation of the bot's own account.
+	const closed = async (installation: string) => {
+		const body = JSON.stringify({
+			action: "closed",
+			installation: { id: Number(installation) },
+			repository: { full_name: "ada/site" },
+			pull_request: { number: 5, merged: false, body: seen.pulls[0]!.body, base: { ref: "main" }, user: { login: "app" } },
+		});
+		const response = await SELF.fetch(`${ORIGIN}/hooks/github`, {
+			method: "POST",
+			headers: { "x-github-event": "pull_request", "x-hub-signature-256": `sha256=${await hmacHex("test-github-webhook-secret", body)}`, "content-type": "application/json" },
+			body,
+		});
+		expect(response.status).toBe(200);
+	};
+	await closed("88");
+	expect((await card(bot, owner))?.card).not.toHaveProperty("prState");
+	await closed("77");
+	await waitFor(async () => ((await card(bot, owner))?.card as { prState?: string } | undefined)?.prState === "closed");
 
 	// A finished run's token opens nothing, and a late report changes nothing.
 	expect((await ask("anthropic")).status).toBe(401);

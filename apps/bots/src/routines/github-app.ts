@@ -3,6 +3,7 @@
 // bot's comments are posted as the app, with an installation token, never as the user.
 import type { Trigger } from "@knightcode/bots-protocol";
 import { asOutsideText, hmacHex, sameSignature, type TriggerAdapter, type TriggerEvent } from "./triggers.ts";
+import type { Env } from "../env.ts";
 
 type Payload = Record<string, any>;
 
@@ -81,6 +82,25 @@ async function recordInstallation(db: D1Database, payload: Payload): Promise<voi
 		.run();
 }
 
+/** The hidden line a coding run's pull request carries: which bot opened it. */
+export const codingPrMarker = (botId: string) => `<!-- knightcode-bot: ${botId} -->`;
+
+/**
+ * A pull request a bot's coding run opened was merged or closed: that bot's card says so. Only when the installation
+ * that sent the event belongs to the bot's own account, so a body copied into another repository moves nothing.
+ */
+async function closeCodingCard(env: Env, payload: Payload, repo: string, merged: boolean): Promise<void> {
+	const botId = /<!-- knightcode-bot: ([\w-]{1,80}) -->/.exec(String(payload.pull_request?.body ?? ""))?.[1];
+	const number = Number(payload.pull_request?.number);
+	if (!botId || !Number.isInteger(number)) return;
+	const owned = await env.DB.prepare(
+		"SELECT 1 AS hit FROM bots b JOIN github_installations g ON g.account_id = b.account_id WHERE b.id = ? AND g.installation_id = ?",
+	)
+		.bind(botId, String(payload.installation?.id ?? ""))
+		.first();
+	if (owned) await env.BOT.get(env.BOT.idFromName(botId)).codingPullRequestClosed(repo, number, merged).catch((error: unknown) => console.error("coding card", error));
+}
+
 export const githubAdapter: TriggerAdapter<"github"> = {
 	kind: "github",
 	async verify(request, env) {
@@ -99,6 +119,7 @@ export const githubAdapter: TriggerAdapter<"github"> = {
 		const name = eventName(kind, payload);
 		const repo = payload.repository?.full_name as string | undefined;
 		if (!name || !repo) return [];
+		if (name === "pr.merged" || name === "pr.closed") await closeCodingCard(env, payload, repo, name === "pr.merged");
 		const { title, text, branch, user } = describe(name, payload);
 		const event: TriggerEvent = {
 			kind: "github",

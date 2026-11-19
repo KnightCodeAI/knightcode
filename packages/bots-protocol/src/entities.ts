@@ -860,6 +860,8 @@ export const CardSchema = Type.Union([
 		base: Opt(Type.String()),
 		prUrl: Opt(Type.String()),
 		prNumber: Opt(Type.Number()),
+		/** What became of the opened pull request on GitHub, once it is no longer open. */
+		prState: Opt(Lit(["merged", "closed"] as const)),
 		/** KnightCode's own closing summary. */
 		summary: Opt(Type.String()),
 		error: Opt(Type.String()),
