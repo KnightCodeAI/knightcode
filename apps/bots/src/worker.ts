@@ -34,7 +34,7 @@ import { indexPlugins } from "./connectors/plugin-indexer.ts";
 import { mailText, recordBounce, recordCorrespondent } from "./channels/email.ts";
 import { consumeLinkCode, linkFor } from "./channels/linking.ts";
 import type { InboundMessage } from "./channels/contract.ts";
-import { slackChannel, slackChannelMessages, slackChannelName, slackDirectMessages } from "./channels/slack.ts";
+import { slackChannel, slackChannelMessages, slackChannelName, slackDirectMessages, slackUserName } from "./channels/slack.ts";
 import { telegramChannel, telegramNotice } from "./channels/telegram.ts";
 import { addressOf } from "./routines/email-trigger.ts";
 import { consumeOutbound } from "./delivery/queue.ts";
@@ -348,8 +348,7 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 		const body = await verifySlack(request.clone(), env.SLACK_SIGNING_SECRET);
 		if (body === undefined) return json({ error: "unauthorized" }, 401);
 		const parsed = JSON.parse(body) as { type?: string; challenge?: string };
-		if (parsed.type === "url_verification") return json({ challenge: parsed.challenge });
-		// The user's DMs with the app go to the bot they linked ("Link DMs").
+		if (parsed.type === "url_verification") return json({ challenge: parsed.challenge });		// The user's DMs with the app go to the bot they linked ("Link DMs").
 		for (const message of slackDirectMessages(body)) {
 			const link = await linkFor(env.DB, "slack", message.externalChat);
 			if (link) await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: false });
@@ -405,8 +404,8 @@ async function slackChannelPost(env: Env, message: InboundMessage): Promise<void
 }
 
 /**
- * What only the account knows about a Slack event: its own Slack user (for "only my reactions") and the channel's name,
- * since the owner names a channel "#deploys" while events carry its id.
+ * What only the account knows about a Slack event: its own Slack user (for "only my reactions"), and the names of the
+ * channel and the person, since the owner names a channel "#deploys" and the run should say who wrote, not an id.
  */
 const slackOwner = (env: Env, event: TriggerEvent) => async (accountId: string) => {
 	const row = await env.DB.prepare("SELECT owner_user_id FROM slack_teams WHERE team_id = ? AND account_id = ?")
@@ -414,7 +413,8 @@ const slackOwner = (env: Env, event: TriggerEvent) => async (accountId: string) 
 		.first<{ owner_user_id: string | null }>();
 	// ponytail: one conversations.info call per event and account; cache per channel if Slack rate limits bite.
 	const channelName = event.fields.channel ? await slackChannelName(env, accountId, `${event.routeKey}:${event.fields.channel}`) : undefined;
-	return { owner: row?.owner_user_id ?? undefined, channelName };
+	const userName = event.fields.user && !event.fields.fromBot ? await slackUserName(env, accountId, event.routeKey, event.fields.user) : undefined;
+	return { owner: row?.owner_user_id ?? undefined, channelName, userName };
 };
 
 /**

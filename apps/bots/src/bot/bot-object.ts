@@ -97,7 +97,7 @@ import { botEntity } from "../api/bots.ts";
 import { groupEntity } from "../api/groups.ts";
 import { nameTaken } from "../api/http.ts";
 import { INDEX_MAX_LINES } from "../memory/index-file.ts";
-import { slackAdapter } from "../routines/slack-events.ts";
+import { slackAdapter, slackDescribe } from "../routines/slack-events.ts";
 import type { TriggerAdapter, TriggerEvent } from "../routines/triggers.ts";
 import { webhookAdapter } from "../routines/webhook.ts";
 import { asUpload } from "../skills/github-import.ts";
@@ -1286,6 +1286,8 @@ export class BotObject extends DurableObject<Env> {
 			return trigger.kind === event.kind && adapter !== undefined && adapter.matches(trigger as never, event);
 		});
 		if (!matched) return false;
+		// The account's lookup named the channel and the person: the run says "#deploys" and "Raghav", not ids.
+		if (event.kind === "slack") event = { ...event, ...slackDescribe(event.fields) };
 		const startedBy = event.kind === "email" ? "email" : event.kind === "webhook" ? "webhook" : event.kind === "slack" ? "channel" : "routine";
 		// Another bot's post in a room set to "include": kept, and handed over with the next person's message.
 		const fromBot = (event.fields as Record<string, unknown> | undefined)?.fromBot === "1";

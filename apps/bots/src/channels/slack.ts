@@ -47,13 +47,25 @@ export function slackChannelMessages(raw: string): InboundMessage[] {
 /** A channel's name for Settings; undefined when the app may not read it (installed before channels:read). */
 export async function slackChannelName(env: Env, accountId: string, externalChat: string): Promise<string | undefined> {
 	const [team, channel] = externalChat.split(":");
+	const body = (await slackRead(env, accountId, team, `conversations.info?channel=${encodeURIComponent(channel ?? "")}`)) as { channel?: { name?: string } } | undefined;
+	return channel ? body?.channel?.name : undefined;
+}
+
+/** A person's name in the workspace (display name, else real name); undefined when it cannot be read. */
+export async function slackUserName(env: Env, accountId: string, team: string, user: string): Promise<string | undefined> {
+	const body = (await slackRead(env, accountId, team, `users.info?user=${encodeURIComponent(user)}`)) as
+		| { user?: { real_name?: string; profile?: { display_name?: string } } }
+		| undefined;
+	return body?.user?.profile?.display_name || body?.user?.real_name || undefined;
+}
+
+/** One Slack Web API read with the app's token for the account's install in `team`; the body when ok. */
+async function slackRead(env: Env, accountId: string, team: string | undefined, path: string): Promise<unknown> {
 	const credential = (await env.USER.get(env.USER.idFromName(accountId)).credentialRead(`slack:${team}`)) as { key?: string } | undefined;
-	if (!credential?.key || !channel) return undefined;
-	const response = await fetch(`${env.SLACK_API_URL ?? "https://slack.com/api"}/conversations.info?channel=${encodeURIComponent(channel)}`, {
-		headers: { authorization: `Bearer ${credential.key}` },
-	}).catch(() => undefined);
-	const body = (await response?.json().catch(() => ({}))) as { ok?: boolean; channel?: { name?: string } } | undefined;
-	return body?.ok ? body.channel?.name : undefined;
+	if (!credential?.key || !team) return undefined;
+	const response = await fetch(`${env.SLACK_API_URL ?? "https://slack.com/api"}/${path}`, { headers: { authorization: `Bearer ${credential.key}` } }).catch(() => undefined);
+	const body = (await response?.json().catch(() => ({}))) as { ok?: boolean } | undefined;
+	return body?.ok ? body : undefined;
 }
 
 /** The DMs in an already-verified Slack event body (the trigger endpoint verifies once for both uses). */

@@ -35,6 +35,17 @@ type SlackBody = {
 	};
 };
 
+/**
+ * An event's run title and text: the channel and person by name once the account's lookup found them ("#deploys",
+ * "Raghav"), by id until then.
+ */
+export function slackDescribe(fields: Record<string, string | undefined>): { title: string; text: string } {
+	const where = fields.channelName ? `#${fields.channelName}` : (fields.channel ?? "");
+	const who = fields.author ?? fields.userName ?? fields.user ?? "someone";
+	const body = fields.text ?? (fields.reaction ? `:${fields.reaction}:` : "");
+	return { title: `Slack ${fields.type} in ${where}`, text: asOutsideText("Slack", [`${fields.type} by ${who} in ${where}`, body].join("\n")) };
+}
+
 export const slackAdapter: TriggerAdapter<"slack"> = {
 	kind: "slack",
 	async verify(request, env) {
@@ -52,15 +63,10 @@ export const slackAdapter: TriggerAdapter<"slack"> = {
 		// Edits, joins and the like are not messages; a bot's post is (subtype bot_message, or a bot_id).
 		if (event.subtype && event.subtype !== "bot_message") return [];
 		const fromBot = !!event.bot_id || event.subtype === "bot_message";
-		const author = fromBot ? `the bot ${event.bot_profile?.name ?? event.username ?? event.bot_id ?? "unknown"}` : (event.user ?? "someone");
-		const result: TriggerEvent = {
-			kind: "slack",
-			// Routines index by team; a channel filter is checked in `matches`.
-			routeKey: body.team_id,
-			title: `Slack ${kind} in ${channel}`,
-			text: asOutsideText("Slack", [`${kind} by ${author} in ${channel}`, event.text ?? (event.reaction ? `:${event.reaction}:` : "")].join("\n")),
-			fields: { type: kind, channel, user: event.user, text: event.text, reaction: event.reaction, ...(fromBot ? { fromBot: "1", author } : {}) },
-		};
+		const author = `the bot ${event.bot_profile?.name ?? event.username ?? event.bot_id ?? "unknown"}`;
+		const fields = { type: kind, channel, user: event.user, text: event.text, reaction: event.reaction, ...(fromBot ? { fromBot: "1", author } : {}) };
+		// Routines index by team; a channel filter is checked in `matches`.
+		const result: TriggerEvent = { kind: "slack", routeKey: body.team_id, ...slackDescribe(fields), fields };
 		return result;
 	},
 	matches(trigger: Extract<Trigger, { kind: "slack" }>, event) {
