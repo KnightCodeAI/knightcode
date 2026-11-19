@@ -12,6 +12,28 @@ type ComposioV3 = {
 	data?: unknown;
 };
 
+/** A long run of base64 or hex: an attachment or encoded body, unreadable to the owner and the bot alike. */
+const ENCODED = /^[A-Za-z0-9+/_=-]{120,}$/;
+
+/**
+ * An app event as the run shows it: "field: value" lines, one level of nesting deep ("preview.subject"), without
+ * encoded data. Composio's raw payload (a Gmail message is its MIME tree with base64 parts) filled the chat otherwise.
+ */
+export function readableEvent(data: unknown): string {
+	const lines: string[] = [];
+	const add = (key: string, value: unknown, depth: number) => {
+		if (value === null || value === undefined || value === "") return;
+		if (typeof value === "string") {
+			if (!ENCODED.test(value)) lines.push(`${key}: ${value.length > 4000 ? `${value.slice(0, 4000)}…` : value}`);
+		} else if (typeof value === "number" || typeof value === "boolean") lines.push(`${key}: ${value}`);
+		else if (Array.isArray(value)) {
+			if (value.length > 0 && value.every((item) => typeof item !== "object")) lines.push(`${key}: ${value.slice(0, 20).join(", ")}`);
+		} else if (typeof value === "object" && depth < 1) for (const [child, inner] of Object.entries(value)) add(`${key}.${child}`, inner, depth + 1);
+	};
+	if (data && typeof data === "object" && !Array.isArray(data)) for (const [key, value] of Object.entries(data)) add(key, value, 0);
+	return lines.join("\n");
+}
+
 /** Whose connected account this is, and which app it signs in to. */
 const ownerOf = (env: Env, connectedAccount: string) =>
 	env.DB.prepare("SELECT account_id, app_id FROM composio_accounts WHERE connected_account_id = ?").bind(connectedAccount).first<{ account_id: string; app_id: string }>();
@@ -44,7 +66,7 @@ export const composioAdapter: TriggerAdapter<"composio"> = {
 			kind: "composio",
 			routeKey: `${owner.account_id}:${owner.app_id.toLowerCase()}:${slug}`,
 			title: await env.USER.get(env.USER.idFromName(owner.account_id)).appEventTitle(owner.app_id, slug),
-			text: asOutsideText(owner.app_id, JSON.stringify(body.data ?? {}, null, 2)),
+			text: asOutsideText(owner.app_id, readableEvent(body.data)),
 			fields: { event: slug },
 		};
 		return result;

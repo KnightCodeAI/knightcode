@@ -6,6 +6,7 @@ import { deleteAccount } from "../src/account/deletion.ts";
 import type { Principal } from "../src/auth/session.ts";
 import type { BotObject } from "../src/bot/bot-object.ts";
 import { setModelsFactory } from "../src/bot/models.ts";
+import { readableEvent } from "../src/routines/composio-events.ts";
 import type { UserObject } from "../src/user/user-object.ts";
 import { fakeModels } from "./fake-model.ts";
 import { signedInPrincipal } from "./helpers.ts";
@@ -258,4 +259,24 @@ it("removes the account's events from Composio when the account is deleted", asy
 	await eventually(() => registered(owner.accountId), [`${NEW_MAIL}@${account}`]);
 	await deleteAccount(env, owner);
 	expect(await registered(owner.accountId)).toEqual([]);
+});
+
+it("shows an app event as readable fields, without the message's encoded parts", () => {
+	const gmail = {
+		message_id: "19a1",
+		message_text: "Please book a table for four on Saturday at 8pm.",
+		sender: "Raghav <owner@example.com>",
+		subject: "T-Gmail trigger check",
+		labelIds: ["UNREAD", "INBOX"],
+		preview: { subject: "T-Gmail trigger check", body: "Please book a table" },
+		payload: { parts: [{ body: { data: "PGRpdiBkaXI9Imx0ciI-UGxlYXNlIGJvb2sgYSB0YWJsZSBmb3IgZm91ciBvbiBTYXR1cmRheSBhdCA4cG0uPC9kaXY-PGRpdiBkaXI9Imx0ciI-UGxlYXNl" } }] },
+		attachment: "PGRpdiBkaXI9Imx0ciI-UGxlYXNlIGJvb2sgYSB0YWJsZSBmb3IgZm91ciBvbiBTYXR1cmRheSBhdCA4cG0uPC9kaXY-PGRpdiBkaXI9Imx0ciI-UGxlYXNl",
+	};
+	const text = readableEvent(gmail);
+	expect(text).toContain("sender: Raghav <owner@example.com>");
+	expect(text).toContain("message_text: Please book a table for four on Saturday at 8pm.");
+	expect(text).toContain("labelIds: UNREAD, INBOX");
+	expect(text).toContain("preview.subject: T-Gmail trigger check");
+	expect(text).not.toContain("PGRpdiBk");
+	expect(text).not.toContain("parts");
 });
