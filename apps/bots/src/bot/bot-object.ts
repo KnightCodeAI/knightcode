@@ -221,6 +221,8 @@ export type ModelChoice = { provider: string; modelId: string };
 type Attachment = { principal?: Principal; subscribed?: boolean; checkedAt?: number };
 
 const PROGRESS_GAP_MS = 20_000;
+/** A chat's reply waiting for the run the owner's answer to a card starts (channel_replies.submission_id prefix). */
+const AFTER_CARD = "after-card:";
 /** How long the computer stays awake for an owner asked to take over (a sign-in, a code sent to their phone). */
 const TAKEOVER_HOLD_MS = 30 * 60_000;
 /** Other bots' posts kept for the next person's message in a room set to "include". */
@@ -1594,18 +1596,30 @@ export class BotObject extends DurableObject<Env> {
 	/** Sends answered channel messages' answers back where they came from; each once. */
 	async #deliverReplies(): Promise<void> {
 		const pending = this.ctx.storage.sql
-			.exec<{ submission_id: string; link: string; reply_to: string | null; refs: string | null; subject: string | null }>("SELECT * FROM channel_replies")
+			.exec<{ submission_id: string; link: string; reply_to: string | null; refs: string | null; subject: string | null }>(
+				"SELECT * FROM channel_replies WHERE submission_id NOT LIKE ?",
+				`${AFTER_CARD}%`,
+			)
 			.toArray();
 		for (const row of pending) {
 			const submission = await this.#harness.submission(row.submission_id as never, context);
 			const record = submission ? await submission.status(context) : undefined;
 			if (record && record.status !== "done" && record.status !== "unanswered") continue;
-			await this.#write((sql) => void sql.exec("DELETE FROM channel_replies WHERE submission_id = ?", row.submission_id));
-			if (!record || record.status !== "done" || record.type !== "input") continue;
 			const root = await this.#conversation();
-			const answer = (await root.entries({ minEntryId: record.answer, maxEntryId: record.answer }, 1, undefined, context)).items[0];
+			const answer =
+				record?.status === "done" && record.type === "input"
+					? (await root.entries({ minEntryId: record.answer, maxEntryId: record.answer }, 1, undefined, context)).items[0]
+					: undefined;
 			const message = answer?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
 			const text = (message?.content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("");
+			// A run that ended without words stopped for the owner (a card): the chat hears the answer of the run their
+			// answer starts (#replyAfterCard).
+			if (answer && !text) {
+				await this.#write((sql) => void sql.exec("UPDATE OR REPLACE channel_replies SET submission_id = ? WHERE submission_id = ?", `${AFTER_CARD}${row.submission_id}`, row.submission_id));
+				continue;
+			}
+			await this.#write((sql) => void sql.exec("DELETE FROM channel_replies WHERE submission_id = ?", row.submission_id));
+			if (!answer) continue;
 			// PASS is the bot choosing to stay quiet (a room it only listens in): nothing is sent.
 			if (!text || isQuiet(text)) continue;
 			const link = JSON.parse(row.link) as ChannelLink;
@@ -2358,7 +2372,7 @@ export class BotObject extends DurableObject<Env> {
 			// The bot asked and ended its turn: it hears the answer (never the value) and goes on.
 			const root = await this.#conversation();
 			await this.#arm({ ...this.#harness.wake(), active: true });
-			await this.#admitted(
+			await this.#replyAfterCard(
 				await root.submit(
 					{
 						type: "input",
@@ -3278,7 +3292,7 @@ export class BotObject extends DurableObject<Env> {
 		await this.#refreshView();
 		const root = await this.#conversation();
 		await this.#arm({ ...this.#harness.wake(), active: true });
-		await this.#admitted(
+		await this.#replyAfterCard(
 			await root.submit(
 				{
 					type: "input",
@@ -3724,9 +3738,16 @@ export class BotObject extends DurableObject<Env> {
 	async #tellBot(content: string, kind: string): Promise<void> {
 		const root = await this.#conversation();
 		await this.#arm({ ...this.#harness.wake(), active: true });
-		await this.#admitted(
-			await root.submit({ type: "input", content, requestId: `${kind}:${crypto.randomUUID()}`, whenBusy: "followUp" }, context),
-		);
+		await this.#replyAfterCard(await root.submit({ type: "input", content, requestId: `${kind}:${crypto.randomUUID()}`, whenBusy: "followUp" }, context));
+	}
+
+	/**
+	 * Admits the run the owner's answer to a card starts; a chat app whose run stopped for that card hears its answer.
+	 * ponytail: one waiting chat per run (the key is the submission); a second chat steered into the same run is dropped.
+	 */
+	async #replyAfterCard(submission: { id: unknown }): Promise<void> {
+		await this.#admitted(submission);
+		await this.#write((sql) => void sql.exec("UPDATE OR REPLACE channel_replies SET submission_id = ? WHERE submission_id LIKE ?", String(submission.id), `${AFTER_CARD}%`));
 	}
 
 	#builtinAdapter(tool: string): WriteAdapter | undefined {
@@ -3864,7 +3885,7 @@ export class BotObject extends DurableObject<Env> {
 					if (action.approvalId) {
 						const root = await this.#conversation();
 						await this.#arm({ ...this.#harness.wake(), active: true });
-						await this.#admitted(
+						await this.#replyAfterCard(
 							await root.submit(
 								{
 									type: "input",

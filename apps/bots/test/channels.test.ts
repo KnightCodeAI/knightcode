@@ -82,6 +82,24 @@ it("tells a Telegram chat where to answer when its run stops for the owner", asy
 	expect(notice.text).toMatch(/\nReply here, or answer in KnightCode Bots: https?:\/\/\S+\/bots\/tg-asks$/);
 });
 
+it("sends a Telegram chat the answer that follows a card the owner answered in the app", async () => {
+	// The last test's after-run helpers share the scripted model: let them finish first.
+	await new Promise((resolve) => setTimeout(resolve, 2_000));
+	const models = fakeModels([
+		{ toolCall: { name: "ask_owner", args: { question: "Which city?", choices: ["Paris", "Rome"] } }, delayMs: 500 },
+		{ text: "" },
+		{ text: "Rome it is." },
+	]);
+	setModelsFactory(() => models);
+	await claim("tg-card");
+	await setLink(env.DB, { channel: "telegram", externalChat: "558", accountId: owner.accountId, botId: "tg-card", mode: "direct" });
+	await postTelegramUpdate(558, "Book me a trip");
+	await waitFor(async () => (await telegramSent(558)).some((m) => m.text.startsWith("Which city?")));
+	const card = (await bot("tg-card").history(owner)).entries.find((entry) => entry.kind === "card" && entry.card.type === "question")!;
+	await bot("tg-card").answerOwnerCard(owner, card.id, "Rome");
+	await waitFor(async () => (await telegramSent(558)).some((m) => m.text === "Rome it is."), 15_000);
+});
+
 it("posts what the bot says between steps to the chat, at most one line every 20 seconds", async () => {
 	const models = fakeModels([
 		// A real model takes a moment; the chat's reply record is written as the run starts.
