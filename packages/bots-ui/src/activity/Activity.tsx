@@ -26,7 +26,9 @@ export function Activity() {
 	const [range, setRange] = useState("7");
 	const from = range === "all" ? undefined : Date.now() - Number(range) * DAY;
 	const key = `runs:all:${status}:${range}`;
-	const { data } = useResource(key, (api) => api.listRuns({ status: status === "all" ? undefined : status, from }));
+	const { data, error } = useResource(key, (api) =>
+		api.listRuns({ status: status === "all" ? undefined : status, from }),
+	);
 	const { data: bots } = useBots();
 	const runs = [...(data?.runs ?? [])].sort((a, b) => b.startedAt - a.startedAt);
 	const tabs = (
@@ -75,6 +77,14 @@ export function Activity() {
 				/>
 				<Select label="Date range" value={range} options={RANGES} onValueChange={setRange} />
 			</div>
+			{data === undefined && error && (
+				<p className="kb-settings__hint">
+					The runs could not be loaded.{" "}
+					<button type="button" className="kb-link-button" onClick={() => store.reload(key)}>
+						Try again
+					</button>
+				</p>
+			)}
 			{data !== undefined && (
 				<RunHistory
 					runs={runs}
