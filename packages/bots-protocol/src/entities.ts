@@ -697,7 +697,8 @@ export type ChannelLink = Static<typeof ChannelLinkSchema>;
 export const ChannelsSchema = Type.Object({
 	links: Type.Array(ChannelLinkSchema),
 	slackInstalled: Type.Boolean(),
-	addresses: Type.Array(Type.Object({ botId: Id, address: Type.String() })),
+	/** Every address of every bot, archived ones too (their mail still arrives), with the bot's name. */
+	addresses: Type.Array(Type.Object({ botId: Id, address: Type.String(), name: Type.Optional(Type.String()) })),
 });
 export type Channels = Static<typeof ChannelsSchema>;
 

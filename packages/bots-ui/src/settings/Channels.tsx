@@ -34,7 +34,7 @@ export function Channels() {
 					{data.addresses.map((a) => (
 						<SettingsRow
 							key={a.botId}
-							title={name(a.botId)}
+							title={a.name ?? name(a.botId)}
 							hint={a.address}
 							control={
 								<button

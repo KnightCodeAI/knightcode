@@ -1094,7 +1094,11 @@ export class UserObject extends DurableObject<Env> {
 			.bind(this.#accountId)
 			.all<{ channel: "telegram" | "slack" | "email"; external_chat: string; bot_id: string; mode: string; created_at: number }>();
 		const slack = await this.env.DB.prepare("SELECT 1 AS hit FROM slack_teams WHERE account_id = ?").bind(this.#accountId).first();
-		const addresses = await this.env.DB.prepare("SELECT bot_id, address FROM bot_addresses WHERE account_id = ?").bind(this.#accountId).all<{ bot_id: string; address: string }>();
+		const addresses = await this.env.DB.prepare(
+			"SELECT a.bot_id, a.address, b.name FROM bot_addresses a LEFT JOIN bots b ON b.id = a.bot_id WHERE a.account_id = ?",
+		)
+			.bind(this.#accountId)
+			.all<{ bot_id: string; address: string; name: string | null }>();
 		const extras = readDoc(this.#sql, "channel-links", () => ({}) as Record<string, { rules?: string; title?: string }>);
 		// A chat by what the owner knows it as: their direct messages, or a group or channel by its name.
 		const label = (row: { channel: string; external_chat: string; mode: string }) => {
@@ -1116,7 +1120,7 @@ export class UserObject extends DurableObject<Env> {
 				createdAt: row.created_at,
 			})),
 			slackInstalled: slack !== null,
-			addresses: addresses.results.map((row) => ({ botId: row.bot_id, address: row.address })),
+			addresses: addresses.results.map((row) => ({ botId: row.bot_id, address: row.address, ...(row.name ? { name: row.name } : {}) })),
 		};
 	}
 	telegramCode(botId: string) {
