@@ -69,6 +69,18 @@ it("links a Telegram chat with a code, then its messages reach the bot and repli
 	expect(reply.reply_parameters?.message_id).toBe(42);
 });
 
+it("tells a Telegram chat where to answer when its run stops for the owner", async () => {
+	const models = fakeModels([{ toolCall: { name: "ask_owner", args: { question: "Which city?", choices: ["Paris", "Rome"] } } }, { text: "Asked." }]);
+	setModelsFactory(() => models);
+	await claim("tg-asks");
+	const { code } = await issueLinkCode(env.DB, { channel: "telegram", accountId: owner.accountId, botId: "tg-asks" });
+	await postTelegramUpdate(557, code);
+	await postTelegramUpdate(557, "Book me a trip");
+	await waitFor(async () => (await telegramSent(557)).some((m) => m.text.startsWith("Which city?")));
+	const notice = (await telegramSent(557)).find((m) => m.text.startsWith("Which city?"))!;
+	expect(notice.text).toMatch(/Answer in KnightCode Bots: https?:\/\/\S+\/bots\/tg-asks$/);
+});
+
 it("moves a linked Telegram chat to another bot when a new code is sent", async () => {
 	await claim("tg-first");
 	await claim("tg-second");

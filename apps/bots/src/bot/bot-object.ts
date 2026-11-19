@@ -1052,6 +1052,7 @@ export class BotObject extends DurableObject<Env> {
 						const entry = await addCard(this.#write, { type: "secret-request", name: input.name.slice(0, 100), origin: input.origin.slice(0, 200), kind: input.kind, state: "open" });
 						await this.#user().inboxAdd({ kind: "question", botId: this.#id, title: `Add ${input.name} for ${input.origin}`, detail: `kind: ${input.kind}`, entryId: entry.id });
 						await this.#refreshView();
+						await this.#waitForOwner(`Add ${input.name} for ${input.origin}`);
 					},
 					write: async (request) => {
 						const target = new URL(request.url);
@@ -1408,15 +1409,34 @@ export class BotObject extends DurableObject<Env> {
 	 */
 	async #sendProgress(text: string): Promise<void> {
 		if (isQuiet(text) || Date.now() - this.#progressAt < PROGRESS_GAP_MS) return;
+		const links = this.#waitingChats();
+		if (links.length === 0) return;
+		this.#progressAt = Date.now();
+		const line = text.trim().length > PROGRESS_MAX ? `${text.trim().slice(0, PROGRESS_MAX - 1)}…` : text.trim();
+		for (const link of links) await CHANNELS[link.channel].send(this.env, link, { text: line }).catch((error: unknown) => console.error("progress", error));
+	}
+
+	/** The chat apps (not email) waiting on this run's answer, each once. */
+	#waitingChats(): ChannelLink[] {
 		const links = new Map<string, ChannelLink>();
 		for (const row of this.ctx.storage.sql.exec<{ link: string }>("SELECT link FROM channel_replies").toArray()) {
 			const link = JSON.parse(row.link) as ChannelLink;
 			if (link.channel !== "email") links.set(`${link.channel}:${link.externalChat}`, link);
 		}
-		if (links.size === 0) return;
-		this.#progressAt = Date.now();
-		const line = text.trim().length > PROGRESS_MAX ? `${text.trim().slice(0, PROGRESS_MAX - 1)}…` : text.trim();
-		for (const link of links.values()) await CHANNELS[link.channel].send(this.env, link, { text: line }).catch((error: unknown) => console.error("progress", error));
+		return [...links.values()];
+	}
+
+	/**
+	 * A card now waits for the owner (approval, question, takeover, secret): their devices hear of it, and a chat app
+	 * waiting on this run, which cannot show the card, is told where to answer. A room only hears that the bot waits.
+	 */
+	async #waitForOwner(title: string): Promise<void> {
+		void this.#notify("input", title);
+		const where = `${appOrigin(this.env)}/bots/${encodeURIComponent(this.#id)}`;
+		for (const link of this.#waitingChats()) {
+			const text = link.mode === "direct" ? `${title}\nAnswer in KnightCode Bots: ${where}` : "Waiting for the owner's answer in KnightCode Bots.";
+			await CHANNELS[link.channel].send(this.env, link, { text }).catch((error: unknown) => console.error("waiting notice", error));
+		}
 	}
 
 	/**
@@ -3136,6 +3156,7 @@ export class BotObject extends DurableObject<Env> {
 			entryId: entry.id,
 		});
 		await this.#refreshView();
+		await this.#waitForOwner(args.question.slice(0, 300));
 	}
 
 	/** Cards that wait for the owner: a question with choices, and a request to take control of the screen. */
@@ -3177,6 +3198,7 @@ export class BotObject extends DurableObject<Env> {
 					// The page waiting for the owner stays up while they come to it: the computer is held awake.
 					await this.#holdForTakeover(entry.id).catch((error: unknown) => console.error("takeover hold", error));
 					await this.#refreshView();
+					await this.#waitForOwner(args.reason.slice(0, 200));
 					return asked;
 				},
 			}) as ToolRegistration,
@@ -3526,9 +3548,9 @@ export class BotObject extends DurableObject<Env> {
 			await this.#user()
 				.inboxAdd({ kind: "approval", botId: this.#id, title: intent.title, approvalId: approval.id })
 				.catch((error: unknown) => console.error("inbox", error));
-			void this.#notify("input", intent.title);
 			// The card shows in the chat at once, also when no run is going (a page button).
 			await this.#refreshView();
+			await this.#waitForOwner(intent.title);
 			return { decision: "ask", approvalId: approval.id };
 		}
 		await this.#write((sql) => markApproved(sql, record.id));
