@@ -7,7 +7,8 @@ import type { Env } from "../env.ts";
 
 // files:write: chart pictures. A workspace installed before it was asked for gets charts as text until reinstalled.
 // channels:read: a linked channel's name in Settings (shown by its id until reinstalled).
-const SCOPES = "app_mentions:read,channels:history,channels:read,chat:write,files:write,im:history,im:write,users:read";
+// reactions:read: routines on an emoji reaction (the reaction_added event is not sent without it).
+const SCOPES = "app_mentions:read,channels:history,channels:read,chat:write,files:write,im:history,im:write,reactions:read,users:read";
 const STATE_TTL_MS = 10 * 60_000;
 const callbackUrl = (env: Env) => `${appOrigin(env)}/auth/slack/callback`;
 
