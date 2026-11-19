@@ -80,7 +80,10 @@ export function PageView({ pageId }: { pageId: string }) {
 												: void store.api.getPageVersion({ id: page.id, version: String(v.version) }).then(setVersion)
 										}
 									>
-										Version {v.version} · {v.author} · {formatDay(v.updatedAt)}
+										{/* The author is "user" or a bot's id: the menu names them. */}
+										Version {v.version} ·{" "}
+										{v.author === "user" ? "You" : (bots?.bots.find((b) => b.id === v.author)?.name ?? "A bot")} ·{" "}
+										{formatDay(v.updatedAt)}
 									</MenuItem>
 								))}
 						</Menu>
