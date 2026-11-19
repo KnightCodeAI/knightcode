@@ -5,6 +5,7 @@ import { FileText, Lock, Globe, Maximize2, MoreHorizontal, Pin, PinOff, Share, T
 import { HoverCard } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
+import { FilePreview } from "../chat/FilePreview.tsx";
 import { ImageLightbox, useFileUrl } from "../chat/ImageView.tsx";
 import { formatAge, formatStamp, libraryGroup } from "../chat/layout.ts";
 import { SharePopover } from "../pages/PageStage.tsx";
@@ -202,7 +203,7 @@ function FileRow({ file, bot, now }: { file: FileRef; bot: Bot; now: number }) {
 					<FileText size={16} strokeWidth={1.75} />
 				)
 			}
-			onOpen={() => (image ? setViewing(true) : url && window.open(url, "_blank", "noopener"))}
+			onOpen={() => setViewing(true)}
 			card={
 				<LibraryCard
 					kind={image ? "Image" : "File"}
@@ -214,7 +215,11 @@ function FileRow({ file, bot, now }: { file: FileRef; bot: Bot; now: number }) {
 			}
 			actions={<PinItem pinned={file.pinned ?? false} onSelect={() => void pin()} />}
 		>
-			{viewing && url && <ImageLightbox url={url} name={file.name} caption={title} onClose={() => setViewing(false)} />}
+			{/* Other files open in the same preview as in the chat (PDF, text, CSV), not a blank new tab. */}
+			{viewing && image && url && (
+				<ImageLightbox url={url} name={file.name} caption={title} onClose={() => setViewing(false)} />
+			)}
+			{viewing && !image && <FilePreview file={file} onClose={() => setViewing(false)} />}
 		</Row>
 	);
 }
