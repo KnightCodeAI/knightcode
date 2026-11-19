@@ -88,6 +88,9 @@ it("decides by mode, lists, grant and provenance", async () => {
 	expect(
 		await decide({ action: post, mode: "never", allow: [], block: [], outside: true, grant: limited, used: { day: 20, run: 0 } }),
 	).toBe("ask");
+	// The owner types the repository as GitHub shows it; the tool records it in lower case.
+	const typed: Grant = { actions: ["github.comment"], targets: ["Owner/Repo"], limits: {} };
+	expect(await decide({ action: post, mode: "never", allow: [], block: [], outside: true, grant: typed })).toBe("run");
 });
 it("blocks and allows sites written the way the settings page saves them (a full address)", async () => {
 	const visit = { tool: "browser.navigate", title: "Open the bank", target: "https://bank.example.com/pay?x=1", args: {} };

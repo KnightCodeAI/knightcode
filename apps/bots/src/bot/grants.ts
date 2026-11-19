@@ -3,9 +3,14 @@
 import type { Grant } from "@knightcode/bots-protocol";
 import type { ActionIntent } from "./actions.ts";
 
-/** A target pattern: exact, or a prefix ending in "*" ("owner/*"). */
-const matches = (pattern: string, target: string) =>
-	pattern.endsWith("*") ? target.startsWith(pattern.slice(0, -1)) : pattern === target;
+/**
+ * A target pattern: exact, or a prefix ending in "*" ("owner/*"). Case does not matter: repositories and email
+ * addresses are case-insensitive, and the owner types "Owner/Repo" where a tool records "owner/repo".
+ */
+const matches = (pattern: string, target: string) => {
+	const [p, t] = [pattern.trim().toLowerCase(), target.toLowerCase()];
+	return p.endsWith("*") ? t.startsWith(p.slice(0, -1)) : p === t;
+};
 
 /** Whether `intent` fits the grant's actions, targets and limits, given what was already used today and in this run. */
 export function withinGrant(grant: Grant, intent: ActionIntent, used: { day: number; run: number } = { day: 0, run: 0 }): boolean {
