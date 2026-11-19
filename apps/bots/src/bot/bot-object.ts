@@ -1600,7 +1600,7 @@ export class BotObject extends DurableObject<Env> {
 			if (!text || isQuiet(text)) continue;
 			const link = JSON.parse(row.link) as ChannelLink;
 			// These apps cannot draw a chart block: each becomes a picture (or its data as text).
-			const reply = await replyWithCharts(text);
+			const reply = await replyWithCharts(text, link.channel === "email");
 			await CHANNELS[link.channel]
 				.send(this.env, link, {
 					text: reply.text,

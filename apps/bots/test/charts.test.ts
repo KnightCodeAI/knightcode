@@ -67,6 +67,8 @@ it("turns a reply's charts into pictures, and into text when they cannot be draw
 	expect(reply.text).toBe("Here:\n\n[Chart: Sales]\n\nAnd:\n\nबिक्री\nJan: 3\nFeb: 5");
 	expect(reply.images).toMatchObject([{ name: "chart-1.png", alt: "Sales", fallback: "Sales\nJan: 3\nFeb: 5" }]);
 	expect(await replyWithCharts("No charts here.")).toEqual({ text: "No charts here.", images: [] });
+	// A chat app shows the picture with its title, so the text does not name it again.
+	expect((await replyWithCharts(`Here:\n\n${block(bar)}\n\nDone.`, false)).text).toBe("Here:\n\nDone.");
 });
 
 it("uploads a chart to Slack in its three steps, and posts the data when the app may not upload", async () => {

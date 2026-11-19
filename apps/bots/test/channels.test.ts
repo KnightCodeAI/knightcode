@@ -99,8 +99,8 @@ it("sends a chart to Telegram as a picture, and as its data when the picture is 
 	await setLink(env.DB, { channel: "telegram", externalChat: "5150", accountId: owner.accountId, botId: "tg-chart-bot", mode: "direct" });
 	await postTelegramUpdate(5150, "how are sales?");
 	await waitFor(async () => (await telegramPhotos(5150)).length > 0, 15_000);
-	// The words go first, with the chart named where it stood; then the picture, captioned.
-	expect((await telegramSent(5150)).map((message) => message.text)).toEqual(["Sales so far:\n\n[Chart: Sales]\n\nFebruary was better."]);
+	// The words go first, without the chart; then the picture, captioned with its title.
+	expect((await telegramSent(5150)).map((message) => message.text)).toEqual(["Sales so far:\n\nFebruary was better."]);
 	const [photo] = await telegramPhotos(5150);
 	expect(photo).toMatchObject({ caption: "Sales", name: "chart-1.png", png: true });
 	expect(photo!.bytes).toBeGreaterThan(2_000);
@@ -111,7 +111,7 @@ it("sends a chart to Telegram as a picture, and as its data when the picture is 
 	await setLink(env.DB, { channel: "telegram", externalChat: "9999", accountId: owner.accountId, botId: "tg-chart-bot-2", mode: "direct" });
 	await postTelegramUpdate(9999, "chart please");
 	await waitFor(async () => (await telegramSent(9999)).some((message) => message.text.includes("Jan: 3")), 15_000);
-	expect((await telegramSent(9999)).map((message) => message.text)).toEqual(["[Chart: Sales]", "Sales\nJan: 3\nFeb: 5"]);
+	expect((await telegramSent(9999)).map((message) => message.text)).toEqual(["Sales\nJan: 3\nFeb: 5"]);
 });
 
 it("refuses a Telegram update without the webhook's secret", async () => {

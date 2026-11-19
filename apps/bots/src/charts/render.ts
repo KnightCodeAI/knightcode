@@ -42,10 +42,11 @@ export async function chartPng(spec: ChartSpec): Promise<Uint8Array> {
 }
 
 /**
- * A reply for a chat app that cannot draw charts: each chart block becomes a picture (named in the text where it
- * stood), or its data as text when it cannot be drawn (another script's letters, too many charts, a failed render).
+ * A reply for a chat app that cannot draw charts: each chart block becomes a picture, or its data as text when it
+ * cannot be drawn (another script's letters, too many charts, a failed render). `named`: the text says "[Chart: …]"
+ * where a picture stood, for email, whose pictures are attachments; a chat app shows the picture with its title.
  */
-export async function replyWithCharts(text: string): Promise<{ text: string; images: OutboundImage[] }> {
+export async function replyWithCharts(text: string, named = true): Promise<{ text: string; images: OutboundImage[] }> {
 	const marks: string[] = [];
 	const found = extractCharts(text, (index) => (marks[index] = `\u0000chart${index}\u0000`));
 	const images: OutboundImage[] = [];
@@ -58,7 +59,7 @@ export async function replyWithCharts(text: string): Promise<{ text: string; ima
 				return undefined;
 			});
 		if (png) images.push({ name: `chart-${images.length + 1}.png`, png, alt: chartTitle(spec), fallback: chartText(spec) });
-		out = out.replace(marks[index]!, png ? `[Chart: ${chartTitle(spec)}]` : chartText(spec));
+		out = out.replace(marks[index]!, png ? (named ? `[Chart: ${chartTitle(spec)}]` : "") : chartText(spec));
 	}
-	return { text: out, images };
+	return { text: named ? out : out.replace(/\n{3,}/g, "\n\n").trim(), images };
 }
