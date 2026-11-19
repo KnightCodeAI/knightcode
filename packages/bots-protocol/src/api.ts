@@ -965,6 +965,13 @@ export const ROUTES = [
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
 	route("slackInstall", "POST", "/api/channels/slack/install", None, Url),
+	route(
+		"createSlackChannelCode",
+		"POST",
+		"/api/channels/slack/code",
+		Obj({ botId: Id }),
+		Obj({ code: Type.String(), expiresAt: Type.Number() }),
+	),
 	route("linkSlackDms", "POST", "/api/channels/slack/dms", Obj({ botId: Id }), ChannelLinkSchema),
 	route(
 		"updateChannelLink",

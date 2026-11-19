@@ -1272,6 +1272,10 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			expiresAt: now() + 10 * 60_000,
 		}),
 		slackInstall: () => ({ url: "/__fake/slack-install" }),
+		createSlackChannelCode: ({ botId }) => ({
+			code: `KC${bot(botId).id.slice(0, 2).toUpperCase()}${String(4821 + counter++).padStart(4, "0")}`,
+			expiresAt: now() + 10 * 60_000,
+		}),
 		linkSlackDms: ({ botId }) => {
 			const link = {
 				id: newId("ch"),

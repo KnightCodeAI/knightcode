@@ -33,7 +33,8 @@ import { guardedFetch } from "./connectors/guarded-fetch.ts";
 import { indexPlugins } from "./connectors/plugin-indexer.ts";
 import { mailText, recordBounce, recordCorrespondent } from "./channels/email.ts";
 import { consumeLinkCode, linkFor } from "./channels/linking.ts";
-import { slackDirectMessages } from "./channels/slack.ts";
+import type { InboundMessage } from "./channels/contract.ts";
+import { slackChannel, slackChannelMessages, slackChannelName, slackDirectMessages } from "./channels/slack.ts";
 import { telegramChannel, telegramNotice } from "./channels/telegram.ts";
 import { addressOf } from "./routines/email-trigger.ts";
 import { consumeOutbound } from "./delivery/queue.ts";
@@ -353,6 +354,7 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 			const link = await linkFor(env.DB, "slack", message.externalChat);
 			if (link) await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: false });
 		}
+		for (const message of slackChannelMessages(body)) await slackChannelPost(env, message);
 		return run(slackAdapter);
 	}
 	if (pathname === "/hooks/composio") {
@@ -364,6 +366,42 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 	}
 	if (pathname.startsWith("/hooks/w/")) return run(webhookAdapter);
 	return json({ error: "not_found" }, 404);
+}
+
+/**
+ * A post in a Slack channel. Mentioning the app with a link code from Settings links the channel (Mentions only to
+ * start); in a linked channel, Mentions only passes what names the app, Listen passes everything. Only the owner who
+ * installed the app speaks as the owner; other bots' posts reach the bot only when they name it, so two bots
+ * listening in one channel cannot keep answering each other.
+ */
+async function slackChannelPost(env: Env, message: InboundMessage): Promise<void> {
+	const [team] = message.externalChat.split(":");
+	const ownerOf = (accountId: string) =>
+		env.DB.prepare("SELECT owner_user_id FROM slack_teams WHERE team_id = ? AND account_id = ?").bind(team, accountId).first<{ owner_user_id: string | null }>();
+	if (message.mentioned) {
+		const code = message.text.replace(/<@[A-Z0-9]+>/g, "").trim();
+		const linked = await consumeLinkCode(env.DB, { channel: "slack", code, externalChat: message.externalChat, group: true });
+		if (linked) {
+			// A code from an account that did not install the app in this workspace links nothing.
+			if (!(await ownerOf(linked.accountId))) {
+				await env.DB.prepare("DELETE FROM channel_links WHERE channel = 'slack' AND external_chat = ?").bind(message.externalChat).run();
+				return;
+			}
+			const user = env.USER.get(env.USER.idFromName(linked.accountId));
+			await user.markOnboarding("chat-app");
+			const name = await slackChannelName(env, linked.accountId, message.externalChat);
+			if (name) await user.setChannelTitle(`slack:${message.externalChat}`, name);
+			await slackChannel.send(env, linked, {
+				text: "Linked. Mention me here to reach your bot. To have it follow the whole channel, choose Listen in KnightCode Bots, Settings, Chat apps.",
+			});
+			return;
+		}
+	}
+	const link = await linkFor(env.DB, "slack", message.externalChat);
+	if (!link || (link.mode === "mentions" && !message.mentioned)) return;
+	if (message.externalUser.startsWith("bot:") && !message.mentioned) return;
+	const owner = (await ownerOf(link.accountId))?.owner_user_id;
+	await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: !owner || message.externalUser !== owner });
 }
 
 /** The account's own Slack user in the event's workspace, for "only my reactions". */

@@ -222,6 +222,44 @@ it("routes Slack DMs to the linked bot", async () => {
 	expect(await userMessages("slack-bot")).not.toContain("from a coworker");
 });
 
+it("links a Slack channel with a code sent mentioning the app, then follows Mentions only and Listen", async () => {
+	answering("ok");
+	await claim("slack-room");
+	await env.DB.prepare("INSERT OR REPLACE INTO slack_teams (team_id, account_id, owner_user_id) VALUES ('T9', ?, 'U9')").bind(owner.accountId).run();
+	const post = (user: string, text: string, extra: Record<string, unknown> = {}) =>
+		postSlack({
+			type: "event_callback",
+			team_id: "T9",
+			authorizations: [{ user_id: "UAPP" }],
+			event: { type: "message", channel_type: "channel", channel: "C5", user, text, ts: String(Math.random()), ...extra },
+		});
+	const seen = async () => (await userMessages("slack-room")).join(" | ");
+	// A code from an account that did not install the app in this workspace links nothing.
+	const stranger = await signedInPrincipal();
+	const foreign = await issueLinkCode(env.DB, { channel: "slack", accountId: stranger.accountId, botId: "slack-room" });
+	await post("U9", `<@UAPP> ${foreign.code}`);
+	expect(await linkFor(env.DB, "slack", "T9:C5")).toBeUndefined();
+
+	const { code } = await env.USER.get(env.USER.idFromName(owner.accountId)).slackChannelCode("slack-room");
+	await post("U9", `<@UAPP> ${code}`);
+	expect((await linkFor(env.DB, "slack", "T9:C5"))?.mode).toBe("mentions");
+	// Mentions only: talk that does not name the app stays out; the owner's mention is the owner's own words.
+	await post("U7", "lunch at one?");
+	await post("U9", "<@UAPP> what is 2+2?");
+	await waitFor(async () => (await seen()).includes("what is 2+2?"));
+	expect(await seen()).not.toContain("lunch at one?");
+	expect((await userMessages("slack-room")).find((text) => text.includes("what is 2+2?"))).toBe("what is 2+2?");
+	// Listen: everyone's posts arrive, a coworker's as outside text; the app's own posts and other bots' unless they
+	// name the app never do.
+	await env.USER.get(env.USER.idFromName(owner.accountId)).updateChannelLink("slack:T9:C5", { mode: "listen" });
+	await post("UAPP", "my own answer");
+	await post("UB", "build passed", { bot_id: "B7", subtype: "bot_message", bot_profile: { name: "CI" } });
+	await post("U7", "anyone free tonight?");
+	await waitFor(async () => (await seen()).includes("anyone free tonight?"));
+	expect((await userMessages("slack-room")).find((text) => text.includes("anyone free tonight?"))).toMatch(/^~~~ outside text/);
+	expect(await seen()).not.toMatch(/my own answer|build passed/);
+});
+
 it("keeps In-Reply-To and References on an email reply", async () => {
 	const sent: { headers?: Record<string, string>; subject: string }[] = [];
 	const mailer = { ...env, EMAIL: { send: async (message: (typeof sent)[number]) => void sent.push(message) } } as never;

@@ -1,4 +1,5 @@
-// Chat apps: Telegram (send a code to the KnightCode Bots Telegram bot), Slack (install, then link DMs to a bot), each
+// Chat apps: Telegram (send a code to the KnightCode Bots Telegram bot), Slack (install, then link DMs to a bot, or a
+// channel with a code sent mentioning the app there), each
 // group conversation's listening mode and rules, and every bot's own email address.
 import type { ChannelLink } from "@knightcode/bots-protocol";
 import { Copy, Trash2 } from "../icons/index.ts";
@@ -18,10 +19,13 @@ export function Channels() {
 	const [telegramBot, setTelegramBot] = useState<string>();
 	const [code, setCode] = useState<{ code: string; expiresAt: number }>();
 	const [dmBot, setDmBot] = useState<string>();
+	const [channelBot, setChannelBot] = useState<string>();
+	const [slackCode, setSlackCode] = useState<{ code: string; expiresAt: number }>();
 	const refresh = () => store.reload("channels");
 	const name = (botId: string) => active.find((b) => b.id === botId)?.name ?? botId;
 	const tgBot = telegramBot ?? active[0]?.id;
 	const slackBot = dmBot ?? active[0]?.id;
+	const roomBot = channelBot ?? active[0]?.id;
 	if (!data) return null;
 	return (
 		<>
@@ -116,6 +120,35 @@ export function Channels() {
 								</div>
 							}
 						/>
+					)}
+					{data.slackInstalled && roomBot && (
+						<SettingsRow
+							title="A channel"
+							hint="Get a code, then mention the app with it in the channel, within 10 minutes."
+							control={
+								<div className="kb-set-inline">
+									<Select
+										label="Slack channel bot"
+										value={roomBot}
+										onValueChange={(v) => (setChannelBot(v), setSlackCode(undefined))}
+										options={active.map((b) => ({ value: b.id, label: b.name }))}
+									/>
+									<Button
+										variant="subtle"
+										size="sm"
+										onClick={() => void store.api.createSlackChannelCode({ botId: roomBot }).then(setSlackCode)}
+									>
+										Get code
+									</Button>
+								</div>
+							}
+						/>
+					)}
+					{slackCode && (
+						<div className="kb-set-pad">
+							<span className="kb-code-chip">{slackCode.code}</span>
+							<span className="kb-set-row__hint">Valid until {formatTime(slackCode.expiresAt)}.</span>
+						</div>
 					)}
 				</SettingsCard>
 			</SettingsSection>

@@ -10,8 +10,51 @@ import type { OutboundImage } from "../charts/render.ts";
 type SlackEventBody = {
 	type?: string;
 	team_id?: string;
-	event?: { type?: string; channel_type?: string; channel?: string; user?: string; text?: string; ts?: string; bot_id?: string; subtype?: string };
+	authorizations?: { user_id?: string }[];
+	event?: {
+		type?: string;
+		channel_type?: string;
+		channel?: string;
+		user?: string;
+		text?: string;
+		ts?: string;
+		bot_id?: string;
+		subtype?: string;
+		username?: string;
+		bot_profile?: { name?: string };
+	};
 };
+
+/**
+ * Posts in public channels the app is in: people's and other bots' (a bot is named "bot:<name>"), never the app's
+ * own. Each says whether it mentions the app. A channel is "<team>:<channel>", as a DM is "<team>:<user>".
+ */
+export function slackChannelMessages(raw: string): InboundMessage[] {
+	const body = JSON.parse(raw) as SlackEventBody;
+	const event = body.event;
+	if (body.type !== "event_callback" || !body.team_id || event?.type !== "message" || event.channel_type !== "channel") return [];
+	// Edits, joins and the like are not posts; a bot's post is.
+	if ((event.subtype && event.subtype !== "bot_message") || !event.channel || !event.text) return [];
+	const self = body.authorizations?.[0]?.user_id;
+	if (self && event.user === self) return [];
+	const author = event.bot_id ? `bot:${event.bot_profile?.name ?? event.username ?? event.bot_id}` : (event.user ?? "");
+	const mentioned = !!self && event.text.includes(`<@${self}>`);
+	// The app's own mention is how the message reached the bot, not part of what was said.
+	const text = self ? event.text.replaceAll(`<@${self}>`, "").replace(/\s{2,}/g, " ").trim() : event.text;
+	return [{ channel: "slack", externalChat: `${body.team_id}:${event.channel}`, externalUser: author, text, messageId: `${event.channel}:${event.ts}`, mentioned }];
+}
+
+/** A channel's name for Settings; undefined when the app may not read it (installed before channels:read). */
+export async function slackChannelName(env: Env, accountId: string, externalChat: string): Promise<string | undefined> {
+	const [team, channel] = externalChat.split(":");
+	const credential = (await env.USER.get(env.USER.idFromName(accountId)).credentialRead(`slack:${team}`)) as { key?: string } | undefined;
+	if (!credential?.key || !channel) return undefined;
+	const response = await fetch(`${env.SLACK_API_URL ?? "https://slack.com/api"}/conversations.info?channel=${encodeURIComponent(channel)}`, {
+		headers: { authorization: `Bearer ${credential.key}` },
+	}).catch(() => undefined);
+	const body = (await response?.json().catch(() => ({}))) as { ok?: boolean; channel?: { name?: string } } | undefined;
+	return body?.ok ? body.channel?.name : undefined;
+}
 
 /** The DMs in an already-verified Slack event body (the trigger endpoint verifies once for both uses). */
 export function slackDirectMessages(raw: string): InboundMessage[] {

@@ -26,7 +26,7 @@ export async function issueLinkCode(
 /** Links `externalChat` with a code sent from it: once, within ten minutes. Undefined for anything else. */
 export async function consumeLinkCode(
 	db: D1Database,
-	input: { channel: ChannelId; code: string; externalChat: string },
+	input: { channel: ChannelId; code: string; externalChat: string; group?: boolean },
 	now = Date.now(),
 ): Promise<ChannelLink | undefined> {
 	const code = input.code.trim().toUpperCase();
@@ -36,8 +36,8 @@ export async function consumeLinkCode(
 		.bind(await sha256(code), input.channel, now)
 		.first<{ account_id: string; bot_id: string }>();
 	if (!row) return undefined;
-	// A group (a negative Telegram chat id) starts with the bot answering only when it is named.
-	const mode = input.externalChat.startsWith("-") ? "mentions" : "direct";
+	// A group (a Telegram group's negative id, a Slack channel) starts with the bot answering only when it is named.
+	const mode = (input.group ?? input.externalChat.startsWith("-")) ? "mentions" : "direct";
 	return setLink(db, { channel: input.channel, externalChat: input.externalChat, accountId: row.account_id, botId: row.bot_id, mode });
 }
 

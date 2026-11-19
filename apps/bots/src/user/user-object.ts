@@ -1122,6 +1122,10 @@ export class UserObject extends DurableObject<Env> {
 	telegramCode(botId: string) {
 		return issueLinkCode(this.env.DB, { channel: "telegram", accountId: this.#accountId, botId });
 	}
+	/** A code to link a Slack channel: sent mentioning the app in that channel. */
+	slackChannelCode(botId: string) {
+		return issueLinkCode(this.env.DB, { channel: "slack", accountId: this.#accountId, botId });
+	}
 	async linkSlackDms(botId: string): Promise<ProtocolChannelLink> {
 		const team = await this.env.DB.prepare("SELECT team_id, owner_user_id FROM slack_teams WHERE account_id = ?")
 			.bind(this.#accountId)

@@ -6,7 +6,8 @@ import { hmac, hmacVerify, randomToken } from "../auth/util.ts";
 import type { Env } from "../env.ts";
 
 // files:write: chart pictures. A workspace installed before it was asked for gets charts as text until reinstalled.
-const SCOPES = "app_mentions:read,channels:history,chat:write,files:write,im:history,im:write,users:read";
+// channels:read: a linked channel's name in Settings (shown by its id until reinstalled).
+const SCOPES = "app_mentions:read,channels:history,channels:read,chat:write,files:write,im:history,im:write,users:read";
 const STATE_TTL_MS = 10 * 60_000;
 const callbackUrl = (env: Env) => `${appOrigin(env)}/auth/slack/callback`;
 

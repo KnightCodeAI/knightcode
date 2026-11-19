@@ -69,6 +69,7 @@ export const settingsHandlers: Handlers = {
 
 	getChannels: async (env, principal) => userOf(env, principal).channels(),
 	createTelegramCode: async (env, principal, { botId }) => userOf(env, principal).telegramCode(await ownedBot(env, principal, botId)),
+	createSlackChannelCode: async (env, principal, { botId }) => userOf(env, principal).slackChannelCode(await ownedBot(env, principal, botId)),
 	slackInstall: async (env, principal) => {
 		if (!env.SLACK_CLIENT_ID) throw new HttpError(503, "unavailable", "Slack is not set up");
 		return { url: await slackInstallUrl(env, principal.accountId) };

@@ -84,6 +84,10 @@ Turn the Telegram bot's privacy mode off (BotFather, `/setprivacy`, Disable). Wi
 only commands and replies to the bot: a link code sent in a group never arrives, and neither do mentions or a
 listening room's talk. A group that added the bot while privacy was on must remove and re-add it.
 
+The Slack app subscribes to the bot events `app_mention`, `message.channels` and `message.im`: channel posts are how a
+linked channel reaches its bot. A workspace installed before the `channels:read` scope was added lists its linked
+channels by id until it is reinstalled.
+
 ## Human tasks
 
 These need a person, an account owner's decision or a contract, and are not
