@@ -144,6 +144,7 @@ it("links a Telegram group in Mentions only, and passes on only what names the b
 	const group = (text: string, extra: Record<string, unknown> = {}) => postTelegramUpdate(-4001, text, undefined, { type: "group", from: 77, ...extra });
 	await group(code);
 	expect((await linkFor(env.DB, "telegram", "-4001"))?.mode).toBe("mentions");
+	expect((await telegramSent(-4001))[0]!.text).toMatch(/^Linked\. Mention me or reply to me here/);
 	await group("lunch at one?");
 	await group("@kc_test_bot what is 2+2?", { entities: [{ type: "mention", offset: 0, length: 12 }] });
 	await group("and 3+3?", { reply_to_message: { from: { id: 123456 } } });

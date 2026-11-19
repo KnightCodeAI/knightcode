@@ -327,7 +327,11 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 			await telegramNotice(
 				env,
 				message.externalChat,
-				linked ? "Linked. Your messages here now go to your bot." : "Send the link code shown in KnightCode Bots, Settings, Chat apps.",
+				!linked
+					? "Send the link code shown in KnightCode Bots, Settings, Chat apps."
+					: linked.mode === "mentions"
+						? "Linked. Mention me or reply to me here to reach your bot. To have it follow the whole chat, choose Listen in KnightCode Bots, Settings, Chat apps."
+						: "Linked. Your messages here now go to your bot.",
 			);
 		}
 		return json({ ok: true });
