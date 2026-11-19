@@ -64,8 +64,10 @@ export const slackAdapter: TriggerAdapter<"slack"> = {
 		return result;
 	},
 	matches(trigger: Extract<Trigger, { kind: "slack" }>, event) {
-		const { type, channel, text, reaction, user, owner, fromBot } = event.fields as Record<string, string | undefined>;
-		if (trigger.channel && trigger.channel !== channel) return false;
+		const { type, channel, channelName, text, reaction, user, owner, fromBot } = event.fields as Record<string, string | undefined>;
+		// The owner types "#deploys", "deploys" or the channel's id.
+		const wanted = trigger.channel?.trim().replace(/^#/, "").toLowerCase();
+		if (wanted && wanted !== channel?.toLowerCase() && wanted !== channelName?.toLowerCase()) return false;
 		if (fromBot && (trigger.bots ?? "ignore") === "ignore") return false;
 		switch (trigger.match) {
 			case "mention":

@@ -404,12 +404,17 @@ async function slackChannelPost(env: Env, message: InboundMessage): Promise<void
 	await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside: !owner || message.externalUser !== owner });
 }
 
-/** The account's own Slack user in the event's workspace, for "only my reactions". */
+/**
+ * What only the account knows about a Slack event: its own Slack user (for "only my reactions") and the channel's name,
+ * since the owner names a channel "#deploys" while events carry its id.
+ */
 const slackOwner = (env: Env, event: TriggerEvent) => async (accountId: string) => {
 	const row = await env.DB.prepare("SELECT owner_user_id FROM slack_teams WHERE team_id = ? AND account_id = ?")
 		.bind(event.routeKey, accountId)
 		.first<{ owner_user_id: string | null }>();
-	return { owner: row?.owner_user_id ?? undefined };
+	// ponytail: one conversations.info call per event and account; cache per channel if Slack rate limits bite.
+	const channelName = event.fields.channel ? await slackChannelName(env, accountId, `${event.routeKey}:${event.fields.channel}`) : undefined;
+	return { owner: row?.owner_user_id ?? undefined, channelName };
 };
 
 /**
