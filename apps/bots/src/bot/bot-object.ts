@@ -2809,7 +2809,8 @@ export class BotObject extends DurableObject<Env> {
 					args: { repo, task: task.slice(0, 8000), ...(base ? { base } : {}), ...(args.title?.trim() ? { title: args.title.trim().slice(0, 120) } : {}) },
 				});
 				if (result.decision === "ask")
-					return say("Waiting for the owner's approval; a card is shown to them. KnightCode starts once they allow it, and you hear back when the pull request is open.");
+					// The card is the question: words beside it would only say it again (model-reply's quiet turn).
+					return say(`A card asks the owner to allow it. KnightCode starts once they do, and you hear back when the pull request is open. ${ASKED_OWNER}`);
 				if (result.decision === "refuse") return say(gateMessage(result).text, true);
 				const started = this.#codingStarted.get(result.actionId);
 				this.#codingStarted.delete(result.actionId);
