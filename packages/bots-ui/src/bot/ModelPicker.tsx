@@ -116,9 +116,12 @@ export function ModelPicker({
 	dataRef,
 }: ModelPickerProps) {
 	const all = useModels();
+	// The same request useModels reads: "No models yet" only once the list is in, not while it loads.
+	const loaded = useResource("models", (api) => api.listModels({})).data !== undefined;
 	const models = given ?? all;
 	const [open, setOpen] = useState(false);
 	const current = value ? models.find((m) => modelKey(m) === modelKey(value)) : undefined;
+	if (models.length === 0 && !none && !given && !loaded) return null;
 	if (models.length === 0 && !none)
 		return (
 			<p className="kb-settings__hint">

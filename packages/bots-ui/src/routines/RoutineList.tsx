@@ -20,6 +20,7 @@ export function RoutineList({ bot }: { bot: Bot }) {
 		</div>
 	);
 	// Empty, New routine is still here: otherwise the editor opens only from chat or the search palette.
+	if (data === undefined) return <section className="kb-group">{head}</section>;
 	if (routines.length === 0)
 		return (
 			<section className="kb-group">
