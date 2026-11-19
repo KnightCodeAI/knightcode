@@ -322,8 +322,14 @@ async function hooks(request: Request, env: Env, pathname: string): Promise<Resp
 				await env.BOT.get(env.BOT.idFromName(link.botId)).channelMessage(link, message, { outside });
 				continue;
 			}
-			// A chat app linked: the getting-started step is done.
-			if (linked) await env.USER.get(env.USER.idFromName(linked.accountId)).markOnboarding("chat-app");
+			// An unlinked group's talk is not for the bot: only being named there gets the "send your code" answer.
+			if (!linked && message.mentioned === false) continue;
+			// A chat app linked: the getting-started step is done. A group is known by its name.
+			if (linked) {
+				const user = env.USER.get(env.USER.idFromName(linked.accountId));
+				await user.markOnboarding("chat-app");
+				if (message.title) await user.setChannelTitle(`telegram:${message.externalChat}`, message.title);
+			}
 			await telegramNotice(
 				env,
 				message.externalChat,

@@ -10,7 +10,7 @@ const LIMIT = 4_096;
 
 type Message = {
 	message_id: number;
-	chat: { id: number; type: string };
+	chat: { id: number; type: string; title?: string };
 	from?: { id: number };
 	text?: string;
 	entities?: { type: string; offset: number; length: number }[];
@@ -52,7 +52,7 @@ export const telegramChannel: ChannelAdapter = {
 			externalUser: String(message.from.id),
 			text: message.text,
 			messageId: String(message.message_id),
-			...(message.chat.type === "private" ? {} : { mentioned: await addressed(env, message) }),
+			...(message.chat.type === "private" ? {} : { mentioned: await addressed(env, message), ...(message.chat.title ? { title: message.chat.title } : {}) }),
 		};
 		return [inbound];
 	},

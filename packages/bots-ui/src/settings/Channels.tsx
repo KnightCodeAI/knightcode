@@ -145,7 +145,7 @@ function LinkRow({ link, botName, onChange }: { link: ChannelLink; botName: stri
 					<div className="kb-set-inline">
 						{link.mode && (
 							<Select
-								label={`${link.label} mode`}
+								label={`${channel} ${link.label} mode`}
 								value={link.mode}
 								onValueChange={(mode) =>
 									void store.api.updateChannelLink({ id: link.id, mode: mode as ChannelLink["mode"] }).then(onChange)
@@ -159,7 +159,7 @@ function LinkRow({ link, botName, onChange }: { link: ChannelLink; botName: stri
 						<button
 							type="button"
 							className="kb-hover-actions__button"
-							aria-label={`Remove ${link.label}`}
+							aria-label={`Remove ${channel} ${link.label}`}
 							onClick={() => void store.api.deleteChannelLink({ id: link.id }).then(onChange)}
 						>
 							<Trash2 size={14} />
@@ -169,7 +169,7 @@ function LinkRow({ link, botName, onChange }: { link: ChannelLink; botName: stri
 			/>
 			{link.mode && (
 				<Input
-					aria-label={`${link.label} room rules`}
+					aria-label={`${channel} ${link.label} room rules`}
 					placeholder="Room rules in plain words (optional)"
 					value={rules}
 					onChange={(e) => setRules(e.target.value)}

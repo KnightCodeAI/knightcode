@@ -142,9 +142,15 @@ it("links a Telegram group in Mentions only, and passes on only what names the b
 	await claim("tg-group");
 	const { code } = await issueLinkCode(env.DB, { channel: "telegram", accountId: owner.accountId, botId: "tg-group" });
 	const group = (text: string, extra: Record<string, unknown> = {}) => postTelegramUpdate(-4001, text, undefined, { type: "group", from: 77, ...extra });
-	await group(code);
+	// Before it is linked, the group's talk gets no answer; only naming the bot asks for the code.
+	await group("hello everyone");
+	expect(await telegramSent(-4001)).toEqual([]);
+	await group(code, { chat: { id: -4001, type: "group", title: "T-Family" } });
 	expect((await linkFor(env.DB, "telegram", "-4001"))?.mode).toBe("mentions");
 	expect((await telegramSent(-4001))[0]!.text).toMatch(/^Linked\. Mention me or reply to me here/);
+	// Settings shows the group by its name, and direct messages as such.
+	const links = (await env.USER.get(env.USER.idFromName(owner.accountId)).channels()).links;
+	expect(links.find((link) => link.id === "telegram:-4001")?.label).toBe("T-Family");
 	await group("lunch at one?");
 	await group("@kc_test_bot what is 2+2?", { entities: [{ type: "mention", offset: 0, length: 12 }] });
 	await group("and 3+3?", { reply_to_message: { from: { id: 123456 } } });

@@ -27,6 +27,8 @@ export interface InboundMessage {
 	subject?: string;
 	/** In a group: whether the message names the bot or replies to it. */
 	mentioned?: boolean;
+	/** In a group: its name, when the message carries it. */
+	title?: string;
 }
 
 export interface ChannelLink {

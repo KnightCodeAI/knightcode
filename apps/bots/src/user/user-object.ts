@@ -1095,14 +1095,22 @@ export class UserObject extends DurableObject<Env> {
 			.all<{ channel: "telegram" | "slack" | "email"; external_chat: string; bot_id: string; mode: string; created_at: number }>();
 		const slack = await this.env.DB.prepare("SELECT 1 AS hit FROM slack_teams WHERE account_id = ?").bind(this.#accountId).first();
 		const addresses = await this.env.DB.prepare("SELECT bot_id, address FROM bot_addresses WHERE account_id = ?").bind(this.#accountId).all<{ bot_id: string; address: string }>();
-		const extras = readDoc(this.#sql, "channel-links", () => ({}) as Record<string, { rules?: string }>);
+		const extras = readDoc(this.#sql, "channel-links", () => ({}) as Record<string, { rules?: string; title?: string }>);
+		// A chat by what the owner knows it as: their direct messages, or a group or channel by its name.
+		const label = (row: { channel: string; external_chat: string; mode: string }) => {
+			if (row.channel === "email") return row.external_chat;
+			if (row.mode === "direct") return "Direct messages";
+			const title = extras[`${row.channel}:${row.external_chat}`]?.title;
+			if (row.channel === "slack") return title ? `#${title}` : `Channel ${row.external_chat.split(":")[1]}`;
+			return title ?? `Group ${row.external_chat}`;
+		};
 		return {
 			links: links.results.map((row) => ({
 				id: `${row.channel}:${row.external_chat}`,
 				channel: row.channel,
 				botId: row.bot_id,
 				externalId: row.external_chat,
-				label: row.channel === "slack" ? `Slack ${row.external_chat}` : row.channel === "telegram" ? `Telegram chat ${row.external_chat}` : row.external_chat,
+				label: label(row),
 				...(row.mode === "mentions" || row.mode === "listen" ? { mode: row.mode } : {}),
 				...(extras[`${row.channel}:${row.external_chat}`]?.rules ? { rules: extras[`${row.channel}:${row.external_chat}`]!.rules } : {}),
 				createdAt: row.created_at,
@@ -1141,6 +1149,12 @@ export class UserObject extends DurableObject<Env> {
 				extras[id] = { ...extras[id], rules: patch.rules };
 			});
 		return (await this.channels()).links.find((link) => link.id === id);
+	}
+	/** A linked group's name, as its chat app gave it. */
+	setChannelTitle(id: string, title: string): void {
+		updateDoc(this.#sql, "channel-links", () => ({}) as Record<string, { rules?: string; title?: string }>, (extras) => {
+			extras[id] = { ...extras[id], title: title.slice(0, 200) };
+		});
 	}
 	channelRules(id: string): string | undefined {
 		return readDoc(this.#sql, "channel-links", () => ({}) as Record<string, { rules?: string }>)[id]?.rules;
