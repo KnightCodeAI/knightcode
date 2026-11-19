@@ -65,7 +65,8 @@ export function runRules(input: { botName: string; branch: string }): string {
 		`You are working unattended on ${input.botName}'s cloud computer, for its owner. Nobody can answer questions during this run.`,
 		`The repository is checked out on branch ${input.branch}. Make the requested change, run the project's tests or checks when it has them, and commit your work with clear messages.`,
 		"Do not push, switch branches, rewrite history or change the git identity, and do not add Co-Authored-By or any other attribution trailers to commit messages: the commits are made in the bot's own name.",
-		"Finish with a short summary of what you changed, how you checked it, and anything left to do.",
+		"When you finish, the branch is pushed and the pull request is opened for you: a request to open one is done by finishing, so do not try it and do not report it as left undone.",
+		"Finish with a short summary of what you changed, how you checked it, and anything left to do. It becomes the pull request's description.",
 	].join("\n");
 }
 

@@ -49,6 +49,8 @@ it("reads repositories, branch names and titles the way GitHub and people write 
 	expect(titleFor("x".repeat(100))).toHaveLength(72);
 	// The agent is told not to add attribution of its own; the commits are the bot's.
 	expect(runRules({ botName: "Finley", branch: "b" })).toMatch(/do not add Co-Authored-By/);
+	// A task that asks for a pull request is not reported as left undone: the host opens it.
+	expect(runRules({ botName: "Finley", branch: "b" })).toMatch(/the pull request is opened for you/);
 	// Nothing in the script or the extension may be read as a JavaScript template placeholder by mistake.
 	expect(RUN_SCRIPT).not.toContain("undefined");
 	expect(RUN_SCRIPT).toContain('"${2:-}"');
