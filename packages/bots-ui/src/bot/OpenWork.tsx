@@ -16,7 +16,7 @@ export function OpenWork({ bot }: { bot: Bot }) {
 	const items = data?.items ?? [];
 	return (
 		<div className="kb-open-work">
-			{items.length === 0 && <p className="kb-settings__hint">Nothing open.</p>}
+			{data !== undefined && items.length === 0 && <p className="kb-settings__hint">Nothing open.</p>}
 			<ul className="kb-open-work__list" aria-label="Open work">
 				{items.map((item) => (
 					<li key={item.id} className="kb-open-work__item">

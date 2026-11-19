@@ -59,7 +59,7 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 						</Button>
 					)}
 				</div>
-				{notes.length === 0 && <p className="kb-settings__hint">Nothing remembered yet.</p>}
+				{data !== undefined && notes.length === 0 && <p className="kb-settings__hint">Nothing remembered yet.</p>}
 				{waiting > 0 && (
 					<p className="kb-settings__hint">
 						{waiting === 1 ? "1 note waits" : `${waiting} notes wait`} for your OK: written after reading outside text,

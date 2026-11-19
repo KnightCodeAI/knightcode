@@ -75,13 +75,15 @@ export function Activity() {
 				/>
 				<Select label="Date range" value={range} options={RANGES} onValueChange={setRange} />
 			</div>
-			<RunHistory
-				runs={runs}
-				label={(run) => bots?.bots.find((b) => b.id === run.botId)?.name ?? "A bot"}
-				onChange={() => store.reload(key)}
-				// A run's transcript is its bot's chat.
-				onOpen={(run) => navigate(`/bots/${encodeURIComponent(run.botId)}`)}
-			/>
+			{data !== undefined && (
+				<RunHistory
+					runs={runs}
+					label={(run) => bots?.bots.find((b) => b.id === run.botId)?.name ?? "A bot"}
+					onChange={() => store.reload(key)}
+					// A run's transcript is its bot's chat.
+					onOpen={(run) => navigate(`/bots/${encodeURIComponent(run.botId)}`)}
+				/>
+			)}
 		</div>
 	);
 }

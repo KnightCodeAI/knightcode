@@ -11,6 +11,7 @@ export function InstructionsHistory({ bot }: { bot: Bot }) {
 	const key = `instructions:${bot.id}:${bot.instructionsVersion}`;
 	const { data } = useResource(key, (api) => api.listInstructionVersions({ botId: bot.id }));
 	const versions = [...(data?.versions ?? [])].sort((a, b) => b.version - a.version);
+	if (data === undefined) return null;
 	if (versions.length === 0) return <p className="kb-settings__hint">No earlier versions yet.</p>;
 	const restore = async (version: number) => {
 		const next = await store.api.restoreInstructions({ botId: bot.id, version });

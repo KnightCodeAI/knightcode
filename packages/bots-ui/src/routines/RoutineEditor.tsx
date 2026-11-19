@@ -152,7 +152,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 			{routine && (
 				<section className="kb-settings__field" aria-label="Run history">
 					<span className="kb-settings__label">Run history</span>
-					<RunHistory runs={runs?.runs ?? []} onChange={() => store.reload(runsKey)} />
+					{runs !== undefined && <RunHistory runs={runs.runs} onChange={() => store.reload(runsKey)} />}
 				</section>
 			)}
 		</div>

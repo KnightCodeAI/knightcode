@@ -75,7 +75,7 @@ export function Inbox() {
 						{ value: "done", label: "Done" },
 					]}
 				/>
-				{groups.length === 0 && (
+				{data !== undefined && groups.length === 0 && (
 					<p className="kb-settings__hint">{filter === "done" ? "Nothing done yet." : "Nothing is waiting on you."}</p>
 				)}
 				{groups.map((group) => (
