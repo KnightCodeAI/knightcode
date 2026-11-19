@@ -291,3 +291,16 @@ it("records when a routine run ended, so its length stops growing once it is don
 	expect(run.status).toBe("succeeded");
 	expect(run.endedAt).toBeGreaterThanOrEqual(run.startedAt);
 }, 20_000);
+
+it("ends every run of a routine whose events arrive while the first is still running", async () => {
+	// Each run takes a moment, so the second event arrives while the first run is going.
+	const models = fakeModels([{ text: "one", delayMs: 300 }, { text: "two", delayMs: 300 }]);
+	setModelsFactory(() => models);
+	await claim("b-overlap");
+	await env.DB.prepare("INSERT INTO bot_addresses (address, bot_id, account_id) VALUES ('overlap.raghav@bots.knightcode.dev', 'b-overlap', ?)").bind(owner.accountId).run();
+	const routine = await bot("b-overlap").createRoutine(owner, { name: "Inbox", prompt: "Read it.", triggers: [{ kind: "email" }], grant: reviewGrant });
+	expect(await receiveEmail(env, mail("overlap.raghav@bots.knightcode.dev", "first", true))).toBe(1);
+	expect(await receiveEmail(env, mail("overlap.raghav@bots.knightcode.dev", "second", true))).toBe(1);
+	await waitFor(async () => (await runsFor("b-overlap", routine.id)).every((run) => run.endedAt !== undefined), 10_000);
+	expect(await runsFor("b-overlap", routine.id)).toHaveLength(2);
+});

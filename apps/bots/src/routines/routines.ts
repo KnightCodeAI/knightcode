@@ -266,6 +266,14 @@ export class RoutineStore {
 		);
 	}
 
+	/**
+	 * Ends every run still open: called once the bot has gone idle, when none can still be going. A run whose event came
+	 * while another was running (the bot tracks one routine input at a time) would otherwise stay open for ever.
+	 */
+	closeOpen(at = Date.now()): Promise<void> {
+		return this.#write((sql) => void sql.exec("UPDATE routine_runs SET ended_at = ? WHERE ended_at IS NULL AND fired_at <= ?", at, at));
+	}
+
 	runs(routineId: string): RoutineRun[] {
 		return this.#sql
 			.exec<{ id: string; routine_id: string; fired_at: number; title: string; started_by: RoutineRun["startedBy"]; late_ms: number; failed: number; ended_at: number | null; stopped: number }>(

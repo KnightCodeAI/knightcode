@@ -1524,6 +1524,8 @@ export class BotObject extends DurableObject<Env> {
 		const ours = failure?.inputs?.map(String).includes(pending.submission);
 		// The run is over: its history shows how long it took, and a run the owner stopped says so.
 		await this.#routines.markEnded(pending.routineId, record?.status !== "done" && ours === true && failure?.reason === "aborted");
+		// The bot is idle: runs that started while this one was going are over too.
+		await this.#routines.closeOpen();
 		if (!record || record.status === "done") return clear();
 		if (!ours || failure!.reason === "aborted" || failure!.reason === "nothing_to_answer") return clear();
 		const routine = this.#routines.get(pending.routineId);
