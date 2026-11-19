@@ -4045,7 +4045,12 @@ export class BotObject extends DurableObject<Env> {
 	}
 
 	override webSocketClose(socket: WebSocket, code: number): void {
-		socket.close(code === 1005 ? 1000 : code, "closing");
+		// 1005, 1006 and 1015 only report how a socket ended (no code, dropped, TLS) and may not be sent back.
+		try {
+			socket.close(code === 1005 || code === 1006 || code === 1015 ? 1000 : code, "closing");
+		} catch {
+			// Already closed.
+		}
 	}
 
 	#sockets(): WebSocket[] {
