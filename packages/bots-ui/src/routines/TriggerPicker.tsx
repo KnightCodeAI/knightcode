@@ -1,5 +1,5 @@
 // Every trigger kind a routine can have, and the fields for each. Trigger payloads reach the bot as outside text.
-import type { Trigger } from "@knightcode/bots-protocol";
+import { GITHUB_EVENTS, type Trigger } from "@knightcode/bots-protocol";
 import { AtSign, CalendarClock, Eye, GitBranch, Hash, Mail, Plus, Webhook, X, Zap } from "../icons/index.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
@@ -25,7 +25,7 @@ export const TRIGGER_KINDS: { kind: Kind; label: string; icon: ReactNode; start:
 		kind: "github",
 		label: "GitHub",
 		icon: <GitBranch size={14} />,
-		start: () => ({ kind: "github", repo: "", events: ["pull_request.opened"] }),
+		start: () => ({ kind: "github", repo: "", events: ["pr.opened"] }),
 	},
 	{ kind: "slack", label: "Slack", icon: <Hash size={14} />, start: () => ({ kind: "slack", match: "mention" }) },
 	{ kind: "email", label: "Email", icon: <Mail size={14} />, start: () => ({ kind: "email" }) },
@@ -104,24 +104,6 @@ const SCHEDULES = [
 	{ value: "custom", label: "Custom (cron)" },
 ];
 
-const GITHUB_EVENTS: [string, string][] = [
-	["pull_request.opened", "PR opened"],
-	["pull_request.synchronize", "PR pushed"],
-	["pull_request.merged", "PR merged"],
-	["pull_request.closed", "PR closed"],
-	["pull_request.review_requested", "Review requested"],
-	["pull_request_review.approved", "Review approved"],
-	["pull_request_review.changes_requested", "Changes requested"],
-	["pull_request_review.commented", "Review commented"],
-	["issue_comment.pr", "PR comment"],
-	["pull_request_review_comment", "Inline review comment"],
-	["pull_request_review_thread", "Review thread resolved or unresolved"],
-	["issues.opened", "Issue opened"],
-	["issues.assigned", "Issue assigned"],
-	["check_suite.success", "CI passed"],
-	["check_suite.failure", "CI failed"],
-];
-
 function TriggerFields({
 	trigger,
 	onChange,
@@ -181,7 +163,7 @@ function TriggerFields({
 							</label>
 						))}
 					</div>
-					{trigger.events.some((e) => e.startsWith("check_suite")) && (
+					{trigger.events.some((e) => e.startsWith("ci.")) && (
 						<Input
 							aria-label="Branch"
 							placeholder="Branch (optional)"

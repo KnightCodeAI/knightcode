@@ -405,9 +405,7 @@ export function defaultSeed(): FakeSeed {
 			botId: "reviewer",
 			name: "Review new pull requests",
 			prompt: "Review the pull request in the event. Comment on bugs and missing tests.",
-			triggers: [
-				{ kind: "github", repo: "knightcode/app", events: ["pull_request.opened", "pull_request.synchronize"] },
-			],
+			triggers: [{ kind: "github", repo: "knightcode/app", events: ["pr.opened", "pr.pushed"] }],
 			grant: grant(["github.comment"], ["knightcode/app"], 20),
 			active: true,
 			lastRunAt: hours(2.9),

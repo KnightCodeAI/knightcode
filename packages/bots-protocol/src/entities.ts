@@ -1008,3 +1008,24 @@ export type SearchHit = Static<typeof SearchHitSchema>;
 /** A reminder: only one-off schedule triggers, so the routine ends after its run. */
 export const isReminder = (triggers: readonly Trigger[]): boolean =>
 	triggers.length > 0 && triggers.every((t) => t.kind === "schedule" && !t.cron && t.at !== undefined);
+
+/** The GitHub events a routine can listen for: the Worker's event names, with the label the editor shows. */
+export const GITHUB_EVENTS: readonly (readonly [string, string])[] = [
+	["pr.opened", "PR opened"],
+	["pr.pushed", "PR pushed"],
+	["pr.merged", "PR merged"],
+	["pr.closed", "PR closed"],
+	["pr.review_requested", "Review requested"],
+	["pr.approved", "Review approved"],
+	["pr.changes_requested", "Changes requested"],
+	["pr.reviewed", "Review commented"],
+	["pr.comment", "PR comment"],
+	["pr.inline_comment", "Inline review comment"],
+	["pr.thread_resolved", "Review thread resolved"],
+	["pr.thread_unresolved", "Review thread unresolved"],
+	["issue.opened", "Issue opened"],
+	["issue.assigned", "Issue assigned"],
+	["issue.comment", "Issue comment"],
+	["ci.passed", "CI passed"],
+	["ci.failed", "CI failed"],
+];
