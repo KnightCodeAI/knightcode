@@ -80,8 +80,33 @@ export interface BotToolDeps {
 	repeats?: RepeatGuard;
 	/** Tools the owner turned off for this bot. */
 	disabled?: () => readonly string[];
+	/** The apps this bot uses, and the owner's other connected apps it could ask to use (use_app). */
+	apps?: () => Promise<AppsView>;
 	/** Every tool before the owner's choices are applied, for the settings screen. */
 	onTools?: (tools: readonly ToolRegistration[]) => void;
+}
+
+export interface AppsView {
+	mine: { id: string; name: string; connected: boolean }[];
+	/** Connected to the owner's account, not turned on for this bot. */
+	others: { id: string; name: string }[];
+}
+
+/**
+ * Which apps the bot may use, so a request to act "through my Gmail" is never quietly done another way: an app the
+ * owner connected but this bot lacks is asked for with use_app; one nobody connected is reported.
+ */
+export function appsText(view: AppsView): string {
+	const list = (names: string[]) => names.join(", ");
+	return [
+		view.mine.length
+			? `Apps you use (load their tools with tool_search): ${list(view.mine.map((app) => (app.connected ? app.name : `${app.name} (the owner must reconnect it)`)))}.`
+			: "You use no apps yet.",
+		...(view.others.length
+			? [`Connected to the owner's account but not turned on for you: ${list(view.others.map((app) => app.name))}. To use one, load use_app with tool_search and call it; the owner approves it first.`]
+			: []),
+		"When the owner asks you to act through an app you cannot use, say so plainly and offer use_app or ask them to connect it with Connect apps; never do it another way instead. send_email sends from your own address, never from the owner's mailbox.",
+	].join("\n");
 }
 
 /** A bot always reads and narrows its own settings: this one cannot be turned off. */
@@ -413,6 +438,10 @@ export function botExtensions(deps: BotToolDeps): { core: Extension; toolSearch:
 						: undefined;
 				}),
 				section("abilities", () => abilitiesText(deps.computer !== undefined)),
+				section("apps", async () => {
+					const view = await deps.apps?.().catch(() => undefined);
+					return view ? appsText(view) : undefined;
+				}),
 				section("skills", async () => {
 					const skills = (await deps.skills?.list().catch(() => [])) ?? [];
 					return skills.length > 0

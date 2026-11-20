@@ -116,7 +116,7 @@ import { defineTool, type UserInput } from "@knightcode/durable";
 import { arr, bool, num, obj, opt, str, union, lit, unknown as anyJson } from "@knightcode/schema";
 import { startHelperTool } from "../team/helpers.ts";
 import { type BotMessage, MESSAGE_MAX, messageBotTool } from "../team/message-bot.ts";
-import { botExtensions, ALWAYS_ON } from "../tools/catalog.ts";
+import { type AppsView, botExtensions, ALWAYS_ON } from "../tools/catalog.ts";
 import { HELP_DOCS } from "../tools/help-docs.ts";
 import { availableImageModels } from "../tools/image-tool.ts";
 import { type BotSettings, SettingsStore, type UpdateRules } from "../tools/settings-tool.ts";
@@ -1000,7 +1000,9 @@ export class BotObject extends DurableObject<Env> {
 			settingsRules: () => this.#settingsRules(),
 			provenance: { outside: () => this.#outside(), enter: (source) => this.#enterOutside(source) },
 			gate: (intent) => this.#gate(intent),
+			apps: () => this.#appsView(),
 			extraTools: [
+				this.#useAppTool(),
 				messageBotTool({
 					directory: { bots: () => this.#accountBots() },
 					hop: () => Number(this.#meta("chain_hop") ?? 0),
@@ -3879,6 +3881,24 @@ export class BotObject extends DurableObject<Env> {
 			};
 		if (tool === "fleet.replace_instructions" || tool === "fleet.set_model")
 			return this.#fleetAdapter(tool);
+		if (tool === "bot.use_app")
+			return {
+				id: tool,
+				// Turning an app on twice is the same change: safe to retry.
+				kind: "idempotent",
+				send: async (action) => {
+					const { appId } = action.intent.args as { appId: string };
+					if ((await this.#user().connectionsDoc())[appId]?.status !== "connected") return { ok: false, error: "The app is no longer connected to the owner's account." };
+					const before = this.#settings.read();
+					if (!(before.appIds ?? []).includes(appId)) {
+						const next = { ...before, appIds: [...(before.appIds ?? []), appId] };
+						await this.#settings.write(next);
+						await this.#settingsChanged(next, before);
+						if (this.#owner) await this.#register(this.#owner);
+					}
+					return { ok: true, confirmed: true };
+				},
+			};
 		// "<app>.<tool>": a connector write (a page button's action, approved). Composio-backed apps run it through
 		// Composio with the owner's connected account; it either happens or not, so it is never sent twice.
 		const dot = tool.indexOf(".");
@@ -3931,6 +3951,48 @@ export class BotObject extends DurableObject<Env> {
 				},
 			};
 		return undefined;
+	}
+
+	/** The apps this bot uses and the owner's other connected apps, by name (the prompt's apps section and use_app). */
+	async #appsView(): Promise<AppsView> {
+		const connections = await this.#user().connectionsDoc();
+		const enabled = this.#settings.read().appIds ?? [];
+		const connected = Object.keys(connections).filter((id) => connections[id]?.status === "connected");
+		const ids = [...new Set([...enabled, ...Object.keys(connections)])];
+		const entries = ids.length ? await this.#user().catalog({ ids }) : [];
+		const name = (id: string) => entries.find((entry) => entry.id === id)?.name ?? id;
+		return {
+			mine: enabled.map((id) => ({ id, name: name(id), connected: connected.includes(id) })),
+			others: connected.filter((id) => !enabled.includes(id)).map((id) => ({ id, name: name(id) })),
+		};
+	}
+
+	/** Asks the owner, with a card, to turn on one of their connected apps for this bot (spec section 9: "asks first"). */
+	#useAppTool(): ToolRegistration {
+		return defineTool({
+			name: "use_app",
+			description:
+				"Ask the owner to turn on one of their connected apps for you, by its name or id (see the apps section). They approve a card first; after that its tools load with tool_search.",
+			// Found through tool_search (the apps section names it): the visible tools are kept within their budget.
+			deferred: true,
+			parameters: obj({ app: str() }),
+			execute: async ({ app }) => {
+				const say = (value: string, isError = false) => ({ output: [{ type: "text" as const, text: value }], ...(isError ? { isError } : {}) });
+				const view = await this.#appsView();
+				const wanted = app.trim().toLowerCase();
+				const match = (entry: { id: string; name: string }) => entry.id.toLowerCase() === wanted || entry.name.toLowerCase() === wanted;
+				const mine = view.mine.find(match);
+				if (mine) return say(mine.connected ? `${mine.name} is already yours; load its tools with tool_search.` : `${mine.name} is yours but the owner must reconnect it in Connect apps.`);
+				const other = view.others.find(match);
+				if (!other) return say(`${app} is not connected to the owner's account. Tell them, and ask them to connect it with Connect apps.`, true);
+				const result = await this.#gate(
+					{ tool: "bot.use_app", title: `Let ${this.#settings.read().name} use ${other.name}`, target: other.id, args: { appId: other.id } },
+					{ alwaysAsk: true },
+				);
+				const message = gateMessage(result);
+				return say(message.text, message.isError);
+			},
+		}) as ToolRegistration;
 	}
 
 	#fleetAdapter(tool: string): WriteAdapter {

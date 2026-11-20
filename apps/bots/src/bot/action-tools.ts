@@ -53,7 +53,8 @@ export function githubCommentTool(gate: Gate) {
 export function sendEmailTool(gate: Gate) {
 	return defineTool({
 		name: "send_email",
-		description: "Send an email from your own address. The owner's approval rules apply.",
+		description:
+			"Send an email from your own address, never from the owner's mailbox: for mail from the owner's own account use their connected email app. The owner's approval rules apply.",
 		parameters: obj({ to: str(), subject: str(), body: str() }),
 		execute: async (args) => {
 			const result = await gate({ tool: "email.send", title: `Email ${args.to}: ${args.subject}`.slice(0, 200), target: args.to, args });
