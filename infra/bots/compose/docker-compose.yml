@@ -1,0 +1,83 @@
+# KnightCode Bots on one machine: Postgres, migrate, bots-api and bots-worker from one image.
+#   cp infra/bots/compose/.env.example infra/bots/compose/.env   (then fill it in)
+#   docker compose -f infra/bots/compose/docker-compose.yml --env-file infra/bots/compose/.env up --build
+# Phase 1 of the Node runtime: the services start healthy and do nothing else yet. Object storage, the computer
+# supervisor and the install script come in later phases.
+
+name: knightcode-bots
+
+x-bots: &bots
+  image: knightcode-bots:local
+  build:
+    context: ../../..
+    dockerfile: infra/bots/Dockerfile
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
+
+services:
+  postgres:
+    image: postgres:17@sha256:b60e90042aa6b8dbecd58e224b3e36114dbf8ad754465264c2476ad58a86e45c
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bots
+      POSTGRES_USER: ${BOTS_DB_OWNER_USER:-bots_owner}
+      POSTGRES_PASSWORD: ${BOTS_DB_OWNER_PASSWORD:?set BOTS_DB_OWNER_PASSWORD}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    # On the compose network only; publish it on loopback for host tools with an override file.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d bots"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    <<: *bots
+    restart: "no"
+    command: ["node", "infra/bots/dist/migrate.js"]
+    environment:
+      DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
+      DATABASE_MIGRATION_URL: postgres://${BOTS_DB_OWNER_USER:-bots_owner}:${BOTS_DB_OWNER_PASSWORD:?set BOTS_DB_OWNER_PASSWORD}@postgres:5432/bots
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *bots
+    command: ["node", "apps/bots-api/dist/main.js"]
+    environment:
+      DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
+      PORT: "8080"
+    ports: ["127.0.0.1:${BOTS_API_PORT:-8080}:8080"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  worker:
+    <<: *bots
+    command: ["node", "apps/bots-worker/dist/main.js"]
+    environment:
+      DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
+      WORKER_HEALTH_PORT: "8081"
+    ports: ["127.0.0.1:${BOTS_WORKER_HEALTH_PORT:-8081}:8081"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # Lets running jobs finish before the container is killed.
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/healthz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  postgres-data:

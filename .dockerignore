@@ -1,0 +1,14 @@
+# Docker build context for infra/bots/Dockerfile: sources only. Dependencies are installed inside the image.
+**/node_modules
+.git
+**/dist
+**/.wrangler
+**/.dev.vars
+**/.prod.vars
+**/.env
+**/.env.*
+packages/bots-db/src/generated
+apps/bots/web/e2e
+apps/bots/web/test-results
+**/coverage
+.artifacts
