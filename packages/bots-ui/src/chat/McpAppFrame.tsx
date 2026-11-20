@@ -26,8 +26,7 @@ export function McpAppFrame({ title, tool, input, result, load, callTool }: McpA
 	live.current = { callTool, load };
 	useEffect(() => {
 		let gone = false;
-		live.current
-			.load()
+		loadWithRetry(() => live.current.load())
 			.then(({ url }) => {
 				if (gone) return;
 				if (!isAllowed(url)) setFailed(true);
@@ -74,6 +73,21 @@ export function McpAppFrame({ title, tool, input, result, load, callTool }: McpA
 			allow=""
 		/>
 	);
+}
+
+/** A short-lived address can fail while the server restarts or the network drops; try again before giving up. */
+export async function loadWithRetry<T>(
+	load: () => Promise<T>,
+	delaysMs: readonly number[] = [1_000, 3_000, 9_000],
+): Promise<T> {
+	for (const delay of delaysMs) {
+		try {
+			return await load();
+		} catch {
+			await new Promise((resolve) => setTimeout(resolve, delay));
+		}
+	}
+	return load();
 }
 
 /**
