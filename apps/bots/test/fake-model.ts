@@ -43,7 +43,7 @@ export type FakeReply =
  * Models with only the fake provider, replying with `replies` in order and streaming each a few characters at a time.
  * Once the script runs out the last reply repeats, so a request retried after a crash gets the same answer.
  */
-export function fakeModels(replies: FakeReply[], tokensPerSecond = 40): Models {
+export function fakeModels(replies: FakeReply[], tokensPerSecond = 40, onRequest?: (request: string) => void): Models {
 	const fake = fauxProvider({
 		provider: "fake",
 		models: [{ id: "fake-model" }, { id: "fake-fast" }],
@@ -51,7 +51,9 @@ export function fakeModels(replies: FakeReply[], tokensPerSecond = 40): Models {
 		tokenSize: { min: 1, max: 1 },
 	});
 	let calls = 0;
-	const step = async () => {
+	// `onRequest` sees each request as sent (system prompt and messages), serialized, for tests on what the model reads.
+	const step = async (context: unknown, options: unknown) => {
+		onRequest?.(JSON.stringify({ context, options }));
 		const reply = replies[Math.min(calls++, replies.length - 1)]!;
 		if (reply.delayMs) await new Promise((resolve) => setTimeout(resolve, reply.delayMs));
 		if ("error" in reply) return fauxAssistantMessage([], { stopReason: "error", errorMessage: reply.error });

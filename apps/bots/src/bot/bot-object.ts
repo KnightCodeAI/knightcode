@@ -947,6 +947,7 @@ export class BotObject extends DurableObject<Env> {
 		const extensions = botExtensions({
 			commandVariables: () => user.vaultEnvironment(),
 			timeZone: async () => (await user.account()).timeZone,
+			sharedNotes: async () => (await user.sharedMemory()).notes,
 			settings: this.#settings,
 			memory: this.memory,
 			help: HELP_DOCS,

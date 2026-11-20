@@ -22,3 +22,18 @@ export function memoryText(notes: NotesStore, openWork: OpenWork): string | unde
 	if (work.length > 0) parts.push(`Open work, started and not finished:\n${work.map((item) => `- ${item.text}`).join("\n")}`);
 	return parts.length > 0 ? parts.join("\n\n") : undefined;
 }
+
+/** At most this many shared notes, each at most this long, so a large shared memory cannot crowd the prompt out. */
+export const SHARED_MAX_NOTES = 50;
+const SHARED_MAX_CHARS = 400;
+
+/** The notes the owner shared with all their bots, in full (they are short facts the owner chose to share). */
+export function sharedText(notes: readonly { name: string; description: string; body: string }[]): string | undefined {
+	if (notes.length === 0) return undefined;
+	const lines = notes.slice(0, SHARED_MAX_NOTES).map((note) => {
+		const body = note.body.replace(/\s+/g, " ").trim();
+		return `- ${note.name}: ${note.description}${body ? ` — ${body.length > SHARED_MAX_CHARS ? `${body.slice(0, SHARED_MAX_CHARS)}…` : body}` : ""}`;
+	});
+	const more = notes.length - lines.length;
+	return `Shared memory (notes the owner shared with all their bots; use them like your own notes):\n${lines.join("\n")}${more > 0 ? `\n…and ${more} more` : ""}`;
+}

@@ -15,7 +15,7 @@ import { type ComputerAccess, computerTools } from "../computer/browser-tools.ts
 import { lit, num, obj, opt, str, union } from "@knightcode/schema";
 import { shortenOldMessages } from "../memory/context-rules.ts";
 import { historyTools } from "../memory/history-tools.ts";
-import { memoryText } from "../memory/index-file.ts";
+import { memoryText, sharedText } from "../memory/index-file.ts";
 import type { BotMemory } from "../memory/memory.ts";
 import { type HelpDocs, helpTool } from "./help-skill.ts";
 import { imageTool } from "./image-tool.ts";
@@ -74,6 +74,8 @@ export interface BotToolDeps {
 	commandVariables?: () => Promise<Record<string, string>>;
 	/** The owner's IANA time zone, when the account has one. */
 	timeZone?: () => Promise<string | undefined>;
+	/** Notes the owner shared with all their bots ("Share with all my bots"). */
+	sharedNotes?: () => Promise<{ name: string; description: string; body: string }[]>;
 	/** Refuses a call the bot keeps repeating with the same result. */
 	repeats?: RepeatGuard;
 	/** Tools the owner turned off for this bot. */
@@ -421,6 +423,8 @@ export function botExtensions(deps: BotToolDeps): { core: Extension; toolSearch:
 								.join("\n")}`
 						: undefined;
 				}),
+				// Before the bot's own memory: it changes only when the owner shares or removes a note.
+				section("shared", async () => sharedText((await deps.sharedNotes?.().catch(() => [])) ?? [])),
 				// Last: it changes the most, and the provider's cached prefix ends before it.
 				section("memory", () => memoryText(deps.memory.notes, deps.memory.openWork)),
 				// After memory: it changes once a day. Without it the bot guesses the date and schedules in UTC.
