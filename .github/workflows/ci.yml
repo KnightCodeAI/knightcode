@@ -105,7 +105,7 @@ jobs:
       matrix:
         suite: [cli, durable, other]
     services:
-      # For the Bots server suites only; the other jobs leave it idle.
+      # For the Bots server suites and durable's Postgres storage; the cli job leaves it idle.
       postgres:
         image: postgres:17
         env:
@@ -163,6 +163,8 @@ jobs:
           SUITE: ${{ matrix.suite }}
           # The Bots server suites (packages/bots-db, apps/bots-api, apps/bots-worker) create a database each here.
           BOTS_TEST_DATABASE_URL: ${{ matrix.suite == 'other' && 'postgres://bots_owner:bots_owner@127.0.0.1:5432/postgres' || '' }}
+          # durable's Postgres storage runs the storage conformance suite here.
+          DURABLE_TEST_POSTGRES_URL: ${{ matrix.suite == 'durable' && 'postgres://bots_owner:bots_owner@127.0.0.1:5432/postgres' || '' }}
         run: |
           if [ "$SUITE" != other ]; then
             cd "packages/$SUITE" && bun run test

@@ -25,6 +25,7 @@
     "./storage/sqlite/node": "./src/storage/sqlite/node.ts",
     "./storage/sqlite/bun": "./src/storage/sqlite/bun.ts",
     "./storage/sqlite/cloudflare": "./src/storage/sqlite/cloudflare.ts",
+    "./storage/postgres": "./src/storage/postgres/index.ts",
     "./testing": "./src/testing/index.ts",
     "./package.json": "./package.json",
     "./*": "./src/*.ts"
@@ -39,7 +40,9 @@
     "@knightcode/schema": "workspace:*"
   },
   "devDependencies": {
-    "fake-indexeddb": "6.2.6"
+    "fake-indexeddb": "6.2.6",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1"
   },
   "scripts": {
     "test": "vitest --run && KNIGHTCODE_DURABLE_DOCUMENT_RETENTION_MS=0 vitest --run && bun run test:store",

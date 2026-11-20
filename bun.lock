@@ -418,7 +418,9 @@
         "diff": "8.0.4",
       },
       "devDependencies": {
+        "@types/pg": "8.23.1",
         "fake-indexeddb": "6.2.6",
+        "pg": "8.23.1",
       },
     },
     "packages/env": {
