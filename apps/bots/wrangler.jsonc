@@ -14,7 +14,7 @@
 	"workers_dev": true,
 	// run_worker_first keeps every path behind the Worker's own checks, and html_handling
 	// "none" stops ASSETS.fetch("/index.html") from redirecting back to "/".
-	"assets": { "directory": "./web/dist", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+	"assets": { "directory": "./web/dist", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "single-page-application" },
 	"durable_objects": {
 		"bindings": [
 			{ "name": "BOT", "class_name": "BotObject" },
@@ -50,6 +50,43 @@
 	// bindings do not inherit into environments. The ids below are placeholders filled in when the resources are
 	// created (DEPLOYING.md, human tasks); nothing here is deployed by the repository's checks.
 	"env": {
+		// Staging: a deployed copy for trying things on real Cloudflare, with the development secrets. The computer is E2B,
+		// so this environment declares no containers and the deploy builds no image.
+		"staging": {
+			"name": "knightcode-bots-staging",
+			"workers_dev": false,
+			"routes": [
+				{ "pattern": "staging.bots.knightcode.dev", "custom_domain": true },
+				{ "pattern": "sandbox-staging.bots.knightcode.dev", "custom_domain": true }
+			],
+			"vars": {
+				"APP_ORIGIN": "https://staging.bots.knightcode.dev",
+				"BOTS_COMPUTER_PROVIDER": "e2b",
+				"PAYMENTS_COUNTRIES": "US",
+				"DESKTOP_ORIGIN": "app://desktop",
+				"PLAID_API_URL": "https://sandbox.plaid.com"
+			},
+			"assets": { "directory": "./web/dist", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "single-page-application" },
+			"durable_objects": {
+				"bindings": [
+					{ "name": "BOT", "class_name": "BotObject" },
+					{ "name": "USER", "class_name": "UserObject" },
+					{ "name": "COMPUTER", "class_name": "ComputerObject" }
+				]
+			},
+			"d1_databases": [
+				{ "binding": "DB", "database_name": "knightcode-bots-staging", "database_id": "d69b43b5-af4c-45fa-8309-792978d73bd6", "migrations_dir": "migrations" }
+			],
+			"r2_buckets": [{ "binding": "FILES", "bucket_name": "knightcode-bots-staging-files" }],
+			"queues": {
+				"producers": [{ "binding": "OUTBOUND", "queue": "bots-outbound-staging" }],
+				"consumers": [{ "queue": "bots-outbound-staging", "dead_letter_queue": "bots-outbound-staging-dlq" }]
+			},
+			"secrets_store_secrets": [{ "binding": "KEK", "store_id": "5654c147ee594ae787ab5e9e3afe281e", "secret_name": "bots-kek-staging" }],
+			"send_email": [{ "name": "EMAIL" }],
+			"triggers": { "crons": ["17 4 * * *"] },
+			"observability": { "enabled": true }
+		},
 		"production": {
 			"name": "knightcode-bots",
 			"workers_dev": false,
@@ -63,7 +100,7 @@
 				"PAYMENTS_COUNTRIES": "US",
 				"DESKTOP_ORIGIN": "app://desktop"
 			},
-			"assets": { "directory": "./web/dist", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+			"assets": { "directory": "./web/dist", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none", "not_found_handling": "single-page-application" },
 			"durable_objects": {
 				"bindings": [
 					{ "name": "BOT", "class_name": "BotObject" },

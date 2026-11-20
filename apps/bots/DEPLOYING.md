@@ -110,6 +110,27 @@ done by any automation here:
 - Accept the providers' terms and enter any payment details; automation never
   does.
 
+## Staging
+
+`--env staging` is a deployed copy at `https://staging.bots.knightcode.dev`
+(panels at `sandbox-staging.bots.knightcode.dev`) for trying things on real
+Cloudflare. It has its own D1 (`knightcode-bots-staging`), R2
+(`knightcode-bots-staging-files`), queues (`bots-outbound-staging` and its
+`-dlq`) and key-encryption key (`bots-kek-staging` in the `knightcode-bots`
+Secrets Store), and uses E2B for computers, so it builds no container image.
+Its Worker secrets are the development ones from `.dev.vars`.
+
+```sh
+bunx wrangler d1 migrations apply knightcode-bots-staging --env staging --remote
+(cd web && bun run build)
+bunx wrangler deploy --env staging
+```
+
+Webhooks (Telegram, Slack, GitHub App, Stripe, Composio) stay pointed at the
+development tunnel, so staging does not receive them. Sign-in needs
+`https://staging.bots.knightcode.dev/auth/<provider>/callback` allowed in the
+OAuth app.
+
 ## Deploying
 
 1. Fill in the ids and set every secret.
