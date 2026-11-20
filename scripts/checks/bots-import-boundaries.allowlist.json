@@ -1,0 +1,21 @@
+{
+	"description": "Layering violations that predate a rule, frozen with a reason each. New code never adds one. See bots-import-boundaries.test.mjs.",
+	"entries": [
+		{
+			"key": "packages/bots-protocol/src/api.ts |  | over 1000 lines",
+			"reason": "The route table (181 routes) predates the Node work; the protocol is not changed in this migration, so it is split later in its own change."
+		},
+		{
+			"key": "packages/bots-protocol/src/entities.ts |  | over 1000 lines",
+			"reason": "The entity schemas predate the Node work; the protocol is not changed in this migration, so they are split later in their own change."
+		},
+		{
+			"key": "packages/bots-protocol/src/fake/index.ts |  | over 1000 lines",
+			"reason": "The in-memory fake backend the UI tests use predates the Node work; it is split later in its own change."
+		},
+		{
+			"key": "packages/bots-protocol/src/fake/seed.ts |  | over 1000 lines",
+			"reason": "The fake backend seed predates the Node work; it is split later in its own change."
+		}
+	]
+}

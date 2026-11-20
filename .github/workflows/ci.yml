@@ -36,6 +36,14 @@ jobs:
       - name: Hydrate model data
         run: bun run hydrate:model-data
 
+      # The Bots database client is generated, not committed; check-types reads it. Prisma's install scripts are
+      # not trusted, so its schema engine is not downloaded here: generate needs none.
+      - name: Generate the Bots database client
+        run: bun run --filter '@knightcode/bots-db' generate
+
+      - name: Check the Bots server layering
+        run: node --test scripts/checks/bots-import-boundaries.test.mjs
+
       - name: Check formatting
         run: bun run format:check
 
@@ -96,6 +104,20 @@ jobs:
       fail-fast: false
       matrix:
         suite: [cli, durable, other]
+    services:
+      # For the Bots server suites only; the other jobs leave it idle.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: bots_owner
+          POSTGRES_PASSWORD: bots_owner
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bots_owner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,9 +154,15 @@ jobs:
         if: matrix.suite == 'other'
         run: command -v sshd || test -x /usr/sbin/sshd || (sudo apt-get update && sudo apt-get install -y openssh-server)
 
+      - name: Generate the Bots database client
+        if: matrix.suite == 'other'
+        run: bun run --filter '@knightcode/bots-db' generate
+
       - name: Test
         env:
           SUITE: ${{ matrix.suite }}
+          # The Bots server suites (packages/bots-db, apps/bots-api, apps/bots-worker) create a database each here.
+          BOTS_TEST_DATABASE_URL: ${{ matrix.suite == 'other' && 'postgres://bots_owner:bots_owner@127.0.0.1:5432/postgres' || '' }}
         run: |
           if [ "$SUITE" != other ]; then
             cd "packages/$SUITE" && bun run test
