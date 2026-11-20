@@ -969,6 +969,97 @@ relay's streamed reply, exec result, holder death and the unlinked case),
 bots-api 12 (health, the bot socket across processes, `since` catch-up, the
 `ws` endpoint), bots-worker 3.
 
+### 9.6 Phase 3a: the first working slice (owner's choices, 2026-11-20)
+
+The unchanged web app, against `bots-api`, for: sign in, choose a handle, see
+the account and the bot list, create a bot, send a message, watch the reply
+stream, steer a run with a second message, Stop it, reload and find the
+thread, and a killed process resuming the run.
+
+- Sign-in: email code, GitHub and Google, with sessions, tickets and the
+  handle (`src/auth/*` copied). Passkeys and the desktop code exchange come in
+  3b with their topics. The email code needs mail: until the mail port lands
+  (3b), `/auth/email` answers "email_unavailable", as today's Worker does
+  without its binding.
+- Models: the fake model server (`apps/bots/test/fake-model-server.ts`),
+  offered as the provider `fake` by `BOTS_DEV_MODEL_URL`/`BOTS_DEV_MODEL_IDS`,
+  as the real-backend browser test does. No real provider, no tokens. Provider
+  sign-in, keys and the sealed credential store come in 3b (vault and secrets).
+- Routes: the slice's answer for real; every other route answers
+  `501 not_implemented` until its topic lands, so a screen outside the slice
+  shows the UI's usual load error and nothing pretends to work.
+- Sockets: the UI's one socket (`/api/socket`, the hub) carries account events
+  and every subscribed bot's frames. On Node the hub reads a bot's frames from
+  `bot_frames` (9.5) when the fanout signals the bot; submit, stop and answer
+  go to `wakeRun` and the run, on whichever process holds the bot.
+
+Slice routes: `getAccount`, `updateAccount`, `claimHandle`,
+`listSignInMethods`, `issueTicket`, `getOnboarding`, `getCatchUp`,
+`listProviders`, `listModels`, `listBots`, `createBot`, `getBot`,
+`updateBot`, `archiveBot`, `restoreBot`, `markUnread`, `setSections`,
+`listTemplates`, `getHistory`, `listRuns`, `stopRun`; plus `/auth/*` (email,
+GitHub, Google, sign-out), `/health*`, `/readyz`, `/api/socket`, the bot
+socket, `/__dev/session` and `/__dev/delete` (development only), and the web
+app's static files with the SPA fallback.
+
+#### As built (phase 3a)
+
+Where the build differs from the above, and why:
+
+- `bots-core` gained the topics `auth` (accounts, sessions, tickets, email
+  codes, GitHub and Google, the handle), `account` (record, profile,
+  checklist, sidebar documents, deletion), `bots` (settings with history,
+  create/list/update, the bot's agent extension, models) and `threads` (the
+  live view and reply tags, copied unchanged; history read back from stored
+  frames). Each takes a scoped `Sql` from the `Database` port
+  (`bots-ports/src/sql.ts`); `bots-db`'s `scopedDatabase` implements it over
+  `inAccount`/`asSystem`. `bots-db` may import `bots-ports` as types.
+- Migration `0003_accounts_and_bots`: the account and sign-in tables, `bots`,
+  `bot_meta`, `bot_settings(_history)`, `account_docs` (the user object's
+  documents) and `account_events`, all with row-level security; sign-in
+  tables without an account are system-scope only.
+- Account events cross processes like frames: a row in `account_events` plus
+  a signal on `account:<id>`, read by every API process with a socket of that
+  account. A bot's status lives in `bot_meta` (written by whoever holds the
+  bot), so any process can list bots without asking the runner.
+- The bot host (`bots-adapters/src/bots`) runs in every process that holds a
+  bot, api and worker alike: it installs the bot's extension, writes the live
+  view to `bot_frames` (each write awaited, so a fast stream folds into fewer
+  frames), and records status and the newest reply. Both bots-api and
+  bots-worker run bots: work starts where it is created (rule 1), and the
+  worker takes over through recovery and the alarm job.
+- `wakeRun` carries `stop` and `configure` (a model change) besides inputs,
+  so Stop and a new model reach whichever process holds the bot.
+- A subscribe to a bot with no stored view (a new bot) opens it, so its
+  first full view is written; the Worker's object did this on its own.
+- Model auth never reads the server's environment or files: those would be
+  the operator's keys, offered to every account. Until the vault (3b) no
+  account has credentials, so only the development provider `fake` answers.
+- The template gallery is imported from `@knightcode/bots-ui/templates`, as
+  the Worker does; one allowlist entry with the owner's approval (2026-11-20)
+  until it moves to `bots-protocol` in its own change.
+- `/__dev/delete` writes the tombstone, waits until no process runs any of
+  the account's bots (each is told to stop and its lease taken), then deletes
+  the rows in the system scope.
+- The desktop link socket is not served yet: the desktop app cannot sign in
+  until the desktop code exchange lands with passkeys in 3b, so it moves
+  there with them. The relay itself is built (9.5).
+- An interrupted answer: when the process dies mid-answer, the part already
+  committed stays as an aborted answer and the resumed run answers after it
+  (durable spec 5.5); a finished copy of the interrupted answer never appears.
+
+Tests: `apps/bots-api/test/slice.test.ts` drives the slice through two
+bots-api processes over one database, with the GitHub emulator and the fake
+model server (copied to `test/support`): sign-in, handle, models, create,
+another account's 404, the UI socket's streamed reply, a steer, Stop, history,
+a killed process's run resumed by the other, and test-account deletion.
+`sockets.test.ts` adds the UI socket's frames and events. bots-api 16,
+bots-adapters 10, bots-db 18, bots-worker 3; Workers suite 409/411 (the two
+known flakes). Checked in the browser against compose (GitHub emulator
+sign-in, fake model): handle, model picker, create, streaming, steer, Stop,
+reload, and `docker kill` of bots-api mid-answer with the worker finishing
+the run.
+
 ## 10. Tests
 
 ### 10.1 What moves where

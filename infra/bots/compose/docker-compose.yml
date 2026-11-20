@@ -1,8 +1,8 @@
 # KnightCode Bots on one machine: Postgres, migrate, bots-api and bots-worker from one image.
 #   cp infra/bots/compose/.env.example infra/bots/compose/.env   (then fill it in)
 #   docker compose -f infra/bots/compose/docker-compose.yml --env-file infra/bots/compose/.env up --build
-# Phase 1 of the Node runtime: the services start healthy and do nothing else yet. Object storage, the computer
-# supervisor and the install script come in later phases.
+# The first working slice of the Node runtime (sign-in, bots, chat); object storage, the computer supervisor and the
+# install script come in later phases.
 
 name: knightcode-bots
 
@@ -16,8 +16,20 @@ x-bots: &bots
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
-  environment:
+  environment: &bots-env
     DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
+    SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+    APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+    GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+    GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    # Development only: never set these in a deployment.
+    BOTS_DEV_SEED: ${BOTS_DEV_SEED:-}
+    BOTS_DEV_MODEL_URL: ${BOTS_DEV_MODEL_URL:-}
+    BOTS_DEV_MODEL_IDS: ${BOTS_DEV_MODEL_IDS:-}
+    EMULATE_GITHUB_URL: ${EMULATE_GITHUB_URL:-}
+    EMULATE_GOOGLE_URL: ${EMULATE_GOOGLE_URL:-}
 
 services:
   postgres:
@@ -49,8 +61,11 @@ services:
     <<: *bots
     command: ["node", "apps/bots-api/dist/main.js"]
     environment:
-      DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
+      <<: *bots-env
       PORT: "8080"
+      BOTS_WEB_ROOT: /app/apps/bots/web/dist
+    # Lets each bot finish its current step and hand its lease back.
+    stop_grace_period: 60s
     ports: ["127.0.0.1:${BOTS_API_PORT:-8080}:8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -65,7 +80,7 @@ services:
     <<: *bots
     command: ["node", "apps/bots-worker/dist/main.js"]
     environment:
-      DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
+      <<: *bots-env
       WORKER_HEALTH_PORT: "8081"
     ports: ["127.0.0.1:${BOTS_WORKER_HEALTH_PORT:-8081}:8081"]
     depends_on:

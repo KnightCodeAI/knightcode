@@ -55,6 +55,7 @@
       "@knightcode/bots-adapters": ["./packages/bots-adapters/src/index.ts"],
       "@knightcode/bots-adapters/providers/*": ["./packages/bots-adapters/src/providers/*/index.ts"],
       "@knightcode/bots-core": ["./packages/bots-core/src/index.ts"],
+      "@knightcode/bots-core/*": ["./packages/bots-core/src/*/index.ts"],
       "@knightcode/bots-core/node/*": ["./packages/bots-core/src/node/*.ts"],
       "@knightcode/bots-db": ["./packages/bots-db/src/index.ts"],
       "@knightcode/bots-db/testing": ["./packages/bots-db/src/testing/postgres.ts"],

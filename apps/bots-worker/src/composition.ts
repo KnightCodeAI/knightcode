@@ -1,10 +1,10 @@
 // The one place bots-worker reads the environment and picks its providers. Everything else receives what it needs
 // from here.
-import { createModels } from "@knightcode/ai/models";
-import { armBotAlarm, type BotHarnessOptions, inputHooks, type RunningBot } from "@knightcode/bots-adapters";
+import { armBotAlarm, type BotHost, createBotHost, inputHooks, type RunningBot } from "@knightcode/bots-adapters";
 import { type JobAdder, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
+import { modelsConfigFrom } from "@knightcode/bots-core/bots";
 import { databaseUrls, type Fanout, openDatabase, openFanout, type Database } from "@knightcode/bots-db";
-import { createRegistry, type Wake } from "@knightcode/durable";
+import type { Wake } from "@knightcode/durable";
 import type pg from "pg";
 
 /** What the worker runs on. */
@@ -15,8 +15,8 @@ export interface WorkerComposition {
 	pool: pg.Pool;
 	fanout: Fanout;
 	jobs: JobAdder;
-	/** What a bot's harness opens with. Until the bots topics land (phase 3a), bots have no models or tools here. */
-	harnessOptions(botId: string, accountId: string): BotHarnessOptions;
+	/** What a bot's harness opens with and what runs beside it: the same host as bots-api's. */
+	host: BotHost;
 	armAlarm(bot: RunningBot, wake: Wake): Promise<void>;
 	/** Take the inputs waiting for a bot when it opens here, and new ones while it is open. */
 	inputs: ReturnType<typeof inputHooks>;
@@ -29,8 +29,6 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	const database: Database = openDatabase(urls.url, { applicationName: "bots-worker", poolMax: positive(env.DB_POOL_MAX) ?? 8 });
 	const fanout = await openFanout({ connectionString: urls.url });
 	const jobs = await openJobAdder(urls.url);
-	const registry = createRegistry();
-	const models = createModels();
 	return {
 		connectionString: urls.url,
 		healthPort: positive(env.WORKER_HEALTH_PORT) ?? 8081,
@@ -38,7 +36,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		harnessOptions: () => ({ models, registry }),
+		host: createBotHost(database.pool, modelsConfigFrom(env)),
 		armAlarm: (bot, wake) => armBotAlarm(jobs, bot, wake),
 		inputs: inputHooks(database.pool, fanout),
 		async close() {
@@ -48,6 +46,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		},
 	};
 }
+
 
 function positive(value: string | undefined): number | undefined {
 	if (value === undefined || value.trim() === "") return undefined;

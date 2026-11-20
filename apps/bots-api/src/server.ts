@@ -1,0 +1,116 @@
+// bots-api's process: the app and the sockets on one HTTP server, and the bots whose work starts here (runtime rule 1:
+// a message wakes its bot in the process that received it). `main` starts it from the environment; tests start two
+// over one database, as two copies of the image would run.
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { serve } from "@hono/node-server";
+import { armBotAlarm, type BotRunner, createBotHost, createBotRunner, inputHooks } from "@knightcode/bots-adapters";
+import { verifyTicket } from "@knightcode/bots-core/auth";
+import { BotError } from "@knightcode/bots-core/bots";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { createApp } from "./app.ts";
+import { botFrame, botModelChanged, type BotWork } from "./bot-frames.ts";
+import type { ApiComposition } from "./composition.ts";
+import { stopAccountBots } from "./stop-bots.ts";
+import { SocketHub } from "./sockets/hub.ts";
+import { serveSockets } from "./sockets/serve.ts";
+
+/** A running bots-api. */
+export interface ApiServer {
+	server: Server;
+	/** The port it listens on (the composition's, or the one given by the system for port 0). */
+	port: number;
+	runner: BotRunner;
+	/** Stops taking requests and sockets, hands the bots back once their current step is stored. */
+	stop(): Promise<void>;
+}
+
+/** Options a test changes: how fast an idle bot closes, how long a dead process holds its bots. */
+export interface ApiServerOptions {
+	idleMs?: number;
+	leaseTtlMs?: number;
+}
+
+/** Starts the server on `composition.port` (0 for any free port). */
+export async function startApi(composition: ApiComposition, options: ApiServerOptions = {}): Promise<ApiServer> {
+	const pool = composition.database.pool;
+	const database = scopedDatabase(pool);
+	const host = createBotHost(pool, composition.models);
+	const inputs = inputHooks(pool, composition.fanout);
+	const runner = createBotRunner({
+		pool,
+		fanout: composition.fanout,
+		harnessOptions: host.harnessOptions,
+		onOpen: async (bot) => {
+			await host.onOpen(bot);
+			await inputs.onOpen(bot);
+		},
+		onClose: async (bot) => {
+			inputs.onClose(bot);
+			await host.onClose(bot);
+		},
+		onWake: async (bot, wake) => {
+			await armBotAlarm(composition.jobs, bot, wake);
+			await host.onWake(bot, wake);
+		},
+		...(options.idleMs !== undefined ? { idleMs: options.idleMs } : {}),
+		...(options.leaseTtlMs !== undefined ? { leaseTtlMs: options.leaseTtlMs } : {}),
+	});
+	const work: BotWork = { pool, database, runner };
+
+	const app = createApp({
+		pool,
+		expectedMigrations: composition.expectedMigrations,
+		routes: {
+			pool,
+			database,
+			sessionSecret: composition.sessionSecret,
+			models: composition.models,
+			modelChanged: (principal, botId, model) => botModelChanged(work, principal.accountId, botId, model),
+			oauth: composition.oauth,
+			appOrigin: composition.appOrigin,
+			devRoutes: composition.devRoutes,
+			...(composition.webRoot ? { webRoot: composition.webRoot } : {}),
+			stopBots: (accountId) => stopAccountBots(pool, runner, accountId),
+		},
+	});
+	const server = await new Promise<Server>((resolve) => {
+		const started = serve({ fetch: app.fetch, port: composition.port, hostname: "0.0.0.0" }, () => resolve(started as Server));
+	});
+	const hub = new SocketHub(composition.fanout);
+	const socketTicket = (ticket: string) => verifyTicket(composition.sessionSecret, database, ticket, "socket");
+	const handle = (principal: { accountId: string }, botId: string, frame: Parameters<typeof botFrame>[3]) => botFrame(work, principal, botId, frame);
+	const open = async ({ accountId }: { accountId: string }, botId: string) => {
+		const { rows } = await database.account(accountId, (sql) => sql.query("SELECT 1 FROM bots WHERE id = $1", [botId]));
+		if (rows.length > 0) await runner.wake(botId, accountId);
+	};
+	const closeSockets = serveSockets(server, {
+		bot: {
+			pool,
+			hub,
+			// A bot's own socket is its owner's: another account's ticket is refused as if the bot did not exist.
+			verifyTicket: async (ticket, botId) => {
+				const principal = await socketTicket(ticket);
+				if (!principal) return undefined;
+				const { rows } = await database.account(principal.accountId, (sql) => sql.query("SELECT 1 FROM bots WHERE id = $1", [botId]));
+				return rows.length > 0 ? principal : undefined;
+			},
+			handle,
+			open,
+		},
+		ui: { pool, hub, verifyTicket: socketTicket, handle, open, isNotFound: (error) => error instanceof BotError && error.status === 404 },
+	});
+
+	return {
+		server,
+		port: (server.address() as AddressInfo).port,
+		runner,
+		async stop() {
+			closeSockets();
+			hub.close();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+			// The current step of each bot finishes and is stored; another process takes the bot from there.
+			await runner.drain();
+		},
+	};
+}

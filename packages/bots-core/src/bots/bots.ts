@@ -1,0 +1,264 @@
+// Bots and the sidebar: a protocol Bot is the bot's own settings and status, the account's sidebar flags (pin,
+// archive, section, unread, needs-you) and the bot's email address. Copied from the Worker's api/bots.ts (createBot,
+// botEntity, the handlers' logic) and BotObject (claim, create, entity, fromClient, register, instructionVersions);
+// their edges changed from object stubs and D1 to `Sql` in the account's transaction. Email addresses, groups,
+// routines, templates' routines and the manager flag arrive with their topics in phase 3b.
+import type { Bot, Section } from "@knightcode/bots-protocol";
+import type { Sql } from "@knightcode/bots-ports";
+import { markOnboarding, readAccount } from "../account/account.ts";
+import { AccountState, type BotFlags, type Sidebar } from "../account/state.ts";
+import { type BotSettings, SettingsStore } from "./settings.ts";
+
+/** A refusal the caller can act on; the API maps `status` and `code` to its answer. */
+export class BotError extends Error {
+	readonly status: number;
+	readonly code: string;
+
+	constructor(status: number, code: string, message: string) {
+		super(message);
+		this.name = "BotError";
+		this.status = status;
+		this.code = code;
+	}
+}
+
+const notFound = (what: string) => new BotError(404, "not_found", `no ${what}`);
+
+const slug = (name: string) =>
+	name
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "") || "bot";
+
+async function meta(sql: Sql, botId: string, key: string): Promise<string | undefined> {
+	const { rows } = await sql.query<{ value: string }>("SELECT value FROM bot_meta WHERE bot_id = $1 AND key = $2", [
+		botId,
+		key,
+	]);
+	return rows[0]?.value;
+}
+
+async function setMeta(sql: Sql, accountId: string, botId: string, key: string, value: string): Promise<void> {
+	await sql.query(
+		"INSERT INTO bot_meta (account_id, bot_id, key, value) VALUES ($1, $2, $3, $4) ON CONFLICT (bot_id, key) DO UPDATE SET value = excluded.value",
+		[accountId, botId, key, value],
+	);
+}
+
+/** A bot id the account owns, or 404 (another account's bot is indistinguishable from none: RLS hides it). */
+export async function ownedBot(sql: Sql, botId: string): Promise<string> {
+	const { rows } = await sql.query<{ id: string }>("SELECT id FROM bots WHERE id = $1", [botId]);
+	if (!rows[0]) throw notFound(`bot ${botId}`);
+	return rows[0].id;
+}
+
+/** Whether another of the account's bots already has `name` (ignoring case and outer spaces). */
+export async function nameTaken(sql: Sql, name: string, exceptId = ""): Promise<boolean> {
+	const { rows } = await sql.query(
+		"SELECT id FROM bots WHERE lower(trim(name)) = lower(trim($1)) AND id <> $2 LIMIT 1",
+		[name, exceptId],
+	);
+	return rows.length > 0;
+}
+
+/** The model a bot runs on: its settings' choice, else what it was created with. */
+export async function botModel(sql: Sql, botId: string): Promise<{ provider: string; modelId: string } | undefined> {
+	const settings = await new SettingsStore(sql, "", botId).read();
+	if (settings.model) return settings.model;
+	const created = await meta(sql, botId, "model");
+	return created ? (JSON.parse(created) as { provider: string; modelId: string }) : undefined;
+}
+
+/** One bot as the client sees it. */
+export async function botEntity(sql: Sql, accountId: string, botId: string, sidebar?: Sidebar): Promise<Bot> {
+	const settings = await new SettingsStore(sql, accountId, botId).read();
+	const model = settings.model ?? (await botModel(sql, botId)) ?? { provider: "", modelId: "" };
+	const created = Number((await meta(sql, botId, "created_at")) ?? 0);
+	const last = await meta(sql, botId, "last_activity");
+	const preview = await meta(sql, botId, "last_preview");
+	const flags: BotFlags = (sidebar ?? (await new AccountState(sql, accountId).sidebar())).bots[botId] ?? {};
+	return {
+		id: botId,
+		name: settings.name,
+		purpose: settings.purpose,
+		instructions: settings.instructions,
+		instructionsVersion: settings.instructionsVersion,
+		model: {
+			provider: model.provider,
+			modelId: model.modelId,
+			...(settings.thinking ? { thinking: settings.thinking } : {}),
+		},
+		avatar: (settings.avatar ?? { shape: "blob", color: "blue" }) as Bot["avatar"],
+		approvals: settings.approvals,
+		computerAccess: settings.computerAccess,
+		notify: settings.notify ?? "input",
+		suggestions: settings.suggestions ?? false,
+		showTools: settings.showTools ?? false,
+		appIds: settings.appIds ?? [],
+		...(settings.disabledTools?.length ? { disabledTools: settings.disabledTools } : {}),
+		...(settings.privateComputer ? { privateComputer: true } : {}),
+		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
+		...(settings.manager ? { manager: true } : {}),
+		...(last ? { lastActivityAt: Number(last) } : {}),
+		...(preview ? { preview } : {}),
+		createdAt: created,
+		pinned: flags.pinned ?? false,
+		archived: flags.archived ?? false,
+		unread: flags.unread ?? 0,
+		needsYou: flags.needsYou ?? false,
+		...(flags.sectionId ? { sectionId: flags.sectionId } : {}),
+		...(flags.main ? { main: true } : {}),
+	};
+}
+
+/** The account's bot ids in sidebar order. */
+export async function accountBotIds(sql: Sql): Promise<string[]> {
+	const { rows } = await sql.query<{ id: string }>("SELECT id FROM bots ORDER BY sort_order, created_at");
+	return rows.map((row) => row.id);
+}
+
+/** The bots, archived or not, and the sidebar's sections. Groups arrive with their topic. */
+export async function listBots(
+	sql: Sql,
+	accountId: string,
+	archived = false,
+): Promise<{ bots: Bot[]; sections: Section[] }> {
+	const sidebar = await new AccountState(sql, accountId).sidebar();
+	const bots: Bot[] = [];
+	for (const id of await accountBotIds(sql)) bots.push(await botEntity(sql, accountId, id, sidebar));
+	return { bots: bots.filter((bot) => bot.archived === archived), sections: sidebar.sections };
+}
+
+/** The client's fields as settings (the account's sidebar flags are not the bot's). */
+function fromClient(patch: Partial<Bot>): Partial<BotSettings> {
+	const out: Partial<BotSettings> = {};
+	if (patch.name !== undefined) out.name = patch.name;
+	if (patch.purpose !== undefined) out.purpose = patch.purpose;
+	if (patch.instructions !== undefined) out.instructions = patch.instructions;
+	if (patch.approvals !== undefined) out.approvals = patch.approvals;
+	if (patch.computerAccess !== undefined) out.computerAccess = patch.computerAccess;
+	if (patch.notify !== undefined) out.notify = patch.notify;
+	if (patch.suggestions !== undefined) out.suggestions = patch.suggestions;
+	if (patch.showTools !== undefined) out.showTools = patch.showTools;
+	if (patch.appIds !== undefined) out.appIds = patch.appIds;
+	if (patch.disabledTools !== undefined) out.disabledTools = [...new Set(patch.disabledTools)].slice(0, 200);
+	if (patch.privateComputer !== undefined) out.privateComputer = patch.privateComputer;
+	if (patch.avatar !== undefined) out.avatar = patch.avatar;
+	if (patch.model !== undefined) {
+		out.model = { provider: patch.model.provider, modelId: patch.model.modelId };
+		if (patch.model.thinking !== undefined) out.thinking = patch.model.thinking;
+	}
+	return out;
+}
+
+/** Keeps the `bots` row in step with the settings (name and purpose are what other bots read). */
+async function register(sql: Sql, accountId: string, botId: string): Promise<void> {
+	const settings = await new SettingsStore(sql, accountId, botId).read();
+	await sql.query(
+		`INSERT INTO bots (id, account_id, name, purpose, created_at) VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (id) DO UPDATE SET name = excluded.name, purpose = excluded.purpose`,
+		[botId, accountId, settings.name, settings.purpose, Date.now()],
+	);
+}
+
+/** Creates a bot: a fresh id from its name, owned by the account, with its first settings. */
+export async function createBot(
+	sql: Sql,
+	accountId: string,
+	fields: Partial<Bot> & { name: string; model?: Bot["model"] },
+): Promise<Bot> {
+	if (await nameTaken(sql, fields.name))
+		throw new BotError(
+			409,
+			"name_taken",
+			`You already have a bot called ${fields.name.trim()}. Give this one another name.`,
+		);
+	const account = await readAccount(sql, accountId);
+	const model = fields.model ?? account.defaultModel;
+	if (!model) throw new BotError(400, "model_required", "choose a model for this bot");
+	const botId = `${slug(fields.name)}-${crypto.randomUUID().slice(0, 6)}`;
+	// The row first: every per-bot table refers to it.
+	await sql.query("INSERT INTO bots (id, account_id, name, purpose, created_at) VALUES ($1, $2, $3, $4, $5)", [
+		botId,
+		accountId,
+		fields.name,
+		fields.purpose ?? "",
+		Date.now(),
+	]);
+	await setMeta(sql, accountId, botId, "owner", accountId);
+	await setMeta(sql, accountId, botId, "model", JSON.stringify({ provider: model.provider, modelId: model.modelId }));
+	await setMeta(sql, accountId, botId, "created_at", String(Date.now()));
+	const store = new SettingsStore(sql, accountId, botId);
+	await store.write({ ...(await store.read()), ...fromClient({ ...fields, model }) });
+	await register(sql, accountId, botId);
+	await markOnboarding(sql, accountId, "bot");
+	const state = new AccountState(sql, accountId);
+	// The account's first bot is its main bot.
+	if (!Object.values((await state.sidebar()).bots).some((flags) => flags.main))
+		await state.setBotFlags(botId, { main: true });
+	return botEntity(sql, accountId, botId);
+}
+
+/** The client's change to a bot: its settings, and the account's flags for it. */
+export async function updateBot(sql: Sql, accountId: string, botId: string, patch: Partial<Bot>): Promise<Bot> {
+	await ownedBot(sql, botId);
+	const { pinned, archived, sectionId, unread, needsYou, ...settings } = defined(patch);
+	if (settings.name !== undefined && (await nameTaken(sql, settings.name, botId)))
+		throw new BotError(
+			409,
+			"name_taken",
+			`You already have a bot called ${settings.name.trim()}. Give this one another name.`,
+		);
+	const changes = fromClient(settings);
+	if (Object.keys(changes).length > 0) {
+		const store = new SettingsStore(sql, accountId, botId);
+		const before = await store.read();
+		const next: BotSettings = { ...before, ...changes };
+		// The owner's own change: no longer the manager's.
+		delete next.updatedBy;
+		// A change of instructions is a new version of them.
+		if (changes.instructions !== undefined && changes.instructions !== before.instructions)
+			next.instructionsVersion = before.instructionsVersion + 1;
+		await store.write(next);
+		await register(sql, accountId, botId);
+	}
+	const flags = defined({ pinned, archived, sectionId, unread, needsYou });
+	if (Object.keys(flags).length > 0) await new AccountState(sql, accountId).setBotFlags(botId, flags);
+	return botEntity(sql, accountId, botId);
+}
+
+/** Sets the account's flags for a bot (archive, restore, unread). */
+export async function setBotFlags(sql: Sql, accountId: string, botId: string, flags: BotFlags): Promise<Bot> {
+	await ownedBot(sql, botId);
+	await new AccountState(sql, accountId).setBotFlags(botId, flags);
+	return botEntity(sql, accountId, botId);
+}
+
+/** Records whether the bot is working, for every process's bot list; true when it changed. */
+export async function setBotStatus(
+	sql: Sql,
+	accountId: string,
+	botId: string,
+	status: Bot["status"],
+): Promise<boolean> {
+	if ((await meta(sql, botId, "status")) === status) return false;
+	await setMeta(sql, accountId, botId, "status", status);
+	return true;
+}
+
+/** Records the bot's newest reply for the sidebar. */
+export async function noteActivity(
+	sql: Sql,
+	accountId: string,
+	botId: string,
+	preview: string,
+	at = Date.now(),
+): Promise<void> {
+	await setMeta(sql, accountId, botId, "last_activity", String(at));
+	await setMeta(sql, accountId, botId, "last_preview", preview.slice(0, 200));
+}
+
+/** The request's fields without the undefined ones, so a spread never clears a field by accident. */
+function defined<T extends object>(value: T): Partial<T> {
+	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<T>;
+}

@@ -13,6 +13,7 @@
 	},
 	"dependencies": {
 		"@aws-sdk/client-s3": "3.1171.0",
+		"@knightcode/ai": "workspace:*",
 		"@knightcode/bots-core": "workspace:*",
 		"@knightcode/bots-db": "workspace:*",
 		"@knightcode/bots-ports": "workspace:*",
@@ -23,7 +24,6 @@
 		"pg": "8.23.1"
 	},
 	"devDependencies": {
-		"@knightcode/ai": "workspace:*",
 		"@knightcode/schema": "workspace:*",
 		"@types/pg": "8.23.1",
 		"vitest": "4.1.12"

@@ -64,7 +64,7 @@ const MAY_IMPORT = {
 	},
 	"packages/bots-ports": { "@knightcode/bots-protocol": true },
 	// The per-bot harness storage (src/harness-storage.ts) opens durable's Postgres storage: that entry point only.
-	"packages/bots-db": { "@knightcode/bots-protocol": true, "@knightcode/durable": true },
+	"packages/bots-db": { "@knightcode/bots-protocol": true, "@knightcode/bots-ports": false, "@knightcode/durable": true },
 };
 /** Packages that may import any workspace package. */
 const ANYTHING = new Set(["packages/bots-adapters", "apps/bots-api", "apps/bots-worker", "infra/bots"]);

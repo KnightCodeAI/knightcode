@@ -16,6 +16,10 @@
 		{
 			"key": "packages/bots-protocol/src/fake/seed.ts |  | over 1000 lines",
 			"reason": "The fake backend seed predates the Node work; it is split later in its own change."
+		},
+		{
+			"key": "apps/bots-api/src/routes.ts | @knightcode/bots-ui/templates | server code never imports the UI package",
+			"reason": "The template gallery is pure data (type-only imports of bots-protocol) that the UI package owns and the Worker serves from the same import; moving it would change packages/bots-ui, which this migration does not touch. Owner approved, 2026-11-20; it moves to bots-protocol in its own change."
 		}
 	]
 }

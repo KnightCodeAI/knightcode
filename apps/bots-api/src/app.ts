@@ -1,12 +1,51 @@
-// The API's HTTP app. Phase 1 serves health only: `/healthz` says the process is up, `/readyz` that the database
-// answers and its migrations are at head. Routes, sockets and the web app arrive in phase 3a, in today's order.
-import { Hono } from "hono";
+// The API's HTTP app: health, sign-in (`/auth/*`), the routes of the first working slice (`/api/*`), the development
+// routes (`/__dev/*`, only when enabled) and the web app's files with the single-page fallback. Copied in order and
+// behaviour from the Worker's worker.ts (handle, api, auth, crossOrigin, signedIn); its edges changed from `env` and
+// the objects to `AppDependencies`. Routes outside the slice answer 501 until their topic lands.
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { type Context, Hono } from "hono";
+import { matchRoute, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
+import { deleteAccountRows, markDeleted } from "@knightcode/bots-core/account";
+import {
+	CLEAR_SESSION_COOKIE,
+	completeOAuth,
+	createAccount,
+	issueSession,
+	type OAuthConfig,
+	type Principal,
+	readSession,
+	revokeSession,
+	safeNext,
+	SESSION_COOKIE,
+	sendEmailCode,
+	sessionCookie,
+	STATE_COOKIE,
+	startOAuth,
+	TooManyCodes,
+	verifyEmailCode,
+	verifyTicket,
+} from "@knightcode/bots-core/auth";
 import { migrationsAtHead } from "@knightcode/bots-db";
 import type pg from "pg";
+import { type Handler, HANDLERS, HttpError, type RouteDependencies } from "./routes.ts";
 
 export interface AppDependencies {
 	pool: Pick<pg.Pool, "query">;
 	expectedMigrations: readonly string[];
+	/** The routes' dependencies; without them only health is served (phase 1's tests). */
+	routes?: RouteDependencies & {
+		oauth: OAuthConfig;
+		/** The site's own origin (APP_ORIGIN): a proxy or tunnel changes the request's, not this. */
+		appOrigin: string;
+		/** `/__dev/*`: development and browser tests only, never in a deployment. */
+		devRoutes: boolean;
+		/** The built web app (apps/bots/web/dist), when this process serves it. */
+		webRoot?: string;
+		/** Stops the account's bots everywhere and waits until none runs, before its rows are deleted. */
+		stopBots(accountId: string): Promise<void>;
+	};
 }
 
 /** Builds the app; `main` serves it, tests call `app.request`. */
@@ -19,8 +58,154 @@ export function createApp(dependencies: AppDependencies): Hono {
 		const ready = await readiness(dependencies);
 		return c.json(ready, ready.ok ? 200 : 503);
 	});
+	const routes = dependencies.routes;
+	if (routes) {
+		// Cookie-authenticated state changes must come from this site (spec section 15).
+		app.use("/api/*", async (c, next) => (crossOrigin(c, routes.appOrigin) ? c.json({ error: "forbidden_origin" }, 403) : next()));
+		app.use("/auth/*", async (c, next) => (crossOrigin(c, routes.appOrigin) ? c.json({ error: "forbidden_origin" }, 403) : next()));
+		mountAuth(app, routes);
+		if (routes.devRoutes) mountDev(app, routes);
+		app.all("/api/*", (c) => api(c, routes));
+		if (routes.webRoot) mountWeb(app, routes.webRoot);
+	}
 	app.notFound((c) => c.json({ error: "not_found" }, 404));
 	return app;
+}
+
+type Routes = NonNullable<AppDependencies["routes"]>;
+
+const cookieOf = (c: Context, name: string) => {
+	for (const part of (c.req.header("cookie") ?? "").split(";")) {
+		const [key, ...value] = part.trim().split("=");
+		if (key === name) return value.join("=");
+	}
+	return undefined;
+};
+
+const credentials = (c: Context) => ({ cookie: cookieOf(c, SESSION_COOKIE), authorization: c.req.header("authorization") });
+
+function crossOrigin(c: Context, appOrigin: string): boolean {
+	// Sockets authenticate in band (a ticket in the first frame), never with the cookie.
+	if (c.req.header("upgrade")?.toLowerCase() === "websocket") return false;
+	if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return false;
+	// A bearer session or a ticket is sent deliberately, never by the browser on its own: no cross-site risk.
+	if (c.req.header("authorization")) return false;
+	// Behind a proxy or tunnel the request's own address is not the site's, so APP_ORIGIN counts too.
+	const origin = c.req.header("origin");
+	return origin !== new URL(c.req.url).origin && origin !== appOrigin;
+}
+
+function mountAuth(app: Hono, routes: Routes): void {
+	for (const provider of ["github", "google"] as const) {
+		app.get(`/auth/${provider}`, async (c) => redirect(c, await startOAuth(routes.database, routes.oauth, provider, c.req.query("next") ?? "/")));
+		app.get(`/auth/${provider}/callback`, async (c) =>
+			redirect(
+				c,
+				await completeOAuth(routes.database, routes.oauth, {
+					provider,
+					state: c.req.query("state") ?? "",
+					code: c.req.query("code") ?? "",
+					stateCookie: cookieOf(c, STATE_COOKIE),
+				}),
+			),
+		);
+	}
+	app.post("/auth/email", async (c) => {
+		const { email } = (await c.req.json().catch(() => ({}))) as { email?: unknown };
+		if (typeof email !== "string") return c.json({ error: "bad_request" }, 400);
+		try {
+			// The mail port arrives in phase 3b: until then no code can be sent, as the Worker without its binding.
+			await sendEmailCode(routes.database, routes.sessionSecret, undefined, email);
+		} catch (error) {
+			if (error instanceof TooManyCodes) return c.json({ error: "too_many_codes" }, 429);
+			return c.json({ error: "email_unavailable" }, 400);
+		}
+		return c.json({ ok: true });
+	});
+	app.post("/auth/email/verify", async (c) => {
+		const { email, code, next } = (await c.req.json().catch(() => ({}))) as { email?: unknown; code?: unknown; next?: unknown };
+		const accountId =
+			typeof email === "string" && typeof code === "string" ? await verifyEmailCode(routes.database, routes.sessionSecret, email, code) : undefined;
+		if (!accountId) return c.json({ error: "invalid_code" }, 401);
+		const token = await issueSession(routes.database, accountId, "web");
+		c.header("set-cookie", sessionCookie(token));
+		return c.json({ ok: true, next: safeNext(typeof next === "string" ? next : "/") });
+	});
+	app.post("/auth/sign-out", async (c) => {
+		await revokeSession(routes.database, cookieOf(c, SESSION_COOKIE));
+		c.header("set-cookie", CLEAR_SESSION_COOKIE);
+		return c.json({ ok: true });
+	});
+	app.all("/auth/*", (c) => c.json({ error: "not_found" }, 404));
+}
+
+function redirect(c: Context, to: { location: string; cookies: string[] }): Response {
+	const headers = new Headers({ location: to.location });
+	for (const value of to.cookies) headers.append("set-cookie", value);
+	return new Response(null, { status: 302, headers });
+}
+
+function mountDev(app: Hono, routes: Routes): void {
+	// A session for a fresh test account.
+	app.post("/__dev/session", async (c) => {
+		const input = (await c.req.json().catch(() => ({}))) as { email?: string; name?: string };
+		const account = await routes.database.system("dev session", (sql) =>
+			createAccount(sql, { email: input.email ?? `${crypto.randomUUID()}@example.com`, name: input.name ?? "Test" }),
+		);
+		c.header("set-cookie", sessionCookie(await issueSession(routes.database, account.accountId)));
+		return c.json({ accountId: account.accountId });
+	});
+	// That account's deletion, by id: a test may have signed out already.
+	app.post("/__dev/delete", async (c) => {
+		const { accountId } = (await c.req.json().catch(() => ({}))) as { accountId?: string };
+		if (!accountId) return c.json({ error: "bad_request" }, 400);
+		try {
+			await routes.database.system("dev delete: tombstone", (sql) => markDeleted(sql, accountId));
+			await routes.stopBots(accountId);
+			return c.json(await routes.database.system("dev delete: rows", (sql) => deleteAccountRows(sql, accountId)));
+		} catch (error) {
+			return c.json({ error: "delete_failed", message: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error) }, 500);
+		}
+	});
+}
+
+async function api(c: Context, routes: Routes): Promise<Response> {
+	const url = new URL(c.req.url);
+	const match = matchRoute(c.req.method, url.pathname);
+	if (!match) return c.json({ error: "not_found" }, 404);
+	const handler = HANDLERS[match.route.name] as Handler<RouteName> | undefined;
+	// The cookie, the desktop main process's bearer session, or the desktop renderer's short-lived ticket.
+	const ticket = /^Ticket (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+	const principal: Principal | undefined = ticket
+		? await verifyTicket(routes.sessionSecret, routes.database, ticket, "api")
+		: await readSession(routes.database, credentials(c));
+	if (!principal) return c.json({ error: "unauthorized" }, 401);
+	// A route whose topic has not landed yet: the UI shows its usual load error, nothing pretends to work.
+	if (!handler) return c.json({ error: "not_implemented", message: `${match.route.name} is not served yet` }, 501);
+	const body =
+		c.req.method === "GET" || c.req.method === "DELETE"
+			? queryToRequest(match.route, url.searchParams)
+			: ((await c.req.json().catch(() => ({}))) as Record<string, unknown>);
+	let input: RouteRequest<RouteName>;
+	try {
+		input = parse(match.route.request, { ...body, ...match.params }) as RouteRequest<RouteName>;
+	} catch (error) {
+		return c.json({ error: "bad_request", path: error instanceof ProtocolError ? error.path : "" }, 400);
+	}
+	try {
+		return c.json(await handler(routes, principal, input));
+	} catch (error) {
+		if (error instanceof HttpError) return c.json({ error: error.code, message: error.message }, error.status as 400);
+		console.error("api", match.route.name, error);
+		return c.json({ error: "failed" }, 500);
+	}
+}
+
+/** The built web app: its files, and index.html for every other path (the app routes in the browser). */
+function mountWeb(app: Hono, webRoot: string): void {
+	app.use("/*", serveStatic({ root: webRoot }));
+	const index = path.join(webRoot, "index.html");
+	app.get("/*", async (c) => c.html(await readFile(index, "utf8")));
 }
 
 type Readiness = { ok: true } | { ok: false; reason: "database_unreachable" | "migrations_pending" };

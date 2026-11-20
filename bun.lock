@@ -263,6 +263,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@aws-sdk/client-s3": "3.1171.0",
+        "@knightcode/ai": "workspace:*",
         "@knightcode/bots-core": "workspace:*",
         "@knightcode/bots-db": "workspace:*",
         "@knightcode/bots-ports": "workspace:*",
@@ -273,7 +274,6 @@
         "pg": "8.23.1",
       },
       "devDependencies": {
-        "@knightcode/ai": "workspace:*",
         "@knightcode/schema": "workspace:*",
         "@types/pg": "8.23.1",
         "vitest": "4.1.12",
@@ -283,8 +283,11 @@
       "name": "@knightcode/bots-core",
       "version": "0.1.0",
       "dependencies": {
+        "@knightcode/ai": "workspace:*",
         "@knightcode/bots-ports": "workspace:*",
         "@knightcode/bots-protocol": "workspace:*",
+        "@knightcode/chord": "workspace:*",
+        "@knightcode/durable": "workspace:*",
         "@knightcode/schema": "workspace:*",
       },
     },
@@ -292,6 +295,7 @@
       "name": "@knightcode/bots-db",
       "version": "0.1.0",
       "dependencies": {
+        "@knightcode/bots-ports": "workspace:*",
         "@knightcode/durable": "workspace:*",
         "@prisma/adapter-pg": "7.10.1",
         "@prisma/client": "7.10.1",

@@ -26,6 +26,8 @@ export interface BotSocketDependencies {
 	verifyTicket(ticket: string, botId: string): Promise<SocketPrincipal | undefined>;
 	/** A frame other than auth and subscribe: submit, stop, answer. Throws to send the client an error. */
 	handle(principal: SocketPrincipal, botId: string, frame: Extract<ClientFrame, { botId: string }>): Promise<void>;
+	/** Opens a bot that has stored no view yet (a new bot), so its first full view is written. */
+	open?(principal: SocketPrincipal, botId: string): Promise<void>;
 }
 
 /** Serves one bot socket. Call `message` with each text frame and `closed` once it closes. */
@@ -46,7 +48,10 @@ export function botSocket(socket: ServerSocket, botId: string, dependencies: Bot
 		reading = reading
 			.then(async () => {
 				if (!principal || !subscribed) return;
-				for (const frame of await framesSince(dependencies.pool, principal.accountId, botId, sent)) {
+				const frames = await framesSince(dependencies.pool, principal.accountId, botId, sent);
+				// A bot that never ran has no view stored: opening it writes one, and its signal brings it here.
+				if (frames.length === 0 && sent === undefined) await dependencies.open?.(principal, botId);
+				for (const frame of frames) {
 					socket.send(frame.frame);
 					sent = frame.version;
 				}

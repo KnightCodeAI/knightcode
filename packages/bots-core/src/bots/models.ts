@@ -1,0 +1,94 @@
+// The models a bot reaches and the account's view of them (spec section 4). Copied from the Worker's dev/model.ts
+// (the development provider "fake", an OpenAI-compatible server for tests, offered only when configured) and the
+// listing parts of UserObject (providers, models). Its edges changed: `env` became `ModelsConfig`, and the account's
+// credentials, which the vault holds, arrive with the vault topic in phase 3b; until then no account has any.
+import { openAICompletionsApi } from "@knightcode/ai/api/openai-completions.lazy";
+import { createProvider, type MutableModels, type Provider } from "@knightcode/ai/models";
+import { builtinModels } from "@knightcode/ai/providers/all";
+import type { ModelOption, ProviderConnection } from "@knightcode/bots-protocol";
+
+/** Where models come from: the development model server, when configured (never in a deployment). */
+export interface ModelsConfig {
+	devModel?: { url: string; ids: readonly string[] };
+}
+
+/** The models configuration from settings the composition root read (BOTS_DEV_MODEL_URL, BOTS_DEV_MODEL_IDS). */
+export function modelsConfigFrom(settings: { BOTS_DEV_MODEL_URL?: string; BOTS_DEV_MODEL_IDS?: string }): ModelsConfig {
+	const url = settings.BOTS_DEV_MODEL_URL?.trim();
+	const ids = (settings.BOTS_DEV_MODEL_IDS ?? "")
+		.split(",")
+		.map((id) => id.trim())
+		.filter(Boolean);
+	return url && ids.length > 0 ? { devModel: { url, ids } } : {};
+}
+
+const THINKING_CHOICES: readonly string[] = ["low", "medium", "high"];
+
+/**
+ * The account's models. Auth never reads the server's environment or files: on a server those would be the
+ * operator's keys, offered to every account. A provider is usable only with a credential of the account's own.
+ */
+export function accountModels(config: ModelsConfig): MutableModels {
+	const models = builtinModels({ authContext: { env: async () => undefined, fileExists: async () => false } });
+	const dev = devModelProvider(config);
+	if (dev) models.setProvider(dev);
+	return models;
+}
+
+function devModelProvider(config: ModelsConfig): Provider<"openai-completions"> | undefined {
+	const { url: baseUrl, ids = [] } = config.devModel ?? {};
+	if (!baseUrl || ids.length === 0) return undefined;
+	return createProvider({
+		id: "fake",
+		name: "Fake model server",
+		baseUrl,
+		// Keyless: the server answers anyone, so the provider is always configured.
+		auth: {
+			apiKey: {
+				name: "Fake model server",
+				resolve: async () => ({ auth: { apiKey: "dev" }, source: "development server" }),
+			},
+		},
+		models: ids.map((id) => ({
+			id,
+			name: id,
+			api: "openai-completions" as const,
+			provider: "fake",
+			baseUrl,
+			input: ["text" as const],
+			reasoning: false,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 128_000,
+			maxTokens: 4_096,
+		})),
+		api: openAICompletionsApi(),
+	});
+}
+
+/** The providers the account can connect. None is connected until the vault topic lands. */
+export function listProviders(config: ModelsConfig): ProviderConnection[] {
+	return accountModels(config)
+		.getProviders()
+		.map((provider) => ({
+			provider: provider.id,
+			name: provider.name,
+			// A provider with both takes its key anywhere; its sign-in runs in the desktop app.
+			kind: provider.auth.apiKey ? ("api_key" as const) : ("oauth" as const),
+			status: "available" as const,
+			...(provider.auth.oauth ? { signIn: true } : {}),
+		}));
+}
+
+/** The models the account can use now; the user picks each bot's model from these. */
+export async function listModels(config: ModelsConfig): Promise<ModelOption[]> {
+	const models = accountModels(config);
+	const names = new Map(models.getProviders().map((provider) => [provider.id, provider.name]));
+	return (await models.getAvailable()).map((model) => ({
+		provider: model.provider,
+		...(names.has(model.provider) ? { providerName: names.get(model.provider)! } : {}),
+		modelId: model.id,
+		name: model.name,
+		thinking: model.reasoning ? [...THINKING_CHOICES] : [],
+		images: model.input.includes("image"),
+	}));
+}

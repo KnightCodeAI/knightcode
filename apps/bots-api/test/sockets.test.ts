@@ -2,7 +2,7 @@
 // served, any other upgrade is refused (skipped without BOTS_TEST_DATABASE_URL: the bot socket reads Postgres).
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { appendFrame, type Fanout, openFanout } from "@knightcode/bots-db";
+import { appendAccountEvent, appendFrame, type Fanout, openFanout } from "@knightcode/bots-db";
 import { createTestDatabase, type TestDatabase, testServerUrl } from "@knightcode/bots-db/testing";
 import { encodeFrame } from "@knightcode/bots-protocol";
 import pg from "pg";
@@ -27,10 +27,20 @@ describe.skipIf(!testServerUrl)("socket endpoints", () => {
 		hub = new SocketHub(fanout);
 		server = createServer((_request, response) => response.end("http"));
 		closeSockets = serveSockets(server, {
-			pool,
-			hub,
-			verifyTicket: async (ticket) => (ticket === "good" ? { accountId: "acct-ws" } : undefined),
-			handle: async () => undefined,
+			bot: {
+				pool,
+				hub,
+				verifyTicket: async (ticket) => (ticket === "good" ? { accountId: "acct-ws" } : undefined),
+				handle: async () => undefined,
+			},
+			ui: {
+				pool,
+				hub,
+				verifyTicket: async (ticket) => (ticket === "good" ? { accountId: "acct-ws" } : undefined),
+				handle: async () => undefined,
+				isNotFound: () => false,
+				open: async () => undefined,
+			},
 		});
 		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 		base = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -62,6 +72,26 @@ describe.skipIf(!testServerUrl)("socket endpoints", () => {
 		await expect.poll(() => received.map((frame) => frame.version).filter(Boolean)).toEqual([1]);
 		ws.close();
 		await expect.poll(() => hub.topics()).not.toContain("bot:wsbot");
+	});
+
+	it("serves the UI socket: ticket, then a subscribed bot's frames and the account's events", async () => {
+		const ws = new WebSocket(`${base}/api/socket`);
+		const received: { type: string; version?: number; event?: { kind: string } }[] = [];
+		ws.on("message", (data) => received.push(JSON.parse(data.toString())));
+		await new Promise((resolve) => ws.once("open", resolve));
+		ws.send(JSON.stringify({ type: "auth", ticket: "good" }));
+		await expect.poll(() => received.map((frame) => frame.type)).toEqual(["ready"]);
+		ws.send(JSON.stringify({ type: "subscribe", botId: "uibot" }));
+		await appendFrame(pool, "acct-ws", "uibot", {
+			version: 7,
+			kind: "view",
+			frame: encodeFrame({ type: "view", botId: "uibot", version: 7, view: { entries: [], running: false, hasEarlier: false } }),
+		});
+		await expect.poll(() => received.map((frame) => frame.version).filter(Boolean)).toEqual([7]);
+		await appendAccountEvent(pool, "acct-ws", { kind: "bot-status", botId: "uibot", status: "working" });
+		await expect.poll(() => received.filter((frame) => frame.type === "event").map((frame) => frame.event?.kind)).toEqual(["bot-status"]);
+		ws.close();
+		await expect.poll(() => hub.topics()).toEqual([]);
 	});
 
 	it("refuses an upgrade to any other path", async () => {

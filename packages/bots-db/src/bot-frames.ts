@@ -18,6 +18,14 @@ export const FRAME_WINDOW = 500;
 type FrameRow = { version: string; kind: "view" | "ops"; frame: string };
 const toFrame = (row: FrameRow): StoredFrame => ({ version: Number(row.version), kind: row.kind, frame: row.frame });
 
+/** The newest stored version of the bot's frames, or 0: a new live view numbers its frames after it. */
+export async function latestFrameVersion(pool: pg.Pool, accountId: string, botId: string): Promise<number> {
+	const { rows } = await inAccount(pool, accountId, (db) =>
+		db.query<{ version: string | null }>("SELECT max(version) AS version FROM bot_frames WHERE bot_id = $1", [botId]),
+	);
+	return Number(rows[0]?.version ?? 0);
+}
+
 /** Appends a delivery and signals it. Runs in the process that holds the bot's lease. */
 export async function appendFrame(pool: pg.Pool, accountId: string, botId: string, frame: StoredFrame): Promise<void> {
 	await inAccount(pool, accountId, async (db) => {

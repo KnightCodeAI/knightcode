@@ -1,2 +1,18 @@
-// The bots topic. Its code arrives in phase 3 (apps/bots/docs/plans/node-runtime.md).
-export {};
+// Bots: their settings, the client's view of them, and the sidebar's flags for them.
+export {
+	accountBotIds,
+	BotError,
+	botEntity,
+	botModel,
+	createBot,
+	listBots,
+	nameTaken,
+	noteActivity,
+	ownedBot,
+	setBotFlags,
+	setBotStatus,
+	updateBot,
+} from "./bots.ts";
+export { BOT_EXTENSION, botExtension } from "./agent.ts";
+export { accountModels, listModels, listProviders, type ModelsConfig, modelsConfigFrom } from "./models.ts";
+export { type BotSettings, SettingsStore } from "./settings.ts";

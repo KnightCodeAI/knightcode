@@ -2,4 +2,5 @@
 // and is imported as @knightcode/bots-adapters/providers/<family>/<id>.
 export * from "./runs/index.ts";
 
+export * from "./bots/index.ts";
 export * from "./desktop/index.ts";

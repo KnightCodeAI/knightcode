@@ -17,10 +17,19 @@ let running = false;
 const bots = createBotRunner({
 	pool: composition.pool,
 	fanout: composition.fanout,
-	harnessOptions: composition.harnessOptions,
-	onOpen: (bot) => composition.inputs.onOpen(bot),
-	onClose: (bot) => composition.inputs.onClose(bot),
-	onWake: (bot, wake) => composition.armAlarm(bot, wake),
+	harnessOptions: composition.host.harnessOptions,
+	onOpen: async (bot) => {
+		await composition.host.onOpen(bot);
+		await composition.inputs.onOpen(bot);
+	},
+	onClose: async (bot) => {
+		composition.inputs.onClose(bot);
+		await composition.host.onClose(bot);
+	},
+	onWake: async (bot, wake) => {
+		await composition.armAlarm(bot, wake);
+		await composition.host.onWake(bot, wake);
+	},
 });
 const stopRecovery = startRecovery(composition.pool, bots);
 

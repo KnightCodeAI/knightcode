@@ -30,4 +30,6 @@ export {
 	type LeaseQueries,
 	withLease,
 } from "./leases.ts";
-export { appendFrame, FRAME_WINDOW, framesSince, type StoredFrame } from "./bot-frames.ts";
+export { appendFrame, FRAME_WINDOW, framesSince, latestFrameVersion, type StoredFrame } from "./bot-frames.ts";
+export { accountEventsSince, appendAccountEvent, latestAccountEvent } from "./account-events.ts";
+export { scopedDatabase } from "./database.ts";

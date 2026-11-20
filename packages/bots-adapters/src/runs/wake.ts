@@ -1,22 +1,30 @@
-// Waking a bot's run where the work is created (runtime rule 1): the input is committed first (`bot_inputs`), then
-// this process tries to run the bot. If it holds the bot, it submits the input now; if another process does, that one
-// is told on the bot's work topic and takes the input from Postgres. A message during a run steers it (the harness's
-// `whenBusy: "steer"`). Each input carries its own request id, so taking one twice never places it twice.
+// Waking a bot's run where the work is created (runtime rule 1): the work is committed first (`bot_inputs`), then this
+// process tries to run the bot. If it holds the bot, it does the work now; if another process does, that one is told
+// on the bot's work topic and takes the work from Postgres. A message during a run steers it (the harness's
+// `whenBusy: "steer"`). Each input carries its own request id, so taking one twice never places it twice; a stop or a
+// change of model is idempotent by nature.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
-import type { UserInput } from "@knightcode/durable";
+import type { AgentChange, UserInput } from "@knightcode/durable";
 import { type Fanout, inAccount, topics } from "@knightcode/bots-db";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "./runner.ts";
 
 const context = BACKGROUND_CONTEXT;
 
-/** One input for a bot: the user's words (or a card's answer), with the id that deduplicates it. */
-export interface BotInput {
-	requestId: string;
-	content: UserInput;
-	/** `steer` (default): a message during a run steers it. `followUp`: it waits for the next run. */
-	whenBusy?: "steer" | "followUp";
-}
+/** One piece of work for a bot, with the id that deduplicates it. */
+export type BotInput =
+	| {
+			/** The user's words (or a card's answer). */
+			kind?: "input";
+			requestId: string;
+			content: UserInput;
+			/** `steer` (default): a message during a run steers it. `followUp`: it waits for the next run. */
+			whenBusy?: "steer" | "followUp";
+	  }
+	/** The owner's Stop: queued inputs are withdrawn and the run's live tasks end. */
+	| { kind: "stop"; requestId: string }
+	/** The owner changed the bot's model or thinking level: the next request uses it. */
+	| { kind: "configure"; requestId: string; change: Pick<AgentChange, "model" | "thinkingLevel"> };
 
 /** Commits `input` for the bot, then wakes the bot here or tells the process running it. */
 export async function wakeRun(
@@ -36,8 +44,8 @@ export async function wakeRun(
 }
 
 /**
- * Submits every input waiting for the bot, oldest first, and deletes each once its submission is admitted. Called by
- * the holder when it opens the bot and whenever it is told of new work.
+ * Applies every input waiting for the bot, oldest first, and deletes each once it is admitted. Called by the holder
+ * when it opens the bot and whenever it is told of new work.
  */
 export async function takeInputs(pool: pg.Pool, bot: RunningBot): Promise<number> {
 	const { rows } = await inAccount(pool, bot.accountId, (db) =>
@@ -49,11 +57,14 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot): Promise<number
 	const root = await bot.harness.root(context);
 	for (const row of rows) {
 		const input = JSON.parse(row.input) as BotInput;
-		// Admission is idempotent by request id: an input taken again after a crash finds its submission.
-		await root.submit(
-			{ type: "input", content: input.content, requestId: input.requestId, whenBusy: input.whenBusy ?? "steer" },
-			context,
-		);
+		if (input.kind === "stop") await root.abort(context);
+		else if (input.kind === "configure") await root.configure(input.change, context);
+		else
+			// Admission is idempotent by request id: an input taken again after a crash finds its submission.
+			await root.submit(
+				{ type: "input", content: input.content, requestId: input.requestId, whenBusy: input.whenBusy ?? "steer" },
+				context,
+			);
 		await inAccount(pool, bot.accountId, (db) => db.query("DELETE FROM bot_inputs WHERE id = $1", [row.id]));
 	}
 	return rows.length;
