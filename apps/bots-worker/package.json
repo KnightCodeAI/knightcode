@@ -11,10 +11,12 @@
 	},
 	"dependencies": {
 		"@hono/node-server": "2.1.1",
+		"@knightcode/ai": "workspace:*",
 		"@knightcode/bots-adapters": "workspace:*",
 		"@knightcode/bots-core": "workspace:*",
 		"@knightcode/bots-db": "workspace:*",
 		"@knightcode/bots-ports": "workspace:*",
+		"@knightcode/durable": "workspace:*",
 		"hono": "4.13.13",
 		"pg": "8.23.1"
 	},

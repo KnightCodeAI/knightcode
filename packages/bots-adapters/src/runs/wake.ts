@@ -1,0 +1,91 @@
+// Waking a bot's run where the work is created (runtime rule 1): the input is committed first (`bot_inputs`), then
+// this process tries to run the bot. If it holds the bot, it submits the input now; if another process does, that one
+// is told on the bot's work topic and takes the input from Postgres. A message during a run steers it (the harness's
+// `whenBusy: "steer"`). Each input carries its own request id, so taking one twice never places it twice.
+import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
+import type { UserInput } from "@knightcode/durable";
+import { type Fanout, inAccount, topics } from "@knightcode/bots-db";
+import type pg from "pg";
+import type { BotRunner, RunningBot } from "./runner.ts";
+
+const context = BACKGROUND_CONTEXT;
+
+/** One input for a bot: the user's words (or a card's answer), with the id that deduplicates it. */
+export interface BotInput {
+	requestId: string;
+	content: UserInput;
+	/** `steer` (default): a message during a run steers it. `followUp`: it waits for the next run. */
+	whenBusy?: "steer" | "followUp";
+}
+
+/** Commits `input` for the bot, then wakes the bot here or tells the process running it. */
+export async function wakeRun(
+	pool: pg.Pool,
+	runner: BotRunner,
+	accountId: string,
+	botId: string,
+	input: BotInput,
+): Promise<void> {
+	await inAccount(pool, accountId, (db) =>
+		db.query(
+			"INSERT INTO bot_inputs (id, account_id, bot_id, input) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING",
+			[input.requestId, accountId, botId, JSON.stringify(input)],
+		),
+	);
+	await runner.wake(botId, accountId, (bot) => takeInputs(pool, bot));
+}
+
+/**
+ * Submits every input waiting for the bot, oldest first, and deletes each once its submission is admitted. Called by
+ * the holder when it opens the bot and whenever it is told of new work.
+ */
+export async function takeInputs(pool: pg.Pool, bot: RunningBot): Promise<number> {
+	const { rows } = await inAccount(pool, bot.accountId, (db) =>
+		db.query<{ id: string; input: string }>(
+			"SELECT id, input FROM bot_inputs WHERE bot_id = $1 ORDER BY created_at, id",
+			[bot.botId],
+		),
+	);
+	const root = await bot.harness.root(context);
+	for (const row of rows) {
+		const input = JSON.parse(row.input) as BotInput;
+		// Admission is idempotent by request id: an input taken again after a crash finds its submission.
+		await root.submit(
+			{ type: "input", content: input.content, requestId: input.requestId, whenBusy: input.whenBusy ?? "steer" },
+			context,
+		);
+		await inAccount(pool, bot.accountId, (db) => db.query("DELETE FROM bot_inputs WHERE id = $1", [row.id]));
+	}
+	return rows.length;
+}
+
+/**
+ * The runner hooks that take a bot's inputs: on open (what arrived while it was closed) and on every signal of new
+ * work while it is open here. Pass them to `createBotRunner` (`onOpen`, `onClose`).
+ */
+export function inputHooks(pool: pg.Pool, fanout: Pick<Fanout, "subscribe">) {
+	const listening = new Map<string, () => void>();
+	return {
+		async onOpen(bot: RunningBot): Promise<void> {
+			// One take at a time per bot: a signal during a take queues behind it.
+			let taking = Promise.resolve();
+			const take = () => {
+				taking = taking
+					.then(() => takeInputs(pool, bot))
+					.then(() => undefined)
+					.catch((error: unknown) => console.error(`bot ${bot.botId}: taking new work failed`, error));
+				return taking;
+			};
+			listening.get(bot.botId)?.();
+			listening.set(
+				bot.botId,
+				fanout.subscribe(topics.botWork(bot.botId), () => void take()),
+			);
+			await take();
+		},
+		onClose(bot: RunningBot): void {
+			listening.get(bot.botId)?.();
+			listening.delete(bot.botId);
+		},
+	};
+}

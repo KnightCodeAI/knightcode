@@ -3,11 +3,21 @@
 
 /** Every job the worker runs, by name, with its payload. */
 export interface JobPayloads {
-	/** Does nothing: proves a job added by one process runs in the worker (phase 1). */
+	/** Does nothing: proves a job added by one process runs in the worker. */
 	"no-op": { note: string };
+	/**
+	 * A bot's one timer: its harness's earliest sleep, the recovery heartbeat while it works, its routine deadlines.
+	 * One job per bot, replaced on every change (job key `bot-alarm:<botId>`), so the earliest wins.
+	 */
+	"bot-alarm": { botId: string; accountId: string };
 }
 
 export type JobName = keyof JobPayloads;
 
 /** The job names, for the worker to check its handlers against; a name missing here fails type-checking. */
-export const JOB_NAMES = Object.keys({ "no-op": true } satisfies Record<JobName, true>) as JobName[];
+export const JOB_NAMES = Object.keys({ "no-op": true, "bot-alarm": true } satisfies Record<JobName, true>) as JobName[];
+
+/** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
+export const jobKeys = {
+	botAlarm: (botId: string) => `bot-alarm:${botId}`,
+};

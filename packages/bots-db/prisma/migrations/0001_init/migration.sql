@@ -12,7 +12,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bots_app') THEN
     BEGIN
       CREATE ROLE bots_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
-    EXCEPTION WHEN insufficient_privilege THEN
+    EXCEPTION
+      -- Roles belong to the server, not one database: another database migrating at the same time may create it first.
+      WHEN duplicate_object OR unique_violation THEN NULL;
+      WHEN insufficient_privilege THEN
       RAISE WARNING 'Cannot create role bots_app (the migration role lacks CREATEROLE). Create it NOLOGIN NOBYPASSRLS, then run migrate again.';
     END;
   END IF;

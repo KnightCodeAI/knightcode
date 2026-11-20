@@ -917,6 +917,58 @@ A separate, reviewed change in `packages/durable`, next to `storage/sqlite`.
 - `bot-alarm:<id>` replaces itself: three re-arms leave one job at the
   earliest time.
 
+### 9.5 As built (phase 2, 2026-11-20)
+
+Where the build differs from 9.1-9.4, and why:
+
+- `storage/postgres` (`packages/durable`, its own commit): one transaction per
+  `commit()` call, as the SQLite storage, not one per batch; the batches before
+  a refused one still stand. The metadata row is locked first, so two commits
+  of one key never interleave. The schema is exported
+  (`POSTGRES_SCHEMA_VERSIONS`) and applied by `bots-db`'s migration
+  `0002_runtime`, verbatim (`durable-schema.test.ts` holds the copy equal).
+  Conformance: all 32 cases, also across reopen, on a real Postgres; CI's
+  durable job now has one (`DURABLE_TEST_POSTGRES_URL`).
+- `withLease` and the other primitives run on `pg`, not Prisma: the harness
+  storage, the fanout and graphile already hold `pg` pools, and Prisma's
+  client stays for the topic tables of phase 3. `bots-db` may import
+  `@knightcode/durable/storage/postgres` (owner, 2026-11-20).
+- Row-level security on the durable tables goes through `durable_storages`
+  (storage key to account), since durable's rows carry no account. Every
+  harness statement runs in a transaction that sets `app.account_id`, and
+  every harness commit checks the run's lease in that transaction
+  (`assertLeaseHeld`), so a process that lost its lease commits nothing late.
+- A bot's input crosses processes as a `bot_inputs` row plus a signal on
+  `bot-work:<id>`; the holder submits it with its request id, so a retake after
+  a crash never places it twice (`wakeRun`, `takeInputs`). A message that
+  arrives while the model is writing its final answer is placed at the run's
+  final boundary and starts the next generation (durable spec section 6): it
+  is answered in the same conversation, one generation later, not mid-answer.
+- The harness gets `onWake`, so it arms no timer of its own: the runner arms
+  one for a bot open here (`wake.at`) and the `bot-alarm` job covers a closed
+  bot. Without that timer, a bot resumed after a crash sat in its retry backoff
+  for ever (found by the resume test).
+- The "neither" proof is the harness's own: a tool that is not replay-safe and
+  was cut off mid-execution gets an `interrupted` error result after the
+  restart and is not run again. The action records of design section 24
+  (pending/sent/confirmed/unknown) arrive with the actions topic in phase 3b,
+  and their reconcilable case is tested there.
+- Live frames: the holder appends each delivery to `bot_frames` and signals
+  `bot:<id>` with the version; any API process's socket reads what it has not
+  sent. `since` catch-up reads the same rows (kept window: 500 versions). The
+  UI hub and the desktop link sockets are served from the same `ws` server in
+  phase 3a; phase 2 serves the bot socket, with tickets refused until then.
+- The desktop relay (7.3) is built and tested now (`packages/bots-adapters/src/
+  desktop`); the desktop socket that holds it arrives in phase 3a.
+
+Tests (all against Postgres, skipped without it): durable 67, bots-db 18
+(row-level security, leases, fanout, harness storage), bots-adapters 10 (one
+runner per bot, a steered message from another process, resume after a crash,
+no resend of an unsafe action, idle close, drain, the alarm job; the desktop
+relay's streamed reply, exec result, holder death and the unlinked case),
+bots-api 12 (health, the bot socket across processes, `since` catch-up, the
+`ws` endpoint), bots-worker 3.
+
 ## 10. Tests
 
 ### 10.1 What moves where

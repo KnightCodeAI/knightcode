@@ -63,7 +63,8 @@ const MAY_IMPORT = {
 		...Object.fromEntries(ENGINE_LIBRARIES.map((name) => [name, true])),
 	},
 	"packages/bots-ports": { "@knightcode/bots-protocol": true },
-	"packages/bots-db": { "@knightcode/bots-protocol": true },
+	// The per-bot harness storage (src/harness-storage.ts) opens durable's Postgres storage: that entry point only.
+	"packages/bots-db": { "@knightcode/bots-protocol": true, "@knightcode/durable": true },
 };
 /** Packages that may import any workspace package. */
 const ANYTHING = new Set(["packages/bots-adapters", "apps/bots-api", "apps/bots-worker", "infra/bots"]);
@@ -121,6 +122,8 @@ function violationOf(file, pkg, { specifier, type }) {
 		if (rules[name] === false && !type) return `${pkg} may import ${name} only as types (use \`import type\`)`;
 		if (pkg === "packages/bots-core" && ENGINE_LIBRARIES.includes(name) && RUNTIME_SPECIFIC_ENTRY.test(specifier.slice(name.length)))
 			return `${pkg} may import ${name} only through its portable entry points, not ${specifier}`;
+		if (pkg === "packages/bots-db" && name === "@knightcode/durable" && specifier !== "@knightcode/durable/storage/postgres")
+			return `${pkg} may import only @knightcode/durable/storage/postgres from durable, not ${specifier}`;
 		return undefined;
 	}
 	if (!isVendor(specifier) || test) return undefined;
@@ -220,6 +223,11 @@ test("bots-core imports bots-ports as types only, and nothing server-side", () =
 	assert.match(rule("packages/bots-core/src/a.ts", 'import { JOB_NAMES } from "@knightcode/bots-ports";')[0] ?? "", /only as types/);
 	assert.match(rule("packages/bots-core/src/a.ts", 'import { openDatabase } from "@knightcode/bots-db";')[0] ?? "", /may not import/);
 	assert.match(rule("packages/bots-core/src/a.ts", 'import { S3Client } from "@aws-sdk/client-s3";')[0] ?? "", /no vendor package/);
+});
+
+test("bots-db imports durable's Postgres storage and nothing else of it", () => {
+	assert.deepEqual(rule("packages/bots-db/src/a.ts", 'import { PostgresStorage } from "@knightcode/durable/storage/postgres";'), []);
+	assert.match(rule("packages/bots-db/src/a.ts", 'import { Harness } from "@knightcode/durable";')[0] ?? "", /only @knightcode\/durable\/storage\/postgres/);
 });
 
 test("vendor SDKs stay in their own provider folder", () => {

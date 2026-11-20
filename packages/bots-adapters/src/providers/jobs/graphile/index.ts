@@ -22,9 +22,11 @@ export interface AddJobOptions {
 	queue?: string;
 }
 
-/** Adds jobs from any process. */
+/** Adds and removes jobs from any process. */
 export interface JobAdder {
 	add<N extends JobName>(name: N, payload: JobPayloads[N], options?: AddJobOptions): Promise<void>;
+	/** Removes the pending job with `jobKey`; a job already running finishes. */
+	remove(jobKey: string): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -33,6 +35,9 @@ export async function openJobAdder(connectionString: string): Promise<JobAdder> 
 	const utils: WorkerUtils = await makeWorkerUtils({ connectionString, maxPoolSize: 2 });
 	return {
 		add: (name, payload, options) => addJob(utils.addJob, name, payload, options),
+		remove: async (jobKey) => {
+			await utils.withPgClient((client) => client.query("SELECT graphile_worker.remove_job($1)", [jobKey]));
+		},
 		close: async () => {
 			await utils.release();
 		},

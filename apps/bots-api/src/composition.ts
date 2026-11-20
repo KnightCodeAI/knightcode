@@ -1,12 +1,23 @@
 // The one place bots-api reads the environment and picks its providers. Everything else receives what it needs from
 // here (the import-boundary check holds every other file to it).
-import { databasePackageDir, databaseUrls, loginIsBound, migrationFolders, openDatabase, type Database, UNBOUND_LOGIN_WARNING } from "@knightcode/bots-db";
+import {
+	databasePackageDir,
+	databaseUrls,
+	type Fanout,
+	loginIsBound,
+	migrationFolders,
+	openDatabase,
+	openFanout,
+	type Database,
+	UNBOUND_LOGIN_WARNING,
+} from "@knightcode/bots-db";
 import { openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
 
 /** What the API server runs on. */
 export interface ApiComposition {
 	port: number;
 	database: Database;
+	fanout: Fanout;
 	jobs: JobAdder;
 	/** The migration folders the database must have applied before `/readyz` passes. */
 	expectedMigrations: string[];
@@ -19,14 +30,17 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 	const database = openDatabase(urls.url, { applicationName: "bots-api", poolMax: positive(env.DB_POOL_MAX) ?? 4 });
 	// Checked once at start: a database not migrated yet is reported by /readyz, not here.
 	if (!(await loginIsBound(database.pool).catch(() => true))) console.warn(`WARNING: ${UNBOUND_LOGIN_WARNING}`);
+	const fanout = await openFanout({ connectionString: urls.url });
 	const jobs = await openJobAdder(urls.url);
 	return {
 		port: positive(env.PORT) ?? 8080,
 		database,
+		fanout,
 		jobs,
 		expectedMigrations: migrationFolders(databasePackageDir(env)),
 		async close() {
 			await jobs.close();
+			await fanout.close();
 			await database.close();
 		},
 	};

@@ -1,24 +1,33 @@
-// bots-worker's entry point: starts the job runner and the health endpoint, and on SIGTERM or SIGINT stops taking
-// jobs, lets the running ones finish and exits.
+// bots-worker's entry point: starts the job runner, the bot runner, the recovery scan and the health endpoint. On
+// SIGTERM or SIGINT it stops claiming jobs and bots, lets running jobs and the current step of each bot finish, closes
+// the bots (releasing their leases) and exits.
 import { serve } from "@hono/node-server";
+import { createBotRunner, startRecovery } from "@knightcode/bots-adapters";
 import { startWorker } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { loginIsBound, UNBOUND_LOGIN_WARNING } from "@knightcode/bots-db";
-import pg from "pg";
 import { composeWorker } from "./composition.ts";
 import { createHealthApp } from "./health.ts";
 import { jobHandlers } from "./jobs.ts";
 
-const composition = composeWorker(process.env);
-const probe = new pg.Pool({ connectionString: composition.connectionString, max: 1 });
-if (!(await loginIsBound(probe).catch(() => true))) console.warn(`WARNING: ${UNBOUND_LOGIN_WARNING}`);
-await probe.end();
+const composition = await composeWorker(process.env);
+if (!(await loginIsBound(composition.pool).catch(() => true))) console.warn(`WARNING: ${UNBOUND_LOGIN_WARNING}`);
 const counts: Record<string, number> = {};
 let running = false;
+
+const bots = createBotRunner({
+	pool: composition.pool,
+	fanout: composition.fanout,
+	harnessOptions: composition.harnessOptions,
+	onOpen: (bot) => composition.inputs.onOpen(bot),
+	onClose: (bot) => composition.inputs.onClose(bot),
+	onWake: (bot, wake) => composition.armAlarm(bot, wake),
+});
+const stopRecovery = startRecovery(composition.pool, bots);
 
 const runner = await startWorker({
 	connectionString: composition.connectionString,
 	concurrency: composition.concurrency,
-	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }),
+	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots),
 });
 running = true;
 void runner.promise.then(
@@ -40,9 +49,12 @@ async function shutdown(signal: string): Promise<void> {
 	if (stopping) return;
 	stopping = true;
 	console.info(`bots-worker: ${signal}, draining`);
-	// Stops claiming new jobs and waits for the running ones.
+	stopRecovery();
+	// Stops claiming new jobs and waits for the running ones, then hands the bots back.
 	await runner.stop(signal);
+	await bots.drain();
 	await new Promise<void>((resolve) => health.close(() => resolve()));
+	await composition.close();
 	process.exit(process.exitCode ?? 0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

@@ -22,7 +22,7 @@ describe.skipIf(!testServerUrl)("jobs", () => {
 
 	it("runs a job another process added, as the runtime login", async () => {
 		const seen: string[] = [];
-		const runner = await startWorker({ connectionString: database.runtimeUrl, handlers: jobHandlers({ ran: (name) => seen.push(name) }) });
+		const runner = await startWorker({ connectionString: database.runtimeUrl, handlers: jobHandlers({ ran: (name) => seen.push(name) }, { wake: async () => ({ where: "elsewhere" }) }) });
 		const adder = await openJobAdder(database.runtimeUrl);
 		try {
 			await adder.add("no-op", { note: "from the test" });

@@ -17,10 +17,14 @@
 		"@knightcode/bots-db": "workspace:*",
 		"@knightcode/bots-ports": "workspace:*",
 		"@knightcode/bots-protocol": "workspace:*",
+		"@knightcode/chord": "workspace:*",
+		"@knightcode/durable": "workspace:*",
 		"graphile-worker": "0.18.0",
 		"pg": "8.23.1"
 	},
 	"devDependencies": {
+		"@knightcode/ai": "workspace:*",
+		"@knightcode/schema": "workspace:*",
 		"@types/pg": "8.23.1",
 		"vitest": "4.1.12"
 	},

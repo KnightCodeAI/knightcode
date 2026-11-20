@@ -19,3 +19,15 @@ export {
 } from "./migrate.ts";
 export { RUNTIME_ROLE } from "./roles.ts";
 export { asSystem, inAccount, type ScopedClient } from "./scope.ts";
+export { type Fanout, type FanoutOptions, openFanout, publish, type Signal, topics } from "./fanout.ts";
+export { accountDatabase, botStorageKey, type HarnessStorageOptions, openHarnessStorage } from "./harness-storage.ts";
+export {
+	assertLeaseHeld,
+	type HeldLease,
+	type LeaseOptions,
+	LeaseHeldError,
+	LeaseLostError,
+	type LeaseQueries,
+	withLease,
+} from "./leases.ts";
+export { appendFrame, FRAME_WINDOW, framesSince, type StoredFrame } from "./bot-frames.ts";
