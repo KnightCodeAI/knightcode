@@ -1,0 +1,997 @@
+# Node runtime: KnightCode Bots on Node and Postgres
+
+Status: phase 0 done; the owner's decisions of 2026-11-20 are in section 7
+Date: 2026-11-20
+Branch: `feat/bots-node-runtime` (worktree `kc-worktrees/kc-bots-node`),
+from `feat/bots-mvp` at `dd5ad5889`
+
+**Goal:** Run the KnightCode Bots server as Node services on Postgres and
+S3-compatible storage, shipped as one Docker image: `bots-api` (HTTP, sockets,
+webhooks, the web app) and `bots-worker` (jobs, timers, recovery), plus a
+`migrate` step. The UI, the HTTP routes, the socket frames and the
+`packages/bots-protocol` contracts do not change. The Cloudflare Worker in
+`apps/bots` keeps building, passing its tests and serving Cloudflare staging
+until phase 8, because it is what the new stack is compared against.
+
+**Architecture:** Plain logic is copied from `apps/bots/src` into
+`packages/bots-core/src/<topic>` with only its edges changed (storage, calls to
+another object, `env`, alarms). The three Durable Objects are the one real
+rewrite: what they gave by being objects (one instance per id, serialized
+input, alarms, hibernating sockets, RPC between objects) becomes Postgres
+leases, graphile-worker jobs, transactions and a `LISTEN/NOTIFY` fanout.
+Section 4 lists every such place with its file, line and replacement.
+
+This document is the phase 0 deliverable of the migration handoff, which is
+kept outside the repository. Its decisions, stack, layout, runtime rules and
+phases are fixed there; this document records what the code says about them.
+
+## 0. Mandatory reading
+
+- `apps/bots/docs/design.md` sections 3, 7, 13, 15, 17 and 24.
+- `apps/bots/src/worker.ts` (every entry point: `fetch`, `queue`, `email`,
+  `scheduled`; the request order in `handle()` at lines ~510-607).
+- `packages/bots-protocol/src/api.ts`: `ROUTES` (line 122), `createApiClient`
+  (~1041), `matchRoute` (~1095), `queryToRequest` (~1126).
+- `packages/bots-protocol/src/frames.ts` (the whole file, 122 lines).
+- `apps/bots/src/bot/bot-object.ts` constructor (lines 240-380), `#arm`
+  (~414-436), `alarm` and the socket handlers (4023-4171);
+  `apps/bots/src/user/user-object.ts` constructor and `alarm` (186-431);
+  `apps/bots/src/computer/computer-object.ts` constructor, leases and `alarm`
+  (59-475), the screen proxy (614-773), `maintain` (819-826).
+- `apps/bots/src/user/hub.ts`, `apps/bots/src/desktop/link.ts`,
+  `apps/bots/src/bot/socket.ts` (the three socket endpoints).
+- `apps/bots/src/bot/host-sql.ts` (why host writes queue behind the harness).
+- `packages/durable/src/types.ts` `Storage` (line 1328) and its doc comments;
+  `packages/durable/src/storage/sqlite/storage.ts`, `schema.ts`,
+  `migrations.ts`; `packages/durable/src/testing/storage-conformance.ts`
+  (25 cases) and `runner.ts` (`registerStorageConformance`);
+  `packages/durable/README.md` line ~883 ("One process owns a storage at a
+  time; there is no cross-process locking").
+- `packages/chord/src/sqlite/database.ts` (`SqliteExecutor`, 41 lines).
+- `apps/bots/vitest.config.ts` and `apps/bots/test/emulators.ts`: the bindings
+  the Workers pool fakes are the list the Node test setup must provide.
+
+## 1. Baseline (measured 2026-11-20 on `dd5ad5889`)
+
+Windows 11, Node 24.22.1, Bun, home Wi-Fi. Logs are kept outside the
+repository in `kc-worktrees/kc-bots-node-logs/`.
+
+### 1.1 `apps/bots` vitest (Workers pool), three full runs
+
+| Run | Passed | Failed | Duration | Failures |
+|---|---|---|---|---|
+| 1 | 406/411 | 5 | 167 s | channels (Telegram answer after an in-app card); computer x2 (a no to the computer card reaches the bot; side-by-side computer steps ask with one card); local-models (home model server through the desktop app); stuck-run (reminder said once) |
+| 2 | 409/411 | 2 | 136 s | channels (same); local-models (same) |
+| 3 | 410/411 | 1 | 134 s | channels (same) |
+
+The four failing files run alone pass (59/59). Every failure is a timeout or a
+wait that expired under the full parallel run:
+
+- `test/channels.test.ts:100`, the known flake: failed in 3 of 3 runs.
+- `test/local-models.test.ts:104`, a 10 s wait for the model's streamed reply
+  through the emulated desktop link: failed in 2 of 3 runs. This is a second
+  regular flake, not only the one the handoff names.
+- `test/computer.test.ts:375` and `:401`, `test/stuck-run.test.ts:37`:
+  failed once each.
+
+Rule for later phases: a failure on this list counts as a baseline flake only
+when the same test also passes alone; anything else is a regression.
+
+### 1.2 Package suites
+
+- `packages/bots-protocol`: 64/64.
+- `packages/bots-ui`: 123/123.
+
+### 1.3 Browser suite, fake backend (`apps/bots/web`, project `ui`)
+
+129 passed, 23 skipped (real-backend-only), 3 failed, 58 s. Rerun of the three
+files: the same 3 fail.
+
+| Test | Cause |
+|---|---|
+| `chat.e2e.ts:4` `composer-streaming.png` (19 px) | the composer change committed in `dd5ad5889` (icon boxes, ghost history button); its screenshot baselines were not updated |
+| `mobile.e2e.ts:7` `phone-chat.png` (18 px) | same commit |
+| `conversation-avatars.e2e.ts:20` (`.kb-group-avatar__profile` not found in Group details) | fails on `6991ff9dc` too: older than the composer change |
+
+Proved by restoring `Composer.tsx` and `chat.css` from `6991ff9dc`: the first
+two pass, the third still fails. All three are UI-side (out of scope here);
+section 7.4 records them as baseline failures.
+
+## 2. What the server is today (measured)
+
+- `apps/bots/src`: 158 files, 23,971 lines, 29 folders. 37 files use object
+  storage; 36 use D1 (155 `prepare` calls, 9 `batch`); 5 use R2; 27 hold a
+  stub of another object (62 lines); 3 set alarms (11 `setAlarm` lines); 5
+  accept sockets; 4 import a Cloudflare-only module. 82 files touch none of
+  these and copy over unchanged except for imports.
+- Objects: `BotObject` 88 members (62 async), `UserObject` 179 (74 async),
+  `ComputerObject` 29 (22 async). Section 6 lists every one.
+- Tables: 57 in the objects' SQLite (two FTS5), 27 in D1 (12 migrations).
+  Section 5 maps every one.
+- Routes: 181 in `ROUTES`, every one with a handler (`src/api/*.ts`, plus six in
+  `worker.ts`'s `CORE_HANDLERS`). Section 8 assigns every one a topic.
+- Files over 1,000 lines that move: `bot/bot-object.ts` (4,171) and
+  `user/user-object.ts` (2,284). Both are split by topic; neither goes to the
+  allowlist whole.
+
+Edges per folder (a file counts once per kind; `plain` touches no Workers
+edge):
+
+| Folder | files | lines | plain | objSql | d1 | r2 | stub | alarm | ws | envRead | cf |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `(root)` | 3 | 778 | 1 | 0 | 2 | 2 | 1 | 0 | 0 | 2 | 0 |
+| `account` | 2 | 157 | 0 | 0 | 2 | 1 | 2 | 0 | 0 | 2 | 0 |
+| `api` | 8 | 969 | 0 | 0 | 5 | 0 | 8 | 0 | 0 | 4 | 0 |
+| `auth` | 8 | 653 | 2 | 0 | 6 | 0 | 1 | 0 | 0 | 3 | 0 |
+| `billing` | 5 | 317 | 4 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `bot` | 17 | 5380 | 9 | 6 | 1 | 0 | 3 | 1 | 1 | 3 | 2 |
+| `channels` | 8 | 795 | 3 | 0 | 4 | 0 | 2 | 0 | 0 | 4 | 0 |
+| `charts` | 2 | 246 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `coding` | 5 | 515 | 2 | 1 | 1 | 0 | 1 | 0 | 0 | 3 | 0 |
+| `computer` | 14 | 2565 | 11 | 2 | 1 | 0 | 1 | 1 | 2 | 1 | 1 |
+| `connectors` | 11 | 1611 | 8 | 1 | 2 | 0 | 1 | 0 | 0 | 1 | 0 |
+| `crypto` | 2 | 178 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `delivery` | 1 | 46 | 0 | 1 | 0 | 0 | 1 | 0 | 0 | 1 | 0 |
+| `desktop` | 2 | 310 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
+| `dev` | 2 | 95 | 1 | 0 | 1 | 0 | 1 | 0 | 0 | 2 | 0 |
+| `finance` | 1 | 117 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `inbox` | 3 | 251 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `memory` | 13 | 1095 | 8 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `pages` | 2 | 274 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `payments` | 2 | 195 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 2 | 0 |
+| `push` | 2 | 190 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `recipes` | 1 | 74 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `routines` | 9 | 1105 | 4 | 1 | 5 | 0 | 3 | 0 | 0 | 4 | 0 |
+| `skills` | 5 | 651 | 2 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `team` | 5 | 529 | 3 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `templates` | 1 | 12 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `tools` | 7 | 1055 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `types` | 2 | 43 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `user` | 13 | 3501 | 2 | 10 | 3 | 2 | 2 | 1 | 1 | 2 | 1 |
+| `vault` | 2 | 264 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 |
+| total | 158 | 23971 | 82 | 37 | 36 | 5 | 27 | 3 | 5 | 36 | 4 |
+
+## 3. Carry-over check (the handoff's "Reuse first" table)
+
+| Today | Goes to | Measured edge | Result |
+|---|---|---|---|
+| `packages/bots-protocol`, `bots-ui`, `apps/bots/web` | unchanged | none | unchanged; only `web/vite.config.ts`'s proxy target (`BOTS_API_URL`) may change |
+| `@knightcode/durable`, `chord`, `env`, `mcp`, `ai`, `schema` | unchanged | `durable/storage/sqlite/cloudflare.ts`, `chord/sqlite/cloudflare.ts` only | add `durable/src/storage/postgres` (section 9.1); nothing else changes |
+| `bot/actions.ts`, `approvals.ts`, `provenance.ts` | `bots-core/src/actions`, `approvals`, `runs` | `SqlStorage` (tables `actions`, `approvals`, `provenance`) | carry; queries become Postgres |
+| `bot/policy.ts`, `grants.ts`, `failure-text.ts`, `model-reply.ts`, `reply-context.ts` | `bots-core/src/approvals`, `runs` | none (`@knightcode/ai` types only) | copy unchanged |
+| `bot/action-tools.ts` | `bots-core/src/actions` | runtime `defineTool` from `@knightcode/durable` | carry; needs the import-rule answer in section 7.2 |
+| `memory/*` (13 files) | `bots-core/src/memory` | 5 use `SqlStorage`; FTS5 in `notes.ts:77` and `history-tools.ts:72`; runtime `@knightcode/chord/context` in 2 | carry; FTS5 becomes `tsvector` + GIN; bm25 ranking becomes `ts_rank_cd` (test `recall-evals` must keep passing) |
+| `skills/*` (5), `recipes/*`, `templates/*` | `bots-core/src/skills`, `bots` | 3 use `SqlStorage` (`skills`, `skill_files`, `teach_*`) | carry |
+| `routines/*` (9) | `bots-core/src/routines` + event providers | `routines.ts` object SQL and D1; 5 use D1 (`routine_triggers`); 3 hold stubs | carry; alarms become `bot-alarm`; `watch.ts` has no caller today (not built) and stays unbuilt |
+| `channels/*` (8) | `bots-core/src/channels`, `providers/messaging/*`, `providers/email/*` | 4 use D1; `email.ts` uses the `send_email` binding | carry; mail goes behind the mail port |
+| `connectors/*` (13) | `bots-core/src/connectors`, `providers/integration/{composio,mcp}` | `plugin-indexer.ts` and `composio-tools.ts` use D1; `mcp-servers.ts` object SQL; `guarded-fetch.ts` none | carry; the daily cron becomes a graphile crontab entry |
+| `computer/*` (14) | `bots-core/src/computers`, `providers/computer/e2b` | `computer-object.ts` (object); `cloudflare.ts` (deleted in phase 4); `bridged.ts`/`provider.ts` use `WebSocketPair`/`response.webSocket` | carry; Worker sockets become `ws`; streams stay web streams (Node 24 has them) |
+| `crypto/*`, `vault/*`, `user/vault.ts`, `user/credentials.ts` | `bots-adapters/src/secrets`, `bots-core/src/vault` | `SqlStorage`; KEK from Secrets Store (`env.ts:getKek`) | carry; KEK from `ENCRYPTION_KEY` |
+| `billing/*` (5), `payments/*` (2), `finance/plaid.ts` | `bots-core/src/billing`, `payments` + providers | `usage.ts` and `spend-approvals.ts` SQL; the rest none | carry; `user/journal.ts`'s outbox to D1 goes away (section 5.3) |
+| `pages/*`, `charts/*`, `inbox/*`, `team/*`, `push/*`, `auth/*`, `account/*`, `coding/*`, `desktop/*`, `tools/*` | their topics + providers | see the edges table | carry; `coding/run-script.ts`, `run-token.ts`, `routes.ts` unchanged apart from `env` reads; `APP_ORIGIN` kept |
+| `src/api/*` (8), routing in `worker.ts` | `apps/bots-api` | every handler takes `env` and calls object stubs | handlers carry; each stub call becomes a `bots-core` call |
+| `bot-object.ts`, `user-object.ts`, `computer-object.ts` | split across topics (section 6) | everything | the rewrite (section 4) |
+| `test/*` (411 tests, 78 files) | a Node vitest project | section 10 | copied; none weakened |
+
+## 4. Where the code relies on Durable Object behaviour
+
+Each row is a place in the code, what the object gave it, and the mechanism
+that replaces it. Lines are on `dd5ad5889`.
+
+### 4.1 One instance per id
+
+| Where | What depends on it | Replacement |
+|---|---|---|
+| Every stub: `worker.ts:527,532,538,605`, `api/http.ts` (`userOf`, `botOf`), 62 lines in 21 files | A call reaches the one live instance for that bot, account or computer | A direct `bots-core` call in the calling process, reading and writing Postgres in a transaction |
+| `bot-object.ts:340-378` (harness open, tool install, arm, resume) | Only one harness per bot writes its storage | `withLease(prisma, "bot:<id>")`: the process holding the lease opens the harness, others do not. Durable itself requires this (README: one process owns a storage) |
+| `bot-object.ts:267` `#deliveries` | One delivery of an action at a time | Same map inside the lease holder; the action row is updated `WHERE state = 'pending'` so a second process cannot double-send |
+| `bot-object.ts:270` `#purchaseCredentials` (never stored, by design) | A single-use card lives only in memory | Unchanged: held by the lease holder. A process lost between approval and fill loses it, exactly as an evicted object does today; the bot asks again |
+| `bot-object.ts:272,274,2003` `#vaultResults`, `#composioResults`, `#codingStarted` | The waiting call and the delivery run in one instance | Unchanged inside the lease holder (the call and its delivery run under the same lease) |
+| `bot-object.ts:258-262` `#lease`, `#computerEnv` | One computer hold and one shell per bot | Held by the lease holder; the hold itself is a `computer_holds` row (section 5) |
+| `user/credentials.ts:25` `#chains` (one refresh per provider) | OAuth refresh tokens rotate: two refreshes at once log the owner out (design section 4) | `withLease(prisma, "credential:<account>:<provider>")` around `modify`, re-reading the row inside it |
+| `user/balance.ts` reserve/settle | Serialized balance changes | One transaction per change with `SELECT ... FOR UPDATE` on the account's `balances` row |
+| `user-object.ts:253-266` `#key()` | The first stored data key wins | Unchanged pattern: `INSERT ... ON CONFLICT DO NOTHING`, then read back |
+| `user/sign-in.ts:30` `#attempts` (a device-code login waiting for the page's answer) | The page's poll and answer reach the instance running the login | The login runs in one `bots-api` process under `sign-in:<account>:<provider>`; its state is a row any replica reads; an answer is passed with `NOTIFY` on that key. With one replica this is the same as today |
+| `computer-object.ts:201,249` `#starting` | One start or reconnect at a time | `withLease(prisma, "computer:<name>")` around start, stop, sleep and maintenance |
+| `computer-object.ts:491-492` `#liveScreens`, `#liveTransports` | Live connections renew their holds from the alarm | Held by the process that has the connection; it renews its own `computer_holds` rows on a timer while the connection is open |
+| `computer-object.ts:779,807,809` `#recording`, `#screens`, `#screenModules` | Screens and teaching run where the screen proxy runs | The screen proxy runs in `bots-api`; these stay in memory in that process; revocation is a `NOTIFY` on `computer:<name>` that every process acts on |
+| `user/hub.ts:22,108` `#upstreams`, `#running` | The hub's sockets to bot objects; one group run at a time | Upstreams disappear (the fanout replaces them, 4.4); a group run takes `withLease(prisma, "group:<id>")` |
+| `desktop/link.ts:45-46` `#pending`, `#tunnels` | Commands and tunnels to the one desktop socket | Section 7.3: the desktop socket lives in one `bots-api` process; other processes reach it through Postgres |
+| `user-object.ts:856` `#probing` | Probe dedupe | In-process; harmless across replicas (it only limits repeated probes) |
+
+### 4.2 Serialized input and `blockConcurrencyWhile`
+
+| Where | What it guards | Replacement |
+|---|---|---|
+| `bot-object.ts:340` | Nothing reaches the bot until the harness is open, tools are installed and the alarm is armed | Lease acquisition does the same steps before the holder accepts work; work for a bot without a holder starts by taking the lease (`wakeRun`) |
+| `user-object.ts:192` | Tables exist; a pending journal copy is armed | Tables come from migrations; the journal copy is gone (5.3) |
+| `computer-object.ts:106` | Container inactivity timeout | Deleted with the Cloudflare Containers provider (phase 4) |
+| Implicit input gate on every object (one event at a time between awaits) and `bot/host-sql.ts` (host writes queued behind the harness's transactions) | No interleaving inside one object's SQLite | Each host write is its own Postgres transaction (as `host-sql.ts` already requires); the harness's commits are its own transactions in `storage/postgres`. Nothing needs to be atomic across the two, which `host-sql.ts` documents |
+| Implicit output gate (a reply is held until its writes are durable) | Clients never see a state that is then lost | Publish (`NOTIFY`, socket send, HTTP answer) only after commit. The fanout helper takes a committed transaction's result, never a pending one |
+| `user-object.ts:1975,1982,1986` `transactionSync` | Skill file writes atomic | `prisma.$transaction` |
+| D1 `batch` (9 calls: `account/deletion.ts:122`, `api/bots.ts:191`, `api/groups.ts:97`, `bot-object.ts:1876`, `channels/email.ts:117`, ...) | Atomic multi-statement writes | One transaction each |
+
+### 4.3 Alarms
+
+One graphile job per object id, job key replaced on every change with the
+earliest due time. The code that computes "earliest" today (`nextAlarm` in
+`bot/scheduler.ts`, `#arm` in each object) is kept and passes its answer to
+`addJob(..., { jobKey, runAt, jobKeyMode: "replace" })`. Deleting the alarm
+becomes `removeJob(jobKey)`.
+
+| Where | Today | Job | Notes |
+|---|---|---|---|
+| `bot-object.ts:343-344` (constructor fallback), `:434-435` (`#arm`), `:3731` (`answerApproval`), `:4037` (re-arm while deliveries pend), `:2135` (purge) | One alarm: min(harness `wake.at`, 60 s heartbeat while active, next routine deadline, 4 min coding/takeover check, earliest `routine_retries.due_at`) | `bot-alarm:<botId>` | The handler (today `alarm()` at 4023) runs under `bot:<id>`: deleted-account check and purge, `harness.resume()`, `#fireDue` (routines, retries), `#checkStuck`, `#checkCoding`, `#checkTakeover`, re-delivery of approved actions. The 60 s heartbeat stays the recovery heartbeat of rule 6 for an active bot |
+| `user-object.ts:210,411` | Journal outbox retry every 30 s | (removed) | The journal row is written in the change's own transaction (5.3) |
+| `user-object.ts:425,1441,1755` `#alarmAt(+10 min)` | Connector revoke retry; app-trigger sync retry | `account-alarm:<accountId>` | Same handler as `alarm()` at 415 |
+| `user-object.ts:1915,1929,1945` | Push flush at `active_until` | `account-alarm:<accountId>` | |
+| `user-object.ts:415-430` | Bank link renewals checked from the alarm | `account-alarm:<accountId>` | Unchanged logic |
+| `computer-object.ts:386-398` (`#arm`) | min(billing block end, idle deadline, each hold's expiry); 5 min watchdog while maintenance is stored | `computer-alarm:<computerName>` | Handler from `alarm()` at 427: expire holds, idle and overtime sleep, block settle/reserve, provider keep-alive (E2B's deadline) |
+| `computer-object.ts:825` (`maintain`: alarm now) and `:434` (watchdog) | A maintenance job runs from the alarm so the object stays alive; a lost instance reruns it | `computer-maintenance:<computerName>` | A graphile job with its own retry is the watchdog; the stored `saved` flag (memory `bots-maintenance-rerun-saves-unrestored`) keeps a rerun from saving twice |
+| `worker.ts:636-638` `scheduled` (`17 4 * * *`) | Plugin catalog re-index | graphile crontab `plugin-index` | |
+| `bot-object.ts:3730` `OUTBOUND.send` + `delivery/queue.ts:34` | Approved action delivered by the queue if the direct delivery is lost | `action-delivery:<botId>:<actionId>` | Rule 2: added in the approval's transaction with run-at = the delivery timeout plus a margin, deleted on a settled outcome. A "neither" adapter's unknown outcome is never resent (design section 24) |
+
+### 4.4 Sockets and hibernation
+
+| Where | Today | Replacement |
+|---|---|---|
+| `bot-object.ts:4042-4171` (bot socket: ticket in the first frame, subscribe with `since`, submit, stop, answer; `LiveView` from `root.watch`) | Sockets attach to the object and hibernate; the live view is built from the harness watch in the same instance | `ws` endpoint `/api/bots/<id>/socket` in `bots-api`. The lease holder runs the watch and `LiveView` (unchanged), and writes each delivery (`version`, `view` or `ops`) to `bot_frames` with a `NOTIFY bot:<id>` carrying the version. Every `bots-api` process reads new rows and sends them to its subscribed sockets; `since` catch-up reads the same table. Rows are kept for the window `LiveView` keeps today. `NOTIFY` payloads stay content-free (8 KB limit) |
+| `user/hub.ts:44-247` (UI hub, tag `client`; account events; group frames) | One hub per account in the user object; upstream sockets to bots | `ws` endpoint `/api/socket` in `bots-api`, subscribed to `account:<id>` and to each subscribed bot's `bot:<id>`. `broadcast` (16 call sites in 7 files) becomes `publish("account:<id>", event)` after commit |
+| `desktop/link.ts:54-171` (tag `desktop`) | The account's desktop socket on the user object | `ws` endpoint `/api/desktop/<account>/link` in `bots-api`; see section 7.3 |
+| `computer-object.ts:669-773` (screen proxy to the bot's VNC, view-only filter, visibility reports, teaching recorder) | Proxied inside the computer object | The same proxy in `bots-api` with `ws` on both sides (`InputRecorder` and `ViewOnlyFilter` carry unchanged) |
+| `serializeAttachment`/`deserializeAttachment`, `getTags` (31 lines) | Per-socket state survives hibernation | A plain object per connection; Node holds the socket, nothing hibernates |
+| Session recheck every 30 s (`bot-object.ts:4091`, `link.ts:37`) | Revoked sessions close their sockets | Unchanged; revocation also publishes `session:<id>` so sockets close at once |
+| `socket.close(4410)` on purge (`bot-object.ts:2133`, `user-object.ts:1865`) | Deletion ends live connections | `publish("account:<id>", deleted)`; each process closes its sockets with 4410 |
+| `crossOrigin` and ticket auth (`worker.ts:63-79`, `auth/tickets.ts`) | Origin checks; first-frame tickets | Unchanged code in `bots-api` |
+
+### 4.5 RPC between objects, streams and `waitUntil`
+
+| Where | Today | Replacement |
+|---|---|---|
+| `bot/models.ts:14-21` `credentialModify(provider, fn)` | A function passed over RPC arrives as a stub and runs in the user object | The credential store is a `bots-core` object over Postgres in the caller's process, serialized by the credential lease (4.1) |
+| `bot/local-models.ts:18-28`, `user-object.ts:935-999` `localModelFetch` (a streamed model answer through the desktop tunnel) | An RPC call returns a `ReadableStream` | Section 7.3 |
+| `computer-object.ts:317,352`, `user-object.ts:2241-2280` `saveWorkspace`/`openWorkspace` | Streams between the computer and user objects (R2 segments) | One process streams the provider's export straight to S3 (and back); no object hop |
+| `worker.ts:225` `fileForDownload` | A file body streamed from the user object | Streamed from S3 by `bots-api` after the session check |
+| `ctx.waitUntil` (`bot-object.ts:360-369,1233`; `user-object.ts:497,1300,1345,1347,1664,1710`) | Keep the object alive for work after the answer | A detached promise in the process; work that must survive a crash also gets a backup job (rule 2): `#afterRun` memory extraction and `#deliverReplies` get `bot-after-run:<botId>:<runId>` |
+| `ctx.abort` (`bot-object.ts:357`, purge at `2140`, `computer-object.ts:419`, `user-object.ts:1872`) | Reset the object | Purge deletes the rows and drops the process's cached state for that id; an alarm write failure is a thrown error that the job retries |
+| `ctx.storage.deleteAll` on purge | Drop all object storage | `DELETE` by `account_id` (and `bot_id`) in one transaction, plus the durable storage rows for each bot |
+
+### 4.6 Other Cloudflare-only edges
+
+| Where | Replacement |
+|---|---|
+| `env.ts:162-166` `getKek` (Secrets Store, `TEST_KEK`) | `ENCRYPTION_KEY` (base64, 32 bytes) read in `composition.ts` |
+| `worker.ts:632-635` `email` handler | `POST /hooks/email` from the forwarding Worker (`infra/bots/email-ingress`), signed with `INBOUND_MAIL_SECRET`, for the domain in `MAIL_DOMAIN` (section 7.1) |
+| `env.EMAIL.send` (`channels/email.ts`, `auth/email-code.ts`) | The mail port; Cloudflare Email Service REST by default |
+| `env.ASSETS.fetch` (`worker.ts:607`) | `bots-api` serves `apps/bots/web/dist` with the SPA fallback |
+| `env.FILES` (R2, 9 calls in 3 files) | The object-storage port (`providers/object-storage/s3`) |
+| `computer/cloudflare.ts`, `computer-object.ts:85,104-106` | Deleted in phase 4; replaced by `providers/computer/docker` |
+| `registerBunOAuthFlows()` (`worker.ts:56`) | Called once in `bots-api` and `bots-worker` composition |
+| `fakeComputers` module map (`computer-object.ts:52`), test clocks (`setComputerClock`, `setStuckLimits`, routine `clock`) | Kept for tests; injected through composition instead of module state where a test needs two processes |
+
+## 5. Tables
+
+Every table of the three objects and of D1, with its Postgres table, the
+columns that scope it, and its owning topic. Rules for all of them:
+
+- Every table gets `account_id`; per-bot tables also `bot_id`, the computer's
+  tables `computer` (its name). Row-level security compares `account_id` with
+  `current_setting('app.account_id')` (rule 8).
+- `INTEGER` millisecond times become `bigint`; JSON text becomes `jsonb`, read
+  with `readJsonColumn`; `BLOB` becomes `bytea`; `INSERT OR REPLACE` and
+  `OR IGNORE` become `ON CONFLICT`.
+- Singletons (`CHECK (id = 1)`) become one row per owner key.
+- Tables read before an account is known (marked "system role") are read by
+  the audited system scope, never by the app role without a setting.
+- Sealed columns (`sealed`, `wrapped`) are listed for the secret-holder check.
+
+### 5.1 Object and D1 tables
+
+| Today (where) | Kind | New Postgres table | Scope columns | Topic | Note |
+|---|---|---|---|---|---|
+| `usage` (`billing/usage.ts:15`) | UserObject | `usage` | account_id | billing |  |
+| `actions` (`bot/actions.ts:48`) | BotObject | `actions` | account_id, bot_id | actions | `attempts` stays: it is the record's delivery count shown to the bot, the queue's retries are graphile's |
+| `approvals` (`bot/approvals.ts:32`) | BotObject | `approvals` | account_id, bot_id | approvals |  |
+| `bot_meta` (`bot/bot-object.ts:287`) | BotObject | `bot_meta` | account_id, bot_id | bots | key/value per bot (owner, model, chain_hop, takeover_hold, policy_version, address) |
+| `run_inputs` (`bot/bot-object.ts:290`) | BotObject | `run_inputs` | account_id, bot_id | runs |  |
+| `bot_messages_seen` (`bot/bot-object.ts:293`) | BotObject | `bot_messages_seen` | account_id, bot_id | groups | dedupe of bot-to-bot deliveries |
+| `bot_requests` (`bot/bot-object.ts:295`) | BotObject | `bot_requests` | account_id, bot_id | groups |  |
+| `channel_replies` (`bot/bot-object.ts:298`) | BotObject | `channel_replies` | account_id, bot_id | channels |  |
+| `routine_retries` (`bot/bot-object.ts:306`) | BotObject | `routine_retries` | account_id, bot_id | routines | due_at feeds the `bot-alarm` run-at, as it feeds the alarm today; failures stay a column (product state, not a queue attempt) |
+| `host_entries` (`bot/host-entries.ts:9`) | BotObject | `host_entries` | account_id, bot_id | threads | chat rows the host adds beside the harness entries |
+| `provenance` (`bot/provenance.ts:8`) | BotObject | `provenance` | account_id, bot_id | runs |  |
+| `coding_runs` (`coding/runs.ts:27`) | BotObject | `coding_runs` | account_id, bot_id | runs |  |
+| `computer_meta` (`computer/computer-object.ts:74`) | ComputerObject | `computer_meta` | account_id, computer | computers | keyed by computer name (account or account+bot) |
+| `leases` (`computer/computer-object.ts:76`) | ComputerObject | `computer_holds` | account_id, computer | computers | renamed: `leases` is the name of the bots-db lease primitive |
+| `screens` (`computer/computer-object.ts:78`) | ComputerObject | `computer_screens` | account_id, computer | computers |  |
+| `saves` (`computer/save-coordinator.ts:47`) | ComputerObject | `computer_saves` | account_id, computer | computers | the save coordinator's fencing generation stays |
+| `snapshots` (`computer/save-coordinator.ts:50`) | ComputerObject | `computer_snapshots` | account_id, computer | computers |  |
+| `inbox` (`inbox/inbox.ts:43`) | UserObject | `inbox_items` | account_id | inbox | `inbox` is also a topic name; the table says what it holds |
+| `tasks` (`inbox/inbox.ts:57`) | UserObject | `inbox_tasks` | account_id | inbox | `tasks` would collide with the harness's `durable_tasks` naming in reviews |
+| `suggestions_made` (`inbox/suggestions.ts:10`) | BotObject | `suggestions_made` | account_id, bot_id | inbox |  |
+| `suggestions_dismissed` (`inbox/suggestions.ts:11`) | BotObject | `suggestions_dismissed` | account_id, bot_id | inbox |  |
+| `dream_state` (`memory/dream.ts:10`) | BotObject | `memory_dream_state` | account_id, bot_id | memory | one row per bot instead of `CHECK (id = 1)` |
+| `history_fts` (`memory/history-tools.ts:72`) | BotObject FTS5 | `history_search` | account_id, bot_id | memory | FTS5 -> `tsvector` column + GIN index |
+| `history_meta` (`memory/history-tools.ts:73`) | BotObject | `history_search_state` | account_id, bot_id | memory | one row per bot |
+| `notes` (`memory/notes.ts:66`) | BotObject | `notes` | account_id, bot_id | memory |  |
+| `notes_fts` (`memory/notes.ts:77`) | BotObject FTS5 | (column on notes) | account_id, bot_id | memory | FTS5 -> generated `tsvector` on notes + GIN index |
+| `notes_meta` (`memory/notes.ts:78`) | BotObject | `notes_state` | account_id, bot_id | memory | one row per bot |
+| `note_vectors` (`memory/notes.ts:80`) | BotObject | `note_vectors` | account_id, bot_id | memory | vector stays JSON text (no pgvector in this work) |
+| `open_work` (`memory/open-work.ts:14`) | BotObject | `open_work` | account_id, bot_id | memory |  |
+| `pages` (`pages/pages.ts:94`) | UserObject | `pages` | account_id | pages |  |
+| `page_versions` (`pages/pages.ts:97`) | UserObject | `page_versions` | account_id | pages |  |
+| `spend_limits` (`payments/spend-approvals.ts:11`) | UserObject | `spend_limits` | account_id | payments |  |
+| `purchases` (`payments/spend-approvals.ts:13`) | UserObject | `purchases` | account_id | payments |  |
+| `push_subscriptions` (`push/presence.ts:22`) | UserObject | `push_subscriptions` | account_id | inbox | Web Push |
+| `held_pushes` (`push/presence.ts:23`) | UserObject | `held_pushes` | account_id | inbox | flushed from `account-alarm` at active_until, as today |
+| `routines` (`routines/routines.ts:105`) | BotObject | `routines` | account_id, bot_id | routines | next_at drives the bot-alarm job's run-at |
+| `routine_runs` (`routines/routines.ts:117`) | BotObject | `routine_runs` | account_id, bot_id | routines |  |
+| `skill_files` (`skills/files.ts:14`) | UserObject | `skill_files` | account_id | skills | BLOB -> bytea |
+| `skills` (`skills/library.ts:41`) | UserObject | `skills` | account_id | skills |  |
+| `teach_sessions` (`skills/teach.ts:32`) | BotObject | `teach_sessions` | account_id, bot_id | skills |  |
+| `teach_steps` (`skills/teach.ts:34`) | BotObject | `teach_steps` | account_id, bot_id | skills | screenshots move to object storage if rows exceed ~1 MB; decided in 3b |
+| `bot_settings` (`tools/settings-tool.ts:55`) | BotObject | `bot_settings` | account_id, bot_id | bots | one row per bot instead of `CHECK (id = 1)` |
+| `bot_settings_history` (`tools/settings-tool.ts:56`) | BotObject | `bot_settings_history` | account_id, bot_id | bots | version becomes per-bot (bot_id, version) |
+| `security_events` (`user/audit.ts:9`) | UserObject | `security_events` | account_id | account |  |
+| `balance` (`user/balance.ts:39`) | UserObject | `balances` | account_id | billing | one row per account; reserve/settle take `SELECT ... FOR UPDATE` |
+| `reservations` (`user/balance.ts:47`) | UserObject | `reservations` | account_id | billing |  |
+| `grants` (`user/balance.ts:56`) | UserObject | `credit_grants` | account_id | billing | idempotency of grants by key |
+| `credentials` (`user/credentials.ts:12`) | UserObject | `provider_credentials` | account_id | account | sealed; listed in the sealed-columns list; refresh under a per-credential lease |
+| `docs` (`user/docs.ts:6`) | UserObject | `account_docs` | account_id | account | key/value JSON documents (onboarding, sidebar, connections, revoke-pending...) |
+| `enrollments` (`user/enrollment.ts:8`) | UserObject | `enrollments` | account_id | account |  |
+| `files` (`user/files.ts:31`) | UserObject | `files` | account_id | files | bodies in object storage, as today |
+| `journal_outbox` (`user/journal.ts:14`) | UserObject | (removed) | account_id | billing | the outbox only existed to copy into D1; the journal row is written in the same transaction |
+| `data_key` (`user/user-object.ts:193`) | UserObject | `account_keys` | account_id | vault | wrapped by ENCRYPTION_KEY instead of Secrets Store |
+| `bank_links` (`user/user-object.ts:206`) | UserObject | `bank_links` | account_id | payments | renewed from `account-alarm`, as today |
+| `user_meta` (`user/user-object.ts:207`) | UserObject | `account_meta` | account_id | account | key/value (last_activity, active_until, country) |
+| `vault` (`user/vault.ts:53`) | UserObject | `vault_items` | account_id | vault | sealed |
+| `vault_reveals` (`user/vault.ts:65`) | UserObject | `vault_reveals` | account_id | vault |  |
+| `accounts` (`migrations/0001_init.sql`) | D1 | `accounts` | account_id | account | RLS: `id = current_setting('app.account_id')` |
+| `identities` (`migrations/0002_accounts.sql`) | D1 | `identities` | account_id | auth | read before an account is known: system role |
+| `handles` (`migrations/0002_accounts.sql`) | D1 | `handles` | account_id | account | global uniqueness |
+| `sessions` (`migrations/0002_accounts.sql`) | D1 | `sessions` | account_id | auth | read before an account is known: system role |
+| `oauth_states` (`migrations/0002_accounts.sql`) | D1 | `oauth_states` | (none) | auth | no account: system role |
+| `email_codes` (`migrations/0002_accounts.sql`) | D1 | `email_codes` | (none) | auth | no account: system role |
+| `passkeys` (`migrations/0002_accounts.sql`) | D1 | `passkeys` | account_id | auth |  |
+| `passkey_challenges` (`migrations/0002_accounts.sql`) | D1 | `passkey_challenges` | account_id (nullable) | auth | no account: system role |
+| `billing_journal` (`migrations/0003_journal.sql`) | D1 | `billing_journal` | account_id | billing |  |
+| `plugin_catalog` (`migrations/0004_plugins.sql`) | D1 | `plugin_catalog` | (global) | connectors | global catalog: no account_id, read-only to the app role |
+| `routine_triggers` (`migrations/0006_routines.sql`) | D1 | `routine_triggers` | account_id | routines | routed by (kind, route_key) before an account is known: system role |
+| `bot_addresses` (`migrations/0006_routines.sql`) | D1 | `bot_addresses` | account_id | mail | routed by address before an account is known: system role |
+| `slack_teams` (`migrations/0006_routines.sql`) | D1 | `slack_teams` | account_id | channels |  |
+| `composio_accounts` (`migrations/0006_routines.sql`) | D1 | `integration_accounts` | account_id | connectors | vendor name out of the column and table names (layout rule) |
+| `channel_links` (`migrations/0007_channels.sql`) | D1 | `channel_links` | account_id | channels | routed by (channel, external_chat): system role |
+| `link_codes` (`migrations/0007_channels.sql`) | D1 | `link_codes` | account_id | channels |  |
+| `email_correspondents` (`migrations/0007_channels.sql`) | D1 | `mail_correspondents` | account_id | mail |  |
+| `email_sends` (`migrations/0007_channels.sql`) | D1 | `mail_sends` | account_id | mail |  |
+| `email_health` (`migrations/0007_channels.sql`) | D1 | `mail_health` | account_id | mail |  |
+| `bots` (`migrations/0008_team.sql`) | D1 | `bots` | account_id | bots |  |
+| `groups` (`migrations/0008_team.sql`) | D1 | `bot_groups` | account_id | groups |  |
+| `group_messages` (`migrations/0008_team.sql`) | D1 | `group_messages` | account_id | groups |  |
+| `group_turns` (`migrations/0008_team.sql`) | D1 | `group_turns` | account_id | groups |  |
+| `deleted_accounts` (`migrations/0009_tombstones.sql`) | D1 | `deleted_accounts` | account_id | account | tombstones; read by every job: system role |
+| `github_installations` (`migrations/0010_github_installations.sql`) | D1 | `source_control_installations` | account_id | routines | vendor name out of the table name |
+| `desktop_codes` (`migrations/0011_desktop_codes.sql`) | D1 | `desktop_codes` | account_id | auth |  |
+| `shared_pages` (`migrations/0012_shared_pages.sql`) | D1 | `shared_pages` | account_id | pages | read by token before an account is known: system role |
+
+### 5.2 New tables
+
+| Table | Topic | Why |
+|---|---|---|
+| durable's tables (`durable_schema`, `durable_metadata`, `record_ids`, `conversations`, `entries`, `tasks`, `submissions`, `documents`, `document_revisions`) | runs (`packages/durable`) | `storage/postgres`, one set shared by every bot with a `storage_key` column (the bot id); IDs minted per storage key (section 9.1) |
+| `leases` | `bots-db` | `withLease` |
+| `bot_frames` | threads | the live view's deliveries for the fanout and `since` catch-up (4.4) |
+| `sign_in_attempts` | account | a provider sign-in's state for any replica (4.1) |
+| `graphile_worker.*` | `bots-db` | created by graphile's own migration in `migrate` |
+
+### 5.3 Removed
+
+`journal_outbox` (`user/journal.ts:14`) existed only to copy journal entries
+from the user object's SQLite to D1 when D1 was unreachable; the journal entry
+is now written in the same transaction as the change it records. The billing
+journal's idempotency (`UNIQUE (account_id, entry_key)`) is kept.
+
+## 6. Object methods and their new homes
+
+Generated by a static scan of the three object files (scripts kept outside the
+repository): callers are `src` files outside the object that hold a stub of it
+and call a method of that name; tests are the number of test files doing the
+same. "Tables" follows the method's body one level into private helpers and
+imported table-owning modules, so it is approximate: it is the starting list
+for each topic's commit series, which reads the code itself. Sync members are
+listed because some are called over RPC (an RPC call to a sync method is
+async to the caller).
+
+#### BotObject (88 methods, 62 async)
+
+| Method | Line | Callers in src (outside the object) | Tests | Tables it touches | New home |
+|---|---|---|---|---|---|
+| `instanceId` (sync) | 280 | `worker.ts` | 0 | - | (dev only: replaced by the test reset helper) |
+| `claim` | 452 | - | 42 | D1, bot_meta, bot_settings, bot_settings_history, bots, host_entries | bots |
+| `claimManaged` | 483 | - | 0 | D1, bot_meta, bot_settings, bot_settings_history, bots, host_entries | bots |
+| `managerUpdate` | 499 | - | 0 | D1, bot_meta, bot_settings, bot_settings_history, bots | bots |
+| `managerFlag` (sync) | 529 | - | 1 | bot_settings, bot_settings_history | bots |
+| `updateSettings` | 533 | `api/bots.ts`, `dev/seed.ts` | 16 | D1, bot_meta, bot_settings, bot_settings_history, bots, coding_runs | bots |
+| `undoSettings` | 582 | - | 0 | D1, bot_meta, bot_settings, bot_settings_history, bots | bots |
+| `offeredToolNames` | 712 | - | 1 | - | bots |
+| `setLocalModels` | 730 | `api/settings.ts` | 0 | bot_meta | bots |
+| `computerObjectName` (sync) | 735 | `api/workspace.ts` | 1 | bot_settings, bot_settings_history | computers |
+| `computerBudgetChanged` | 744 | `api/settings.ts` | 1 | bot_settings, bot_settings_history | computers |
+| `startTeaching` | 868 | - | 1 | teach_sessions, teach_steps | skills (teaching) |
+| `recordStepFromComputer` (sync) | 877 | `computer/computer-object.ts` | 0 | teach_sessions, teach_steps | computers |
+| `recordTeachStep` (sync) | 883 | - | 1 | teach_sessions, teach_steps | skills (teaching) |
+| `stopTeaching` | 889 | - | 1 | host_entries, teach_sessions, teach_steps | skills (teaching) |
+| `saveTeachingDraft` | 901 | - | 1 | teach_sessions, teach_steps | skills (teaching) |
+| `discardTeaching` | 909 | - | 0 | teach_sessions, teach_steps | skills (teaching) |
+| `toolChoices` | 923 | `api/bots.ts` | 0 | D1, bot_meta, bot_settings, bot_settings_history, host_entries | bots |
+| `tools` (sync) | 932 | - | 17 | - | bots |
+| `submit` | 1105 | - | 21 | bot_meta, bot_settings, bot_settings_history, coding_runs, host_entries, note_vectors, notes, notes_fts, notes_meta, provenance, routine_retries, routine_runs, routines, run_inputs, skill_files | threads / runs |
+| `stop` | 1203 | `computer/computer-object.ts` | 1 | bot_meta, coding_runs, routine_retries, routine_runs, routines | threads / runs |
+| `setAddress` | 1213 | - | 4 | D1, bot_meta, routine_runs, routines | bots |
+| `createRoutine` | 1240 | `api/bots.ts` | 8 | D1, bot_meta, coding_runs, routine_retries, routine_runs, routines | routines |
+| `updateRoutine` | 1248 | - | 1 | D1, bot_meta, coding_runs, routine_retries, routine_runs, routines | routines |
+| `deleteRoutine` | 1256 | `api/work.ts` | 1 | D1, bot_meta, coding_runs, routine_retries, routine_runs, routine_triggers, routines | routines |
+| `listRoutines` (sync) | 1263 | - | 3 | routine_runs, routines | routines |
+| `routineRuns` (sync) | 1268 | - | 5 | routine_runs, routines | routines |
+| `routineFire` | 1274 | - | 2 | approvals, bot_meta, provenance, routine_runs, routines | routines |
+| `routineEvent` | 1284 | `routines/triggers.ts` | 0 | approvals, bot_meta, provenance, routine_runs, routines | routines |
+| `channelMessage` | 1385 | `worker.ts` | 1 | bot_meta, channel_replies, coding_runs, provenance, routine_retries, routine_runs, routines, run_inputs | channels |
+| `receiveBotMessage` | 1721 | - | 3 | D1, bot_messages_seen, bot_meta, bot_requests, bot_settings, bot_settings_history, bots, coding_runs, host_entries, provenance, routine_retries, routine_runs, routines, run_inputs | groups |
+| `exportData` | 2070 | `account/export.ts`, `api/bots.ts` | 1 | bot_settings, bot_settings_history, note_vectors, notes, notes_fts, notes_meta, routine_runs, routines | bots |
+| `purge` | 2116 | `account/deletion.ts`, `computer/computer-object.ts` | 1 | bot_settings, bot_settings_history | bots |
+| `walletCustomer` (sync) | 2147 | `account/deletion.ts` | 0 | bot_meta | payments |
+| `entity` (sync) | 2156 | `api/bots.ts`, `api/settings.ts` | 1 | bot_meta, bot_settings, bot_settings_history | bots |
+| `create` | 2188 | `api/bots.ts` | 2 | D1, bot_meta, bot_settings, bot_settings_history, bots | bots |
+| `updateFromClient` | 2196 | `api/bots.ts` | 0 | D1, bot_settings, bot_settings_history, bots | bots |
+| `instructionVersions` (sync) | 2224 | `api/bots.ts` | 1 | bot_settings, bot_settings_history | bots |
+| `history` | 2249 | `api/threads.ts` | 27 | - | threads / runs |
+| `react` | 2259 | `api/threads.ts` | 0 | bot_meta | threads / runs |
+| `clearConversation` | 2277 | `api/bots.ts` | 1 | D1, approvals, bot_meta, bot_settings, bot_settings_history, bots, host_entries | threads / runs |
+| `exchange` (sync) | 2321 | `api/threads.ts` | 1 | host_entries | threads / runs |
+| `panelUrl` | 2337 | `api/threads.ts` | 1 | host_entries | connectors (MCP Apps) |
+| `appAction` | 2349 | `api/threads.ts` | 1 | actions, approvals, bot_meta, bot_settings, bot_settings_history, host_entries | connectors (MCP Apps) |
+| `answerCard` | 2366 | `api/threads.ts` | 2 | bot_meta, coding_runs, host_entries, routine_retries, routine_runs, routines | threads / runs |
+| `answerSuggestion` | 2410 | `api/threads.ts` | 1 | host_entries, suggestions_dismissed, suggestions_made | threads / runs |
+| `saveSkillDraft` | 2429 | `api/threads.ts` | 0 | host_entries | skills |
+| `clientApprovals` (sync) | 2438 | `api/threads.ts` | 0 | approvals | approvals / actions |
+| `answerClientApproval` | 2452 | `api/threads.ts` | 0 | approvals | approvals / actions |
+| `notes` (sync) | 2466 | `api/threads.ts` | 1 | note_vectors, notes, notes_fts, notes_meta | memory |
+| `deleteNote` | 2485 | `api/threads.ts` | 1 | note_vectors, notes, notes_fts, notes_meta | memory |
+| `approveNote` | 2490 | `api/threads.ts` | 1 | note_vectors, notes, notes_fts, notes_meta | memory |
+| `takeNotesToShare` | 2495 | `api/threads.ts` | 0 | note_vectors, notes, notes_fts, notes_meta | memory |
+| `openWork` (sync) | 2503 | `api/threads.ts` | 0 | note_vectors, notes, notes_fts, notes_meta | memory |
+| `openWorkAdd` | 2507 | `api/threads.ts` | 0 | note_vectors, notes, notes_fts, notes_meta | memory |
+| `openWorkUpdate` | 2511 | `api/threads.ts` | 0 | note_vectors, notes, notes_fts, notes_meta, open_work | memory |
+| `openWorkDelete` | 2517 | `api/threads.ts` | 0 | note_vectors, notes, notes_fts, notes_meta | memory |
+| `startTeachingFromClient` (sync) | 2522 | `api/workspace.ts` | 0 | - | skills (teaching) |
+| `stopTeachingFromClient` (sync) | 2525 | `api/workspace.ts` | 0 | - | skills (teaching) |
+| `discardTeachingFromClient` | 2529 | `api/workspace.ts` | 0 | - | skills (teaching) |
+| `hasRoutine` (sync) | 2535 | `api/work.ts` | 0 | routine_runs, routines | bots |
+| `clientRoutines` (sync) | 2539 | `api/work.ts` | 0 | - | routines |
+| `createClientRoutine` (sync) | 2542 | `api/work.ts` | 1 | - | routines |
+| `updateClientRoutine` | 2546 | `api/work.ts` | 2 | D1, bot_meta, coding_runs, routine_retries, routine_runs, routines | routines |
+| `testRoutine` | 2559 | `api/work.ts` | 2 | approvals, bot_meta, provenance, routine_runs, routines | routines |
+| `mintWebhook` | 2566 | `api/work.ts` | 1 | D1, routine_runs, routines | routines |
+| `clientRuns` (sync) | 2613 | `api/work.ts` | 3 | coding_runs, host_entries, routine_runs, routines | threads / runs |
+| `stopClientRun` | 2620 | `api/work.ts` | 0 | coding_runs, host_entries, routine_runs, routines | threads / runs |
+| `pressButton` | 2634 | `api/work.ts` | 1 | actions, approvals, bot_meta, bot_settings, bot_settings_history | pages |
+| `searchThread` | 2645 | `api/account.ts` | 0 | bot_settings, bot_settings_history | threads / runs |
+| `importRecipeParts` | 2656 | `api/settings.ts` | 1 | bot_settings, bot_settings_history, host_entries, note_vectors, notes, notes_fts, notes_meta | bots |
+| `importSeed` | 2696 | `dev/seed.ts` | 0 | actions, approvals, bot_meta, bot_settings, bot_settings_history, host_entries, note_vectors, notes, notes_fts, notes_meta | bots |
+| `groupTurn` | 2755 | `user/hub.ts` | 0 | bot_meta, bot_settings, bot_settings_history | groups |
+| `codingRunLive` (sync) | 2916 | `coding/routes.ts` | 0 | coding_runs | coding (runs topic) |
+| `codingStatus` | 2923 | `coding/routes.ts` | 0 | bot_settings, bot_settings_history, coding_runs, host_entries | coding (runs topic) |
+| `stopCodingRun` | 2960 | `api/bots.ts` | 0 | coding_runs | coding (runs topic) |
+| `codingPullRequestClosed` | 2992 | `routines/github-app.ts` | 0 | coding_runs, host_entries | coding (runs topic) |
+| `setWallet` | 3048 | - | 1 | bot_meta | payments |
+| `answerOwnerCard` | 3297 | - | 3 | bot_meta, coding_runs, host_entries, routine_retries, routine_runs, routines | threads / runs |
+| `currentSettings` (sync) | 3536 | - | 1 | bot_settings, bot_settings_history | bots |
+| `createManagedRoutine` | 3541 | - | 0 | D1, bot_meta, bots, coding_runs, routine_retries, routine_runs, routines | routines |
+| `pendingApprovals` (sync) | 3626 | - | 6 | approvals | approvals / actions |
+| `answerApproval` | 3705 | - | 9 | actions, approvals | approvals / actions |
+| `deliverAction` (sync) | 3738 | `delivery/queue.ts` | 2 | D1, actions, bot_meta, bot_settings, bot_settings_history, github_installations, host_entries, provenance | approvals / actions |
+| `alarm` | 4023 | - | 2 | D1, actions, bot_meta, bot_settings, bot_settings_history, coding_runs, host_entries, routine_retries, routine_runs, routines | runs (bot-alarm job) |
+| `fetch` | 4042 | `user/hub.ts`, `worker.ts` | 16 | - | threads (bot socket in bots-api, NOTIFY fanout) |
+| `webSocketMessage` | 4050 | - | 0 | - | threads (bot socket in bots-api, NOTIFY fanout) |
+| `webSocketClose` (sync) | 4126 | - | 1 | - | threads (bot socket in bots-api, NOTIFY fanout) |
+
+#### UserObject (179 methods, 74 async)
+
+| Method | Line | Callers in src (outside the object) | Tests | Tables it touches | New home |
+|---|---|---|---|---|---|
+| `instanceId` (sync) | 182 | `worker.ts` | 0 | - | (dev only) |
+| `fetch` | 217 | `bot/bot-object.ts`, `worker.ts` | 16 | - | account (UI hub socket + fanout) |
+| `webSocketMessage` | 221 | - | 0 | - | account (UI hub socket + fanout) |
+| `webSocketClose` (sync) | 225 | - | 0 | - | account (UI hub socket + fanout) |
+| `broadcast` (sync) | 236 | `api/bots.ts`, `api/groups.ts`, `api/work.ts`, `api/workspace.ts`, `bot/bot-object.ts`, `computer/computer-object.ts` | 0 | - | account (UI hub socket + fanout) |
+| `desktopOnline` (sync) | 239 | - | 2 | - | computers (desktop link) |
+| `desktopExec` (sync) | 243 | `bot/bot-object.ts` | 0 | - | computers (desktop link) |
+| `recordSecurityEvent` (sync) | 272 | `auth/oauth.ts`, `worker.ts` | 0 | security_events | account (audit) |
+| `securityEvents` (sync) | 275 | `api/settings.ts` | 1 | security_events | account (audit) |
+| `vaultPut` | 289 | `bot/bot-object.ts`, `worker.ts` | 4 | data_key, security_events, vault, vault_reveals | vault |
+| `vaultList` (sync) | 295 | `bot/bot-object.ts`, `computer/computer-object.ts`, `worker.ts` | 2 | vault, vault_reveals | vault |
+| `vaultDelete` (sync) | 299 | `bot/bot-object.ts`, `worker.ts` | 1 | security_events, vault, vault_reveals | vault |
+| `vaultReveal` | 306 | `bot/bot-object.ts`, `computer/computer-object.ts` | 1 | data_key, security_events, vault, vault_reveals | vault |
+| `vaultEnvironment` | 317 | `bot/bot-object.ts` | 1 | data_key, vault, vault_reveals | vault |
+| `credentials` (sync) | 327 | - | 4 | credentials, data_key | account (providers and models) |
+| `credentialRead` (sync) | 333 | `bot/models.ts`, `channels/slack.ts` | 0 | - | account (providers and models) |
+| `credentialList` (sync) | 336 | `bot/models.ts` | 1 | - | account (providers and models) |
+| `credentialModify` (sync) | 339 | `bot/models.ts`, `channels/slack-install.ts` | 0 | - | account (providers and models) |
+| `credentialDelete` | 346 | `api/account.ts`, `bot/models.ts` | 1 | security_events | account (providers and models) |
+| `resolveAuth` | 353 | - | 2 | - | account (providers and models) |
+| `beginEnrollment` | 358 | `api/account.ts` | 2 | enrollments | account (providers and models) |
+| `completeEnrollment` | 363 | - | 2 | enrollments | account (providers and models) |
+| `reserve` | 372 | `computer/computer-object.ts` | 2 | D1, balance, grants, journal_outbox, reservations | billing |
+| `settle` | 380 | `computer/computer-object.ts` | 1 | D1, balance, grants, journal_outbox, reservations | billing |
+| `balance` (sync) | 385 | - | 5 | balance, grants, reservations | billing |
+| `grantCredits` | 390 | - | 9 | D1, balance, grants, journal_outbox, reservations | billing |
+| `setSpendingLimit` | 395 | - | 2 | D1, balance, grants, journal_outbox, reservations | billing |
+| `alarm` | 415 | - | 3 | D1, composio_accounts, docs, journal_outbox | account (account-alarm job) |
+| `account` | 433 | `api/account.ts`, `api/bots.ts`, `bot/bot-object.ts`, `computer/computer-object.ts` | 0 | D1, accounts, handles | account |
+| `updateAccount` | 454 | `api/account.ts` | 1 | - | account |
+| `sidebar` (sync) | 470 | `api/bots.ts`, `api/groups.ts` | 2 | inbox, tasks | bots (sidebar state) |
+| `setBotFlags` (sync) | 482 | `api/bots.ts`, `bot/bot-object.ts` | 0 | - | bots (sidebar state) |
+| `setGroupFlags` (sync) | 485 | `api/groups.ts` | 0 | - | bots (sidebar state) |
+| `setSections` (sync) | 488 | `api/bots.ts` | 0 | - | bots (sidebar state) |
+| `reactions` (sync) | 491 | `api/groups.ts` | 0 | - | bots (sidebar state) |
+| `react` (sync) | 494 | `api/groups.ts`, `api/threads.ts` | 0 | - | bots (sidebar state) |
+| `sharedMemory` (sync) | 500 | `api/threads.ts`, `bot/bot-object.ts` | 0 | - | memory (shared) |
+| `addSharedNotes` (sync) | 503 | `api/threads.ts`, `bot/bot-object.ts` | 1 | - | memory (shared) |
+| `onboarding` (sync) | 508 | `api/account.ts` | 0 | docs | account |
+| `markOnboarding` (sync) | 512 | `api/bots.ts`, `worker.ts` | 0 | docs | account |
+| `catchUpNow` | 519 | `api/account.ts` | 0 | inbox, tasks, user_meta | inbox |
+| `searchAccount` (sync) | 536 | `api/account.ts` | 0 | page_versions, pages | account |
+| `providers` | 545 | `api/account.ts` | 0 | - | account (providers and models) |
+| `beginSignIn` (sync) | 563 | `api/account.ts` | 1 | security_events | account (providers and models) |
+| `readSignIn` (sync) | 572 | `api/account.ts` | 0 | - | account (providers and models) |
+| `answerSignIn` (sync) | 575 | `api/account.ts` | 0 | - | account (providers and models) |
+| `cancelSignIn` (sync) | 578 | `api/account.ts` | 0 | - | account (providers and models) |
+| `connectApiKey` | 581 | `api/account.ts` | 1 | security_events | account (providers and models) |
+| `completeEnrollmentFor` | 592 | `api/account.ts` | 0 | enrollments, security_events | account (providers and models) |
+| `fillDefaultModel` | 605 | `api/bots.ts` | 0 | - | account (providers and models) |
+| `models` | 622 | `api/account.ts` | 1 | - | account (providers and models) |
+| `codingSignIn` | 641 | `bot/bot-object.ts` | 0 | - | coding (runs topic) |
+| `codingCredential` | 652 | `coding/routes.ts` | 0 | security_events | coding (runs topic) |
+| `codingModel` (sync) | 667 | `bot/bot-object.ts` | 0 | docs | coding (runs topic) |
+| `codingSettings` | 672 | `api/settings.ts` | 0 | D1, github_installations, identities | coding (runs topic) |
+| `setCodingModel` | 693 | `api/settings.ts` | 0 | docs | coding (runs topic) |
+| `backupModels` (sync) | 704 | `api/settings.ts`, `bot/bot-object.ts` | 1 | docs | account (providers and models) |
+| `setBackupModels` | 708 | `api/settings.ts` | 1 | docs | account (providers and models) |
+| `fileRef` (sync) | 729 | `api/threads.ts` | 0 | files | files |
+| `fileUrl` (sync) | 733 | `api/threads.ts` | 0 | - | files |
+| `pinFile` (sync) | 736 | `api/threads.ts` | 1 | files | files |
+| `pageDelete` | 740 | `api/work.ts` | 0 | D1, page_versions, pages, shared_pages | pages |
+| `pagePin` (sync) | 748 | `api/work.ts` | 0 | page_versions, pages | pages |
+| `deleteFile` | 755 | `api/threads.ts` | 0 | (R2), files | files |
+| `pageVersions` (sync) | 759 | `api/work.ts` | 0 | page_versions, pages | pages |
+| `pageVersion` (sync) | 762 | `api/work.ts` | 0 | page_versions, pages | pages |
+| `pageRestore` (sync) | 765 | `api/work.ts` | 0 | page_versions, pages | pages |
+| `pageExport` | 770 | `api/work.ts` | 0 | files, page_versions, pages | pages |
+| `inboxAll` (sync) | 780 | `api/work.ts` | 0 | inbox, tasks | inbox |
+| `inboxMark` (sync) | 783 | `api/work.ts` | 0 | inbox, tasks | inbox |
+| `taskAdd` (sync) | 789 | `api/work.ts` | 0 | inbox, tasks | inbox |
+| `taskUpdate` (sync) | 792 | `api/work.ts` | 0 | inbox, tasks | inbox |
+| `approvalSettings` (sync) | 803 | `api/settings.ts`, `bot/bot-object.ts` | 1 | - | approvals |
+| `updateApprovalSettings` (sync) | 806 | `api/settings.ts`, `bot/bot-object.ts` | 3 | security_events | approvals |
+| `homeRouting` (sync) | 826 | `api/settings.ts` | 1 | - | computers (desktop link) |
+| `homeRoutingForDesktop` (sync) | 833 | `api/settings.ts` | 1 | - | computers (desktop link) |
+| `localModelServers` (sync) | 842 | `bot/bot-object.ts` | 0 | - | computers (desktop link) |
+| `localModels` (sync) | 845 | `api/settings.ts` | 0 | - | computers (desktop link) |
+| `saveLocalServer` | 859 | `api/settings.ts` | 1 | docs, security_events | computers (desktop link) |
+| `removeLocalServer` | 885 | `api/settings.ts` | 1 | docs, security_events | computers (desktop link) |
+| `findLocalModels` | 903 | `api/settings.ts` | 1 | - | computers (desktop link) |
+| `localModelFetch` | 935 | `bot/local-models.ts` | 0 | - | computers (desktop link) |
+| `homeFetch` | 999 | `computer/computer-object.ts` | 1 | - | computers (desktop link) |
+| `updateHomeRouting` (sync) | 1025 | `api/settings.ts` | 1 | - | computers (desktop link) |
+| `tailscale` (sync) | 1032 | `api/settings.ts` | 0 | - | computers (tailscale) |
+| `joinTailscale` | 1035 | `api/settings.ts` | 0 | - | computers (tailscale) |
+| `leaveTailscale` | 1039 | `api/settings.ts` | 0 | - | computers (tailscale) |
+| `payments` (sync) | 1044 | `api/settings.ts` | 0 | docs, spend_limits | payments |
+| `linkWallet` | 1051 | `api/settings.ts` | 1 | docs | payments |
+| `walletCustomer` (sync) | 1059 | `account/deletion.ts`, `bot/bot-object.ts` | 0 | docs | payments |
+| `setSpendLimits` (sync) | 1062 | `api/settings.ts` | 0 | purchases, spend_limits | payments |
+| `finance` | 1068 | `api/settings.ts` | 0 | - | payments (finance) |
+| `bankLinkToken` | 1076 | `api/settings.ts` | 0 | - | payments (finance) |
+| `unlinkBank` | 1081 | `api/settings.ts` | 0 | bank_links | payments (finance) |
+| `channels` | 1095 | `api/settings.ts` | 1 | D1, bot_addresses, bots, channel_links, docs, slack_teams | channels |
+| `telegramCode` (sync) | 1129 | `api/settings.ts` | 0 | D1 | channels |
+| `slackChannelCode` (sync) | 1133 | `api/settings.ts` | 1 | D1 | channels |
+| `linkSlackDms` | 1136 | `api/settings.ts` | 1 | D1, channel_links, slack_teams | channels |
+| `updateChannelLink` | 1151 | `api/settings.ts` | 1 | D1, channel_links, docs | channels |
+| `setChannelTitle` (sync) | 1165 | `worker.ts` | 0 | docs | channels |
+| `channelRules` (sync) | 1170 | `bot/bot-object.ts` | 0 | docs | channels |
+| `deleteChannelLink` | 1173 | `api/settings.ts` | 0 | D1, channel_links | channels |
+| `billing` (sync) | 1180 | `api/settings.ts`, `computer/computer-object.ts` | 1 | balance, files, grants, reservations, user_meta | billing |
+| `cancelAtPeriodEnd` (sync) | 1213 | `api/settings.ts` | 1 | user_meta | billing |
+| `setSpendingLimitDollars` | 1217 | `api/settings.ts` | 2 | - | billing |
+| `setAutoTopUp` (sync) | 1222 | `api/settings.ts` | 0 | - | billing |
+| `usageRows` (sync) | 1226 | `api/work.ts` | 0 | usage | billing |
+| `catalog` | 1311 | `api/workspace.ts`, `bot/bot-object.ts`, `connectors/composio-tools.ts` | 5 | D1, composio_accounts, docs, plugin_catalog | connectors |
+| `appEvents` | 1396 | `api/workspace.ts` | 1 | D1, docs, plugin_catalog | connectors |
+| `appEventTitle` (sync) | 1413 | `routines/composio-events.ts` | 1 | docs | connectors |
+| `syncAppTriggers` (sync) | 1426 | `bot/bot-object.ts` | 1 | D1, composio_accounts, docs, routine_triggers | connectors |
+| `appTriggerNotice` | 1491 | `routines/composio-events.ts` | 0 | D1, composio_accounts, docs | connectors |
+| `connectApp` | 1510 | `api/workspace.ts` | 6 | D1, composio_accounts, docs, plugin_catalog | connectors |
+| `helperPresets` (sync) | 1588 | `api/workspace.ts`, `bot/bot-object.ts` | 1 | docs | connectors |
+| `finishServerSignIn` | 1628 | `worker.ts` | 1 | docs | connectors |
+| `testServer` (sync) | 1634 | `api/workspace.ts` | 1 | - | connectors |
+| `checkConnection` | 1637 | `api/workspace.ts` | 0 | - | connectors |
+| `removeCustomServer` | 1642 | `api/workspace.ts` | 2 | docs, security_events | connectors |
+| `mcpTools` | 1652 | `bot/bot-object.ts` | 0 | docs | connectors |
+| `mcpPermission` (sync) | 1672 | `bot/bot-object.ts` | 1 | docs | connectors |
+| `mcpPanelMayCall` (sync) | 1681 | `bot/bot-object.ts` | 1 | - | connectors |
+| `mcpCall` | 1689 | `bot/bot-object.ts` | 1 | (R2) | connectors |
+| `connectionsDoc` (sync) | 1714 | `bot/bot-object.ts` | 1 | docs | connectors |
+| `disconnectApp` | 1744 | `api/workspace.ts` | 4 | D1, composio_accounts, docs, security_events | connectors |
+| `updateConnection` | 1765 | `api/workspace.ts` | 2 | docs | connectors |
+| `addCustomServer` | 1774 | `api/workspace.ts` | 3 | docs, security_events | connectors |
+| `importSeed` | 1811 | `dev/seed.ts` | 0 | docs, inbox, page_versions, pages, purchases, spend_limits, tasks, user_meta, vault, vault_reveals | account |
+| `exportData` | 1839 | `account/export.ts`, `api/bots.ts` | 1 | files, page_versions, pages, security_events, skill_files | account |
+| `purge` | 1864 | `account/deletion.ts`, `bot/bot-object.ts`, `computer/computer-object.ts` | 1 | - | account |
+| `revokeBanks` | 1883 | `account/deletion.ts` | 0 | bank_links | payments (finance) |
+| `stripeCustomer` (sync) | 1895 | `account/deletion.ts`, `api/settings.ts` | 0 | user_meta | billing |
+| `subscribePush` (sync) | 1901 | `worker.ts` | 1 | held_pushes, push_subscriptions | inbox (push) |
+| `unsubscribePush` (sync) | 1904 | `worker.ts` | 0 | held_pushes, push_subscriptions | inbox (push) |
+| `setPushPreviews` (sync) | 1907 | - | 1 | held_pushes, push_subscriptions | inbox (push) |
+| `presence` | 1912 | `bot/bot-object.ts` | 4 | held_pushes, push_subscriptions | inbox (push) |
+| `notify` | 1920 | `bot/bot-object.ts` | 2 | held_pushes, push_subscriptions | inbox (push) |
+| `flushPushes` | 1928 | - | 1 | held_pushes, push_subscriptions, user_meta | inbox (push) |
+| `badgeCount` (sync) | 1940 | - | 0 | inbox, tasks | inbox (push) |
+| `putFile` | 1952 | `api/account.ts`, `api/threads.ts`, `bot/bot-object.ts` | 4 | (R2), data_key, files | files |
+| `getFile` | 1957 | `bot/bot-object.ts` | 0 | (R2), data_key, files | files |
+| `fileForDownload` | 1962 | `worker.ts` | 0 | files | files |
+| `listFiles` (sync) | 1967 | `api/threads.ts`, `bot/bot-object.ts` | 2 | files | files |
+| `skillAdd` (sync) | 1973 | `api/workspace.ts`, `bot/bot-object.ts` | 3 | skills | skills |
+| `skillFile` (sync) | 1978 | `api/workspace.ts`, `bot/bot-object.ts` | 2 | skill_files | skills |
+| `skillPutFiles` (sync) | 1981 | `api/workspace.ts`, `bot/bot-object.ts` | 1 | skills | skills |
+| `skillReplaceFiles` (sync) | 1985 | - | 0 | skills | skills |
+| `skillDeleteFile` (sync) | 1988 | `api/workspace.ts`, `bot/bot-object.ts` | 1 | skill_files, skills | skills |
+| `skillList` (sync) | 1994 | `api/workspace.ts`, `bot/bot-object.ts` | 4 | skills | skills |
+| `skillUpdate` (sync) | 1997 | `api/workspace.ts`, `bot/bot-object.ts` | 0 | skills | skills |
+| `skillShare` (sync) | 2000 | `api/workspace.ts` | 1 | skills | skills |
+| `skillDelete` (sync) | 2003 | `api/workspace.ts`, `bot/bot-object.ts` | 1 | skills | skills |
+| `pageCreate` (sync) | 2020 | `bot/bot-object.ts` | 2 | page_versions, pages | pages |
+| `pageUpdate` (sync) | 2023 | `api/work.ts`, `bot/bot-object.ts` | 0 | page_versions, pages | pages |
+| `pageGet` (sync) | 2030 | `api/work.ts`, `bot/bot-object.ts`, `worker.ts` | 1 | page_versions, pages | pages |
+| `pageMarkdown` (sync) | 2033 | `worker.ts` | 0 | page_versions, pages | pages |
+| `refreshRoutineWidgets` | 2037 | `bot/bot-object.ts` | 0 | page_versions, pages | pages |
+| `pageList` (sync) | 2048 | `api/work.ts`, `bot/bot-object.ts` | 0 | page_versions, pages | pages |
+| `inboxAdd` (sync) | 2052 | `bot/bot-object.ts` | 1 | inbox, tasks | inbox |
+| `inboxList` (sync) | 2057 | - | 7 | inbox, tasks | inbox |
+| `inboxResolveApproval` (sync) | 2060 | `bot/bot-object.ts` | 0 | inbox, tasks | inbox |
+| `inboxResolveEntry` (sync) | 2063 | `bot/bot-object.ts` | 0 | inbox, tasks | inbox |
+| `touch` (sync) | 2068 | - | 0 | user_meta | account |
+| `plan` (sync) | 2076 | - | 1 | user_meta | billing |
+| `planAllows` (sync) | 2079 | `bot/bot-object.ts` | 0 | - | billing |
+| `applyBilling` (sync) | 2083 | `worker.ts` | 2 | balance, grants, reservations, user_meta | billing |
+| `recordUsage` (sync) | 2120 | `bot/bot-object.ts` | 1 | usage | billing |
+| `usage` (sync) | 2123 | - | 1 | usage | billing |
+| `country` (sync) | 2130 | `bot/bot-object.ts` | 0 | user_meta | account |
+| `setCountry` (sync) | 2133 | - | 1 | user_meta | account |
+| `setSpendLimit` (sync) | 2137 | - | 1 | purchases, spend_limits | payments |
+| `spendCheck` (sync) | 2140 | `bot/bot-object.ts` | 0 | purchases, spend_limits | payments |
+| `spendCommit` (sync) | 2144 | `bot/bot-object.ts` | 0 | purchases, spend_limits | payments |
+| `purchaseCancel` (sync) | 2150 | `bot/bot-object.ts` | 0 | purchases | payments |
+| `purchaseIssued` (sync) | 2153 | `bot/bot-object.ts` | 0 | inbox, tasks | payments |
+| `linkBank` | 2163 | `api/settings.ts` | 4 | bank_links | payments (finance) |
+| `renewBankLinks` | 2199 | - | 1 | bank_links, inbox, tasks | payments (finance) |
+| `bankAccounts` | 2226 | `bot/bot-object.ts` | 1 | - | payments (finance) |
+| `saveWorkspace` | 2241 | `computer/computer-object.ts` | 0 | (R2), data_key | files |
+| `openWorkspace` | 2256 | `computer/computer-object.ts` | 0 | (R2), data_key | files |
+
+#### ComputerObject (29 methods, 22 async)
+
+| Method | Line | Callers in src (outside the object) | Tests | Tables it touches | New home |
+|---|---|---|---|---|---|
+| `instanceId` (sync) | 67 | `worker.ts` | 0 | - | (dev only) |
+| `status` (sync) | 180 | `bot/bot-object.ts` | 2 | computer_meta, leases, saves, snapshots | computers |
+| `acquire` | 196 | `bot/bot-object.ts` | 4 | computer_meta, leases | computers |
+| `heartbeat` | 218 | `bot/bot-object.ts` | 1 | computer_meta, leases | computers |
+| `release` | 224 | `bot/bot-object.ts` | 2 | computer_meta, leases | computers |
+| `budgetChanged` | 234 | `bot/bot-object.ts`, `user/user-object.ts` | 0 | computer_meta, leases | computers |
+| `everUsed` | 404 | `bot/bot-object.ts` | 0 | computer_meta | computers |
+| `destroyForDeletion` | 408 | `account/deletion.ts`, `bot/bot-object.ts` | 0 | - | computers |
+| `purge` | 412 | `account/deletion.ts`, `bot/bot-object.ts`, `user/user-object.ts` | 1 | - | computers |
+| `alarm` | 427 | - | 0 | D1, computer_meta, leases | computers (computer-alarm job) |
+| `openTransport` | 476 | - | 1 | leases | computers |
+| `browser` | 510 | `bot/bot-object.ts` | 2 | leases | computers |
+| `fillLogin` | 533 | `bot/bot-object.ts` | 1 | leases | computers |
+| `fillCard` | 553 | `bot/bot-object.ts` | 0 | leases | computers |
+| `desktop` | 562 | `bot/bot-object.ts` | 0 | computer_meta, leases | computers |
+| `screenUrl` | 591 | `api/workspace.ts` | 3 | - | computers (screens, in bots-api) |
+| `checkScreen` | 598 | - | 2 | screens | computers (screens, in bots-api) |
+| `revokeScreens` (sync) | 607 | `bot/bot-object.ts` | 1 | screens | computers (screens, in bots-api) |
+| `fetch` | 614 | `bot/bot-object.ts`, `worker.ts` | 4 | computer_meta, leases | computers (screens, in bots-api) |
+| `startRecording` (sync) | 782 | `bot/bot-object.ts` | 0 | - | skills (teaching) |
+| `stopRecording` | 787 | `bot/bot-object.ts` | 0 | - | skills (teaching) |
+| `maintain` | 819 | - | 0 | computer_meta | computers |
+| `clientState` | 898 | `api/workspace.ts` | 1 | computer_meta, leases, saves, snapshots | computers |
+| `setControl` | 917 | `api/workspace.ts` | 1 | computer_meta | computers |
+| `startMaintenance` | 925 | `api/workspace.ts` | 1 | - | computers |
+| `setupScript` (sync) | 930 | `api/workspace.ts` | 0 | computer_meta | computers |
+| `privateBot` (sync) | 935 | - | 0 | - | computers |
+| `protectedInput` | 940 | `api/workspace.ts` | 0 | leases | computers |
+| `setSetupScript` (sync) | 947 | `api/workspace.ts` | 0 | computer_meta | computers |
+
+## 7. Decisions on the handoff's gaps (owner, 2026-11-20)
+
+### 7.1 Inbound mail: the domain is configuration
+
+Found: Cloudflare Email Routing has catch-all rules only on an apex domain; a
+subdomain such as `bots.knightcode.dev` takes literal rules, at most 200 per
+domain (Email Service docs, "Configure subdomains" and "Email routing rules
+and addresses", 2026-10-15). Neither `bots.knightcode.dev` nor `knightcode.dev`
+has an MX record today, so the Worker's catch-all plan was never exercised.
+
+Decided:
+
+- The code does not choose the domain. `MAIL_DOMAIN` names it everywhere
+  (bot addresses, outbound `from`, the forwarding Worker's check); it
+  defaults to `bots.knightcode.dev` until the owner changes it.
+- Build the forwarding Worker (`infra/bots/email-ingress`) and
+  `POST /hooks/email` for a catch-all on whatever `MAIL_DOMAIN` is. No
+  per-address routing rules are built.
+- The owner's plan: a dedicated apex domain for bot mail, picked and bought
+  before phase 6, so its catch-all reaches the forwarding Worker, it is not
+  capped at 200 addresses, and bot mail's sender reputation stays off
+  `knightcode.dev`. The address change in design section 10 comes with it.
+- Phase 6 flags this again: inbound mail on Railway staging needs that
+  domain.
+
+### 7.2 `bots-core` may import the engine libraries at runtime
+
+Found: the files the handoff sends to `bots-core` import runtime values from
+the shared libraries, which the rule allowed only as types:
+
+| Library | Files | Runtime values (examples) |
+|---|---|---|
+| `@knightcode/durable` | 16 | `defineTool` in 14 tool files; `section`, `defineExtension`, `hook`, `GenerationTask`, `createToolSearchExtension`, `createBashTool` (`tools/catalog.ts:9-12`); `AssistantEntry`, `UserEntry`, `ConversationTranscript` (`bot/socket.ts:11-18`, `memory/history-tools.ts:6`) |
+| `@knightcode/chord` | 4 (not counting `host-sql.ts`, which is deleted) | `BACKGROUND_CONTEXT` (`bot-object.ts`, `memory/memory.ts:3`, `memory/history-tools.ts:7`), `diffRevisions` (`bot/socket.ts:8`) |
+| `@knightcode/ai` | 5 (not counting `worker.ts` and `dev/`) | `builtinModels` (`bot/models.ts`), `builtinProviders` (`coding/run-script.ts`), `refreshStoredOAuthCredential` and sign-in flows (`user-object.ts`), `createProvider` (`bot/local-models.ts`) |
+| `@knightcode/mcp`, `@knightcode/env` | 2 + 2 | `McpClient`, `authorizeMcp` (`connectors/mcp.ts`, `mcp-servers.ts`); `RemoteExecutionEnv`, `webSocketTransport` (`bot-object.ts:63`, `computer/bridged.ts:5`) |
+
+Decided: `bots-core` may import the portable entry points of
+`@knightcode/durable`, `@knightcode/chord`, `@knightcode/ai`,
+`@knightcode/mcp` and `@knightcode/env` at runtime, never an entry point
+ending in `/node`, `/bun` or `/cloudflare` (or a path under one, such as
+`@knightcode/durable/storage/sqlite/cloudflare`). The rest of the rule stands:
+no vendor SDK, no `process.env`, no Node-only API outside `src/node/`.
+`scripts/checks/bots-import-boundaries.test.mjs` enforces exactly this.
+
+Rejected: moving the agent-runtime code to `bots-adapters` (it splits every
+topic across two packages); listing the files in the allowlist (they would
+never be split, which is what the allowlist is for).
+
+### 7.3 The desktop link is relayed through Postgres
+
+Found: the desktop app's socket is one connection to one `bots-api` process,
+and two features cross it from a run that may execute anywhere: `desktopExec`
+(`user-object.ts:243`) and local model servers streamed through the desktop
+tunnel (`localModelFetch`, `user-object.ts:935`; `bot/local-models.ts`).
+
+Decided:
+
+- The process holding the desktop socket holds the lease `desktop:<account>`.
+- A request (a command, or a tunnel to a local model server) is a row plus
+  `NOTIFY desktop:<account>`. The holder runs it on the socket and answers
+  with `NOTIFY desktop-reply:<request>` in chunks below the 8 KB payload
+  limit, ending with a final chunk or an error.
+- A requester whose holder's lease lapses mid-request fails that request with
+  a clear error and never repeats it: a command may already have run on the
+  owner's PC, and a model request may have been billed.
+- No run affinity: runs execute wherever their bot's lease is.
+
+Required tests (phase 3b, the desktop and local-models topics):
+
+- A run in a process without the desktop socket gets a streamed local-model
+  reply and a `desktopExec` result through the relay.
+- The socket holder dies mid-request: the request fails cleanly, and it is not
+  sent again.
+
+### 7.4 Browser tests already failing are baseline failures
+
+Decided: the three fake-backend failures in section 1.3 are baseline failures
+of that suite: `chat.e2e.ts:4` (`composer-streaming.png`), `mobile.e2e.ts:7`
+(`phone-chat.png`) and `conversation-avatars.e2e.ts:20`. The owner has the UI
+updated separately. This work does not touch `apps/bots/web` or
+`packages/bots-ui`.
+
+### 7.5 Corrected counts and other notes
+
+- A second regular flake: `local-models.test.ts:104` (section 1.1).
+- D1 use is 155 `prepare` calls in 36 files (the handoff said 113); R2 is 9
+  calls in 3 files (it said 10). The other counts match.
+- The REST send takes `from` as `{address, name}` and `reply_to`; the Workers
+  binding takes `{email, name}` and `replyTo` ("Specify recipients",
+  2026-11-17), so the REST body is written new, not copied from today's
+  `send_email` code.
+- Durable's storage allows one owning process (README ~883); readers in other
+  processes see held commits once stored (spec section 4). So `getHistory`
+  and other reads in `bots-api` read durable storage directly, and the live
+  view comes from the lease holder (4.4).
+- New dependencies (approved 2026-11-20): `prisma`, `@prisma/client`,
+  `@prisma/adapter-pg`, `pg`, `graphile-worker` and `@aws-sdk/client-s3`, at
+  exact versions, in one commit of their own. Hono 4.13.13,
+  `@hono/node-server` 2.1.1, `ws` 8.21.3 and esbuild 0.28.2 are already in
+  `bun.lock`.
+
+## 8. Routes and their topics
+
+All 181 routes. Handlers move to `apps/bots-api` and call `bots-core`; the
+route table, request and response shapes stay in `packages/bots-protocol`.
+
+| Topic (`bots-core/src/<topic>`) | Routes | Today's handler file(s) |
+|---|---|---|
+| account (8) | `getAccount`, `updateAccount`, `claimHandle`, `exportAccount`, `deleteAccount`, `getOnboarding`, `search`, `listSecurityEvents` | `api/account.ts`, `api/settings.ts` |
+| auth (5) | `listSignInMethods`, `beginPasskey`, `addPasskey`, `deletePasskey`, `issueTicket` | `api/account.ts` |
+| account (providers and models) (16) | `listProviders`, `connectProvider`, `disconnectProvider`, `beginSignIn`, `readSignIn`, `answerSignIn`, `cancelSignIn`, `beginEnrollment`, `completeEnrollment`, `listModels`, `getBackupModels`, `setBackupModels`, `getLocalModels`, `findLocalModels`, `saveLocalServer`, `removeLocalServer` | `api/account.ts`, `api/settings.ts` |
+| bots (19) | `listBots`, `createBot`, `getBot`, `updateBot`, `duplicateBot`, `archiveBot`, `restoreBot`, `markUnread`, `setSections`, `listInstructionVersions`, `restoreInstructions`, `setBotApps`, `claimBotAddress`, `listTemplates`, `exportBot`, `importRecipe`, `listManagedBots`, `setManagedBots`, `listBotTools` | `api/bots.ts`, `api/settings.ts` |
+| threads (8) | `clearConversation`, `getHistory`, `getExchange`, `react`, `answerSuggestion`, `undoSettingsChange`, `answerSecretRequest`, `linkPreview` | `api/bots.ts`, `api/threads.ts`, `api/groups.ts` |
+| runs (5) | `stopCodingRun`, `listRuns`, `stopRun`, `getCodingSettings`, `setCodingModel` | `api/bots.ts`, `api/work.ts`, `api/settings.ts` |
+| groups (6) | `getGroupHistory`, `reactInGroup`, `createGroup`, `getGroup`, `updateGroup`, `deleteGroup` | `api/groups.ts` |
+| files (5) | `uploadFile`, `listFiles`, `deleteFile`, `pinFile`, `getFile` | `api/threads.ts` |
+| approvals (4) | `listApprovals`, `answerApproval`, `getApprovalSettings`, `updateApprovalSettings` | `api/threads.ts`, `api/settings.ts` |
+| memory (10) | `listNotes`, `getNote`, `deleteNote`, `approveNote`, `shareNotes`, `getSharedMemory`, `listOpenWork`, `addOpenWork`, `updateOpenWork`, `deleteOpenWork` | `api/threads.ts` |
+| computers (12) | `getComputer`, `getScreen`, `setControl`, `runMaintenance`, `getSetupScript`, `putSetupScript`, `protectedInput`, `getHomeRouting`, `updateHomeRouting`, `getTailscale`, `joinTailscale`, `leaveTailscale` | `api/workspace.ts`, `api/settings.ts` |
+| skills (15) | `saveSkillDraft`, `discardSkillDraft`, `startTeaching`, `stopTeaching`, `discardTeaching`, `listSkills`, `createSkill`, `updateSkill`, `deleteSkill`, `shareSkill`, `readSkillFile`, `putSkillFile`, `deleteSkillFile`, `previewGitHubSkills`, `addGitHubSkills` | `api/threads.ts`, `api/workspace.ts` |
+| connectors (13) | `getPanelUrl`, `appAction`, `listCatalog`, `getCatalogEntry`, `listAppEvents`, `connectApp`, `disconnectApp`, `updateConnection`, `addCustomServer`, `testServer`, `checkConnection`, `removeCustomServer`, `listHelperPresets` | `api/threads.ts`, `api/workspace.ts` |
+| routines (8) | `listRoutines`, `getRoutine`, `createRoutine`, `updateRoutine`, `deleteRoutine`, `testRoutine`, `mintWebhook`, `estimateWatch` | `api/work.ts`, `api/bots.ts` |
+| pages (12) | `listPages`, `getPage`, `updatePage`, `deletePage`, `pinPage`, `listPageVersions`, `getPageVersion`, `restorePageVersion`, `pressPageButton`, `getPageShare`, `setPageShare`, `exportPage` | `api/work.ts` |
+| inbox (8) | `getCatchUp`, `getPushKey`, `subscribePush`, `unsubscribePush`, `listInbox`, `updateInboxItem`, `createTask`, `updateTask` | `api/account.ts`, `worker.ts` (CORE_HANDLERS), `api/work.ts` |
+| vault (6) | `listVault`, `putVault`, `deleteVault`, `getOnePassword`, `connectOnePassword`, `disconnectOnePassword` | `worker.ts` (CORE_HANDLERS), `api/settings.ts` |
+| payments (7) | `getPayments`, `linkWallet`, `setSpendLimits`, `getFinance`, `linkBank`, `completeBankLink`, `unlinkBank` | `api/settings.ts` |
+| channels (7) | `getChannels`, `createTelegramCode`, `slackInstall`, `createSlackChannelCode`, `linkSlackDms`, `updateChannelLink`, `deleteChannelLink` | `api/settings.ts` |
+| billing (7) | `listUsage`, `getBilling`, `subscribe`, `cancelSubscription`, `topUp`, `setSpendingLimit`, `setAutoTopUp` | `api/work.ts`, `api/settings.ts` |
+
+Paths outside the route table, kept in today's order in `bots-api` (from
+`worker.ts:510-607`): sandbox panel host, the cross-origin refusal for `/api`
+and `/auth`, `/health` (kept; `/healthz` and `/readyz` added), `/auth/*`,
+`/hooks/*` (Stripe, GitHub, Telegram, Slack, Composio, `/hooks/w/<id>`, and the
+new `/hooks/email`), `/p/<token>`, `/api/computer/screen/<token>`,
+`/api/desktop/<account>/link`, `/api/socket`, `/api/files/<id>/content`,
+`/api/mcp/callback`, `/api/coding/credential`, `/api/coding/status`,
+`/api/favicon/<host>`, `/__dev/session`, `/__dev/delete`, `/__dev/seed`
+(development only), `/api/bots/<id>/socket`, then `/api/*` through the route
+table, then static assets with the SPA fallback. The desktop renderer's CORS
+answer (`worker.ts:613-628`) wraps the same paths.
+
+## 9. Runtime design (phases 1-3a)
+
+### 9.1 `packages/durable/src/storage/postgres`
+
+A separate, reviewed change in `packages/durable`, next to `storage/sqlite`.
+
+- Implements `Storage` (`types.ts:1328`) over a `pg` pool, with the same nine
+  tables as `storage/sqlite/schema.ts`, each with a leading `storage_key`
+  column, so one schema serves every bot. `mintId` takes a per-key counter row
+  `FOR UPDATE`, which keeps IDs increasing per storage across reopen as the
+  contract requires.
+- `commit(batches, receive)`: one transaction per batch in order; `receive`
+  is called synchronously after each batch commits, and a rejection means the
+  outcome is unknown (connection lost before the commit answer), as the doc
+  comment specifies.
+- Proven by `registerStorageConformance` (25 cases) against a throwaway
+  Postgres from the compose file, before any bot uses it, plus the existing
+  `sqlite-storage.test.ts` scenarios that are not SQLite-specific.
+- No `@prisma/*` import: durable stays free of the app's database layer. The
+  adapter takes a small executor interface; `bots-db` hands it a `pg` client.
+
+### 9.2 `bots-db` primitives
+
+- `withLease(prisma, key, { ttlMs, renewMs }, work)`: inserts or takes over an
+  expired `leases` row with a fencing token, renews it while `work` runs,
+  passes the token to writes that must be fenced, releases at the end.
+- `inAccount(accountId, fn)`: a transaction that first runs
+  `SET LOCAL app.account_id`; `asSystem(label, fn)` the audited bypass.
+- `publish(topic, payload)` after commit, `subscribe(topic)` over one
+  dedicated `LISTEN` connection per process (a direct connection, rule 8).
+- `readJsonColumn(schema, value, where, mode)`.
+
+### 9.3 Running a bot
+
+- `wakeRun(botId)`: after the commit that made work due (a message, an answer,
+  a routine fire, a webhook), the process tries `bot:<id>`. If it gets it, it
+  opens the harness from durable storage, installs the bot's tools, arms
+  `bot-alarm:<id>` and calls `harness.resume()`, which runs the work. If
+  another process holds it, that process gets `NOTIFY bot-work:<id>` and picks
+  the input up; a message during a run steers it (today's `whenBusy`
+  behaviour, unchanged).
+- The holder keeps the harness open while the bot is active and for a short
+  idle period after, then closes it and releases the lease.
+- `bot-alarm:<id>` fires in `bots-worker`; its handler takes the lease and
+  runs what `alarm()` runs today (4.3).
+- Recovery: each worker scans every 30 s and at startup for bots whose durable
+  tasks are live but whose lease is expired, and wakes them.
+- Shutdown drains: stop taking leases, let the current harness step finish,
+  close harnesses, release leases.
+
+### 9.4 Proofs for phase 2 (tests)
+
+- Two processes over one Postgres: a bot's run executes in exactly one, and a
+  message sent to the other process reaches the run.
+- A process killed mid-step: another process takes the expired lease and the
+  run resumes from its last committed step.
+- An approved "neither" action whose send was interrupted is not sent again
+  (its state is `unknown` and the bot reports it), and a "reconcilable" one
+  checks before resending.
+- `bot-alarm:<id>` replaces itself: three re-arms leave one job at the
+  earliest time.
+
+## 10. Tests
+
+### 10.1 What moves where
+
+| Kind | Files | Tests | Move |
+|---|---|---|---|
+| Use `runInDurableObject` or `runDurableObjectAlarm` | 38 | 265 | Rewritten to drive `bots-core` functions, `bots-api` routes or sockets; assertions and scenarios unchanged; each listed below with what it still proves |
+| Use the pool's `env` or `SELF` only | 18 | 64 | `SELF.fetch` becomes a request to an in-process `bots-api` app (Hono's `app.request`); `env.DB` becomes the test Postgres |
+| No Workers helper | 22 | 80 | Copied unchanged |
+
+Files with alarm tests (`runDurableObjectAlarm`), which become tests of the
+`bot-alarm` / `computer-alarm` job handlers and of the lease: `bot.test.ts`,
+`computer.test.ts`, `deletion.test.ts`, `private-computer.test.ts`,
+`review-fixes.test.ts`, `routine-retries.test.ts`, `routines.test.ts`,
+`stuck-run.test.ts`.
+
+The Node test setup provides what `vitest.config.ts` gives the pool today: a
+fresh Postgres database per test file (from the compose service), an S3 bucket
+(MinIO), the emulators from `test/emulators.ts` (unchanged, they already run
+in Node), `SESSION_SECRET`, `APP_ORIGIN`, the fake computer provider, the
+signing secrets, the throwaway GitHub App key, the VAPID pair, an
+`ENCRYPTION_KEY` of 32 zero bytes, and the migrations applied once.
+
+### 10.2 Rewritten tests
+
+Filled in per topic during phase 3b: one line per rewritten test with what it
+still proves. A test with no Node meaning gets a test of the mechanism that
+replaced it, named here.
+
+## Required tests
+
+- `storage/postgres` passes every case of durable's storage conformance suite.
+- One runner per bot under two processes; a killed step resumes; an
+  interrupted send is not repeated (9.4).
+- Row-level security: a query in one account's transaction returns no row of
+  another account, for every table in section 5 with `account_id`.
+- The fanout: a change committed in one process reaches a socket held by
+  another, and a dropped socket resuming with `since` gets every frame it
+  missed and none twice.
+- Every moved test passes; none is deleted or weakened; the Workers suite
+  stays at its baseline beside them until phase 8.
+
+## Exclusions
+
+Do not add in this work:
+
+- Any feature from the post-migration services spec.
+- Changes to `packages/bots-ui`, `apps/bots/web` (except its API proxy target)
+  or the desktop app's Bots mode.
+- Changes to `packages/bots-protocol` routes, entities or frames.
+- Data export or import between the Cloudflare and Node stacks.
+- pgvector, a second search engine, or a vector database (note vectors stay
+  JSON, as today).
+- A connections service of our own (connections stay on Composio).
+- Model ids in code.
+
+## Validation
+
+```sh
+# Inventory still complete (from the repo root):
+rg -c "^\s*route\(" packages/bots-protocol/src/api.ts           # 181
+rg -l "SqlStorage|ctx\.storage" apps/bots/src | wc -l            # 37 today; unchanged until phase 8
+# After phase 1, on the Node packages only:
+rg "@cloudflare/|cloudflare:" packages/bots-core packages/bots-ports packages/bots-adapters packages/bots-db apps/bots-api apps/bots-worker   # no matches
+rg "process\.env" packages/bots-core packages/bots-ports packages/bots-adapters packages/bots-db   # no matches
+node scripts/checks/bots-import-boundaries.test.mjs
+bun run check-types
+```
+
+## Stop condition
+
+Phase 0 is complete when:
+
+- the baseline (section 1) is recorded with counts and flakes;
+- every object and D1 table (section 5), every route (section 8), every alarm
+  (section 4.3) and every place that relies on Durable Object behaviour
+  (section 4) has its file, line and replacement;
+- the owner has answered section 7.1-7.4 (done 2026-11-20).
