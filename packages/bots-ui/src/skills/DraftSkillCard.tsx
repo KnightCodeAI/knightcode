@@ -63,7 +63,14 @@ export function DraftSkillCard({ card, onSave, onDiscard, onTest, onAddToRoutine
 						<Button variant="secondary" onClick={() => onTest(draft)}>
 							Test
 						</Button>
-						<Button variant="secondary" onClick={() => onAddToRoutine(draft)}>
+						{/* A routine can only use a saved skill: adding it saves the draft first. */}
+						<Button
+							variant="secondary"
+							onClick={() => {
+								onSave(draft);
+								onAddToRoutine(draft);
+							}}
+						>
 							Add to routine
 						</Button>
 						<Button variant="primary" onClick={() => onSave(draft)}>
