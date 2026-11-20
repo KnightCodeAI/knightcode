@@ -90,6 +90,14 @@ export async function createApproval(
 	return getApproval(sql, id)!;
 }
 
+/** A still-pending, unexpired approval for exactly this action, so asking twice shows one card. */
+export async function pendingApprovalFor(sql: SqlStorage, botId: string, action: ActionIntent): Promise<string | undefined> {
+	const digest = await digestOf(action);
+	return sql
+		.exec<{ id: string }>("SELECT id FROM approvals WHERE bot_id = ? AND digest = ? AND state = 'pending' AND expires_at > ? LIMIT 1", botId, digest, Date.now())
+		.toArray()[0]?.id;
+}
+
 export function getApproval(sql: SqlStorage, id: string): (Approval & { actionId: string }) | undefined {
 	const row = sql.exec<Row>("SELECT * FROM approvals WHERE id = ?", id).toArray()[0];
 	return row ? toApproval(row) : undefined;

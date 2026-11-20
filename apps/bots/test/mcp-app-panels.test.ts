@@ -94,6 +94,11 @@ it("sends a panel's tool call to the owner, and refuses a tool the server keeps 
 	// A panel-only tool, even a read the owner lets run on its own, waits for the owner when the panel asks.
 	const asked = await bot.appAction(owner, entry.id, { name: "refresh_weather", arguments: { city: "Delhi" } });
 	expect(asked.approval).toMatchObject({ state: "pending", action: { tool: "weather.refresh_weather" } });
+	// Asking again for the same call while the first waits shows the same card, not a second one.
+	const again = await bot.appAction(owner, entry.id, { name: "refresh_weather", arguments: { city: "Delhi" } });
+	expect(again.approval?.id).toBe(asked.approval?.id);
+	const other = await bot.appAction(owner, entry.id, { name: "refresh_weather", arguments: { city: "Pune" } });
+	expect(other.approval?.id).not.toBe(asked.approval?.id);
 	await runInDurableObject(user, async (instance) => {
 		const object = instance as unknown as UserObject;
 		expect(object.mcpPanelMayCall("weather", "refresh_weather")).toBe(true);

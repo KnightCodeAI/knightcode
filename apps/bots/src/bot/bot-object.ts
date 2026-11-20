@@ -137,6 +137,7 @@ import {
 	consumeApproval,
 	type ConsumeResult,
 	createApproval,
+	pendingApprovalFor,
 	createApprovalsTable,
 	denyApproval,
 	digestOf,
@@ -3576,6 +3577,14 @@ export class BotObject extends DurableObject<Env> {
 		if (decision === "refuse") return { decision, reason: "a block rule covers this action." };
 		// Some changes always show the owner the full change, even in the most permissive mode.
 		const effective = options.alwaysAsk ? "ask" : decision;
+		if (effective === "ask") {
+			// The same action already waiting on the owner: wait on that card instead of showing a second one.
+			const waiting = await pendingApprovalFor(this.ctx.storage.sql, this.#id, intent);
+			if (waiting) {
+				await this.#waitForOwner(intent.title);
+				return { decision: "ask", approvalId: waiting };
+			}
+		}
 		const record = await this.#write((sql) => recordAction(sql, this.#id, intent));
 		if (effective === "ask") {
 			const approval = await createApproval(this.ctx.storage.sql, {
