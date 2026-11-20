@@ -1,0 +1,21 @@
+// The schema of KnightCode Bots' Postgres database. Tables arrive topic by topic in phase 3; phase 1 has the lease
+// primitive's table only. Changes are made as SQL migrations in prisma/migrations, never with `db push`.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// One row per held lease: whoever holds `key` until `expiresAt`. `fence` grows on every take, so a write guarded by
+/// an older holder's fence is refused after the lease moved on.
+model Lease {
+  key       String   @id
+  fence     BigInt
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@map("leases")
+}

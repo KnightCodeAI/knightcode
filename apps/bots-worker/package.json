@@ -1,0 +1,25 @@
+{
+	"name": "@knightcode/bots-worker",
+	"version": "0.1.0",
+	"private": true,
+	"description": "KnightCode Bots' background worker: jobs, timers, recovery and outbound delivery",
+	"type": "module",
+	"scripts": {
+		"start": "node dist/main.js",
+		"dev": "node --experimental-strip-types src/main.ts",
+		"test": "vitest --run"
+	},
+	"dependencies": {
+		"@hono/node-server": "2.1.1",
+		"@knightcode/bots-adapters": "workspace:*",
+		"@knightcode/bots-core": "workspace:*",
+		"@knightcode/bots-db": "workspace:*",
+		"@knightcode/bots-ports": "workspace:*",
+		"hono": "4.13.13",
+		"pg": "8.23.1"
+	},
+	"devDependencies": {
+		"@types/pg": "8.23.1",
+		"vitest": "4.1.12"
+	}
+}

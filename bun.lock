@@ -44,6 +44,41 @@
         "wrangler": "4.124.0",
       },
     },
+    "apps/bots-api": {
+      "name": "@knightcode/bots-api",
+      "version": "0.1.0",
+      "dependencies": {
+        "@hono/node-server": "2.1.1",
+        "@knightcode/bots-adapters": "workspace:*",
+        "@knightcode/bots-core": "workspace:*",
+        "@knightcode/bots-db": "workspace:*",
+        "@knightcode/bots-ports": "workspace:*",
+        "@knightcode/bots-protocol": "workspace:*",
+        "hono": "4.13.13",
+        "pg": "8.23.1",
+      },
+      "devDependencies": {
+        "@types/pg": "8.23.1",
+        "vitest": "4.1.12",
+      },
+    },
+    "apps/bots-worker": {
+      "name": "@knightcode/bots-worker",
+      "version": "0.1.0",
+      "dependencies": {
+        "@hono/node-server": "2.1.1",
+        "@knightcode/bots-adapters": "workspace:*",
+        "@knightcode/bots-core": "workspace:*",
+        "@knightcode/bots-db": "workspace:*",
+        "@knightcode/bots-ports": "workspace:*",
+        "hono": "4.13.13",
+        "pg": "8.23.1",
+      },
+      "devDependencies": {
+        "@types/pg": "8.23.1",
+        "vitest": "4.1.12",
+      },
+    },
     "apps/bots/web": {
       "name": "knightcode-bots-web",
       "version": "0.0.1",
@@ -169,6 +204,14 @@
         "typescript": "^5.9.3",
       },
     },
+    "infra/bots": {
+      "name": "@knightcode/bots-infra",
+      "version": "0.1.0",
+      "dependencies": {
+        "@knightcode/bots-adapters": "workspace:*",
+        "@knightcode/bots-db": "workspace:*",
+      },
+    },
     "packages/agent": {
       "name": "@knightcode/agent",
       "version": "0.1.0",
@@ -211,16 +254,51 @@
         "@knightcode/agent": "workspace:*",
       },
     },
+    "packages/bots-adapters": {
+      "name": "@knightcode/bots-adapters",
+      "version": "0.1.0",
+      "dependencies": {
+        "@aws-sdk/client-s3": "3.1171.0",
+        "@knightcode/bots-core": "workspace:*",
+        "@knightcode/bots-db": "workspace:*",
+        "@knightcode/bots-ports": "workspace:*",
+        "@knightcode/bots-protocol": "workspace:*",
+        "graphile-worker": "0.18.0",
+        "pg": "8.23.1",
+      },
+      "devDependencies": {
+        "@types/pg": "8.23.1",
+        "vitest": "4.1.12",
+      },
+    },
+    "packages/bots-core": {
+      "name": "@knightcode/bots-core",
+      "version": "0.1.0",
+      "dependencies": {
+        "@knightcode/bots-ports": "workspace:*",
+        "@knightcode/bots-protocol": "workspace:*",
+        "@knightcode/schema": "workspace:*",
+      },
+    },
     "packages/bots-db": {
       "name": "@knightcode/bots-db",
       "version": "0.1.0",
       "dependencies": {
-        "@aws-sdk/client-s3": "3.1171.0",
         "@prisma/adapter-pg": "7.10.1",
         "@prisma/client": "7.10.1",
-        "graphile-worker": "0.18.0",
         "pg": "8.23.1",
         "prisma": "7.10.1",
+      },
+      "devDependencies": {
+        "@types/pg": "8.23.1",
+        "vitest": "4.1.12",
+      },
+    },
+    "packages/bots-ports": {
+      "name": "@knightcode/bots-ports",
+      "version": "0.1.0",
+      "dependencies": {
+        "@knightcode/bots-protocol": "workspace:*",
       },
     },
     "packages/bots-protocol": {
@@ -903,11 +981,23 @@
 
     "@knightcode/app-server-protocol": ["@knightcode/app-server-protocol@workspace:packages/app-server-protocol"],
 
+    "@knightcode/bots-adapters": ["@knightcode/bots-adapters@workspace:packages/bots-adapters"],
+
+    "@knightcode/bots-api": ["@knightcode/bots-api@workspace:apps/bots-api"],
+
+    "@knightcode/bots-core": ["@knightcode/bots-core@workspace:packages/bots-core"],
+
     "@knightcode/bots-db": ["@knightcode/bots-db@workspace:packages/bots-db"],
+
+    "@knightcode/bots-infra": ["@knightcode/bots-infra@workspace:infra/bots"],
+
+    "@knightcode/bots-ports": ["@knightcode/bots-ports@workspace:packages/bots-ports"],
 
     "@knightcode/bots-protocol": ["@knightcode/bots-protocol@workspace:packages/bots-protocol"],
 
     "@knightcode/bots-ui": ["@knightcode/bots-ui@workspace:packages/bots-ui"],
+
+    "@knightcode/bots-worker": ["@knightcode/bots-worker@workspace:apps/bots-worker"],
 
     "@knightcode/chord": ["@knightcode/chord@workspace:packages/chord"],
 

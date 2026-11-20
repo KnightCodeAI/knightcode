@@ -1,0 +1,3 @@
+// Shared, vendor-neutral adapter code lives in src/<topic>/; each provider stands alone in src/providers/<family>/<id>/
+// and is imported as @knightcode/bots-adapters/providers/<family>/<id>.
+export {};

@@ -48,7 +48,8 @@
   "workspaces": [
     "apps/*",
     "apps/bots/web",
-    "packages/*"
+    "packages/*",
+    "infra/bots"
   ],
   "dependencies": {
     "dotenv": "^17.4.2"

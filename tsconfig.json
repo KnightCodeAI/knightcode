@@ -52,6 +52,13 @@
       "@knightcode/schema/formats": ["./packages/schema/src/formats/index.ts"],
       "@knightcode/app-server-protocol": ["./packages/app-server-protocol/src/index.ts"],
       "@knightcode/bots-protocol": ["./packages/bots-protocol/src/index.ts"],
+      "@knightcode/bots-adapters": ["./packages/bots-adapters/src/index.ts"],
+      "@knightcode/bots-adapters/providers/*": ["./packages/bots-adapters/src/providers/*/index.ts"],
+      "@knightcode/bots-core": ["./packages/bots-core/src/index.ts"],
+      "@knightcode/bots-core/node/*": ["./packages/bots-core/src/node/*.ts"],
+      "@knightcode/bots-db": ["./packages/bots-db/src/index.ts"],
+      "@knightcode/bots-db/testing": ["./packages/bots-db/src/testing/postgres.ts"],
+      "@knightcode/bots-ports": ["./packages/bots-ports/src/index.ts"],
       "@knightcode/remote": ["./packages/remote/src/index.ts"],
       "@knightcode/remote/*": ["./packages/remote/src/*"],
       "@knightcode/tools": ["./packages/tools/src/index.ts"],
@@ -61,6 +68,6 @@
       "typebox": ["./node_modules/typebox"]
     }
   },
-  "include": ["scripts/model-catalog-protocol.ts", "scripts/model-catalog-protocol.test.ts", "packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*", "packages/evals/evals/**/*"],
+  "include": ["scripts/model-catalog-protocol.ts", "scripts/model-catalog-protocol.test.ts", "packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*", "packages/evals/evals/**/*", "apps/bots-api/src/**/*", "apps/bots-api/test/**/*", "apps/bots-worker/src/**/*", "apps/bots-worker/test/**/*", "infra/bots/src/**/*", "infra/bots/build.ts"],
   "exclude": ["**/dist/**", "**/node_modules/**", "packages/bots-ui/**"]
 }
