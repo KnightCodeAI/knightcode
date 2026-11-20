@@ -342,7 +342,8 @@ it("after the bot reads a page, its next computer step asks the owner once; allo
 	await bot.claim(principal, { provider: "fake", modelId: "fake-model" });
 	await bot.updateSettings(principal, { computerAccess: true, approvals: "never" });
 	await bot.submit(principal, "Sign in to the news site", "r-ask");
-	expect(await lastAnswer("ask-bot")).toBe("I asked to keep going.");
+	// The card is the message: the words the model added beside it are dropped.
+	expect(await lastAnswer("ask-bot")).toBe("");
 	// Nothing was filled; one card asks, even in the most permissive mode.
 	const fills = () => fakeComputers.get(principal.accountId)!.browserRequests.filter((request) => request.action === "fill");
 	expect(fills()).toHaveLength(0);
@@ -370,7 +371,8 @@ it("after the bot reads a page, a no to the computer card reaches the bot, which
 	await bot.claim(principal, { provider: "fake", modelId: "fake-model" });
 	await bot.updateSettings(principal, { computerAccess: true, approvals: "never" });
 	await bot.submit(principal, "Read the news site", "r-ask-no");
-	expect(await lastAnswer("ask-no-bot")).toBe("Waiting for the owner.");
+	// The card is the message: the words the model added beside it are dropped.
+	expect(await lastAnswer("ask-no-bot")).toBe("");
 	const [card] = await bot.pendingApprovals(principal);
 	expect(await bot.answerApproval(principal, card!.id, "deny")).toBe("revoked");
 	for (let i = 0; i < 200 && (await lastAnswer("ask-no-bot")) !== "Understood, I stopped without the computer."; i++)
@@ -395,7 +397,8 @@ it("after the bot reads a page, computer steps it takes side by side ask the own
 	await bot.claim(principal, { provider: "fake", modelId: "fake-model" });
 	await bot.updateSettings(principal, { computerAccess: true, approvals: "never" });
 	await bot.submit(principal, "Read the news site", "r-ask-twice");
-	expect(await lastAnswer("ask-twice-bot")).toBe("Waiting for the owner.");
+	// The card is the message: the words the model added beside it are dropped.
+	expect(await lastAnswer("ask-twice-bot")).toBe("");
 	expect((await bot.pendingApprovals(principal)).map((approval) => approval.action.tool)).toEqual(["computer.use"]);
 }, 20_000);
 
@@ -417,15 +420,19 @@ it("a computer card left from earlier work is retired when the bot asks again, s
 	await bot.claim(principal, { provider: "fake", modelId: "fake-model" });
 	await bot.updateSettings(principal, { computerAccess: true, approvals: "never" });
 	await bot.submit(principal, "Read the news site", "r-ask-later-1");
-	expect(await lastAnswer("ask-later-bot")).toBe("Asked.");
+	// The card is the message: the words the model added beside it are dropped.
+	expect(await lastAnswer("ask-later-bot")).toBe("");
 	const [first] = await bot.pendingApprovals(principal);
 	// The first card was asked for an hour ago.
 	await runInDurableObject(bot, async (_instance, state) => {
 		state.storage.sql.exec("UPDATE approvals SET expires_at = expires_at - ? WHERE id = ?", 60 * 60_000, first!.id);
 	});
 	await bot.submit(principal, "Read it again", "r-ask-later-2");
-	for (let i = 0; i < 200 && (await lastAnswer("ask-later-bot")) !== "Asked again."; i++) await new Promise((resolve) => setTimeout(resolve, 20));
-	const pending = await bot.pendingApprovals(principal);
+	let pending = await bot.pendingApprovals(principal);
+	for (let i = 0; i < 200 && (pending[0] === undefined || pending[0].id === first!.id); i++) {
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		pending = await bot.pendingApprovals(principal);
+	}
 	expect(pending.map((approval) => approval.action.tool)).toEqual(["computer.use"]);
 	expect(pending[0]!.id).not.toBe(first!.id);
 }, 20_000);
@@ -457,10 +464,11 @@ async function lastAnswer(botId: string): Promise<string> {
 			const entry = (await root.entries({}, 10, undefined, undefined as never)).items.find(
 				(item) => item.kind === "knightcode.assistant",
 			);
-			const message = entry?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
-			return message?.content?.find((block) => block.type === "text")?.text;
+			const message = entry?.model?.[0] as { content?: { type: string; text?: string }[]; stopReason?: string } | undefined;
+			// A turn that ended in silence (right after a card, whose words are dropped) answers "".
+			return message?.content?.find((block) => block.type === "text")?.text ?? (message?.stopReason === "stop" ? "" : undefined);
 		});
-		if (text) return text;
+		if (text !== undefined) return text;
 		if (Date.now() > deadline) throw new Error("no answer");
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
