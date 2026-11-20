@@ -248,7 +248,10 @@ export function Thread({
 		});
 		// The server writes the message only after recalling memory (seconds); it shows here until then.
 		if (text)
-			setPending((p) => ({ base: p?.base ?? sent.length, rows: [...(p?.rows ?? []), { id, text, at: Date.now() }] }));
+			setPending((p) => ({
+				after: p ? p.after : sent.at(-1)?.id,
+				rows: [...(p?.rows ?? []), { id, text, at: Date.now() }],
+			}));
 	};
 
 	const streamReplies = usePref("streamReplies");
@@ -256,8 +259,8 @@ export function Thread({
 		e.kind === "message" && e.role === "user" ? [{ id: e.id, text: e.text }] : [],
 	);
 	// Sent messages the server has not written yet: the nth new user message in the view confirms the nth one sent.
-	const [pending, setPending] = useState<{ base: number; rows: { id: string; text: string; at: number }[] }>();
-	const unconfirmed = pending ? pending.rows.slice(Math.max(0, sent.length - pending.base)) : [];
+	const [pending, setPending] = useState<PendingSends>();
+	const unconfirmed = pending ? unconfirmedSends(sent, pending) : [];
 	useEffect(() => {
 		if (pending && unconfirmed.length === 0) setPending(undefined);
 	}, [pending, unconfirmed.length]);
@@ -492,4 +495,18 @@ async function toBase64(file: File): Promise<string> {
 	let binary = "";
 	for (const byte of bytes) binary += String.fromCharCode(byte);
 	return btoa(binary);
+}
+
+/** Messages sent from this screen that the view has not shown yet; `after` is the last user message when they were sent. */
+export type PendingSends = { after?: string; rows: { id: string; text: string; at: number }[] };
+
+/**
+ * The sends the view has not confirmed. New user messages are the ones after `after` (a long chat's view is a window,
+ * so counting all user messages would stall when old ones leave it); the nth new one confirms the nth send. If `after`
+ * has left the window, every message in it is new.
+ */
+export function unconfirmedSends(sent: readonly { id: string }[], pending: PendingSends): PendingSends["rows"] {
+	const at = pending.after === undefined ? -1 : sent.findIndex((message) => message.id === pending.after);
+	const arrived = pending.after !== undefined && at < 0 ? sent.length : sent.length - (at + 1);
+	return pending.rows.slice(arrived);
 }
