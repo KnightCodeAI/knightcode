@@ -321,7 +321,9 @@ export function Composer({
 								aria-label="Composer actions"
 								data-ref="composer-actions"
 							>
-								<Plus size={16} strokeWidth={1.75} />
+								{/* Drawn over the whole button and inset by the viewBox (the ink of an 18px icon), so the icon and the circle
+								    share one box and the browser rounds them to pixels together; a smaller box rounds on its own and drifts. */}
+								<Plus size={28} viewBox="-6.667 -6.667 37.333 37.333" strokeWidth={1.75} />
 							</button>
 						}
 					>
@@ -358,8 +360,8 @@ export function Composer({
 							onClick={history.onToggle}
 						>
 							<span className="kb-composer-button__swap" data-open={history.open || undefined}>
-								<History size={15} strokeWidth={2} />
-								<X size={15} strokeWidth={2} />
+								<History size={14} strokeWidth={2} />
+								<X size={16} strokeWidth={2} />
 							</span>
 						</button>
 					)}
@@ -370,7 +372,7 @@ export function Composer({
 							aria-label="Stop"
 							onClick={onStop}
 						>
-							<Square size={10} fill="currentColor" strokeWidth={0} />
+							<Square size={14} fill="currentColor" strokeWidth={0} />
 						</button>
 					) : (
 						<button
@@ -380,7 +382,9 @@ export function Composer({
 							disabled={!text.trim() && files.length === 0}
 							data-ref="voice-chat"
 						>
-							<ArrowUp size={16} strokeWidth={2} />
+							{/* As the plus: the ink of a 16px icon over the whole button, set 0.5px low because the arrowhead's weight at
+							    the top makes a geometrically centred arrow read high (0 reads high, 1px low). */}
+							<ArrowUp size={28} viewBox="-9 -9.75 42 42" strokeWidth={2} />
 						</button>
 					)}
 				</div>

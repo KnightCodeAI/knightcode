@@ -2217,6 +2217,7 @@
 /* The history button swaps its clock for a close mark while the stack is open. */
 .kb-composer-button__swap {
 	display: grid;
+	place-items: center;
 }
 .kb-composer-button__swap > svg {
 	grid-area: 1 / 1;
@@ -2235,6 +2236,16 @@
 	opacity: 1;
 	scale: 1;
 	filter: none;
+}
+/* Secondary beside Send: a ghost, so the filled Send is the only weight in the corner and neither reads as smaller. */
+.kb-composer-button--history {
+	background-color: transparent;
+	box-shadow: none;
+	color: var(--kb-color-text-secondary);
+}
+.kb-composer-button--history:hover:not(:disabled),
+.kb-composer-button--history[aria-expanded="true"] {
+	background-color: var(--kb-color-fill);
 }
 .kb-composer-button--history:disabled {
 	opacity: 0.4;
