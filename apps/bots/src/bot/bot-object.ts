@@ -2120,9 +2120,13 @@ export class BotObject extends DurableObject<Env> {
 	async #purgeSelf(): Promise<void> {
 		// A bot's own computer goes with it: the machine, and the object's storage.
 		// A failure throws, as the shared computer's does: deletion stops before anything is lost.
-		if (this.#owner !== undefined && this.#settings.read().privateComputer) {
-			await this.#computer().destroyForDeletion();
-			await this.#computer().purge();
+		// Also one switched off since: it keeps its machine and files for the next time, so it is addressed by name.
+		if (this.#owner !== undefined) {
+			const own = this.env.COMPUTER.get(this.env.COMPUTER.idFromName(computerName(this.#owner, this.#id)));
+			if (this.#settings.read().privateComputer || (await own.everUsed())) {
+				await own.destroyForDeletion();
+				await own.purge();
+			}
 		}
 		for (const socket of this.ctx.getWebSockets()) socket.close(4410, "account deleted");
 		this.#deleted = true;

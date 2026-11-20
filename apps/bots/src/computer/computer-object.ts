@@ -400,6 +400,11 @@ export class ComputerObject extends DurableObject<Env> {
 
 	/** Account deletion: the computer (and its snapshots) destroyed, then its storage and alarm. */
 	/** Destroys the container and its snapshots; a failure throws, so deletion stops before anything is lost. */
+	/** Whether this computer ever ran: a bot's own computer switched off keeps its machine until the account goes. */
+	async everUsed(): Promise<boolean> {
+		return this.#get("last_active") !== undefined;
+	}
+
 	async destroyForDeletion(): Promise<void> {
 		await this.#provider.destroy(this.#key);
 	}

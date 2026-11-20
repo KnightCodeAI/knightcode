@@ -77,4 +77,8 @@ it("gives a bot a computer only it can use, saved and billed apart from the shar
 	// Switched off, the bot is back on the shared computer; its own keeps its files for the next time.
 	expect((await bot.updateSettings(owner, { privateComputer: false })).privateComputer).toBeFalsy();
 	expect(await bot.computerObjectName()).toBe(owner.accountId);
+
+	// Deleted with the account, the bot takes its own computer with it, switched off or not.
+	await bot.purge(owner);
+	expect(fakeComputers.get(name)!.calls).toContain(`destroy:${name}`);
 });
