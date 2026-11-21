@@ -1,8 +1,9 @@
-# KnightCode Bots on one machine: Postgres, migrate, bots-api and bots-worker from one image.
+# KnightCode Bots on one machine: Postgres, an S3-compatible bucket (SeaweedFS), migrate, bots-api and bots-worker
+# from one image.
 #   cp infra/bots/compose/.env.example infra/bots/compose/.env   (then fill it in)
 #   docker compose -f infra/bots/compose/docker-compose.yml --env-file infra/bots/compose/.env up --build
-# The first working slice of the Node runtime (sign-in, bots, chat); object storage, the computer supervisor and the
-# install script come in later phases.
+# To use a bucket elsewhere (R2, a Railway bucket), set S3_ENDPOINT and the other S3_* settings to it; the storage
+# service then sits idle. The computer supervisor and the install script come in later phases.
 
 name: knightcode-bots
 
@@ -19,7 +20,16 @@ x-bots: &bots
   environment: &bots-env
     DATABASE_URL: postgres://${BOTS_DB_RUNTIME_USER:-bots_runtime}:${BOTS_DB_RUNTIME_PASSWORD:?set BOTS_DB_RUNTIME_PASSWORD}@postgres:5432/bots
     SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
     APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+    # The bucket: the storage service below unless S3_ENDPOINT points elsewhere.
+    S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:8333}
+    S3_REGION: ${S3_REGION:-us-east-1}
+    S3_BUCKET: ${S3_BUCKET:-bots-files}
+    S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-bots}
+    S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+    S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
+    S3_PREFIX: ${S3_PREFIX:-}
     GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
     GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -47,6 +57,24 @@ services:
       timeout: 5s
       retries: 20
 
+  # S3-compatible object storage for files and computer saves (Apache-2.0). One process: master, volume, filer and the
+  # S3 gateway; its admin identity comes from the two AWS_* values, and the bucket is created on start.
+  storage:
+    image: chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+    restart: unless-stopped
+    command: ["mini", "-dir=/data", "-bucket=${S3_BUCKET:-bots-files}"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-bots}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+    volumes: [storage-data:/data]
+    # On the compose network only, like postgres.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
   migrate:
     <<: *bots
     restart: "no"
@@ -69,6 +97,7 @@ services:
     ports: ["127.0.0.1:${BOTS_API_PORT:-8080}:8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      storage: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s
@@ -85,6 +114,7 @@ services:
     ports: ["127.0.0.1:${BOTS_WORKER_HEALTH_PORT:-8081}:8081"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      storage: { condition: service_healthy }
     # Lets running jobs finish before the container is killed.
     stop_grace_period: 60s
     healthcheck:
@@ -96,3 +126,4 @@ services:
 
 volumes:
   postgres-data:
+  storage-data:

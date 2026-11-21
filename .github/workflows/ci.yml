@@ -118,6 +118,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # S3-compatible storage for the object-storage conformance cases (packages/bots-adapters).
+      storage:
+        image: chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+        env:
+          AWS_ACCESS_KEY_ID: bots_test
+          AWS_SECRET_ACCESS_KEY: bots_test_secret
+        ports:
+          - 8333:8333
+        options: >-
+          --health-cmd "wget -q -O /dev/null http://127.0.0.1:8333/healthz"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,6 +176,8 @@ jobs:
           SUITE: ${{ matrix.suite }}
           # The Bots server suites (packages/bots-db, apps/bots-api, apps/bots-worker) create a database each here.
           BOTS_TEST_DATABASE_URL: ${{ matrix.suite == 'other' && 'postgres://bots_owner:bots_owner@127.0.0.1:5432/postgres' || '' }}
+          # The S3 object store's conformance cases; the bucket is created on the first upload.
+          BOTS_TEST_S3_URL: ${{ matrix.suite == 'other' && 'http://bots_test:bots_test_secret@127.0.0.1:8333/bots-test' || '' }}
           # durable's Postgres storage runs the storage conformance suite here.
           DURABLE_TEST_POSTGRES_URL: ${{ matrix.suite == 'durable' && 'postgres://bots_owner:bots_owner@127.0.0.1:5432/postgres' || '' }}
         run: |

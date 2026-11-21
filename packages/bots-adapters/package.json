@@ -9,6 +9,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./providers/*": "./src/providers/*/index.ts",
+		"./testing": "./src/testing/object-storage.ts",
 		"./package.json": "./package.json"
 	},
 	"dependencies": {

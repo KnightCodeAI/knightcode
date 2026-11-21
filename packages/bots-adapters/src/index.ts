@@ -4,3 +4,4 @@ export * from "./runs/index.ts";
 
 export * from "./bots/index.ts";
 export * from "./desktop/index.ts";
+export * from "./files/index.ts";
