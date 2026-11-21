@@ -37,7 +37,7 @@ import type pg from "pg";
 import type { BotHarnessOptions, BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY, viewExtras } from "./actions.ts";
 import { type BotChannelsConfig, deliverReplies } from "./channels.ts";
-import { botApps } from "./connectors.ts";
+import { accountConnectors, botApps } from "./connectors.ts";
 import { type BotRoutinesConfig, rearmBot, routineOutcome, storeWake } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -80,6 +80,8 @@ export interface BotHostConfig {
 	channels?: BotChannelsConfig;
 	/** The runner the bots run in: a routine fires through it, and a run's grant is read from its harness. */
 	runner(): BotRunner;
+	/** The GitHub App, for the bot's comments posted as the app. */
+	githubApp?: BotActionsConfig["githubApp"];
 }
 
 /** The host over `pool`. */
@@ -102,8 +104,22 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		...(connectors ? { connectors } : {}),
 		...(config.channels ? { channels: config.channels } : {}),
 		harnessOf: (botId) => config.runner().held(botId)?.harness,
+		...(config.githubApp ? { githubApp: config.githubApp } : {}),
 	};
-	const routines: BotRoutinesConfig = { pool, database, runner: config.runner, jobs: config.jobs };
+	const routines: BotRoutinesConfig = {
+		pool,
+		database,
+		runner: config.runner,
+		jobs: config.jobs,
+		...(connectors
+			? {
+					appEventsChanged: (accountId: string) =>
+						accountConnectors(connectors, config.kek, accountId)
+							.syncAppTriggers()
+							.then(() => undefined),
+				}
+			: {}),
+	};
 	const hosted = new Map<string, Hosted>();
 	const delivering = new Map<string, Promise<void>>();
 	// The extensions and registry a bot's harness opened with, until onOpen takes them into the bot's entry.
@@ -133,9 +149,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					botId,
 					outside: () => database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY)),
 					// Its alarm follows its schedules, and its chat shows the change.
-					changed: async () => {
+					changed: async (appEvents) => {
 						await rearmBot(routines, accountId, botId);
 						await cardsChanged(pool, botId);
+						if (appEvents) await routines.appEventsChanged?.(accountId);
 					},
 				}),
 			],
@@ -227,32 +244,33 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 
 		async onWake(bot, wake) {
 			const { botId, accountId } = bot;
-			// The alarm: stored so any process can arm it again, and armed now from it and the routines' deadlines.
-			await storeWake(database, accountId, botId, wake);
-			await rearmBot(routines, accountId, botId);
-			// Every start and end of work passes here, so the bot list hears both at once.
+			// Every start and end of work passes here, so the bot list hears both at once, and the newest reply first.
 			const status = wake.active ? "working" : "idle";
 			const changed = await database.account(accountId, (sql) => setBotStatus(sql, accountId, botId, status));
 			if (changed) await appendAccountEvent(pool, accountId, { kind: "bot-status", botId, status });
-			// Work done: the chats it answered hear the answer. One delivery at a time, so an answer is sent once.
-			if (!wake.active && config.channels) {
-				const channels = config.channels;
-				const next = (delivering.get(botId) ?? Promise.resolve())
-					.then(() => deliverReplies(database, channels, bot))
-					.then(() => routineOutcome(routines, bot))
-					.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error));
-				delivering.set(botId, next);
-				await next;
-				if (delivering.get(botId) === next) delivering.delete(botId);
-			}
 			const entry = hosted.get(botId);
-			if (wake.active || !entry?.lastReply) return;
-			const preview = previewLine(entry.lastReply);
-			entry.lastReply = undefined;
-			if (!preview) return;
-			const at = Date.now();
-			await database.account(accountId, (sql) => noteActivity(sql, accountId, botId, preview, at));
-			await appendAccountEvent(pool, accountId, { kind: "bot-activity", botId, preview, at });
+			const preview = !wake.active && entry?.lastReply ? previewLine(entry.lastReply) : undefined;
+			if (entry && !wake.active) entry.lastReply = undefined;
+			if (preview) {
+				const at = Date.now();
+				await database.account(accountId, (sql) => noteActivity(sql, accountId, botId, preview, at));
+				await appendAccountEvent(pool, accountId, { kind: "bot-activity", botId, preview, at });
+			}
+			// The alarm: stored so any process can arm it again, and armed now from it and the routines' deadlines.
+			await storeWake(database, accountId, botId, wake);
+			await rearmBot(routines, accountId, botId);
+			if (wake.active) return;
+			// Work done: the chats it answered hear the answer, and a routine's run is settled. One pass at a time, so an
+			// answer is sent once.
+			const channels = config.channels;
+			const next = (delivering.get(botId) ?? Promise.resolve())
+				.then(() => (channels ? deliverReplies(database, channels, bot) : undefined))
+				.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error))
+				.then(() => routineOutcome(routines, bot))
+				.catch((error: unknown) => console.error(`bot ${botId}: routine outcome`, error));
+			delivering.set(botId, next);
+			await next;
+			if (delivering.get(botId) === next) delivering.delete(botId);
 		},
 
 		async onClose(bot) {

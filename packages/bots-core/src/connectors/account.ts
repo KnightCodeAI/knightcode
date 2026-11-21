@@ -11,8 +11,9 @@ import type { CatalogEntry, ServerAuth, SecurityEvent } from "@knightcode/bots-p
 import type { CredentialStore } from "@knightcode/ai";
 import type { Database, IntegrationProvider, ObjectStorage, Sql } from "@knightcode/bots-ports";
 import { markOnboarding } from "../account/account.ts";
+import { isDeleted } from "../auth/accounts.ts";
 import { recordSecurityEvent } from "../account/audit.ts";
-import { readDoc, updateDoc } from "../account/docs.ts";
+import { readDoc, updateDoc, writeDoc } from "../account/docs.ts";
 import {
 	appKey,
 	appSkills,
@@ -55,6 +56,11 @@ export interface ConnectorsConfig {
 	 * runs `revokeLeftovers` for the account until it goes through.
 	 */
 	retryRevokes?(accountId: string): Promise<void>;
+	/**
+	 * App events the provider did not register or remove are tried again later (the Worker's app-triggers-pending flag
+	 * and alarm): the worker runs `syncAppTriggers` for the account until it goes through.
+	 */
+	retryAppTriggers?(accountId: string): Promise<void>;
 }
 
 const CONNECTIONS = "connections";
@@ -174,6 +180,8 @@ export class AccountConnectors {
 					);
 					await markOnboarding(sql, this.#accountId, "app");
 				});
+				// The sign-in completed: events routines already listen for on this app are registered on it.
+				void this.syncAppTriggers();
 				// Earlier attempts for the app, finished or abandoned, are superseded: revoked so their tokens do not linger.
 				void this.#revokeSuperseded(row.app_id, row.connected_account_id).catch((error: unknown) =>
 					console.error("revoke superseded", error),
@@ -390,6 +398,8 @@ export class AccountConnectors {
 				},
 			),
 		);
+		// Its events are removed from the provider first, while the connection they hang on still exists.
+		await this.syncAppTriggers();
 		const revoked = await this.revokeLeftovers();
 		if (!revoked) await this.#config.retryRevokes?.(this.#accountId);
 		if (await this.servers().config(appId)) await this.servers().signOut(appId);
@@ -607,7 +617,162 @@ export class AccountConnectors {
 			return rows[0]?.id;
 		});
 	}
+
+	// ─── App events (spec section 12) ─────────────────────────────────────────
+
+	/**
+	 * The events a provider app can start a routine on, kept for a day per app; none for other sources, which have no
+	 * event channel. Only events that need no settings of their own are offered: they are registered as they are.
+	 */
+	async appEvents(appId: string): Promise<{ id: string; name: string; description: string }[]> {
+		const provider = this.#config.integration;
+		if (!provider || sourceOf(await this.#sources(), appId) !== "composio") return [];
+		const key = `app-events:${appId}`;
+		type Cached = { at: number; events: { id: string; name: string; description: string }[] } | undefined;
+		const cached = await this.#scope((sql) => readDoc<Cached>(sql, this.#accountId, key, () => undefined));
+		if (cached && Date.now() - cached.at < APP_EVENTS_TTL_MS) return cached.events;
+		try {
+			const events = (await provider.triggerTypes(appId))
+				.filter((type) => !type.requiresConfig)
+				.map((type) => ({
+					id: type.slug,
+					name: type.name,
+					description: type.description.replace(/\s+/g, " ").trim().slice(0, 300),
+				}));
+			await this.#scope((sql) => writeDoc(sql, this.#accountId, key, { at: Date.now(), events }));
+			return events;
+		} catch (error) {
+			console.error("app events", error);
+			return cached?.events ?? [];
+		}
+	}
+
+	/** "Gmail: New Gmail Message" for run history and notices, from what is already stored (no call to the provider). */
+	async appEventTitle(appId: string, slug?: string): Promise<string> {
+		const catalog = await this.#config.database.system("integration catalog: read", (sql) =>
+			readGlobal<{ entries: CatalogEntry[] }>(sql, CATALOG_CACHE),
+		);
+		const app = catalog?.entries.find((entry) => entry.id === appId)?.name ?? (await this.#appName(appId));
+		if (!slug) return app;
+		const events = await this.#scope((sql) =>
+			readDoc<{ events: { id: string; name: string }[] } | undefined>(
+				sql,
+				this.#accountId,
+				`app-events:${appId}`,
+				() => undefined,
+			),
+		);
+		return `${app}: ${events?.events.find((event) => event.id === slug)?.name ?? slug}`;
+	}
+
+	/**
+	 * Makes the provider's trigger instances for this account match the app-event routing rows. When anything failed,
+	 * `retryAppTriggers` (the worker's job) tries again. One reconcile at a time per account in this process: a change
+	 * during a reconcile is picked up by one more pass.
+	 */
+	syncAppTriggers(): Promise<boolean> {
+		const running = syncing.get(this.#accountId);
+		if (running) {
+			running.again = true;
+			return running.done;
+		}
+		const entry: { again: boolean; done: Promise<boolean> } = { again: false, done: Promise.resolve(true) };
+		entry.done = (async () => {
+			try {
+				let ok: boolean;
+				do {
+					entry.again = false;
+					ok = await this.#reconcileAppTriggers().catch(
+						(error: unknown) => (console.error("app triggers", error), false),
+					);
+				} while (entry.again);
+				if (!ok) await this.#config.retryAppTriggers?.(this.#accountId);
+				return ok;
+			} finally {
+				syncing.delete(this.#accountId);
+			}
+		})();
+		syncing.set(this.#accountId, entry);
+		return entry.done;
+	}
+
+	async #reconcileAppTriggers(): Promise<boolean> {
+		const provider = this.#config.integration;
+		// A deleted account registers nothing: its deletion removes what it had, and routing rows may outlive that briefly.
+		if (
+			!provider ||
+			(await this.#config.database.system("app triggers: deleted?", (sql) => isDeleted(sql, this.#accountId)))
+		)
+			return true;
+		// Wanted: every event some routine of the account listens for, as "<app>:<SLUG>".
+		const prefix = `${this.#accountId}:`;
+		const { wanted, held } = await this.#scope(async (sql) => {
+			const { rows } = await sql.query<{ route_key: string }>(
+				"SELECT DISTINCT route_key FROM routine_triggers WHERE kind = 'composio'",
+			);
+			return {
+				wanted: new Set(
+					rows.flatMap((row) =>
+						row.route_key.startsWith(prefix) && row.route_key.slice(prefix.length).includes(":")
+							? [row.route_key.slice(prefix.length)]
+							: [],
+					),
+				),
+				// Each connected app's latest connection is the only one that may hold its events.
+				held: await latestIntegrationAccounts(sql),
+			};
+		});
+		// Nothing wanted and nothing connected through the provider: no instance can exist, so it is not asked.
+		if (wanted.size === 0 && held.length === 0) return true;
+		const connections = await this.connections();
+		const accounts = held.filter((row) => connections[row.app_id]?.status === "connected");
+		const appOf = new Map(accounts.map((row) => [row.connected_account_id, row.app_id.toLowerCase()]));
+		let ok = true;
+		const have = new Set<string>();
+		for (const instance of await provider.triggerInstances(this.#accountId)) {
+			const app = appOf.get(instance.connectedAccountId);
+			const key = `${app}:${instance.slug.toUpperCase()}`;
+			if (app && wanted.has(key) && !have.has(key)) {
+				// One the provider turned off is registered again below, since it is still wanted.
+				if (!instance.disabled) have.add(key);
+			} else if (!(await provider.deleteTrigger(instance.id).catch(() => false))) ok = false;
+		}
+		for (const row of accounts)
+			for (const key of wanted) {
+				const app = row.app_id.toLowerCase();
+				if (!key.startsWith(`${app}:`) || have.has(key)) continue;
+				await provider
+					.upsertTrigger(key.slice(app.length + 1), {
+						connectedAccountId: row.connected_account_id,
+						userId: this.#accountId,
+					})
+					.catch((error: unknown) => {
+						console.error("app trigger", key, error);
+						ok = false;
+					});
+			}
+		return ok;
+	}
+
+	/**
+	 * The provider says an app's sign-in expired: its current connection waits for the owner to connect again, since
+	 * routines on its events stop firing. (Turned-off events and both inbox items arrive with the inbox topic.)
+	 */
+	async appSignInExpired(appId: string, connectedAccountId: string): Promise<void> {
+		// Only the app's current sign-in matters; an older one expiring changes nothing.
+		if (
+			(await this.latestConnection(appId)) !== connectedAccountId ||
+			(await this.connections())[appId]?.status !== "connected"
+		)
+			return;
+		await this.#setConnection(appId, "reconnect");
+	}
 }
+
+/** The app-event reconcile running for each account in this process. */
+const syncing = new Map<string, { again: boolean; done: Promise<boolean> }>();
+/** An app's event list is asked of the provider once a day. */
+const APP_EVENTS_TTL_MS = 24 * 60 * 60_000;
 
 /** Each app's newest provider connection. Runs in the account's scope. */
 async function latestIntegrationAccounts(sql: Sql): Promise<{ connected_account_id: string; app_id: string }[]> {

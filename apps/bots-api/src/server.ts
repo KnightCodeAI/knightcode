@@ -77,6 +77,9 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		// A revoke the provider did not answer is tried again by the worker's connector-revoke job, until it goes through.
 		retryRevokes: (accountId: string) =>
 			composition.jobs.add("connector-revoke", { accountId }, { jobKey: jobKeys.connectorRevoke(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
+		// App events the provider did not register or remove are tried again by the worker's app-triggers job.
+		retryAppTriggers: (accountId: string) =>
+			composition.jobs.add("app-triggers", { accountId }, { jobKey: jobKeys.appTriggers(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
 	};
 	const connectors: ConnectorsConfig = { ...connectorConfig, database, storage: composition.storage };
 	const actions: BotActionsConfig = {
@@ -89,6 +92,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		connectors,
 		channels: botChannels,
 		harnessOf: (botId) => runnerRef?.held(botId)?.harness,
+		...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 	};
 	const host = createBotHost(pool, {
@@ -101,6 +105,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		connectors: connectorConfig,
 		channels: botChannels,
 		runner: () => runnerRef!,
+		...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
@@ -169,7 +174,21 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			signedIn: (accountId, text) =>
 				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
 			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
-			routines: { dispatch: (event) => dispatchEvent(routines, event) },
+			routines: {
+				dispatch: (event, perAccount) => dispatchEvent(routines, event, perAccount),
+				slackNames: (event) => async (accountId) => {
+					const { rows } = await database.system("slack: installer", (sql) =>
+						sql.query<{ owner_user_id: string | null }>("SELECT owner_user_id FROM slack_teams WHERE team_id = $1 AND account_id = $2", [event.routeKey, accountId]),
+					);
+					// ponytail: one conversations.info call per event and account; cache per channel if Slack rate limits bite.
+					const channelName = event.fields.channel ? await channels.slack.channelName(accountId, `${event.routeKey}:${event.fields.channel}`) : undefined;
+					const userName = event.fields.user && !event.fields.fromBot ? await channels.slack.userName(accountId, event.routeKey, event.fields.user) : undefined;
+					return { owner: rows[0]?.owner_user_id ?? undefined, channelName, userName };
+				},
+				...(composition.events.githubApp ? { github: { webhookSecret: composition.events.githubApp.webhookSecret, appId: composition.events.githubApp.appId } } : {}),
+				...(composition.events.appEventsSecret ? { appEventsSecret: composition.events.appEventsSecret } : {}),
+				connectors: (accountId) => accountConnectors(connectors, composition.kek, accountId),
+			},
 			channelRoutes: {
 				mailDomain: composition.channels.mailDomain,
 				...(composition.channels.slack.clientId ? { slackInstallUrl: (accountId: string) => channels.slack.installUrl(accountId) } : {}),

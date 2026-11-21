@@ -25,6 +25,11 @@ export interface JobPayloads {
 	 * disconnect; it comes back until they are gone (job key `connector-revoke:<accountId>`).
 	 */
 	"connector-revoke": { accountId: string };
+	/**
+	 * Makes the integration provider's event registrations match an account's routines, after the provider did not
+	 * answer; it comes back until they match (job key `app-triggers:<accountId>`).
+	 */
+	"app-triggers": { accountId: string };
 }
 
 export type JobName = keyof JobPayloads;
@@ -36,6 +41,7 @@ export const JOB_NAMES = Object.keys({
 	"action-delivery": true,
 	"plugin-index": true,
 	"connector-revoke": true,
+	"app-triggers": true,
 } satisfies Record<JobName, true>) as JobName[];
 
 /** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
@@ -43,4 +49,5 @@ export const jobKeys = {
 	botAlarm: (botId: string) => `bot-alarm:${botId}`,
 	actionDelivery: (botId: string, actionId: string) => `action-delivery:${botId}:${actionId}`,
 	connectorRevoke: (accountId: string) => `connector-revoke:${accountId}`,
+	appTriggers: (accountId: string) => `app-triggers:${accountId}`,
 };

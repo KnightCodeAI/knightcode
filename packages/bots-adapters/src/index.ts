@@ -10,3 +10,4 @@ export * from "./network/public-fetch.ts";
 export * from "./vault/index.ts";
 export { type Channels, type ChannelSettings, channelSettingsFrom, openChannels } from "./channels/settings.ts";
 export { chartPng, replyWithCharts } from "./channels/charts.ts";
+export { type EventSettings, eventSettingsFrom } from "./routines/settings.ts";

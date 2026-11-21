@@ -19,8 +19,11 @@ export interface RoutineToolContext {
 	botId: string;
 	/** Whether outside text started or entered the run going now. */
 	outside(): Promise<boolean>;
-	/** A routine changed: the bot's alarm follows its schedules, and its chat shows the note. */
-	changed(): Promise<void>;
+	/**
+	 * A routine changed: the bot's alarm follows its schedules, and its chat shows the note. `appEvents`: an app event
+	 * was added or removed, so the provider's registrations follow too.
+	 */
+	changed(appEvents: boolean): Promise<void>;
 }
 
 const MAX_OWN = 20;
@@ -75,19 +78,22 @@ function schedule(args: {
 export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 	const { database, accountId, botId } = context;
 	/** One change in the account's scope: the store, the routing rows, and the chat's note. */
-	const change = async <T>(note: string, work: (store: RoutineStore, sql: Sql) => Promise<T>): Promise<T> => {
+	const change = async <T>(
+		note: string,
+		work: (store: RoutineStore, sql: Sql) => Promise<{ value: T; appEvents: boolean }>,
+	): Promise<T> => {
 		const result = await database.account(accountId, async (sql) => {
-			const value = await work(new RoutineStore(sql, accountId, botId), sql);
+			const done = await work(new RoutineStore(sql, accountId, botId), sql);
 			await addHostEntry(sql, accountId, botId, {
 				kind: "event",
 				id: `event-${crypto.randomUUID()}`,
 				text: note,
 				createdAt: Date.now(),
 			});
-			return value;
+			return done;
 		});
-		await context.changed();
-		return result;
+		await context.changed(result.appEvents);
+		return result.value;
 	};
 	return defineTool({
 		name: "my_routines",
@@ -127,8 +133,7 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 						{ name, prompt, triggers: [trigger], grant: { actions: [], targets: [], limits: {} } },
 						{ madeByBot: true },
 					);
-					await indexRoutine(sql, created, accountId);
-					return created;
+					return { value: created, appEvents: await indexRoutine(sql, created, accountId) };
 				});
 				return say(`Scheduled.\n${describe(routine)}`);
 			}
@@ -136,7 +141,14 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			if (!routine) return say(`No routine ${args.id ?? ""}. List them first.`, true);
 			if (!routine.madeByBot) return say(`"${routine.name}" is the owner's routine; ask them to change it.`, true);
 			if (args.action === "cancel") {
-				await change(`Cancelled the routine "${routine.name}"`, (store) => store.delete(routine.id));
+				await change(`Cancelled the routine "${routine.name}"`, async (store, sql) => {
+					const { rows } = await sql.query(
+						"SELECT 1 FROM routine_triggers WHERE routine_id = $1 AND kind = 'composio'",
+						[routine.id],
+					);
+					await store.delete(routine.id);
+					return { value: undefined, appEvents: rows.length > 0 };
+				});
 				return say(`Cancelled "${routine.name}".`);
 			}
 			const patch: Partial<RoutineInput> = {};
@@ -155,8 +167,7 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			}
 			const updated = await change(`Changed the routine "${patch.name ?? routine.name}"`, async (store, sql) => {
 				const saved = await store.update(routine.id, patch);
-				await indexRoutine(sql, saved, accountId);
-				return saved;
+				return { value: saved, appEvents: await indexRoutine(sql, saved, accountId) };
 			});
 			return say(`Updated.\n${describe(updated)}`);
 		},

@@ -44,9 +44,13 @@ async function botRuns(sql: Sql, accountId: string, botId: string, routineId?: s
 	return clientRuns(botId, runs, (await meta(sql, botId, "status")) === "working");
 }
 
-/** A routine changed: its bot's alarm follows its schedules. */
-async function changed(deps: RouteDependencies, principal: Principal, botId: string): Promise<void> {
+/**
+ * A routine changed: its bot's alarm follows its schedules, and when an app event was added or removed the provider's
+ * registrations follow too (behind the answer; a failure is tried again by the worker).
+ */
+async function changed(deps: RouteDependencies, principal: Principal, botId: string, appEvents: boolean): Promise<void> {
 	await rearmBot(deps.routineRoutes.config, principal.accountId, botId);
+	if (appEvents) void deps.connectorRoutes.connectors(principal.accountId).syncAppTriggers();
 }
 
 /** Hours of computer a day a file or command watch may cost (the Worker's watch.ts; a check keeps it up 10 minutes). */
@@ -69,11 +73,10 @@ export const ROUTINE_HANDLERS: Handlers = {
 	createRoutine: async (deps, principal, { botId, ...fields }) => {
 		const routine = await inAccount(deps, principal, async (sql) => {
 			const created = await new RoutineStore(sql, principal.accountId, await ownedBot(sql, botId)).create(fields);
-			await indexRoutine(sql, created, principal.accountId);
-			return created;
+			return { created, appEvents: await indexRoutine(sql, created, principal.accountId) };
 		});
-		await changed(deps, principal, botId);
-		return routine;
+		await changed(deps, principal, botId, routine.appEvents);
+		return routine.created;
 	},
 	updateRoutine: async (deps, principal, { id, ifUpdatedAt, ...patch }) => {
 		const routine = await inAccount(deps, principal, async (sql) => {
@@ -81,24 +84,24 @@ export const ROUTINE_HANDLERS: Handlers = {
 			const fields = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
 			try {
 				const saved = await store.update(id, fields, ifUpdatedAt);
-				await indexRoutine(sql, saved, principal.accountId);
-				return saved;
+				return { saved, appEvents: await indexRoutine(sql, saved, principal.accountId) };
 			} catch (error) {
 				if (error instanceof RoutineConflict)
 					throw new HttpError(409, "conflict", "This routine changed since you opened it (in another tab, or by the bot). Reload it to see the latest, then make your change again.");
 				throw error;
 			}
 		});
-		await changed(deps, principal, routine.botId);
-		return routine;
+		await changed(deps, principal, routine.saved.botId, routine.appEvents);
+		return routine.saved;
 	},
 	deleteRoutine: async (deps, principal, { id }) => {
-		const botId = await inAccount(deps, principal, async (sql) => {
+		const { botId, appEvents } = await inAccount(deps, principal, async (sql) => {
 			const bot = await routineBot(sql, id);
+			const { rows } = await sql.query("SELECT 1 FROM routine_triggers WHERE routine_id = $1 AND kind = 'composio'", [id]);
 			await new RoutineStore(sql, principal.accountId, bot).delete(id);
-			return bot;
+			return { botId: bot, appEvents: rows.length > 0 };
 		});
-		await changed(deps, principal, botId);
+		await changed(deps, principal, botId, appEvents);
 		return { ok: true };
 	},
 	/** Runs a routine now, as its schedule would; the run as the client sees it. */

@@ -17,7 +17,7 @@ import { createEmulator, type Emulator } from "emulate";
 import pg from "pg";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
-import { type ChannelSettings, type ConnectorSettings, connectorSettingsFrom } from "@knightcode/bots-adapters";
+import { type ChannelSettings, type ConnectorSettings, connectorSettingsFrom, type EventSettings } from "@knightcode/bots-adapters";
 import type { ApiComposition } from "../../src/composition.ts";
 import { type ApiServer, startApi } from "../../src/server.ts";
 import { FAKE_MODELS, type Reply, startFakeModelServer } from "./fake-model-server.ts";
@@ -52,6 +52,8 @@ export interface ApiHarness {
 		connectors?: Partial<ConnectorSettings>;
 		/** Channels: the Telegram and Slack emulators, a recording mail sender, the inbound mail secret. */
 		channels?: Partial<ChannelSettings>;
+		/** Routine events: the GitHub App and the integration provider's event secret. */
+		events?: EventSettings;
 	}): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
@@ -120,6 +122,7 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				// The origin is an IP address, so the panels' origin is set, as a deployment reached by address sets it.
 				connectors: { ...connectorSettingsFrom({ SANDBOX_ORIGIN: "http://sandbox.test" }, origin), ...options.connectors },
 				channels: { mailDomain: "bots.knightcode.dev", slack: {}, ...options.channels },
+				events: options.events ?? {},
 				async close() {
 					await jobs.close();
 					await fanout.close();

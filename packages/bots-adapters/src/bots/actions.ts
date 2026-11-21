@@ -23,6 +23,7 @@ import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import type { Harness } from "@knightcode/durable";
 import type pg from "pg";
 import { type BotChannelsConfig, emailWriteAdapter, tellWaitingChats } from "./channels.ts";
+import { commentAsApp, type GithubAppConfig } from "../providers/source-control/github/index.ts";
 import { connectorAdapter } from "./connectors.ts";
 import { runGrant } from "./routines.ts";
 
@@ -41,6 +42,8 @@ export interface BotActionsConfig {
 	connectors?: ConnectorsConfig;
 	/** The chat apps and mail: send_email's delivery, and the notice to a waiting chat when a card asks the owner. */
 	channels?: BotChannelsConfig;
+	/** The GitHub App: `github.comment` posts as the app through the account's installation. */
+	githubApp?: GithubAppConfig;
 	/** The harness of a bot open in this process, for the grant of its run; undefined elsewhere. */
 	harnessOf?(botId: string): Harness | undefined;
 	/** Queues and removes the backup delivery jobs. */
@@ -74,9 +77,38 @@ export function adapterFor(
 	const registered = config.adapters?.get(tool);
 	if (registered) return registered;
 	if (tool === "email.send" && config.channels) return emailWriteAdapter(config.channels.senders, accountId, botId);
+	if (tool === "github.comment" && config.githubApp)
+		return githubCommentAdapter(config.database, config.githubApp, accountId);
 	const reason = NOT_SET_UP[tool];
 	if (reason) return { id: tool, kind: "neither", send: async () => ({ ok: false, error: reason, retryable: false }) };
 	return config.connectors ? connectorAdapter(config.connectors, config, accountId, botId, tool) : undefined;
+}
+
+/** github.comment's delivery: a comment either lands or it does not, and one with an unknown outcome is never posted twice. */
+function githubCommentAdapter(database: Database, app: GithubAppConfig, accountId: string): WriteAdapter {
+	return {
+		id: "github.comment",
+		kind: "neither",
+		send: async (action) => {
+			const args = action.intent.args as { repo: string; number: number; body: string };
+			// The installation this account holds (the one that sent the event).
+			const { rows } = await database.account(accountId, (sql) =>
+				sql.query<{ installation_id: string }>("SELECT installation_id FROM source_control_installations LIMIT 1"),
+			);
+			if (!rows[0]) return { ok: false, error: "The owner has not installed the GitHub App." };
+			try {
+				await commentAsApp(app, {
+					installationId: rows[0].installation_id,
+					repo: args.repo,
+					number: args.number,
+					body: args.body,
+				});
+				return { ok: true, confirmed: true };
+			} catch (error) {
+				return { ok: false, error: error instanceof Error ? error.message : String(error) };
+			}
+		},
+	};
 }
 
 /** The gate's context for one bot; `ownerRequest` reads what the owner asked last from the bot's meta. */

@@ -1141,6 +1141,11 @@ owner can overturn it.
 | 40 | A routine paused after three failures says so in the chat; the inbox item and the push notice wait for the inbox topic | Carry-over |
 | 41 | Email routines run on the forwarding Worker's raw mail: `/hooks/email` hands a mail to the bot's email routines first, and to its thread only when none fired, as the Worker's email handler did | Same order as the Worker |
 | 42 | A firing commits the bot's input, its outside mark and the run that advances the schedule in one transaction, and the bot is woken after the commit; `fireDue` claims due routines and retries with `FOR UPDATE SKIP LOCKED` | Found in the browser check: firing woke the bot, whose wake re-armed the alarm while the first job ran, so graphile started a second job for the same key that saw the routine still due; one reminder recorded four runs (the bot answered once: same request id). The Worker's order (input, then schedule) relied on the object running one alarm at a time. Proved: three `fireDue` at once record one run, and three without the lock |
+| 43 | App-event registrations are reconciled by `AccountConnectors.syncAppTriggers`, after a routine's app events change (routes, the bot's tool, a routine paused after failures), after a sign-in completes and before a disconnect; a failed reconcile queues `app-triggers:<account>`, which the worker runs until it goes through | The Worker's `syncAppTriggers` and its pending flag and alarm; the job is decision 24's pattern |
+| 44 | Composio's notices: an expired sign-in sets the app to "reconnect" (only its current sign-in counts); the inbox items for both notices wait for the inbox topic | Carry-over |
+| 45 | The GitHub App is one setting group (`eventSettingsFrom`): its webhook (`/hooks/github`), installations bound to the installing user's account in `source_control_installations`, and `github.comment` posted as the app (`providers/source-control/github`), which replaces decision 18's "not set up" when the app is configured | Decision 18's carry-over, done with the source the comments answer |
+| 46 | The bot's status and newest-reply events are written before its alarm, chat replies and routine outcome are settled at the end of a run, and the routine outcome no longer depends on channels being set up | Found by the full suite: the sidebar's events waited behind that bookkeeping, and the slice test's one-second wait for them failed under load |
+| 47 | The API suite runs at most four test files at once (`maxWorkers`) | Each file starts two or three API processes with their own pools; on a 16-core machine the test Postgres reached its 100 connections (measured peak 102) and tests failed at random with 500s and timeouts |
 
 ### 11.1 Files and storage (as built)
 
@@ -1425,6 +1430,40 @@ cases; `packages/bots-adapters/test/alarm.test.ts`: `scheduler.test.ts`.
 The GitHub and Slack cases of `routines.test.ts` move with the event
 sources.
 
+### 11.6b Routine event sources (as built)
+
+- bots-core `routines/`: `slack-trigger.ts` (Slack events for routines,
+  named by the account's lookup), `github.ts` (the signed delivery, event
+  names, installations), `app-events.ts` (Composio's Standard Webhooks
+  delivery, its notices, readable payloads); all three join the matchers.
+  bots-core `connectors/account.ts`: `appEvents`, `appEventTitle`,
+  `syncAppTriggers`, `appSignInExpired` (decisions 43, 44).
+- bots-adapters: `providers/source-control/github` (`appJwt`,
+  `commentAsApp`), `routines/settings.ts` (`eventSettingsFrom`), the
+  `github.comment` adapter (decision 45). Job: `app-triggers`.
+- Routes and hooks: `listAppEvents`; `/hooks/slack` also fires Slack
+  routines; `/hooks/github`; `/hooks/composio`.
+
+Tests (10.2): `apps/bots-api/test/events.test.ts` carries the GitHub and
+Slack cases of `routines.test.ts` (signed PR event, unsigned refused, the
+installation's account only, the app's own comment, keyword messages,
+Slack's resend, the app's own posts, other bots' posts held for "include")
+and `app-triggers.test.ts` (the event list, one registration per event,
+following a routine's triggers, disconnect and reconnect, a failed
+registration retried by the job, a signed V3 event and nothing else, an
+expired sign-in; the inbox half of the notices is carry-over).
+`packages/bots-core/test/`: `slack-trigger.test.ts`, `github-events.test.ts`,
+`app-events.test.ts` (the pure cases, copied).
+
+Browser check (compose, 2026-11-21): a webhook routine made in the routine
+editor, its URL minted there, fired by a POST (a wrong secret refused); the
+run in the thread with the body as outside text and in Activity (`60`-`64`);
+a one-off reminder fired by the worker's bot-alarm job 84 ms after its time,
+once, and turned off (`65`; the first try recorded four runs, decision 42);
+a Slack mention routine made in the editor and fired by a signed event
+(`70`-`72`). Not checked live: GitHub and Composio (no app or key on the dev
+stack; covered by the emulators in the tests).
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: a plugin's skills and helper presets on connect (skills), app
@@ -1445,9 +1484,9 @@ sources.
 - Rest of account: the account export (files included), passkeys, the
   desktop link and code exchange (the `Signed in on the desktop app` log line
   with it).
-- Routines: the GitHub App, Slack and Composio event sources, the GitHub
-  comment adapter, app-event trigger sync and notices (next commit); the
-  plan check (billing, decision 39); the paused routine's inbox item and
+- Routines: the inbox items of Composio's notices (inbox, decision 44); a
+  merged or closed pull request closing a coding run's card (coding runs);
+  the plan check (billing, decision 39); the paused routine's inbox item and
   push notice (inbox, decision 40); the watch trigger stays unbuilt, as on
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots); a manager bot's routines for its

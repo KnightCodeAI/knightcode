@@ -2,7 +2,7 @@
 // arms the alarm again for what comes next. The
 // backup delivery delivers an approved action whose direct delivery was lost, and comes back while it may still be sent.
 // The plugin index reads the official marketplaces once a day; a connector revoke the provider did not answer is tried
-// again until it goes through.
+// again until it goes through, and so are app events the provider did not register or remove.
 import {
 	type BotActionsConfig,
 	type BotRoutinesConfig,
@@ -85,6 +85,12 @@ export function jobHandlers(
 			if (!(await connectors.connectors(accountId).revokeLeftovers()))
 				await actions.jobs.add("connector-revoke", { accountId }, { jobKey: jobKeys.connectorRevoke(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) });
 			record.ran("connector-revoke");
+		},
+		"app-triggers": async ({ accountId }) => {
+			if (!connectors) throw new Error("app-triggers needs the connectors");
+			// A failed reconcile queues this job again itself (the connectors' retryAppTriggers).
+			await connectors.connectors(accountId).syncAppTriggers();
+			record.ran("app-triggers");
 		},
 	};
 }

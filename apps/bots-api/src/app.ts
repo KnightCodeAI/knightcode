@@ -44,7 +44,18 @@ import {
 	verifySlack,
 } from "@knightcode/bots-core/channels";
 import { verifyInboundMail } from "@knightcode/bots-core/mail";
-import { type TriggerEvent, webhookEvent } from "@knightcode/bots-core/routines";
+import {
+	appDelivery,
+	asOutsideText,
+	connectionOwner,
+	githubDelivery,
+	readableEvent,
+	recordInstallation,
+	slackEvent,
+	type TriggerEvent,
+	webhookEvent,
+} from "@knightcode/bots-core/routines";
+import type { AccountConnectors } from "@knightcode/bots-core/connectors";
 import { migrationsAtHead } from "@knightcode/bots-db";
 import type pg from "pg";
 import { type Handler, HANDLERS, HttpError, type RouteDependencies } from "./routes.ts";
@@ -72,7 +83,17 @@ export interface AppDependencies {
 		/** Sends sign-in codes; undefined when mail is not set up. */
 		sendMail?: SendMail;
 		/** Routine events: each reaches the routines its key names; how many fired. */
-		routines: { dispatch(event: TriggerEvent): Promise<number> };
+		routines: {
+			dispatch(event: TriggerEvent, perAccount?: (accountId: string) => Promise<Record<string, string | undefined>>): Promise<number>;
+			/** What only the account knows about a Slack event: its own Slack user, and the channel's and person's names. */
+			slackNames(event: TriggerEvent): (accountId: string) => Promise<Record<string, string | undefined>>;
+			/** The GitHub App's webhook secret and id; undefined when the app is not set up. */
+			github?: { webhookSecret: string | undefined; appId: string };
+			/** The integration provider's event secret. */
+			appEventsSecret?: string;
+			/** The account's connectors, for an app event's title and a notice. */
+			connectors(accountId: string): AccountConnectors;
+		};
 		/** Chat apps and mail: their webhooks route messages to bots, and Slack's install returns here. */
 		channels: {
 			routing: ChannelRouting;
@@ -190,8 +211,8 @@ function mountAuth(app: Hono, routes: Routes): void {
 
 /**
  * The webhooks (the Worker's /hooks/telegram, /hooks/slack and /hooks/w branches, and its email handler as /hooks/email
- * from the forwarding Worker). Each is checked before anything is read. Slack's routine triggers arrive with the
- * event sources.
+ * from the forwarding Worker, and the routine event sources /hooks/github and /hooks/composio). Each is checked before
+ * anything is read.
  */
 function mountHooks(app: Hono, routes: Routes): void {
 	const { channels } = routes;
@@ -211,7 +232,39 @@ function mountHooks(app: Hono, routes: Routes): void {
 		if (c.req.header("x-slack-retry-reason") === "http_timeout") return c.json({ ok: true, fired: 0 });
 		await slackDirect(channels.routing, slackDirectMessages(body));
 		for (const message of slackChannelMessages(body)) await slackChannelPost(channels.routing, message);
-		return c.json({ ok: true, fired: 0 });
+		const event = slackEvent(body);
+		return c.json({ ok: true, fired: event ? await routes.routines.dispatch(event, routes.routines.slackNames(event)) : 0 });
+	});
+	app.post("/hooks/github", async (c) => {
+		const github = routes.routines.github;
+		const delivery = github
+			? await githubDelivery({ event: c.req.header("x-github-event") ?? "", signature: c.req.header("x-hub-signature-256") ?? "", raw: await c.req.text() }, github)
+			: undefined;
+		if (!delivery) return c.json({ error: "unauthorized" }, 401);
+		// The app was installed or removed: the installing user's account holds the installation.
+		if (delivery.kind === "installation") await routes.database.system("github: installation", (sql) => recordInstallation(sql, delivery));
+		return c.json({ ok: true, fired: delivery.kind === "event" ? await routes.routines.dispatch(delivery.event) : 0 });
+	});
+	app.post("/hooks/composio", async (c) => {
+		const delivery = await appDelivery(
+			{ id: c.req.header("webhook-id") ?? "", timestamp: c.req.header("webhook-timestamp") ?? "", signature: c.req.header("webhook-signature") ?? "", raw: await c.req.text() },
+			routes.routines.appEventsSecret,
+		);
+		if (!delivery) return c.json({ error: "unauthorized" }, 401);
+		if (delivery.kind === "none") return c.json({ ok: true, fired: 0 });
+		const owner = await routes.database.system("app event: owner", (sql) => connectionOwner(sql, delivery.connectedAccount));
+		if (!owner) return c.json({ ok: true, fired: 0 });
+		const connectors = routes.routines.connectors(owner.accountId);
+		if (delivery.kind === "expired") await connectors.appSignInExpired(owner.appId, delivery.connectedAccount);
+		if (delivery.kind !== "event") return c.json({ ok: true, fired: 0 });
+		const event: TriggerEvent = {
+			kind: "composio",
+			routeKey: `${owner.accountId}:${owner.appId.toLowerCase()}:${delivery.slug}`,
+			title: await connectors.appEventTitle(owner.appId, delivery.slug),
+			text: asOutsideText(owner.appId, readableEvent(delivery.data)),
+			fields: { event: delivery.slug },
+		};
+		return c.json({ ok: true, fired: await routes.routines.dispatch(event) });
 	});
 	// A routine's webhook: the secret in the URL is checked against the stored hash before the body is read.
 	app.post("/hooks/w/:id/:secret", async (c) => {

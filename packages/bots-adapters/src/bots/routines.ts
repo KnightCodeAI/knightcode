@@ -44,6 +44,8 @@ export interface BotRoutinesConfig {
 	database: Database;
 	runner(): BotRunner;
 	jobs: Pick<JobAdder, "add" | "remove">;
+	/** An account's app events were added or removed: the provider's registrations follow. */
+	appEventsChanged?(accountId: string): Promise<void>;
 }
 
 /** The routine a bot's newest routine input belongs to, with its submission once admitted. */
@@ -305,6 +307,7 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 		ours &&
 		failure!.reason !== "aborted" &&
 		failure!.reason !== "nothing_to_answer";
+	let appEvents = false;
 	const retryAt = await database.account(accountId, async (sql) => {
 		const store = new RoutineStore(sql, accountId, botId);
 		await setMeta(sql, accountId, botId, "routine_input", "");
@@ -331,7 +334,7 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 			});
 		if (failures >= ROUTINE_MAX_FAILURES) {
 			await clear();
-			await indexRoutine(sql, await store.update(routine.id, { active: false }), accountId);
+			appEvents = await indexRoutine(sql, await store.update(routine.id, { active: false }), accountId);
 			await say(
 				`Routine "${routine.name}" failed ${failures} times in a row${why} and is paused. Turn it on again in its settings once the cause is fixed.`,
 			);
@@ -349,6 +352,7 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 	});
 	if (!failed) return;
 	await cardsChanged(config.pool, botId);
+	if (appEvents) await config.appEventsChanged?.(accountId);
 	if (retryAt !== undefined) await rearmBot(config, accountId, botId);
 }
 

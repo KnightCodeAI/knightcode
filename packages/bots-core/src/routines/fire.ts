@@ -7,7 +7,10 @@ import type { Sql } from "@knightcode/bots-ports";
 import { digestOf } from "../approvals/approvals.ts";
 import type { OutsideSource } from "../approvals/provenance.ts";
 import { meta, setMeta } from "../bots/bots.ts";
+import { appEventMatches } from "./app-events.ts";
 import { emailMatches } from "./email-trigger.ts";
+import { githubMatches } from "./github.ts";
+import { slackDescribe, slackMatches } from "./slack-trigger.ts";
 import type { RoutineRun } from "./store.ts";
 import type { TriggerEvent, TriggerMatch } from "./triggers.ts";
 import { webhookMatches } from "./webhook.ts";
@@ -32,7 +35,13 @@ export interface RoutineRunSpec {
 }
 
 /** Each event source's trigger check, by kind. */
-const MATCHERS: { [K in Trigger["kind"]]?: TriggerMatch<K> } = { webhook: webhookMatches, email: emailMatches };
+const MATCHERS: { [K in Trigger["kind"]]?: TriggerMatch<K> } = {
+	webhook: webhookMatches,
+	email: emailMatches,
+	slack: slackMatches,
+	github: githubMatches,
+	composio: appEventMatches,
+};
 
 /** Whether an active trigger of `routine` takes `event`. */
 export function routineMatches(routine: Routine, event: TriggerEvent): boolean {
@@ -64,8 +73,10 @@ export async function takeEvent(
 	sql: Sql,
 	accountId: string,
 	routine: Routine,
-	event: TriggerEvent,
+	taken: TriggerEvent,
 ): Promise<TriggerEvent | "held"> {
+	// The account's lookup named the channel and the person: the run says "#deploys" and "Raghav", not ids.
+	const event = taken.kind === "slack" ? { ...taken, ...slackDescribe(taken.fields) } : taken;
 	const fromBot = event.fields.fromBot === "1";
 	const slack = routine.triggers.find(
 		(trigger): trigger is Extract<Trigger, { kind: "slack" }> => trigger.kind === "slack",

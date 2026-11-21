@@ -17,6 +17,8 @@ import {
 	channelSettingsFrom,
 	type ConnectorSettings,
 	connectorSettingsFrom,
+	type EventSettings,
+	eventSettingsFrom,
 	objectStorageFrom,
 } from "@knightcode/bots-adapters";
 import type { OAuthConfig } from "@knightcode/bots-core/auth";
@@ -48,6 +50,8 @@ export interface ApiComposition {
 	connectors: ConnectorSettings;
 	/** Chat apps and mail (spec section 10): Telegram, Slack, the mail provider and domain, the inbound mail secret. */
 	channels: ChannelSettings;
+	/** Routine events: the GitHub App and the integration provider's event secret. */
+	events: EventSettings;
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
 	devRoutes: boolean;
 	/** Development only (BOTS_DEV_SEED=1, BOTS_DEV_VAULT_ORIGINS): local origins a vault credential may name. */
@@ -83,6 +87,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		oauth: oauthConfig(env),
 		connectors: connectorSettingsFrom(env, appOrigin),
 		channels: channelSettingsFrom(env),
+		events: eventSettingsFrom(env),
 		models: modelsConfigFrom(env),
 		storage,
 		kek,

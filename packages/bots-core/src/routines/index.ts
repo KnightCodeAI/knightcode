@@ -29,3 +29,6 @@ export {
 export { myRoutinesTool, type RoutineToolContext } from "./tool.ts";
 export { asOutsideText, indexRoutine, routeKeys, routesFor, type TriggerEvent, type TriggerMatch } from "./triggers.ts";
 export { mintWebhook, webhookEvent, webhookMatches } from "./webhook.ts";
+export { type AppDelivery, appDelivery, appEventMatches, connectionOwner, readableEvent } from "./app-events.ts";
+export { eventName, type GithubDelivery, githubDelivery, githubMatches, recordInstallation } from "./github.ts";
+export { slackDescribe, slackEvent, slackMatches } from "./slack-trigger.ts";

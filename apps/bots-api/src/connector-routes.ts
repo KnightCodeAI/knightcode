@@ -44,8 +44,7 @@ export const CONNECTOR_HANDLERS: Handlers = {
 		if (!entry) throw notFound(`app ${appId}`);
 		return entry;
 	},
-	// Events arrive with routines: until then no app offers one, as the Worker without its provider's event list.
-	listAppEvents: async () => ({ events: [] }),
+	listAppEvents: async (deps, principal, { appId }) => ({ events: await connectorsOf(deps, principal).appEvents(appId) }),
 	connectApp: async (deps, principal, { appId, skills, apiKey }) => {
 		const connected = await said(connectorsOf(deps, principal).connectApp(appId, { skills, ...(apiKey ? { apiKey } : {}) }));
 		return { entry: connected.entry, ...(connected.authorizeUrl ? { authorizeUrl: connected.authorizeUrl } : {}) };

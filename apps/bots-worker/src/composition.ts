@@ -9,6 +9,7 @@ import {
 	channelInputAdmitted,
 	channelSettingsFrom,
 	connectorSettingsFrom,
+	eventSettingsFrom,
 	createBotHost,
 	inputHooks,
 	objectStorageFrom,
@@ -81,7 +82,10 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		// A revoke the provider did not answer is tried again by the connector-revoke job, until it goes through.
 		retryRevokes: (accountId: string) =>
 			jobs.add("connector-revoke", { accountId }, { jobKey: jobKeys.connectorRevoke(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
+		retryAppTriggers: (accountId: string) =>
+			jobs.add("app-triggers", { accountId }, { jobKey: jobKeys.appTriggers(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
 	};
+	const events = eventSettingsFrom(env);
 	const connectors: ConnectorsConfig = { ...connectorConfig, database: scoped, storage };
 	return {
 		connectionString: urls.url,
@@ -90,8 +94,8 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current! }),
-		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness },
+		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}) }),
+		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness, ...(events.githubApp ? { githubApp: events.githubApp } : {}) },
 		routines: { pool: database.pool, database: scoped, runner: () => runner.current!, jobs },
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		useRunner: (bots) => void (runner.current = bots),

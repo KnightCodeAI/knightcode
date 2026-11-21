@@ -1,0 +1,93 @@
+// Slack events (spec section 12), through the same Slack app as the channel: a mention, a message containing a
+// keyword, an emoji reaction (optionally only the user's own) or any message, in a chosen channel or any the app is in.
+// Copied from the Worker's routines/slack-events.ts; the request's signature is checked once by the hook
+// (`verifySlack`), which hands the body to the channels and to this.
+import type { Trigger } from "@knightcode/bots-protocol";
+import { asOutsideText, type TriggerEvent, type TriggerMatch } from "./triggers.ts";
+
+type SlackBody = {
+	type: string;
+	team_id?: string;
+	authorizations?: { user_id?: string }[];
+	event?: {
+		type: string;
+		text?: string;
+		channel?: string;
+		user?: string;
+		reaction?: string;
+		item?: { channel?: string };
+		bot_id?: string;
+		subtype?: string;
+		username?: string;
+		bot_profile?: { name?: string };
+	};
+};
+
+/**
+ * An event's run title and text: the channel and person by name once the account's lookup found them ("#deploys",
+ * "Raghav"), by id until then.
+ */
+export function slackDescribe(fields: Record<string, string | undefined>): { title: string; text: string } {
+	const where = fields.channelName ? `#${fields.channelName}` : (fields.channel ?? "");
+	const who = fields.author ?? fields.userName ?? fields.user ?? "someone";
+	const body = fields.text ?? (fields.reaction ? `:${fields.reaction}:` : "");
+	return {
+		title: `Slack ${fields.type} in ${where}`,
+		text: asOutsideText("Slack", [`${fields.type} by ${who} in ${where}`, body].join("\n")),
+	};
+}
+
+/** The routine event in an already-verified Slack body, or undefined when it is not one. */
+export function slackEvent(raw: string): TriggerEvent | undefined {
+	const body = JSON.parse(raw) as SlackBody;
+	const event = body.event;
+	if (body.type !== "event_callback" || !event || !body.team_id) return undefined;
+	const channel = event.channel ?? event.item?.channel ?? "";
+	const kind =
+		event.type === "app_mention"
+			? "mention"
+			: event.type === "reaction_added"
+				? "reaction"
+				: event.type === "message"
+					? "message"
+					: undefined;
+	if (!kind) return undefined;
+	// The app's own posts (a bot answering in the channel) never fire a routine: that is how loops start.
+	const ownUsers = new Set((body.authorizations ?? []).map((authorization) => authorization.user_id).filter(Boolean));
+	if (event.user && ownUsers.has(event.user)) return undefined;
+	// Edits, joins and the like are not messages; a bot's post is (subtype bot_message, or a bot_id).
+	if (event.subtype && event.subtype !== "bot_message") return undefined;
+	const fromBot = !!event.bot_id || event.subtype === "bot_message";
+	const author = `the bot ${event.bot_profile?.name ?? event.username ?? event.bot_id ?? "unknown"}`;
+	const fields = {
+		type: kind,
+		channel,
+		user: event.user,
+		text: event.text,
+		reaction: event.reaction,
+		...(fromBot ? { fromBot: "1", author } : {}),
+	};
+	// Routines index by team; a channel filter is checked in `slackMatches`.
+	return { kind: "slack", routeKey: body.team_id, ...slackDescribe(fields), fields };
+}
+
+export const slackMatches: TriggerMatch<"slack"> = (trigger: Extract<Trigger, { kind: "slack" }>, event) => {
+	const { type, channel, channelName, text, reaction, user, owner, fromBot } = event.fields;
+	// The owner types "#deploys", "deploys" or the channel's id.
+	const wanted = trigger.channel?.trim().replace(/^#/, "").toLowerCase();
+	if (wanted && wanted !== channel?.toLowerCase() && wanted !== channelName?.toLowerCase()) return false;
+	if (fromBot && (trigger.bots ?? "ignore") === "ignore") return false;
+	switch (trigger.match) {
+		case "mention":
+			return type === "mention";
+		case "keyword":
+			return (
+				type === "message" && !!trigger.keyword && !!text && text.toLowerCase().includes(trigger.keyword.toLowerCase())
+			);
+		case "reaction":
+			if (type !== "reaction" || (trigger.emoji && trigger.emoji.replace(/:/g, "") !== reaction)) return false;
+			return !trigger.ownReactionsOnly || (!!owner && owner === user);
+		case "any":
+			return type === "message" || type === "mention";
+	}
+};
