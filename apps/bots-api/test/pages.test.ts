@@ -1,0 +1,175 @@
+// Pages on Node (node-runtime.md section 11.8), against a real Postgres (skipped without BOTS_TEST_DATABASE_URL): the
+// store's versions and who may edit, the Library's pin, delete and share link (and the shared page's address), the
+// bot's save_page and read_page, a widget refreshed by its routine's run, a button's app action, and the Markdown
+// export. From the Worker's pages.test.ts (its second and last cases), the page half of api.test.ts "pins and deletes a
+// page, and pins a file" and tools.test.ts's save_page; the user object's calls became the routes and the page store.
+import { ComposioClient } from "@knightcode/bots-adapters/providers/integration/composio";
+import { PageStore } from "@knightcode/bots-core/pages";
+import { hostEntries } from "@knightcode/bots-core/threads";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { Approval, Page, PageSummary, Routine, Run } from "@knightcode/bots-protocol";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+import { COMPOSIO_TEST_KEY, startComposio } from "./support/composio-emulator.ts";
+
+const grant = { actions: [], targets: [], limits: {} };
+
+describe.skipIf(!testServerUrl)("pages", () => {
+	let harness: ApiHarness;
+	let composio: Awaited<ReturnType<typeof startComposio>>;
+	let front = "";
+	let pool: pg.Pool;
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		composio = await startComposio();
+		front = (await harness.start({ idleMs: 30_000, connectors: { integration: new ComposioClient({ apiKey: COMPOSIO_TEST_KEY, baseUrl: composio.url }) } })).base;
+		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 2 });
+	}, 180_000);
+
+	afterAll(async () => {
+		await pool?.end();
+		await composio?.close();
+		await harness?.close();
+	});
+
+	const script = (body: unknown) => fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify(body) });
+	/** A signed-in account with a bot the fake model answers by name. */
+	const owner = async (name: string) => {
+		await script({ byBot: { [name]: "ok" } });
+		return accountWithBot(front, name);
+	};
+	const inPages = <T>(accountId: string, work: (pages: PageStore) => Promise<T>) => scopedDatabase(pool).account(accountId, (sql) => work(new PageStore(sql, accountId)));
+	const json = async <T extends object>(response: Response) => Object.assign((await response.json()) as T, { status: response.status });
+
+	it("keeps versions and lets a bot edit only its own pages", async () => {
+		const { client, accountId } = await owner("Versioner");
+		const page = await inPages(accountId, (pages) => pages.create("b1", "Weekly report", [{ type: "text", id: "t1", text: "Draft" }], "b1"));
+		expect(page.version).toBe(1);
+		const edited = await inPages(accountId, (pages) => pages.update(page.id, { kind: "bot", botId: "b1" }, { blocks: [{ type: "text", id: "t1", text: "Final" }] }));
+		expect(edited.version).toBe(2);
+		await expect(inPages(accountId, (pages) => pages.update(page.id, { kind: "bot", botId: "b2" }, { title: "Mine now" }))).rejects.toThrow(/only pages it created/);
+		// The user edits any page; a stale base version is refused.
+		expect((await json<Page>(await client.patch(`/api/pages/${page.id}`, { title: "Weekly report (user)", baseVersion: 2 }))).version).toBe(3);
+		expect(await json(await client.patch(`/api/pages/${page.id}`, { title: "x", baseVersion: 2 }))).toMatchObject({ status: 400, message: expect.stringMatching(/changed since/) });
+		expect((await json<{ versions: { version: number; author: string }[] }>(await client.get(`/api/pages/${page.id}/versions`))).versions.map((v) => [v.version, v.author])).toEqual([
+			[3, "user"],
+			[2, "b1"],
+			[1, "b1"],
+		]);
+		expect(await inPages(accountId, (pages) => pages.markdown(page.id))).toContain("# Weekly report (user)");
+		// An old version reads back whole, and restoring it is a new version.
+		expect((await json<Page>(await client.get(`/api/pages/${page.id}/versions/1`))).blocks).toEqual([{ type: "text", id: "t1", text: "Draft" }]);
+		const restored = await json<Page>(await client.post(`/api/pages/${page.id}/versions/1/restore`, {}));
+		expect(restored).toMatchObject({ version: 4, title: "Weekly report", blocks: [{ type: "text", id: "t1", text: "Draft" }] });
+		// Another account sees none of it.
+		const stranger = await accountWithBot(front, "Stranger");
+		expect((await stranger.client.get(`/api/pages/${page.id}`)).status).toBe(404);
+		expect((await json<{ pages: PageSummary[] }>(await stranger.client.get("/api/pages"))).pages).toEqual([]);
+	}, 60_000);
+
+	it("pins, shares and deletes a page, as the Library's menu does, and serves the shared page to anyone with the link", async () => {
+		const { client, accountId } = await owner("Librarian");
+		const page = await inPages(accountId, (pages) =>
+			pages.create("b1", "Weekly report", [{ type: "html", id: "page", html: "<h1>Numbers</h1><script>document.title = page.data.n</script>", data: { n: "7" } }], "b1"),
+		);
+		const shared = await json<{ access: string; url: string }>(await client.put(`/api/pages/${page.id}/share`, { access: "link" }));
+		expect(shared).toMatchObject({ access: "link", url: expect.stringMatching(/\/p\/[A-Za-z0-9_-]{16,64}$/) });
+		// Sharing again keeps the same link.
+		expect((await json<{ url: string }>(await client.put(`/api/pages/${page.id}/share`, { access: "link" }))).url).toBe(shared.url);
+		const token = shared.url.slice(shared.url.lastIndexOf("/p/") + 3);
+		const opened = await fetch(`${front}/p/${token}`);
+		expect(opened.status).toBe(200);
+		expect(opened.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts; .*frame-ancestors 'none'$/);
+		const body = await opened.text();
+		expect(body).toContain("<title>Weekly report</title>");
+		expect(body).toContain("<h1>Numbers</h1>");
+		await client.put(`/api/pages/${page.id}/pin`, { pinned: true });
+		// Pinning is not an edit: the version stays.
+		expect(await json(await client.get(`/api/pages/${page.id}`))).toMatchObject({ pinned: true, version: 1 });
+		await client.delete(`/api/pages/${page.id}`);
+		expect((await client.get(`/api/pages/${page.id}`)).status).toBe(404);
+		expect((await harness.database.query("SELECT 1 FROM shared_pages WHERE page_id = $1", [page.id])).rowCount).toBe(0);
+		expect((await fetch(`${front}/p/${token}`)).status).toBe(404);
+		expect((await client.delete(`/api/pages/${page.id}`)).status).toBe(404);
+		// A private page has no link.
+		const other = await inPages(accountId, (pages) => pages.create("b1", "Private", [{ type: "text", id: "t", text: "x" }], "b1"));
+		await client.put(`/api/pages/${other.id}/share`, { access: "link" });
+		expect(await json(await client.put(`/api/pages/${other.id}/share`, { access: "private" }))).toMatchObject({ access: "private" });
+	}, 60_000);
+
+	it("save_page writes the bot's page and its card in the chat, read_page reads it back, and the export is a Markdown file", async () => {
+		const { client, bot, accountId } = await owner("Builder");
+		await script({
+			forBot: {
+				Builder: [
+					{ tool: "save_page", args: { title: "Sales", icon: "📈", html: "<h1>Sales</h1><p>Up 3%</p>", data: '{"total": 42}' } },
+					{ tool: "tool_search", args: { query: "read_page" } },
+					{ tool: "read_page", args: {} },
+					"Your sales page is ready.",
+				],
+			},
+		});
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Make me a sales page", requestId: "r-sales" });
+		const pages = async () => (await json<{ pages: PageSummary[] }>(await client.get("/api/pages"))).pages;
+		await expect.poll(async () => (await pages()).map((page) => page.title), { timeout: 20_000 }).toEqual(["Sales"]);
+		const [summary] = await pages();
+		expect(summary).toMatchObject({ icon: "📈", ownerBotId: bot.id });
+		// The data the model sent as JSON text is stored as an object.
+		expect((await json<Page>(await client.get(`/api/pages/${summary!.id}`))).blocks).toEqual([{ type: "html", id: "page", html: "<h1>Sales</h1><p>Up 3%</p>", data: { total: 42 } }]);
+		const cards = async () =>
+			(await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) => (entry.kind === "card" && entry.card.type === "page" ? [entry.card] : []));
+		expect(await cards()).toEqual([{ type: "page", pageId: summary!.id, title: "Sales", icon: "📈", version: 1 }]);
+		// read_page listed the bot's own pages to the model.
+		const seen = async () => ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__seen?text=${encodeURIComponent(summary!.id)}`)).json()) as { count: number }).count;
+		await expect.poll(seen, { timeout: 20_000 }).toBeGreaterThan(0);
+		const exported = await json<{ fileId: string }>(await client.get(`/api/pages/${summary!.id}/export?format=markdown`));
+		const file = await client.get(`/api/files/${exported.fileId}/content`);
+		expect(await file.text()).toBe("# Sales\n\nSales\n Up 3%\n");
+		socket.ws.close();
+	}, 60_000);
+
+	it("a chart widget refreshes when its routine runs, and a button's app action runs once approved", async () => {
+		const { client, bot, accountId } = await owner("Grower");
+		const spec = { kind: "bar", title: "Signups", labels: ["Mon", "Tue"], series: [{ name: "Signups", values: [3, 5] }] };
+		const routine = await json<Routine>(await client.post("/api/routines", { botId: bot.id, name: "Signups", prompt: "Count this week's signups as a chart.", triggers: [], grant, active: true }));
+		const widget = { type: "widget", id: "w1", title: "Signups", source: { kind: "routine", ref: `${bot.id}/${routine.id}` }, view: "chart" };
+		const button = { type: "button", id: "b1", label: "Run it", action: { kind: "routine", routineId: routine.id } };
+		const page = await inPages(accountId, (pages) => pages.create(bot.id, "Growth", [widget, button], bot.id));
+		await script({ forBot: { Grower: [JSON.stringify(spec)] } });
+		// The page's button runs the routine, as the owner's run.
+		const pressed = await json<{ runId: string }>(await client.post(`/api/pages/${page.id}/buttons/b1`, {}));
+		expect(pressed.runId).toEqual(expect.any(String));
+		const chart = async () => (await json<Page>(await client.get(`/api/pages/${page.id}`))).blocks[0] as { data?: unknown };
+		await expect.poll(async () => (await chart()).data, { timeout: 20_000 }).toEqual(spec);
+		expect((await json<{ runs: Run[] }>(await client.get(`/api/runs?routineId=${routine.id}`))).runs).toHaveLength(1);
+
+		// A button running a Composio-backed app's action: asked first, run once allowed.
+		const started = await json<{ authorizeUrl: string }>(await client.post("/api/connections/gmail", { skills: false }));
+		await fetch(`${started.authorizeUrl}&allow=1`, { redirect: "manual" });
+		await client.get("/api/catalog");
+		await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["gmail"] });
+		const send = { kind: "connector", appId: "gmail", tool: "GMAIL_SEND_EMAIL", args: { to: "team@example.com" } };
+		const code = await inPages(accountId, (pages) => pages.create(bot.id, "Report", [{ type: "html", id: "page", html: "<button>Send</button>" }], bot.id));
+		const asked = await json<{ approval?: Approval }>(await client.post(`/api/pages/${code.id}/buttons/page`, { action: send, label: "Send the report" }));
+		const executed = async () =>
+			((await (await fetch(`${composio.url}/__executed`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as { executed: { tool: string; arguments: unknown }[] }).executed;
+		expect((await executed()).some((call) => call.tool === "GMAIL_SEND_EMAIL")).toBe(false);
+		expect(asked.approval).toMatchObject({ botId: bot.id, state: "pending", action: { tool: "gmail.GMAIL_SEND_EMAIL", title: "Send the report", target: "gmail" } });
+		await client.post(`/api/approvals/${asked.approval!.id}`, { decision: "allow" });
+		await expect
+			.poll(async () => (await executed()).filter((call) => call.tool === "GMAIL_SEND_EMAIL"), { timeout: 20_000 })
+			.toEqual([{ tool: "GMAIL_SEND_EMAIL", connected_account_id: expect.any(String), arguments: { to: "team@example.com" } }]);
+		// A block that is not a button, and a routine of another bot, are refused.
+		expect((await client.post(`/api/pages/${page.id}/buttons/w1`, {})).status).toBe(404);
+		const other = await json<{ id: string }>(await client.post("/api/bots", { name: "Other" }));
+		const theirs = await json<Routine>(await client.post("/api/routines", { botId: other.id, name: "Theirs", prompt: "x", triggers: [], grant, active: true }));
+		expect((await client.post(`/api/pages/${code.id}/buttons/page`, { action: { kind: "routine", routineId: theirs.id } })).status).toBe(404);
+	}, 60_000);
+});
+

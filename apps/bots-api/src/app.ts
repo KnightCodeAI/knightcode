@@ -6,12 +6,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
-import { matchRoute, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
+import { matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted, revokeIntegrations } from "@knightcode/bots-core/account";
 import { BotError } from "@knightcode/bots-core/bots";
 import { isSandboxRequest, panelKey, panelResponse, readPanelToken } from "@knightcode/bots-core/connectors";
 import type { IntegrationProvider, ObjectStorage } from "@knightcode/bots-ports";
 import { deleteAccountObjects, getFile } from "@knightcode/bots-core/files";
+import { pageMarkdown, sharedPage } from "@knightcode/bots-core/pages";
 import {
 	CLEAR_SESSION_COOKIE,
 	completeOAuth,
@@ -130,6 +131,7 @@ export function createApp(dependencies: AppDependencies): Hono {
 		app.get("/api/files/:id/content", (c) => fileContent(c, routes));
 		app.get("/api/mcp/callback", (c) => serverSignedIn(c, routes));
 		app.all("/api/*", (c) => api(c, routes));
+		app.get("/p/:token{[A-Za-z0-9_-]{16,64}}", (c) => sharedPageResponse(c, routes));
 		if (routes.webRoot) mountWeb(app, routes.webRoot);
 	}
 	app.notFound((c) => c.json({ error: "not_found" }, 404));
@@ -355,6 +357,31 @@ async function serverSignedIn(c: Context, routes: Routes): Promise<Response> {
 }
 
 /** A file of the signed-in account, served after the session check. */
+/**
+ * A page shared by link, for anyone holding it. The response is itself sandboxed (scripts only, an opaque origin), so
+ * the page's code cannot reach this site's cookies or API even when opened directly. Copied from the Worker's
+ * worker.ts (sharedPage).
+ */
+async function sharedPageResponse(c: Context, routes: Routes): Promise<Response> {
+	const shared = await routes.database.system("shared page: read by token", (sql) => sharedPage(sql, c.req.param("token") ?? ""));
+	if (!shared) return new Response("This page is not shared, or it was deleted.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+	const { page } = shared;
+	const code = page.blocks.find((block) => block.type === "html");
+	const escape = (text: string) => text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
+	const html =
+		code?.type === "html" ? code.html : `<h1>${escape(page.title)}</h1><pre style="white-space:pre-wrap;font-family:var(--font)">${escape(pageMarkdown(page))}</pre>`;
+	const document = pageDocument({ html, data: code?.type === "html" ? code.data : undefined, scheme: "auto" }).replace("<head>", `<head><title>${escape(page.title)}</title>`);
+	return new Response(document, {
+		headers: {
+			"content-type": "text/html; charset=utf-8",
+			"content-security-policy": `sandbox allow-scripts; ${PAGE_CSP}; frame-ancestors 'none'`,
+			"cache-control": "no-store",
+			"referrer-policy": "no-referrer",
+			"x-content-type-options": "nosniff",
+		},
+	});
+}
+
 async function fileContent(c: Context, routes: Routes): Promise<Response> {
 	const principal = await readSession(routes.database, credentials(c));
 	if (!principal) return c.json({ error: "unauthorized" }, 401);

@@ -20,6 +20,7 @@ import {
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
+import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { skillTools } from "@knightcode/bots-core/skills";
 import { LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
@@ -176,6 +177,16 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			tools: [
 				...memory.tools,
 				...skills.tools,
+				...pageTools({
+					database,
+					accountId,
+					botId,
+					// The card shows in the chat, and clients showing the page load its new version.
+					saved: async (page) => {
+						await cardsChanged(pool, botId);
+						await appendAccountEvent(pool, accountId, { kind: "page", pageId: page.id, version: page.version });
+					},
+				}),
 				myRoutinesTool({
 					database,
 					accountId,
@@ -293,7 +304,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const changed = await database.account(accountId, (sql) => setBotStatus(sql, accountId, botId, status));
 			if (changed) await appendAccountEvent(pool, accountId, { kind: "bot-status", botId, status });
 			const entry = hosted.get(botId);
-			const preview = !wake.active && entry?.lastReply ? previewLine(entry.lastReply) : undefined;
+			const reply = wake.active ? undefined : entry?.lastReply;
+			const preview = reply ? previewLine(reply) : undefined;
 			if (entry && !wake.active) entry.lastReply = undefined;
 			if (preview) {
 				const at = Date.now();
@@ -311,6 +323,15 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.then(() => (channels ? deliverReplies(database, channels, bot) : undefined))
 				.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error))
 				.then(() => routineOutcome(routines, bot))
+				// A routine's answer is its latest output, which the owner's page widgets read (no model call).
+				.then(async (routineId) => {
+					if (!routineId || !reply) return;
+					const pages = await database.account(accountId, (sql) =>
+						refreshRoutineWidgets(sql, accountId, `${botId}/${routineId}`, reply),
+					);
+					for (const page of pages)
+						await appendAccountEvent(pool, accountId, { kind: "page", pageId: page.id, version: page.version });
+				})
 				.catch((error: unknown) => console.error(`bot ${botId}: routine outcome`, error))
 				// Memory learns from the run (once per run, however many wakes end it).
 				.then(async () =>

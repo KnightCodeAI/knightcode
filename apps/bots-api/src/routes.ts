@@ -45,6 +45,7 @@ import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import type pg from "pg";
 import { CHANNEL_HANDLERS, type ChannelRoutes } from "./channel-routes.ts";
 import { MEMORY_HANDLERS } from "./memory-routes.ts";
+import { PAGE_HANDLERS } from "./page-routes.ts";
 import { SKILL_HANDLERS } from "./skill-routes.ts";
 import { ROUTINE_HANDLERS, type RoutineRoutes } from "./routine-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
@@ -339,4 +340,5 @@ export const HANDLERS: Handlers = {
 	...ROUTINE_HANDLERS,
 	...MEMORY_HANDLERS,
 	...SKILL_HANDLERS,
+	...PAGE_HANDLERS,
 };

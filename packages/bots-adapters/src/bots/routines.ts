@@ -285,19 +285,19 @@ export async function runGrant(
 /**
  * A routine's run ended: done clears its failure count; failed is tried again after a pause (1 minute, then 5), and
  * after three failures in a row the routine is turned off and the owner told. A run the owner stopped is neither.
- * Called by the holder when the bot's work ends.
+ * Called by the holder when the bot's work ends. Returns the routine whose run ended, when one did.
  */
-export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot): Promise<void> {
+export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot): Promise<string | undefined> {
 	const { database } = config;
 	const { accountId, botId, harness } = bot;
 	const pending = await database.account(
 		accountId,
 		async (sql) => JSON.parse((await meta(sql, botId, "routine_input")) || "null") as PendingRoutine | null,
 	);
-	if (!pending?.submission) return;
+	if (!pending?.submission) return undefined;
 	const submission = await harness.submission(pending.submission as never, context);
 	const record = submission ? await submission.status(context) : undefined;
-	if (record && record.status !== "done" && record.status !== "unanswered") return;
+	if (record && record.status !== "done" && record.status !== "unanswered") return undefined;
 	const root = await harness.root(context);
 	const failure = (await harness.snapshot(LiveDoc, root.id, context))?.runFailure;
 	const ours = failure?.inputs?.map(String).includes(pending.submission) === true;
@@ -350,10 +350,11 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 		);
 		return routineNow() + wait;
 	});
-	if (!failed) return;
+	if (!failed) return pending.routineId;
 	await cardsChanged(config.pool, botId);
 	if (appEvents) await config.appEventsChanged?.(accountId);
 	if (retryAt !== undefined) await rearmBot(config, accountId, botId);
+	return pending.routineId;
 }
 
 /** The holder's wake, stored so any process can arm the bot's alarm again from the database. */

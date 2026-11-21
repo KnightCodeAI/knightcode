@@ -20,6 +20,7 @@
 		"./memory": "./src/memory/index.ts",
 		"./node/*": "./src/node/*.ts",
 		"./package.json": "./package.json",
+		"./pages": "./src/pages/index.ts",
 		"./routines": "./src/routines/index.ts",
 		"./skills": "./src/skills/index.ts",
 		"./threads": "./src/threads/index.ts",

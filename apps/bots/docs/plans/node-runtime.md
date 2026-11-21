@@ -1153,6 +1153,9 @@ owner can overturn it.
 | 52 | Meaning-based search stays off until an embedding setting exists, as on the Worker (keyword search only); embeddings are stored as JSON when an embedder is given | Section 5.1 (no pgvector) |
 | 53 | A skill's files are `bytea` rows in `skill_files`, stored with the skill in one transaction; the limits (1 MB a file, 100 files, paths inside the skill's folder) are checked before any write | The Worker kept them in the user object's SQLite; a skill and its files are added together or not at all, as there |
 | 55 | When a bot's harness opens, the extensions its stored agent lacks are added with `configure` | Found in the browser check: the stored agent keeps the extension list of the bot's first open, so a bot made before tool search existed (Echo, phase 3a) was never offered `tool_search` and could not load any deferred tool |
+| 56 | Pages, their versions and share links are Postgres rows; a page's share token is read in the system scope (`/p/:token`, before an account is known), and deleting a page removes its versions and link by foreign key | Section 5.1's plan; D1's `shared_pages` joins the account's tables |
+| 57 | A routine's run that ends with a reply refreshes the account's widgets that read that routine, after the routine's outcome is settled; `routineOutcome` returns the routine whose run ended | The Worker refreshed them when the bot's run ended (`refreshRoutineWidgets`), with no model call |
+| 58 | A page button that runs a routine runs only a routine of the page's own bot (as the Worker's bot object found it), through the same path as the routines' test run | The Worker's `pressButton` was a method of the page's bot |
 | 54 | Every indexed plugin is a catalog entry, also one with only commands, skills or agents; a plugin's files are read before the transaction that stores its skills and helper presets | The Worker's user object listed every row of `plugin_catalog`; the copy had kept only plugins with a server, so a skill-only plugin could not be connected (found by the plugin-parts test) |
 
 ### 11.1 Files and storage (as built)
@@ -1537,6 +1540,36 @@ file (`references/tone.md`) lists with "1 file" (`84`); its line reached
 Echo's prompt, and Echo, a bot from phase 3a, loaded `read_skill` with
 tool search and read the file (`86`, after decision 55).
 
+### 11.8 Pages (as built)
+
+- Migration `0012_pages`: `pages`, `page_versions`, `shared_pages`, with
+  row-level security (decision 56); account deletion removes them.
+- bots-core `pages/`: `pages.ts` (the block checks, the description given
+  to the model, `PageStore` with versions, pins and share links,
+  `pageMarkdown`, `sharedPage`), `widgets.ts` (copied, with
+  `refreshRoutineWidgets`), `tools.ts` (save_page writes the page and its
+  card in one transaction; read_page).
+- The bot's host gives the page tools; a saved page shows its card and
+  sends the `page` account event; a routine's run refreshes the widgets
+  that read it (decision 57).
+- Routes: `listPages`, `getPage`, `updatePage`, `deletePage`, `pinPage`,
+  `listPageVersions`, `getPageVersion`, `restorePageVersion`,
+  `pressPageButton` (decision 58), `getPageShare`, `setPageShare`,
+  `exportPage` (Markdown into the file store, both formats, as on the
+  Worker); `/p/:token` serves a shared page sandboxed, as the Worker did.
+
+Tests (10.2): `packages/bots-core/test/pages.test.ts` carries the first
+and third cases of `pages.test.ts` (the model-call counter went with the
+model factory it counted; `widgets.ts` imports no model);
+`apps/bots-api/test/pages.test.ts` its second and last cases, the page half
+of `api.test.ts` "pins and deletes a page, and pins a file", and
+save_page's card, read_page and the export.
+
+Browser check (compose, 2026-11-22): Echo's save_page showed the page live
+in its card in the chat, its script reading `page.data` (`87`, `88`); the
+Pages library and the bot's Library tab list it (`89`); its share link
+opened in a new tab without a session (`90`).
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1545,8 +1578,6 @@ tool search and read the file (`86`, after decision 55).
   secret-request card; `secret-request.test.ts` and the write path of
   `call_with_secret`. Also question and takeover cards, the inbox items an
   approval adds, and grants from routines (decision 19).
-- Pages: `pageExport` into the file store; the page half of `api.test.ts`
-  "pins and deletes a page, and pins a file".
 - Computers and tools: screenshots, image outputs and `share_file` into the
   file store; workspace saves under `computers/<account>/`; the
   `loginField` half of `vault-depth.test.ts`.
@@ -1561,7 +1592,7 @@ tool search and read the file (`86`, after decision 55).
   push notice (inbox, decision 40); the watch trigger stays unbuilt, as on
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots); a manager bot's routines for its
-  helpers (fleet tools); a page button running a routine (pages).
+  helpers (fleet tools).
 - Skills: saving a chat answer as a skill draft (`saveSkillDraft`,
   `discardSkillDraft`, rest of bots); teaching on the computer and a
   skill's files copied to the bot's computer (computers); recipes' skills
