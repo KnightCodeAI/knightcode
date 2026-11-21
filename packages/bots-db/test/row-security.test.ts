@@ -123,4 +123,26 @@ describe.skipIf(!testServerUrl)("row-level security", () => {
 			await owner.end();
 		}
 	});
+
+	// node-runtime.md, required tests: every table with account_id keeps one account's rows from another. Checked on
+	// the migrated schema, so a table a later migration adds without its policies fails here. The tombstones are the
+	// one exception: the account they name is gone, so only the system scope reads them (migration 0003).
+	it("binds every table with an account_id to the transaction's account", async () => {
+		const { rows } = await runtime.query<{ table_name: string; rls: boolean; policy: string | null }>(`
+			SELECT c.table_name, t.relrowsecurity AS rls,
+				(SELECT p.qual FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.table_name AND p.policyname = c.table_name || '_account') AS policy
+			FROM information_schema.columns c
+			JOIN pg_class t ON t.relname = c.table_name AND t.relnamespace = 'public'::regnamespace
+			WHERE c.table_schema = 'public' AND c.column_name = 'account_id' AND c.table_name NOT IN ('probe', 'deleted_accounts')
+			ORDER BY c.table_name`);
+		expect(rows.map((row) => row.table_name)).toEqual(
+			expect.arrayContaining(["files", "account_keys", "bots", "bot_frames"]),
+		);
+		for (const row of rows)
+			expect({ table: row.table_name, rls: row.rls, policy: row.policy }).toEqual({
+				table: row.table_name,
+				rls: true,
+				policy: "(account_id = app_account_id())",
+			});
+	});
 });

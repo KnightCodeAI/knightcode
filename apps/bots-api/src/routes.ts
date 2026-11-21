@@ -1,7 +1,7 @@
-// The routes of the first working slice (node-runtime.md section 9.6), each a call into bots-core in the account's
+// The routes served so far (node-runtime.md sections 9.6 and 11), each a call into bots-core in the account's
 // row-level-security scope. Copied from the Worker's api/account.ts, api/bots.ts, api/threads.ts and api/work.ts, the
-// handlers the slice serves; every other route answers 501 until its topic lands. A change to a bot is also sent to
-// the account's open apps as an event, as the Worker's `changed` did.
+// handlers of the topics that have landed; every other route answers 501 until its topic lands. A change to a bot is
+// also sent to the account's open apps as an event, as the Worker's `changed` did.
 import type { Bot, RouteName, RouteRequest, RouteResponse } from "@knightcode/bots-protocol";
 import { onboarding, readAccount, touch, updateAccount, AccountState } from "@knightcode/bots-core/account";
 import { claimHandle, issueTicket, type Principal } from "@knightcode/bots-core/auth";
@@ -18,6 +18,7 @@ import {
 	updateBot,
 } from "@knightcode/bots-core/bots";
 import { historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
+import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
 import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
@@ -29,6 +30,8 @@ export interface RouteDependencies {
 	database: Database;
 	sessionSecret: string;
 	models: ModelsConfig;
+	/** File bodies and the key that seals them. */
+	files: FileStore;
 	/** The bot's model or thinking changed: the run that holds the bot uses it from its next request. */
 	modelChanged(principal: Principal, botId: string, model: Bot["model"]): Promise<void>;
 }
@@ -162,5 +165,26 @@ export const HANDLERS: Handlers = {
 	},
 	stopRun: async (_deps, _principal, { id }) => {
 		throw notFound(`run ${id}`);
+	},
+
+	uploadFile: async (deps, principal, { data, ...meta }) => {
+		const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+		if (meta.botId) await botCall(() => inAccount(deps, principal, (sql) => ownedBot(sql, meta.botId!)));
+		return putFile(deps.files, principal.accountId, { name: meta.name, kind: meta.kind ?? "attachment", ...(meta.botId ? { botId: meta.botId } : {}), mime: meta.mime }, bytes);
+	},
+	listFiles: async (deps, principal, filter) => ({ files: await inAccount(deps, principal, (sql) => listFiles(sql, defined(filter))) }),
+	getFile: async (deps, principal, { id }) => {
+		const ref = await inAccount(deps, principal, (sql) => fileRef(sql, id));
+		if (!ref) throw notFound(`file ${id}`);
+		return { file: ref, url: fileUrl(id) };
+	},
+	deleteFile: async (deps, principal, { id }) => {
+		await deleteFile(deps.files, principal.accountId, id);
+		return { ok: true };
+	},
+	pinFile: async (deps, principal, { id, pinned }) => {
+		const file = await inAccount(deps, principal, (sql) => pinFile(sql, id, pinned));
+		if (!file) throw notFound(`file ${id}`);
+		return file;
 	},
 };

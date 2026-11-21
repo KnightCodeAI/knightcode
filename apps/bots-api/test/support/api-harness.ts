@@ -1,0 +1,228 @@
+// Tests only. bots-api processes over one throwaway database, as copies of the image would run them, with the GitHub
+// emulator for sign-in, the fake model server for answers and one shared in-memory object store as the bucket; and
+// the browser's side: a cookie jar over fetch, GitHub sign-in through the emulator's consent page, and the UI socket
+// as the web app's ThreadSocket uses it. Skips with the suite when BOTS_TEST_DATABASE_URL is unset.
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { applyImmutable, type Op } from "@knightcode/chord/delta";
+import type { ConversationView } from "@knightcode/bots-protocol";
+import { openDatabase, openFanout, type Fanout } from "@knightcode/bots-db";
+import { createTestDatabase, type TestDatabase } from "@knightcode/bots-db/testing";
+import { migrateJobQueue, openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
+import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
+import { importKek } from "@knightcode/bots-core/vault";
+import { createEmulator, type Emulator } from "emulate";
+import { expect } from "vitest";
+import { WebSocket } from "ws";
+import type { ApiComposition } from "../../src/composition.ts";
+import { type ApiServer, startApi } from "../../src/server.ts";
+import { FAKE_MODELS, startFakeModelServer } from "./fake-model-server.ts";
+
+export const GITHUB = { clientId: "kb-node-github", clientSecret: "kb-node-github-secret" };
+const SECRET = "slice-session-secret";
+/** The key-encryption key of the tests: 32 zero bytes, as the Worker's tests used. */
+const TEST_ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+export type FakeModels = Awaited<ReturnType<typeof startFakeModelServer>>;
+
+/** What a test file shares: the database, the emulator, the model server, the bucket, and the processes it started. */
+export interface ApiHarness {
+	database: TestDatabase;
+	github: Emulator;
+	models: FakeModels;
+	storage: ReturnType<typeof memoryObjectStorage>;
+	/** The site's origin (APP_ORIGIN) every process shares, as behind one load balancer. */
+	origin: string;
+	processes: { api: ApiServer; composition: ApiComposition }[];
+	/** Starts one bots-api process: its own pool, fanout and job adder over the shared database. */
+	start(options?: { idleMs?: number; leaseTtlMs?: number; modelUrl?: string }): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
+	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
+	script(replies: string[], url?: string, reset?: boolean): Promise<Response>;
+	close(): Promise<void>;
+}
+
+/** Opens the harness; call in `beforeAll` and close in `afterAll`. */
+export async function openApiHarness(): Promise<ApiHarness> {
+	const database = await createTestDatabase();
+	await migrateJobQueue(database.ownerUrl, "bots_app");
+	const models = await startFakeModelServer();
+	// A free port for the origin; the processes themselves listen on their own.
+	const probe = createServer();
+	await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+	const origin = `http://127.0.0.1:${(probe.address() as AddressInfo).port}`;
+	await new Promise((resolve) => probe.close(resolve));
+	const github = await createEmulator({
+		service: "github",
+		port: 0,
+		seed: {
+			github: {
+				users: [{ login: "ada-test", name: "Ada Test", email: "ada@example.com" }],
+				oauth_apps: [{ client_id: GITHUB.clientId, client_secret: GITHUB.clientSecret, name: "KnightCode Bots", redirect_uris: [`${origin}/auth/github/callback`] }],
+			},
+		},
+	});
+	const storage = memoryObjectStorage();
+	const kek = await importKek(TEST_ENCRYPTION_KEY);
+	const processes: ApiHarness["processes"] = [];
+
+	return {
+		database,
+		github,
+		models,
+		storage,
+		origin,
+		processes,
+		async start(options = {}) {
+			const opened = openDatabase(database.runtimeUrl, { applicationName: "api-test", poolMax: 8 });
+			const fanout: Fanout = await openFanout({ connectionString: database.runtimeUrl });
+			const jobs: JobAdder = await openJobAdder(database.runtimeUrl);
+			const composition: ApiComposition = {
+				port: 0,
+				database: opened,
+				fanout,
+				jobs,
+				expectedMigrations: [],
+				sessionSecret: SECRET,
+				appOrigin: origin,
+				oauth: { appOrigin: origin, github: GITHUB, google: { clientId: "", clientSecret: "" }, emulateGithubUrl: github.url },
+				models: { devModel: { url: options.modelUrl ?? models.url, ids: FAKE_MODELS } },
+				storage,
+				kek,
+				devRoutes: true,
+				async close() {
+					await jobs.close();
+					await fanout.close();
+					await opened.close();
+				},
+			};
+			const api = await startApi(composition, {
+				...(options.idleMs ? { idleMs: options.idleMs } : {}),
+				...(options.leaseTtlMs ? { leaseTtlMs: options.leaseTtlMs } : {}),
+			});
+			processes.push({ api, composition });
+			return { api, composition, base: `http://127.0.0.1:${api.port}` };
+		},
+		script: (replies, url = models.url, reset = false) =>
+			fetch(`${url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ replies, ...(reset ? { reset: true } : {}) }) }),
+		async close() {
+			for (const { api, composition } of processes.splice(0)) {
+				await api.stop().catch(() => undefined);
+				await composition.close().catch(() => undefined);
+			}
+			await github.close();
+			await models.close();
+			await database.drop();
+		},
+	};
+}
+
+/** A browser's cookie jar for one origin. */
+export function browser(base: string) {
+	const jar = new Map<string, string>();
+	const keep = (response: Response) => {
+		for (const header of response.headers.getSetCookie()) {
+			const [pair] = header.split(";");
+			const [name, ...value] = pair!.split("=");
+			if (value.join("=") === "") jar.delete(name!);
+			else jar.set(name!, value.join("="));
+		}
+		return response;
+	};
+	const cookie = () => [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+	const send = async (method: string, path: string, body: unknown) =>
+		keep(
+			await fetch(`${base}${path}`, {
+				method,
+				headers: { cookie: cookie(), "content-type": "application/json", origin: base },
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			}),
+		);
+	return {
+		cookie,
+		async get(path: string) {
+			return keep(await fetch(`${base}${path}`, { headers: { cookie: cookie() }, redirect: "manual" }));
+		},
+		post: (path: string, body: unknown) => send("POST", path, body),
+		patch: (path: string, body: unknown) => send("PATCH", path, body),
+		put: (path: string, body: unknown) => send("PUT", path, body),
+		delete: (path: string) => send("DELETE", path, undefined),
+		keep,
+	};
+}
+
+export type Browser = ReturnType<typeof browser>;
+
+/** Signs in with GitHub through the emulator's consent page, as the browser does; the page it lands on. */
+export async function signInWithGitHub(client: Browser): Promise<string> {
+	const start = await client.get("/auth/github?next=/");
+	expect(start.status).toBe(302);
+	const page = await fetch(start.headers.get("location")!);
+	const html = await page.text();
+	const form = /<form[^>]*action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
+	if (!form) throw new Error(`no consent form (status ${page.status})`);
+	const fields = new URLSearchParams();
+	for (const input of form[2]!.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"[^>]*>/g)) fields.set(input[1]!, input[2]!.replace(/&amp;/g, "&"));
+	const consent = await fetch(new URL(form[1]!, page.url), { method: "POST", body: fields, redirect: "manual" });
+	const back = new URL(consent.headers.get("location")!);
+	const done = await client.get(`${back.pathname}${back.search}`);
+	expect(done.status).toBe(302);
+	return done.headers.get("location")!;
+}
+
+/** The UI socket, as the web app's ThreadSocket uses it: views by bot, with ops applied in version order. */
+export async function uiSocket(base: string, ticket: string) {
+	const ws = new WebSocket(`${base.replace("http", "ws")}/api/socket`);
+	const views = new Map<string, { version: number; view: ConversationView }>();
+	const events: { kind: string }[] = [];
+	const errors: string[] = [];
+	const streamed = new Map<string, string[]>();
+	ws.on("message", (data) => {
+		const frame = JSON.parse(data.toString()) as {
+			type: string;
+			botId?: string;
+			version?: number;
+			view?: ConversationView;
+			ops?: Op[];
+			event?: { kind: string };
+			code?: string;
+		};
+		if (frame.type === "event") events.push(frame.event!);
+		if (frame.type === "error") errors.push(frame.code!);
+		if (!frame.botId) return;
+		const held = views.get(frame.botId);
+		if (frame.type === "view") views.set(frame.botId, { version: frame.version!, view: frame.view! });
+		else if (frame.type === "ops" && held && frame.version === held.version + 1)
+			views.set(frame.botId, { version: frame.version, view: applyImmutable(held.view, frame.ops!) });
+		const view = views.get(frame.botId)?.view;
+		const streaming = view?.entries.find((entry) => entry.kind === "message" && entry.streaming);
+		if (streaming?.kind === "message") streamed.set(frame.botId, [...(streamed.get(frame.botId) ?? []), streaming.text]);
+	});
+	await new Promise((resolve) => ws.once("open", resolve));
+	ws.send(JSON.stringify({ type: "auth", ticket }));
+	const ready = await new Promise<{ type: string }>((resolve) => ws.once("message", (data) => resolve(JSON.parse(data.toString()))));
+	expect(ready.type).toBe("ready");
+	return {
+		ws,
+		events,
+		errors,
+		streamed,
+		view: (botId: string) => views.get(botId)?.view,
+		messages: (botId: string) =>
+			(views.get(botId)?.view.entries ?? []).flatMap((entry) => (entry.kind === "message" && !entry.streaming ? [`${entry.role}: ${entry.text}`] : [])),
+		send: (frame: unknown) => ws.send(JSON.stringify(frame)),
+	};
+}
+
+/** A signed-in test account (`/__dev/session`) with the fake model chosen for new bots, and a bot of it. */
+export async function accountWithBot(base: string, name: string): Promise<{ client: Browser; accountId: string; bot: { id: string; name: string } }> {
+	const client = browser(base);
+	const { accountId } = (await (await client.post("/__dev/session", {})).json()) as { accountId: string };
+	await client.patch("/api/account", { defaultModel: { provider: "fake", modelId: "fake-model" } });
+	const bot = (await (await client.post("/api/bots", { name })).json()) as { id: string; name: string };
+	return { client, accountId, bot };
+}
+
+/** A ticket for the UI socket. */
+export async function socketTicket(client: Browser): Promise<string> {
+	return ((await (await client.post("/api/tickets", { scope: "socket" })).json()) as { ticket: string }).ticket;
+}

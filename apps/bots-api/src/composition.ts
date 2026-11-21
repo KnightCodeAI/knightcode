@@ -12,8 +12,11 @@ import {
 	UNBOUND_LOGIN_WARNING,
 } from "@knightcode/bots-db";
 import { openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
+import { objectStorageFrom } from "@knightcode/bots-adapters";
 import type { OAuthConfig } from "@knightcode/bots-core/auth";
 import { type ModelsConfig, modelsConfigFrom } from "@knightcode/bots-core/bots";
+import { importKek } from "@knightcode/bots-core/vault";
+import type { ObjectStorage } from "@knightcode/bots-ports";
 
 /** What the API server runs on. */
 export interface ApiComposition {
@@ -28,6 +31,10 @@ export interface ApiComposition {
 	appOrigin: string;
 	oauth: OAuthConfig;
 	models: ModelsConfig;
+	/** File bodies and computer saves (S3_*). */
+	storage: ObjectStorage;
+	/** The key-encryption key (ENCRYPTION_KEY) that wraps each account's data key. */
+	kek: CryptoKey;
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
 	devRoutes: boolean;
 	/** The built web app, when this process serves it (BOTS_WEB_ROOT). */
@@ -40,6 +47,10 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 	const urls = databaseUrls(env);
 	const sessionSecret = env.SESSION_SECRET?.trim();
 	if (!sessionSecret) throw new Error("SESSION_SECRET is not set");
+	const encryptionKey = env.ENCRYPTION_KEY?.trim();
+	if (!encryptionKey) throw new Error("ENCRYPTION_KEY is not set (32 random bytes, base64)");
+	const kek = await importKek(encryptionKey);
+	const storage = objectStorageFrom(env);
 	const database = openDatabase(urls.url, { applicationName: "bots-api", poolMax: positive(env.DB_POOL_MAX) ?? 8 });
 	// Checked once at start: a database not migrated yet is reported by /readyz, not here.
 	if (!(await loginIsBound(database.pool).catch(() => true))) console.warn(`WARNING: ${UNBOUND_LOGIN_WARNING}`);
@@ -55,6 +66,8 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		appOrigin: env.APP_ORIGIN?.trim() || "https://bots.knightcode.dev",
 		oauth: oauthConfig(env),
 		models: modelsConfigFrom(env),
+		storage,
+		kek,
 		devRoutes: env.BOTS_DEV_SEED === "1",
 		...(env.BOTS_WEB_ROOT?.trim() ? { webRoot: env.BOTS_WEB_ROOT.trim() } : {}),
 		async close() {

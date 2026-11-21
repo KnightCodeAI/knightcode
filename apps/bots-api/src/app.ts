@@ -8,6 +8,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { matchRoute, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted } from "@knightcode/bots-core/account";
+import { deleteAccountObjects, getFile } from "@knightcode/bots-core/files";
 import {
 	CLEAR_SESSION_COOKIE,
 	completeOAuth,
@@ -65,6 +66,7 @@ export function createApp(dependencies: AppDependencies): Hono {
 		app.use("/auth/*", async (c, next) => (crossOrigin(c, routes.appOrigin) ? c.json({ error: "forbidden_origin" }, 403) : next()));
 		mountAuth(app, routes);
 		if (routes.devRoutes) mountDev(app, routes);
+		app.get("/api/files/:id/content", (c) => fileContent(c, routes));
 		app.all("/api/*", (c) => api(c, routes));
 		if (routes.webRoot) mountWeb(app, routes.webRoot);
 	}
@@ -162,10 +164,29 @@ function mountDev(app: Hono, routes: Routes): void {
 		try {
 			await routes.database.system("dev delete: tombstone", (sql) => markDeleted(sql, accountId));
 			await routes.stopBots(accountId);
-			return c.json(await routes.database.system("dev delete: rows", (sql) => deleteAccountRows(sql, accountId)));
+			// Stored objects first: once the rows are gone nothing names them.
+			const objects = await deleteAccountObjects(routes.files.storage, accountId);
+			const report = await routes.database.system("dev delete: rows", (sql) => deleteAccountRows(sql, accountId));
+			return c.json({ ...report, r2Objects: objects });
 		} catch (error) {
 			return c.json({ error: "delete_failed", message: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error) }, 500);
 		}
+	});
+}
+
+/** A file of the signed-in account, served after the session check. */
+async function fileContent(c: Context, routes: Routes): Promise<Response> {
+	const principal = await readSession(routes.database, credentials(c));
+	if (!principal) return c.json({ error: "unauthorized" }, 401);
+	const file = await getFile(routes.files, principal.accountId, c.req.param("id") ?? "");
+	if (!file) return c.json({ error: "not_found" }, 404);
+	return new Response(file.body, {
+		headers: {
+			"content-type": file.ref.mime ?? "application/octet-stream",
+			// Header values are bytes: an ASCII fallback, and the real name (curly quotes, any script) encoded beside it.
+			"content-disposition": `attachment; filename="${file.ref.name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(file.ref.name).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+			"x-content-type-options": "nosniff",
+		},
 	});
 }
 

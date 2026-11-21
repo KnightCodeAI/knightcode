@@ -5,7 +5,7 @@
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { encodeFrame, previewLine, type ServerFrame } from "@knightcode/bots-protocol";
 import {
-	botExtension,
+	botExtensions,
 	botModel,
 	type ModelsConfig,
 	accountModels,
@@ -13,9 +13,11 @@ import {
 	setBotStatus,
 	SettingsStore,
 } from "@knightcode/bots-core/bots";
+import { botKnowledge } from "@knightcode/bots-core/files";
 import { LiveView } from "@knightcode/bots-core/threads";
 import { appendAccountEvent, appendFrame, latestFrameVersion, scopedDatabase } from "@knightcode/bots-db";
 import { createRegistry, type Extension, type Wake } from "@knightcode/durable";
+import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotHarnessOptions, RunningBot } from "../runs/runner.ts";
 
@@ -37,35 +39,47 @@ interface Hosted {
 	lastReply?: string;
 }
 
-/** The host over `pool`, with the account's models from `models`. */
-export function createBotHost(pool: pg.Pool, models: ModelsConfig): BotHost {
+/** What the bots run with besides the database: the account's models, and the file store's object storage and key. */
+export interface BotHostConfig {
+	models: ModelsConfig;
+	storage: ObjectStorage;
+	/** The key-encryption key (ENCRYPTION_KEY). */
+	kek: CryptoKey;
+}
+
+/** The host over `pool`. */
+export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	const database = scopedDatabase(pool);
+	const files = { database, storage: config.storage, kek: config.kek };
 	const hosted = new Map<string, Hosted>();
-	// The extension a bot's harness opened with, until onOpen takes it into the bot's entry.
-	const opening = new Map<string, Extension>();
+	// The extensions a bot's harness opened with, until onOpen takes them into the bot's entry.
+	const opening = new Map<string, Extension[]>();
 	const settingsOf = (botId: string, accountId: string) =>
 		database.account(accountId, (sql) => new SettingsStore(sql, accountId, botId).read());
-	const extensionOf = (botId: string, accountId: string) =>
-		botExtension(
-			() => settingsOf(botId, accountId),
-			(text) => {
+	const extensionsOf = (botId: string, accountId: string) => {
+		const { core, toolSearch } = botExtensions({
+			settings: () => settingsOf(botId, accountId),
+			knowledge: botKnowledge(files, accountId, botId),
+			onReply: (text) => {
 				const entry = hosted.get(botId);
 				if (entry) entry.lastReply = text;
 			},
-		);
+		});
+		return [core, toolSearch];
+	};
 
 	return {
 		harnessOptions(botId, accountId) {
 			const registry = createRegistry();
-			const extension = extensionOf(botId, accountId);
-			registry.install(extension);
-			opening.set(botId, extension);
-			return { models: accountModels(models), registry };
+			const extensions = extensionsOf(botId, accountId);
+			for (const extension of extensions) registry.install(extension);
+			opening.set(botId, extensions);
+			return { models: accountModels(config.models), registry };
 		},
 
 		async onOpen(bot) {
 			const { botId, accountId, harness } = bot;
-			const extension = opening.get(botId)!;
+			const extensions = opening.get(botId)!;
 			opening.delete(botId);
 			const model = await database.account(accountId, (sql) => botModel(sql, botId));
 			const settings = await settingsOf(botId, accountId);
@@ -75,7 +89,7 @@ export function createBotHost(pool: pg.Pool, models: ModelsConfig): BotHost {
 				agent: {
 					...(model ? { model } : {}),
 					...(settings.thinking ? { thinkingLevel: settings.thinking as never } : {}),
-					extensions: [extension],
+					extensions,
 				},
 			});
 			const live = new LiveView((query, limit, ctx) => root.entries(query, limit, undefined, ctx));

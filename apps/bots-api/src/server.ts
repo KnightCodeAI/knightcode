@@ -35,7 +35,8 @@ export interface ApiServerOptions {
 export async function startApi(composition: ApiComposition, options: ApiServerOptions = {}): Promise<ApiServer> {
 	const pool = composition.database.pool;
 	const database = scopedDatabase(pool);
-	const host = createBotHost(pool, composition.models);
+	const host = createBotHost(pool, { models: composition.models, storage: composition.storage, kek: composition.kek });
+	const files = { database, storage: composition.storage, kek: composition.kek };
 	const inputs = inputHooks(pool, composition.fanout);
 	const runner = createBotRunner({
 		pool,
@@ -56,7 +57,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		...(options.idleMs !== undefined ? { idleMs: options.idleMs } : {}),
 		...(options.leaseTtlMs !== undefined ? { leaseTtlMs: options.leaseTtlMs } : {}),
 	});
-	const work: BotWork = { pool, database, runner };
+	const work: BotWork = { pool, database, runner, files, models: composition.models };
 
 	const app = createApp({
 		pool,
@@ -66,6 +67,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			database,
 			sessionSecret: composition.sessionSecret,
 			models: composition.models,
+			files,
 			modelChanged: (principal, botId, model) => botModelChanged(work, principal.accountId, botId, model),
 			oauth: composition.oauth,
 			appOrigin: composition.appOrigin,

@@ -1,7 +1,8 @@
-// Account deletion (spec section 15), the part the first working slice holds data for: a tombstone first, so recovery
-// and jobs cannot recreate the account; then each bot's stored work (its durable storage, frames, inputs) and every
-// account row. Copied from the Worker's account/deletion.ts; its connections (Composio, Plaid, Stripe), files and
-// computer arrive with their topics in phase 3b, each revoked or removed here before any row goes.
+// Account deletion (spec section 15), the part the topics that have landed hold data for: a tombstone first, so
+// recovery and jobs cannot recreate the account; then each bot's stored work (its durable storage, frames, inputs),
+// the stored file bodies (the caller removes them before the rows, see files/deleteAccountObjects) and every account
+// row. Copied from the Worker's account/deletion.ts; its connections (Composio, Plaid, Stripe) and computer arrive
+// with their topics in phase 3b, each revoked or removed here before any row goes.
 import type { Sql } from "@knightcode/bots-ports";
 
 export interface DeletionReport {
@@ -16,6 +17,8 @@ const ACCOUNT_TABLES = [
 	"bot_inputs",
 	"account_events",
 	"account_docs",
+	"files",
+	"account_keys",
 	"bots",
 	"handles",
 	"identities",

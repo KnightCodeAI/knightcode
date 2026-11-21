@@ -290,6 +290,9 @@
         "@knightcode/durable": "workspace:*",
         "@knightcode/schema": "workspace:*",
       },
+      "devDependencies": {
+        "vitest": "4.1.12",
+      },
     },
     "packages/bots-db": {
       "name": "@knightcode/bots-db",

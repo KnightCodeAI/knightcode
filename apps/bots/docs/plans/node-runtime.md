@@ -1089,6 +1089,74 @@ Filled in per topic during phase 3b: one line per rewritten test with what it
 still proves. A test with no Node meaning gets a test of the mechanism that
 replaced it, named here.
 
+## 11. Phase 3b, topic by topic
+
+Each topic lands as its own commit series, in the handoff's order. Every
+decision made without the owner is recorded here with its reason, so the
+owner can overturn it.
+
+### 11.0 Decisions made during phase 3b
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | Compose and CI run SeaweedFS (`chrislusf/seaweedfs:4.54`, pinned by digest, `mini` mode) as the S3 bucket instead of MinIO | MinIO stopped publishing its community images in late 2025 (`minio/minio` no longer resolves); the handoff named MinIO only as "an S3-compatible store". SeaweedFS is Apache-2.0, one container, creates its bucket on start and takes its admin key from `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`. Rejected: RustFS (still beta), Garage (AGPL, needs a bootstrap step), our own MinIO build (an AGPL image to maintain). The reference project and the reference project run no bucket in compose: The reference project keeps files on disk unless `OBJECT_STORAGE_BUCKET` is set, the reference project keeps private objects in Postgres. Both conflict with the handoff (stateless app, files in S3) |
+| 2 | Files always need a bucket: `S3_BUCKET` is required; there is no disk or Postgres fallback | The handoff fixes files on the S3 API and the app as stateless. A fallback would be a second storage path to test and keep working; self-hosters get the bucket from compose |
+| 3 | `ENCRYPTION_KEY` is required at start, like `SESSION_SECRET` | Every file is sealed with the account's data key, wrapped by this key; starting without it would fail on the first upload instead of at deploy time |
+| 4 | The account's data key moves from the user object's `data_key` row to `account_keys` (one row per account, the first insert wins) | Two processes may create it at once; `ON CONFLICT DO NOTHING` then re-reading gives both the same key, as the object's `INSERT OR IGNORE` did |
+| 5 | A file body is uploaded before its index row is written, outside any transaction | A transaction held open during an upload of tens of MB pins a pooled connection; an upload whose row never lands leaves an unnamed object, as on the Worker, and account deletion removes it by prefix |
+| 6 | The S3 provider is adapted from the reference project's (Apache-2.0 header kept): single put up to 16 MiB, multipart above, sockets failing after 60 s idle | A stalled store must not hold a request (and the bot's step) forever; the multipart path is what lets a 33 MB export through |
+| 7 | The bot's extension now ships with tool search beside it (`botExtensions` returns `core` and `toolSearch`, as the Worker's does) | `read_knowledge` is deferred, so without tool search a bot could never load it. Bots created before this change keep their stored extension list without tool search: only test data exists (no data migration), so they are left as they are |
+| 8 | `/__dev/delete` reports `r2Objects` as the number of objects removed | The Worker's deletion report has that field; the name stays because the report is part of a dev contract the e2e setup reads |
+| 9 | Upload size stays uncapped by the server, as on the Worker | The Worker set no cap (only Workers' request limit applied); adding one would change behaviour. Hono on Node has no default body limit. Revisit in phase 5 with the proxy's limit |
+
+### 11.1 Files and storage (as built)
+
+- Port: `bots-ports` `ObjectStorage` (`put`, `get`, `has`, `list`,
+  `delete`). Provider: `bots-adapters/src/providers/object-storage/s3`.
+  Settings: `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`,
+  `S3_SECRET_ACCESS_KEY`, plus `S3_PATH_STYLE` and `S3_PREFIX` (needed for
+  path-style buckets and for several installs in one bucket), read by
+  `objectStorageFrom` in the compositions.
+- Tests use `@knightcode/bots-adapters/testing`: an in-memory store and
+  `objectStorageConformance`, which runs against both the memory store and
+  real S3 (`BOTS_TEST_S3_URL`; SeaweedFS in CI), so tests written against
+  memory hold on S3.
+- `bots-core/src/vault`: `envelope.ts` and `archive.ts` copied; `keys.ts`
+  (`importKek`, `accountDataKey`) replaces `env.ts getKek` and
+  `UserObject #key`.
+- `bots-core/src/files`: `files.ts` (the Worker's `user/files.ts` and the
+  file methods of UserObject), `attachments.ts` (`#withAttachedFiles`),
+  `knowledge.ts` (the knowledge section and `read_knowledge`).
+- Migration `0004_files`: `files`, `account_keys`, both with row-level
+  security.
+- Routes: `uploadFile`, `listFiles`, `getFile`, `deleteFile`, `pinFile`, and
+  `/api/files/<id>/content` (session-checked download, same headers as the
+  Worker). A message's `attachments` go through `withAttachedFiles`.
+- Deletion: stored objects under `files/<account>/` and
+  `computers/<account>/` go before the rows.
+- Not yet: `pageExport` and the account export (pages topic, rest of
+  account), `share_file`, screenshots and image outputs (computers and
+  tools), MCP App panels in storage (connectors), workspace saves
+  (computers). Each uses the file store when its topic lands.
+
+Tests (10.2): `apps/bots-api/test/files.test.ts` carries
+`user.test.ts` "stores files sealed and lists knowledge files per bot",
+`api.test.ts` "pins and deletes a page, and pins a file" (the file half;
+the page half moves with pages) and "stores and serves a file larger than an
+RPC value may be", `attachments.test.ts` "gives the model the attached
+files", and the object half of `deletion.test.ts`. New: knowledge files
+read with `read_knowledge` through tool search, one data key under two
+concurrent creations, and another account seeing none of the files.
+`packages/bots-core/test/vault.test.ts` is `crypto.test.ts` with the key
+from `importKek`. `bots-db/test/row-security.test.ts` now checks every
+table with `account_id` has the account policy.
+
+Browser check (compose with SeaweedFS, 2026-11-21): a text file attached in
+chat shows on the message and reaches the model; a knowledge file uploaded
+in a bot's settings is listed there and read by the bot; the download serves
+the original bytes. The Library tab lists pages and bot outputs only, so
+uploads and knowledge files are not shown there, on both stacks.
+
 ## Required tests
 
 - `storage/postgres` passes every case of durable's storage conformance suite.
