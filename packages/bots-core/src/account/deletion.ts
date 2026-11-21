@@ -13,6 +13,10 @@ export interface DeletionReport {
 
 /** Tables with an `account_id` column, cleared row by row; per-bot rows go with their bot (ON DELETE CASCADE). */
 const ACCOUNT_TABLES = [
+	"actions",
+	"approvals",
+	"host_entries",
+	"provenance",
 	"bot_frames",
 	"bot_inputs",
 	"account_events",

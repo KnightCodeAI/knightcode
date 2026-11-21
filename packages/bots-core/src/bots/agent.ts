@@ -1,20 +1,27 @@
 // The bot's agent: the section that tells the model who it is (its name, purpose and the owner's instructions, as the
-// settings hold them at each request), its knowledge files, and the hook that hears each answer. Copied from the
-// "bot" and "knowledge" sections, read_knowledge and the afterResponse hook of the Worker's tools/catalog.ts; the
-// bot's other tools (web, computer, apps, memory) arrive with their topics in phase 3b. Deferred tools load through
-// tool search, installed beside this extension as the Worker's botExtensions does.
+// settings hold them at each request), its knowledge files, its outward actions (through the approval gate), and the
+// hooks around each request: a reply right after a card that waits for the owner may be silent, an empty one is asked
+// again, and reasoning another upstream cannot read is left out. Copied from the "bot" and "knowledge" sections,
+// read_knowledge, send_email, comment_on_github and the request hooks of the Worker's tools/catalog.ts; the bot's other
+// tools (web, computer, apps, memory) and the shortening of old messages arrive with their topics in phase 3b. Deferred
+// tools load through tool search, installed beside this extension as the Worker's botExtensions does.
 import { createToolSearchExtension } from "@knightcode/durable/tool-search";
+import type { AssistantMessage } from "@knightcode/ai";
 import { defineExtension, type Extension, GenerationTask, hook, section } from "@knightcode/durable";
+import { type Gate, githubCommentTool, sendEmailTool } from "../actions/action-tools.ts";
 import { type Knowledge, knowledgeText, knowledgeTool } from "../files/knowledge.ts";
+import { askedOwner, guardModelReply, reasoningGuard } from "../threads/model-reply.ts";
 import type { BotSettings } from "./settings.ts";
 
 /** The name every bot's extension is installed under: the conversation stores it and resolves it by this name. */
 export const BOT_EXTENSION = "bots-core";
 
-/** What the bot's extension reads: its settings at each request, its knowledge files, and each answer's text. */
+/** What the bot's extension reads: its settings at each request, its knowledge files, its gate, and each answer's text. */
 export interface BotAgent {
 	settings(): Promise<BotSettings>;
 	knowledge: Knowledge;
+	/** Decides and delivers the bot's outward actions. */
+	gate: Gate;
 	onReply(text: string): void;
 }
 
@@ -24,12 +31,20 @@ export function botExtensions(agent: BotAgent): { core: Extension; toolSearch: E
 }
 
 function botExtension(agent: BotAgent): Extension {
+	const reasoning = reasoningGuard();
+	let waitingForOwner = false;
 	return defineExtension({
 		name: BOT_EXTENSION,
-		tools: [knowledgeTool(agent.knowledge)],
+		tools: [knowledgeTool(agent.knowledge), sendEmailTool(agent.gate), githubCommentTool(agent.gate)],
 		hooks: [
 			hook(GenerationTask, {
+				beforeRequest: (request) => {
+					waitingForOwner = askedOwner(request.messages as readonly { role: string; content?: unknown }[]);
+					return { messages: reasoning.messages(request.messages) };
+				},
 				afterResponse: (message) => {
+					reasoning.response(message as AssistantMessage);
+					guardModelReply(message as AssistantMessage, waitingForOwner);
 					const content = (message as { content?: unknown }).content;
 					const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : [];
 					const text = blocks

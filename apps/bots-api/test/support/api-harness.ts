@@ -11,12 +11,13 @@ import { createTestDatabase, type TestDatabase } from "@knightcode/bots-db/testi
 import { migrateJobQueue, openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
 import { importKek } from "@knightcode/bots-core/vault";
+import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import { createEmulator, type Emulator } from "emulate";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
 import type { ApiComposition } from "../../src/composition.ts";
 import { type ApiServer, startApi } from "../../src/server.ts";
-import { FAKE_MODELS, startFakeModelServer } from "./fake-model-server.ts";
+import { FAKE_MODELS, type Reply, startFakeModelServer } from "./fake-model-server.ts";
 
 export const GITHUB = { clientId: "kb-node-github", clientSecret: "kb-node-github-secret" };
 const SECRET = "slice-session-secret";
@@ -35,9 +36,9 @@ export interface ApiHarness {
 	origin: string;
 	processes: { api: ApiServer; composition: ApiComposition }[];
 	/** Starts one bots-api process: its own pool, fanout and job adder over the shared database. */
-	start(options?: { idleMs?: number; leaseTtlMs?: number; modelUrl?: string; devVaultOrigins?: string[] }): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
+	start(options?: { idleMs?: number; leaseTtlMs?: number; modelUrl?: string; devVaultOrigins?: string[]; adapters?: ReadonlyMap<string, WriteAdapter> }): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
-	script(replies: string[], url?: string, reset?: boolean): Promise<Response>;
+	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
 	close(): Promise<void>;
 }
 
@@ -90,6 +91,7 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				kek,
 				devRoutes: true,
 				devVaultOrigins: options.devVaultOrigins ?? [],
+				...(options.adapters ? { adapters: options.adapters } : {}),
 				async close() {
 					await jobs.close();
 					await fanout.close();

@@ -4,7 +4,18 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { armBotAlarm, type BotRunner, createBotHost, createBotRunner, inputHooks, webSignIns } from "@knightcode/bots-adapters";
+import {
+	armBotAlarm,
+	type BotActionsConfig,
+	type BotRunner,
+	cardsChanged,
+	createBotHost,
+	createBotRunner,
+	gateContext,
+	inputHooks,
+	wakeRun,
+	webSignIns,
+} from "@knightcode/bots-adapters";
 import { recordSecurityEvent } from "@knightcode/bots-core/account";
 import { verifyTicket } from "@knightcode/bots-core/auth";
 import { accountModels, BotError } from "@knightcode/bots-core/bots";
@@ -37,7 +48,21 @@ export interface ApiServerOptions {
 export async function startApi(composition: ApiComposition, options: ApiServerOptions = {}): Promise<ApiServer> {
 	const pool = composition.database.pool;
 	const database = scopedDatabase(pool);
-	const host = createBotHost(pool, { models: composition.models, storage: composition.storage, kek: composition.kek });
+	// A note for the model only, as a follow-up input: it starts the bot again, or waits behind its run. The runner it
+	// wakes is made below; the note is only ever sent once it exists.
+	let runnerRef: BotRunner | undefined;
+	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
+		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp" });
+	const actions: BotActionsConfig = {
+		pool,
+		database,
+		models: composition.models,
+		kek: composition.kek,
+		jobs: composition.jobs,
+		tellBot,
+		...(composition.adapters ? { adapters: composition.adapters } : {}),
+	};
+	const host = createBotHost(pool, { models: composition.models, storage: composition.storage, kek: composition.kek, fanout: composition.fanout, jobs: composition.jobs, tellBot, ...(composition.adapters ? { adapters: composition.adapters } : {}) });
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
 	const signIns = webSignIns(pool, composition.fanout);
@@ -61,6 +86,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		...(options.idleMs !== undefined ? { idleMs: options.idleMs } : {}),
 		...(options.leaseTtlMs !== undefined ? { leaseTtlMs: options.leaseTtlMs } : {}),
 	});
+	runnerRef = runner;
 	const work: BotWork = { pool, database, runner, files, models: composition.models };
 
 	const app = createApp({
@@ -76,6 +102,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			credentials,
 			kek: composition.kek,
 			devVaultOrigins: composition.devVaultOrigins,
+			gateContext: ({ accountId }, botId) => gateContext(actions, accountId, botId),
+			cardsChanged: (botId) => cardsChanged(pool, botId),
 			signIns: {
 				begin: ({ accountId }, provider) => {
 					const store = credentials(accountId);

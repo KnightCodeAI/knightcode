@@ -124,6 +124,8 @@ export async function openFanout(options: FanoutOptions): Promise<Fanout> {
 export const topics = {
 	account: (accountId: string) => `account:${accountId}`,
 	bot: (botId: string) => `bot:${botId}`,
+	/** A bot's cards changed (an approval asked or answered, a card answered): the process running it shows the change. */
+	botCards: (botId: string) => `bot-cards:${botId}`,
 	/** Work for a bot arrived (a message, an answer): the process running it picks it up. */
 	botWork: (botId: string) => `bot-work:${botId}`,
 	desktop: (accountId: string) => `desktop:${accountId}`,

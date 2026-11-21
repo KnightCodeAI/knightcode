@@ -1,0 +1,133 @@
+// A bot's outward actions on Node, in whichever process holds the bot or answers for it: the gate's context (outside
+// mark, Auto-Review's models, the adapters that deliver), the cards its view shows beside the transcript (host entries
+// and approvals), and the signal that tells the process holding the bot its cards changed. The Worker's BotObject did
+// this in the object (#gate, #builtinAdapter, #viewExtras, #refreshView); here every process builds the same context
+// from Postgres, so an approval answered on one process is delivered there and shown by the holder.
+import type { Approval } from "@knightcode/bots-protocol";
+import type { WriteAdapter } from "@knightcode/bots-core/actions";
+import {
+	APPROVAL_TTL_MS,
+	botApprovals,
+	clientApproval,
+	type GateContext,
+	isOutside,
+} from "@knightcode/bots-core/approvals";
+import { accountModels, botModel, type ModelsConfig } from "@knightcode/bots-core/bots";
+import { cardAnswerNote, hostEntries, type ViewExtras } from "@knightcode/bots-core/threads";
+import { accountCredentials } from "@knightcode/bots-core/vault";
+import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
+import { type Database, jobKeys } from "@knightcode/bots-ports";
+import type { JobAdder } from "../providers/jobs/graphile/index.ts";
+import type pg from "pg";
+
+/** The provenance key of the run going now (the Worker's RUN_KEY). */
+export const RUN_KEY = "current-run";
+
+/** What every process needs to decide, deliver and show a bot's actions. */
+export interface BotActionsConfig {
+	pool: pg.Pool;
+	database: Database;
+	models: ModelsConfig;
+	kek: CryptoKey;
+	/** Adapters for outward actions other topics register (channels, connectors), by tool. */
+	adapters?: ReadonlyMap<string, WriteAdapter>;
+	/** Queues and removes the backup delivery jobs. */
+	jobs: Pick<JobAdder, "add" | "remove">;
+	/**
+	 * Hands the bot a note for the model only (the card shows the owner's answer): it starts the bot again, or waits
+	 * behind its run. Given where a runner is (bots-api and bots-worker); without it the bot is not told.
+	 */
+	tellBot?(accountId: string, botId: string, note: string, requestId: string): Promise<void>;
+}
+
+/** How long after approval the backup delivery fires: the direct delivery's own time and a margin. */
+export const DELIVERY_BACKUP_MS = 2 * 60_000;
+
+/**
+ * Built-in adapters whose provider has not landed yet: the action is definitely not sent and will not be as things
+ * stand, so it settles as failed and the bot tells the owner, as the Worker did without its mail binding or GitHub App.
+ */
+const NOT_SET_UP: Record<string, string> = {
+	"email.send": "email sending is not set up",
+	"github.comment": "The GitHub App is not set up.",
+};
+
+/** The adapter for `tool`: a registered one, else a refusal for a known tool, else none. */
+export function adapterFor(config: BotActionsConfig, tool: string): WriteAdapter | undefined {
+	const registered = config.adapters?.get(tool);
+	if (registered) return registered;
+	const reason = NOT_SET_UP[tool];
+	return reason
+		? { id: tool, kind: "neither", send: async () => ({ ok: false, error: reason, retryable: false }) }
+		: undefined;
+}
+
+/** The gate's context for one bot; `ownerRequest` reads what the owner asked last from the bot's meta. */
+export function gateContext(config: BotActionsConfig, accountId: string, botId: string): GateContext {
+	const { database } = config;
+	return {
+		database,
+		accountId,
+		botId,
+		outside: () => database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY)),
+		// Grants are a routine's; routines arrive with their topic, so every run is the owner's here.
+		runGrant: async () => undefined,
+		reviewer: async () => {
+			const model = await database.account(accountId, (sql) => botModel(sql, botId));
+			return (
+				model && { models: accountModels(config.models, accountCredentials(database, config.kek, accountId)), model }
+			);
+		},
+		ownerRequest: async () => {
+			const { rows } = await database.account(accountId, (sql) =>
+				sql.query<{ value: string }>("SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'owner_request'", [botId]),
+			);
+			return rows[0]?.value;
+		},
+		adapterFor: (tool) => adapterFor(config, tool),
+		queueDelivery: (actionId) =>
+			config.jobs.add(
+				"action-delivery",
+				{ botId, accountId, actionId },
+				{ jobKey: jobKeys.actionDelivery(botId, actionId), runAt: new Date(Date.now() + DELIVERY_BACKUP_MS) },
+			),
+		settled: (actionId) => config.jobs.remove(jobKeys.actionDelivery(botId, actionId)),
+		// An allowed action that cannot be done: the card says Allowed, so the bot tells the owner it did not happen.
+		...(config.tellBot
+			? {
+					failed: (intent, error) =>
+						config.tellBot!(
+							accountId,
+							botId,
+							cardAnswerNote(
+								`"${intent.title}" was allowed but could not be done: ${error}. Tell the owner it did not happen.`,
+							),
+							`action-failed:${crypto.randomUUID()}`,
+						),
+				}
+			: {}),
+		waiting: async (_title, approval) => {
+			await cardsChanged(config.pool, botId);
+			await appendAccountEvent(config.pool, accountId, { kind: "approval", approval });
+		},
+	};
+}
+
+/** Tells the process holding the bot (any process) that its cards changed, so its view shows them. */
+export function cardsChanged(pool: pg.Pool, botId: string): Promise<void> {
+	return publish(pool, { topic: topics.botCards(botId) });
+}
+
+/** What the bot's view shows beside the transcript: its host entries and its approvals as cards. */
+export async function viewExtras(database: Database, accountId: string, botId: string): Promise<ViewExtras> {
+	return database.account(accountId, async (sql) => {
+		const approvals = await botApprovals(sql, botId);
+		const cards = approvals.map((approval) => ({
+			kind: "card" as const,
+			id: `approval-${approval.id}`,
+			createdAt: approval.expiresAt - APPROVAL_TTL_MS,
+			card: { type: "approval" as const, approval: clientApproval(approval) as Approval },
+		}));
+		return { entries: [...(await hostEntries(sql, botId)), ...cards], reactions: {} };
+	});
+}

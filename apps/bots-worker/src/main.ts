@@ -31,12 +31,13 @@ const bots = createBotRunner({
 		await composition.host.onWake(bot, wake);
 	},
 });
+composition.useRunner(bots);
 const stopRecovery = startRecovery(composition.pool, bots);
 
 const runner = await startWorker({
 	connectionString: composition.connectionString,
 	concurrency: composition.concurrency,
-	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots),
+	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots, composition.actions),
 });
 running = true;
 void runner.promise.then(

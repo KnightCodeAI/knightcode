@@ -1,0 +1,211 @@
+// The approval gate (spec sections 13 and 24): one outward action is decided by the owner's Block and Allow lists, the
+// outside mark and a routine's grant, then the bot's approval mode. A refused action stops; one that needs the owner
+// becomes an approval card while the bot carries on; one allowed is recorded, marked approved and delivered. The
+// owner's answer consumes the approval once and delivers. Copied from BotObject's #gate, answerApproval,
+// answerClientApproval and deliverAction; their edges changed from the object's SQLite to the account's Postgres scope
+// and from object state to `GateContext`, which the bot host builds for whichever process holds the bot.
+import type { Models } from "@knightcode/ai";
+import type { Approval, Grant, ModelRef } from "@knightcode/bots-protocol";
+import type { Database } from "@knightcode/bots-ports";
+import {
+	type ActionIntent,
+	type ActionState,
+	approvedSince,
+	dispatch,
+	getAction,
+	markApproved,
+	recordAction,
+	type WriteAdapter,
+} from "../actions/actions.ts";
+import type { GateResult } from "../actions/action-tools.ts";
+import { SettingsStore } from "../bots/settings.ts";
+import {
+	APPROVAL_TTL_MS,
+	type ConsumeResult,
+	clientApproval,
+	consumeApproval,
+	createApproval,
+	denyApproval,
+	digestOf,
+	getApproval,
+	pendingApprovalFor,
+} from "./approvals.ts";
+import { decide, modelReviewer } from "./policy.ts";
+import { approvalSettings, updateApprovalSettings } from "./settings.ts";
+
+/** What deciding and delivering one bot's actions runs on. */
+export interface GateContext {
+	database: Database;
+	accountId: string;
+	botId: string;
+	/** Whether outside text started or entered the run going now. */
+	outside(): Promise<boolean>;
+	/** The routine grant of the run going now and when it began; undefined for a run the owner started. */
+	runGrant(): Promise<{ grant: Grant; since: number } | undefined>;
+	/** The bot's model and the account's models, for Auto-Review; undefined leaves Auto-Review to ask. */
+	reviewer?(): Promise<{ models: Models; model: ModelRef } | undefined>;
+	/** What the owner asked for last, which Auto-Review checks the action against. */
+	ownerRequest(): Promise<string | undefined>;
+	/** The adapter that delivers actions of `tool`, or undefined when nothing can. */
+	adapterFor(tool: string): WriteAdapter | undefined;
+	/** A card now waits for the owner: the live view shows it, and their devices hear of it. */
+	waiting(title: string, approval: Approval): Promise<void>;
+	/** An allowed action could not be done: the bot is told, so it tells the owner. */
+	failed?(intent: ActionIntent, error: string): Promise<void>;
+	/**
+	 * Queues the backup delivery of an approved action (runtime rule 2), after the commit that approved it: if this
+	 * process dies before the direct delivery settles, the backup delivers it. `settled` removes it once it settled.
+	 */
+	queueDelivery?(actionId: string): Promise<void>;
+	settled?(actionId: string): Promise<void>;
+}
+
+/** The bot's approval policy version; an approval granted under another is revoked. Raised when a permission is revoked. */
+const POLICY_VERSION = 1;
+
+/** Decides one outward action, and delivers it when it runs. `alwaysAsk`: show the owner the full change in any mode. */
+export async function gate(
+	context: GateContext,
+	intent: ActionIntent,
+	options: { alwaysAsk?: boolean } = {},
+): Promise<GateResult> {
+	const { database, accountId, botId } = context;
+	const { rules, mode } = await database.account(accountId, async (sql) => {
+		const settings = await new SettingsStore(sql, accountId, botId).read();
+		const rules = await approvalSettings(sql, accountId);
+		// A bot on Default follows the account's mode.
+		return { rules, mode: settings.approvals === "default" ? rules.mode : settings.approvals };
+	});
+	const run = await context.runGrant();
+	const reviewer = mode === "auto" ? await context.reviewer?.() : undefined;
+	const decision = await decide({
+		action: intent,
+		mode,
+		allow: rules.allow,
+		block: rules.block,
+		outside: await context.outside(),
+		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
+		...(reviewer
+			? {
+					reviewer: modelReviewer(
+						reviewer.models,
+						rules.reviewer ?? reviewer.model,
+						(await context.ownerRequest()) ?? "(no request from the owner)",
+						rules.reviewerBackup ?? undefined,
+					),
+				}
+			: {}),
+	});
+	if (decision === "refuse") return { decision, reason: "a block rule covers this action." };
+	// Some changes always show the owner the full change, even in the most permissive mode.
+	const effective = options.alwaysAsk ? "ask" : decision;
+	if (effective === "ask") {
+		const approval = await database.account(accountId, async (sql) => {
+			// The same action already waiting on the owner: wait on that card instead of showing a second one.
+			const waiting = await pendingApprovalFor(sql, botId, intent);
+			if (waiting) return (await getApproval(sql, waiting))!;
+			const record = await recordAction(sql, accountId, botId, intent);
+			return createApproval(sql, {
+				accountId,
+				botId,
+				actionId: record.id,
+				action: intent,
+				policyVersion: POLICY_VERSION,
+				ttlMs: APPROVAL_TTL_MS,
+			});
+		});
+		await context.waiting(intent.title, clientApproval(approval));
+		return { decision: "ask", approvalId: approval.id };
+	}
+	const record = await database.account(accountId, async (sql) => {
+		const created = await recordAction(sql, accountId, botId, intent);
+		await markApproved(sql, created.id);
+		return created;
+	});
+	await context.queueDelivery?.(record.id);
+	return { decision: "run", actionId: record.id, state: await deliverAction(context, record.id) };
+}
+
+/** How often this action ran today and since the current run began, against a grant's limits. */
+async function grantUse(context: GateContext, tool: string, runSince: number): Promise<{ day: number; run: number }> {
+	const dayStart = new Date().setUTCHours(0, 0, 0, 0);
+	return context.database.account(context.accountId, async (sql) => ({
+		day: await approvedSince(sql, context.botId, tool, dayStart),
+		run: await approvedSince(sql, context.botId, tool, runSince),
+	}));
+}
+
+/**
+ * The owner's answer to an approval. Allowing consumes the approval for the exact recorded action, once however many
+ * devices answer, in however many processes; the action is then marked approved and delivered. Until it settles, the
+ * bot's delivery backup keeps delivering it.
+ */
+export async function answerApproval(
+	context: GateContext,
+	approvalId: string,
+	decision: "allow" | "deny",
+): Promise<ConsumeResult> {
+	const { database, accountId } = context;
+	const found = await database.account(accountId, async (sql) => {
+		const approval = await getApproval(sql, approvalId);
+		const record = approval && (await getAction(sql, approval.actionId));
+		return approval && record ? { approval, record } : undefined;
+	});
+	if (!found || found.approval.botId !== context.botId) return "revoked";
+	if (decision === "deny") {
+		await database.account(accountId, (sql) => denyApproval(sql, approvalId));
+		return "revoked";
+	}
+	const digest = await digestOf(found.record.intent);
+	const result = await database.account(accountId, async (sql) => {
+		const consumed = await consumeApproval(sql, approvalId, digest, POLICY_VERSION);
+		if (consumed === "ok") await markApproved(sql, found.record.id);
+		return consumed;
+	});
+	if (result === "ok") {
+		await context.queueDelivery?.(found.record.id);
+		await deliverAction(context, found.record.id).catch((error: unknown) =>
+			console.error(`action ${found.record.id}`, error),
+		);
+	}
+	return result;
+}
+
+/** The client's answer from the inbox or a card: as `answerApproval`; "always" also allows the action's tool from now on. */
+export async function answerClientApproval(
+	context: GateContext,
+	approvalId: string,
+	decision: "allow" | "always" | "deny",
+): Promise<{ result: ConsumeResult; approval: Approval }> {
+	const result = await answerApproval(context, approvalId, decision === "deny" ? "deny" : "allow");
+	return context.database.account(context.accountId, async (sql) => {
+		const approval = (await getApproval(sql, approvalId))!;
+		if (decision === "always" && result === "ok") {
+			const settings = await approvalSettings(sql, context.accountId);
+			await updateApprovalSettings(sql, context.accountId, {
+				allow: [...settings.allow, { id: `rule_${crypto.randomUUID()}`, kind: "tool", value: approval.action.tool }],
+			});
+		}
+		return { result, approval: clientApproval(approval) };
+	});
+}
+
+/** Delivers one recorded action through its adapter. Safe from any process: `dispatch` lets one delivery send. */
+export async function deliverAction(context: GateContext, actionId: string): Promise<ActionState> {
+	const before = await context.database.account(context.accountId, (sql) => getAction(sql, actionId));
+	if (!before) return "failed";
+	const adapter = context.adapterFor(before.intent.tool);
+	if (!adapter) return before.state;
+	const state = await dispatch(context.database, context.accountId, actionId, adapter);
+	// Sent, confirmed, failed or unknown with an adapter that never resends: nothing more to deliver.
+	if (state !== "pending" && (state !== "unknown" || adapter.kind === "neither")) await context.settled?.(actionId);
+	// An allowed action that cannot be done: the card says Allowed, so the bot tells the owner it did not happen.
+	if (state === "failed" && before.state !== "failed") {
+		const error =
+			(await context.database.account(context.accountId, (sql) => getAction(sql, actionId)))?.error ?? "it failed";
+		await context
+			.failed?.(before.intent, error)
+			.catch((failure: unknown) => console.error("action failed note", failure));
+	}
+	return state;
+}

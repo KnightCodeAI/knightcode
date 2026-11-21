@@ -17,6 +17,7 @@ import type { OAuthConfig } from "@knightcode/bots-core/auth";
 import { type ModelsConfig, modelsConfigFrom } from "@knightcode/bots-core/bots";
 import { devVaultOrigins, importKek } from "@knightcode/bots-core/vault";
 import type { ObjectStorage } from "@knightcode/bots-ports";
+import type { WriteAdapter } from "@knightcode/bots-core/actions";
 
 /** What the API server runs on. */
 export interface ApiComposition {
@@ -35,6 +36,8 @@ export interface ApiComposition {
 	storage: ObjectStorage;
 	/** The key-encryption key (ENCRYPTION_KEY) that wraps each account's data key. */
 	kek: CryptoKey;
+	/** Adapters that deliver outward actions, by tool; their providers arrive with the channel and connector topics. */
+	adapters?: ReadonlyMap<string, WriteAdapter>;
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
 	devRoutes: boolean;
 	/** Development only (BOTS_DEV_SEED=1, BOTS_DEV_VAULT_ORIGINS): local origins a vault credential may name. */

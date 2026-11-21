@@ -5,7 +5,7 @@
 // provenance arrive with their topics.
 import { type BotRunner, wakeRun } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
-import { accountModels, botModel, type ModelsConfig, ownedBot } from "@knightcode/bots-core/bots";
+import { accountModels, botModel, type ModelsConfig, noteOwnerRequest, ownedBot } from "@knightcode/bots-core/bots";
 import { type FileStore, withAttachedFiles } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
@@ -33,6 +33,7 @@ export async function botFrame(
 	const { accountId } = principal;
 	await work.database.account(accountId, (sql) => ownedBot(sql, botId));
 	if (frame.type === "submit") {
+		await work.database.account(accountId, (sql) => noteOwnerRequest(sql, accountId, botId, frame.text));
 		// What the person answered travels with the message, so the model reads it and the transcript shows it.
 		const replied = frame.replyTo
 			? viewOfFrames(await framesSince(work.pool, accountId, botId, undefined)).entries.find((entry) => entry.id === frame.replyTo)

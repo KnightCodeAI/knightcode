@@ -1113,6 +1113,11 @@ owner can overturn it.
 | 12 | `guardedFetch` is copied unchanged apart from its header; on Node the DNS-rebinding gap it relied on Workers' egress to close is open until the connectors topic pins connections to the checked address | Only `call_with_secret` uses it so far, and its target is the credential's own HTTPS origin. Closing the gap needs an undici dispatcher with a checked lookup (The reference project's pattern); it belongs with the connectors topic, which has many more callers. Carry-over |
 | 13 | Refusals the client can act on are bots-core error classes (`ProviderError`, `VaultInputError`, as `BotError`), mapped to HTTP once in bots-api | Runtime rule 10; the Worker threw `HttpError` from `user/provider-fields.ts`, which bots-core cannot import |
 | 14 | Sign-ins write a security-log line (`Signed in on the web`, `... with GitHub/Google`), as the Worker's `noteSignIn` did; a failure to write it is logged and never stops the sign-in | Same behaviour as the Worker |
+| 15 | Approvals are consumed under a row lock (`SELECT ... FOR UPDATE`); a delivery first claims its action with a conditional UPDATE that also sets `sending_until` (5 min), and every other delivery leaves a claimed action alone until the claim settles or lapses | The Worker's guarantee came from one object per bot serializing deliveries; here an answer, the bot's own run and the backup job may deliver from different processes. A plain state check was not enough: the first test run sent a reconcilable action twice, because a second delivery read it mid-send and its adapter's check said "not done" yet |
+| 16 | The backup delivery is a graphile job `action-delivery:<bot>:<action>` queued after the commit that approved the action, due 2 min later, removed when the action settles, re-queued while it may still be sent; a `neither` action left unknown is never re-queued | Runtime rule 2 and section 4.3's `OUTBOUND` row. Queued after the commit rather than in it: graphile's adder uses its own connection, and a job that fires for an action not yet committed would find nothing |
+| 17 | A card change (approval asked or answered) is a fanout signal `bot-cards:<bot>`; the process holding the bot re-reads its cards and sends the change | The answer may land on any replica; only the holder writes the bot's frames |
+| 18 | Without its provider, `email.send` and `github.comment` settle as failed ("email sending is not set up", "The GitHub App is not set up.") and the bot is told, as the Worker did without its mail binding or GitHub App; the real adapters land with channels (mail) and the GitHub source-control provider | The gate and the card work now; delivery waits for the provider topics |
+| 19 | Routine grants (`runGrant`) answer none until routines land; every run is treated as the owner's | Grants come only from routines |
 
 ### 11.1 Files and storage (as built)
 
@@ -1215,13 +1220,56 @@ shows the provider connected; a vault item added under Vault is listed
 without its value (neither the API answer nor the page holds it); Activity,
 Security lists both events.
 
+### 11.3 Approvals and actions (as built)
+
+- Migration `0006_approvals`: `actions`, `approvals`, `host_entries`,
+  `provenance`, all with row-level security.
+- `bots-core/src/actions`: `actions.ts` (record, claim-then-send dispatch,
+  retries), `action-tools.ts` (`send_email`, `comment_on_github`, copied).
+  `bots-core/src/approvals`: `approvals.ts` (digest, consume once),
+  `policy.ts` and `grants.ts` (copied), `provenance.ts`, `settings.ts`
+  (the owner's approval settings, logged), `gate.ts` (the Worker's
+  `#gate`, `answerApproval`, `answerClientApproval`, `deliverAction`).
+  `bots-core/src/threads`: `host-entries.ts` (cards) and `model-reply.ts`
+  (copied).
+- `bots-adapters/src/bots/actions.ts`: the gate's context for any process,
+  the cards in the view, the backup delivery job, the note to the bot when
+  an allowed action fails. The bot's agent now has `send_email` and
+  `comment_on_github`, and the Worker's reply guards (a card's silence, an
+  empty reply asked again, unreadable reasoning left out).
+- Routes: `listApprovals`, `answerApproval` (with "always"),
+  `getApprovalSettings`, `updateApprovalSettings`. Job:
+  `action-delivery` in bots-worker.
+- Not yet: question, takeover and secret-request cards and their answers
+  (`ask_owner`, `request_takeover`, the vault tools), suggestions, the
+  inbox items an approval adds, passkey-confirmed purchases (payments), the
+  computer's `computer.use` approval (computers), `vault.call` writes, and
+  the shortening of old messages (memory). The owner's message is recorded
+  as the request Auto-Review checks against.
+
+Tests (10.2): `packages/bots-adapters/test/actions.test.ts` carries
+`actions.test.ts` case by case, two answers and two deliveries now from two
+processes' pools, plus `review-fixes.test.ts` "3: overlapping deliveries
+of a reconcilable action send it once" and "5: an approved action that
+failed to send is delivered again" (by a second process instead of the
+alarm). `apps/bots-api/test/approvals.test.ts`: the card in the chat
+answered from another process and sent once, the Block and Allow lists
+(`review-3-fixes.test.ts`), deny and "always", the note when an allowed
+action cannot be done. `apps/bots-worker/test/jobs.test.ts`: the backup
+delivery job sends a failed action again and removes itself.
+
+Browser check (compose, 2026-11-21): a bot's `send_email` shows the
+approval card (Allow, Always allow, Not now) in the chat; Allow settles the
+action (as failed: no mail provider in compose yet) and the bot is told.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: pin `guardedFetch`'s connections to the checked address
   (decision 12) before any MCP or OAuth caller uses it.
 - Approvals and actions: the bot's vault tools (`vaultTools`) and the
   secret-request card; `secret-request.test.ts` and the write path of
-  `call_with_secret`.
+  `call_with_secret`. Also question and takeover cards, the inbox items an
+  approval adds, and grants from routines (decision 19).
 - Pages: `pageExport` into the file store; the page half of `api.test.ts`
   "pins and deletes a page, and pins a file".
 - Computers and tools: screenshots, image outputs and `share_file` into the

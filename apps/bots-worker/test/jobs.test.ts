@@ -3,7 +3,10 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateJobQueue, openJobAdder, startWorker } from "@knightcode/bots-adapters/providers/jobs/graphile";
-import { RUNTIME_ROLE } from "@knightcode/bots-db";
+import { RUNTIME_ROLE, scopedDatabase } from "@knightcode/bots-db";
+import type { WriteAdapter } from "@knightcode/bots-core/actions";
+import { gate } from "@knightcode/bots-core/approvals";
+import { gateContext } from "@knightcode/bots-adapters";
 import { createTestDatabase, type TestDatabase, testServerUrl } from "@knightcode/bots-db/testing";
 import { createHealthApp } from "../src/health.ts";
 import { jobHandlers } from "../src/jobs.ts";
@@ -62,4 +65,54 @@ describe.skipIf(!testServerUrl)("jobs", () => {
 		const down = await createHealthApp({ running: () => false, jobsRun: () => ({}) }).request("/healthz");
 		expect(down.status).toBe(503);
 	});
+
+	// The backup delivery (runtime rule 2): an action approved in a process that then lost its direct delivery is sent by
+	// the worker's job, once; a `neither` action whose outcome is unknown is never sent again.
+	it("delivers an approved action whose direct send failed, through the backup delivery job", async () => {
+		const owner = new pg.Client({ connectionString: database.ownerUrl });
+		await owner.connect();
+		await owner.query("INSERT INTO accounts (id, workspace_id, created_at) VALUES ('acct-jobs', 'acct-jobs', 0)");
+		await owner.query("INSERT INTO bots (id, account_id, name, purpose, created_at) VALUES ('bot-jobs', 'acct-jobs', 'Bot', '', 0)");
+		await owner.end();
+		const pool = new pg.Pool({ connectionString: database.runtimeUrl, max: 4 });
+		const adder = await openJobAdder(database.runtimeUrl);
+		let attempts = 0;
+		const flaky: WriteAdapter = { id: "test.flaky", kind: "idempotent", send: async () => (++attempts === 1 ? { ok: false, error: "503" } : { ok: true, confirmed: true }) };
+		const actions = { pool, database: scopedDatabase(pool), models: {}, kek: undefined as never, jobs: adder, adapters: new Map([["test.flaky", flaky]]) };
+		const seen: string[] = [];
+		const runner = await startWorker({ connectionString: database.runtimeUrl, handlers: jobHandlers({ ran: (name) => seen.push(name) }, { wake: async () => ({ where: "elsewhere" }) }, actions) });
+		try {
+			// Allowed by an Allow rule: it runs at once, its first send fails, and the backup job is queued.
+			await actions.database.account("acct-jobs", (sql) =>
+				sql.query("INSERT INTO account_docs (account_id, key, value) VALUES ('acct-jobs', 'approvals', $1::jsonb)", [
+					JSON.stringify({ mode: "ask", allow: [{ id: "r", kind: "tool", value: "test.flaky" }], block: [] }),
+				]),
+			);
+			const context = { ...gateContext(actions, "acct-jobs", "bot-jobs"), outside: async () => false };
+			const result = await gate(context, { tool: "test.flaky", title: "post", target: "x", args: {} });
+			expect(result).toMatchObject({ decision: "run", state: "pending" });
+			expect(attempts).toBe(1);
+			// Due at once for the test, as if the direct delivery's time ran out.
+			await adder.add("action-delivery", { botId: "bot-jobs", accountId: "acct-jobs", actionId: (result as { actionId: string }).actionId }, { jobKey: `action-delivery:bot-jobs:${(result as { actionId: string }).actionId}` });
+			await expect.poll(() => attempts, { timeout: 15_000 }).toBe(2);
+			// Settled: its own backup job is gone, and nothing sends it again.
+			const jobs = new pg.Client({ connectionString: database.ownerUrl });
+			await jobs.connect();
+			try {
+				await expect
+					.poll(async () => (await jobs.query("SELECT count(*)::int AS n FROM graphile_worker._private_jobs WHERE key LIKE 'action-delivery:%'")).rows[0].n, { timeout: 15_000 })
+					.toBe(0);
+			} finally {
+				await jobs.end();
+			}
+			expect(attempts).toBe(2);
+			const state = await actions.database.account("acct-jobs", (sql) => sql.query<{ state: string }>("SELECT state FROM actions"));
+			expect(state.rows.map((row) => row.state)).toEqual(["confirmed"]);
+			expect(seen).toContain("action-delivery");
+		} finally {
+			await runner.stop();
+			await adder.close();
+			await pool.end();
+		}
+	}, 60_000);
 });

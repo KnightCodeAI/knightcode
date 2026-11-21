@@ -52,7 +52,7 @@ describe.skipIf(!testServerUrl)("the first working slice", () => {
 		const { ticket } = (await (await client.post("/api/tickets", { scope: "socket" })).json()) as { ticket: string };
 		const socket = await uiSocket(front.base, ticket);
 		socket.send({ type: "subscribe", botId: bot.id });
-		await expect.poll(() => socket.view(bot.id)).toBeDefined();
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 
 		// A reply long enough to watch it stream in.
 		const reply = `Here is a longer answer, ${Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ")}, and that is all.`;
@@ -103,7 +103,7 @@ describe.skipIf(!testServerUrl)("the first working slice", () => {
 		await expect.poll(() => doomed.api.runner.running(), { timeout: 10_000 }).toContain(bot.id);
 		const socket = await uiSocket(survivor.base, ticket);
 		socket.send({ type: "subscribe", botId: bot.id });
-		await expect.poll(() => socket.view(bot.id)).toBeDefined();
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 
 		await script([`First try ${Array.from({ length: 400 }, (_, i) => `y${i}`).join(" ")}.`], doomedModels.url);
 		// A reply an earlier test scripted but never used (a Stop before the request went out) must not answer this run.

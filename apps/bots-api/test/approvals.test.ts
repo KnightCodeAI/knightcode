@@ -1,0 +1,145 @@
+// Approvals end to end on Node (node-runtime.md section 11), against a real Postgres (skipped without
+// BOTS_TEST_DATABASE_URL): the bot's send_email waits for the owner as an approval card in its chat view, the owner
+// answers through the route on another process, and the mail is sent once. From the Worker's inbox.test.ts (the card
+// answered in chat leaves it pending no more) and review-3-fixes.test.ts "the owner's Block list stops an action in
+// every mode, and the Allow list skips the card" and "a credentialed write waits for the owner's approval" (its
+// approval half; the vault tools join the bot with the secret-request card); plus the settings routes and their log.
+import type { ActionRecord, WriteAdapter } from "@knightcode/bots-core/actions";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { Approval, ApprovalSettings, SecurityEvent } from "@knightcode/bots-protocol";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+
+describe.skipIf(!testServerUrl)("approvals", () => {
+	let harness: ApiHarness;
+	let front = "";
+	let other = "";
+	const sent: string[] = [];
+	const mail: WriteAdapter = {
+		id: "email.send",
+		kind: "neither",
+		send: async (action: ActionRecord) => {
+			sent.push((action.intent.args as { body: string }).body);
+			return { ok: true };
+		},
+	};
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		const adapters = new Map([["email.send", mail]]);
+		front = (await harness.start({ idleMs: 30_000, adapters })).base;
+		other = (await harness.start({ idleMs: 30_000, adapters })).base;
+	}, 180_000);
+
+	afterAll(async () => {
+		await harness?.close();
+	});
+
+	const approvalsOf = async (client: Awaited<ReturnType<typeof accountWithBot>>["client"], botId: string) =>
+		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals;
+
+	it("shows an approval card in the chat, answers it from another process, and sends the action once", async () => {
+		const { client, bot } = await accountWithBot(front, "Mailer");
+		await harness.script([{ tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "hello Dana" } } , "Waiting on you."], undefined, true);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Mail Dana", requestId: "r-mail" });
+		// The card is in the chat while the bot waits; nothing is sent yet.
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "approval"), { timeout: 20_000 })
+			.toMatchObject({ card: { approval: { state: "pending", action: { tool: "email.send", target: "dana@example.com" } } } });
+		expect(sent).toEqual([]);
+		const [approval] = await approvalsOf(client, bot.id);
+		expect(approval).toMatchObject({ state: "pending", action: { title: "Email dana@example.com: Hi" } });
+		// Two devices answer at once, through two processes.
+		const answer = (base: string) =>
+			fetch(`${base}/api/approvals/${approval!.id}`, { method: "POST", headers: { cookie: client.cookie(), origin: base, "content-type": "application/json" }, body: JSON.stringify({ decision: "allow" }) }).then(
+				async (response) => ((await response.json()) as { result: string }).result,
+			);
+		expect((await Promise.all([answer(other), answer(front)])).sort()).toEqual(["ok", "used"]);
+		expect(sent).toEqual(["hello Dana"]);
+		// The card shows the answer, in the chat of the process holding the bot.
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "approval"), { timeout: 10_000 })
+			.toMatchObject({ card: { approval: { state: "allowed" } } });
+		// Another account sees neither the approval nor a way to answer it.
+		const stranger = await accountWithBot(front, "Other");
+		expect(((await (await stranger.client.get("/api/approvals")).json()) as { approvals: Approval[] }).approvals).toEqual([]);
+		expect((await stranger.client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).status).toBe(404);
+		socket.ws.close();
+	}, 60_000);
+
+	it("the owner's Block list stops an action in every mode, and the Allow list skips the card", async () => {
+		sent.length = 0;
+		const { client, bot } = await accountWithBot(front, "Rules");
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		await client.patch("/api/settings/approvals", { block: [{ id: "rule_b", kind: "tool", value: "email.send" }] });
+		await harness.script([{ tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "blocked" } } , "refused", { tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "allowed" } } , "sent"], undefined, true);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Mail Dana", requestId: "r-rules-1" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: refused");
+		expect(sent).toEqual([]);
+		expect(await approvalsOf(client, bot.id)).toEqual([]);
+		// Allowed instead, in a mode that would ask.
+		await client.patch("/api/settings/approvals", { block: [], allow: [{ id: "rule_a", kind: "tool", value: "email.send" }] });
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "ask" });
+		socket.send({ type: "submit", botId: bot.id, text: "Mail Dana again", requestId: "r-rules-2" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: sent");
+		expect(sent).toEqual(["allowed"]);
+		expect(await approvalsOf(client, bot.id)).toEqual([]);
+		// What changed is in the security log, in words.
+		const events = ((await (await client.get("/api/security-events")).json()) as { events: SecurityEvent[] }).events.map((event) => event.text);
+		expect(events).toEqual(expect.arrayContaining(["Added email.send to Block", "Removed email.send from Block", "Added email.send to Always allow"]));
+		const settings = (await (await client.get("/api/settings/approvals")).json()) as ApprovalSettings;
+		expect(settings).toMatchObject({ mode: "ask", block: [], allow: [{ kind: "tool", value: "email.send" }] });
+		socket.ws.close();
+	}, 60_000);
+
+	it("denies an approval: nothing is sent, and 'always' allows the tool from then on", async () => {
+		sent.length = 0;
+		const { client, bot } = await accountWithBot(front, "Asker");
+		await harness.script([{ tool: "send_email", args: { to: "a@example.com", subject: "1", body: "first" } } , "waiting", { tool: "send_email", args: { to: "b@example.com", subject: "2", body: "second" } } , "waiting"], undefined, true);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Mail A", requestId: "r-deny" });
+		await expect.poll(async () => (await approvalsOf(client, bot.id)).length, { timeout: 20_000 }).toBe(1);
+		const [first] = await approvalsOf(client, bot.id);
+		expect(((await (await client.post(`/api/approvals/${first!.id}`, { decision: "deny" })).json()) as { result: string }).result).toBe("revoked");
+		expect(sent).toEqual([]);
+		// Right after a card the card is the message: the bot's own words beside it are dropped, and its run ends.
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 20_000 }).toBe(false);
+		expect(socket.messages(bot.id).at(-1)).toBe("user: Mail A");
+		socket.send({ type: "submit", botId: bot.id, text: "Mail B", requestId: "r-always" });
+		await expect.poll(async () => (await approvalsOf(client, bot.id)).filter((approval) => approval.state === "pending").length, { timeout: 20_000 }).toBe(1);
+		const second = (await approvalsOf(client, bot.id)).find((approval) => approval.state === "pending")!;
+		expect(((await (await client.post(`/api/approvals/${second.id}`, { decision: "always" })).json()) as { result: string }).result).toBe("ok");
+		expect(sent).toEqual(["second"]);
+		expect(((await (await client.get("/api/settings/approvals")).json()) as ApprovalSettings).allow).toEqual([expect.objectContaining({ kind: "tool", value: "email.send" })]);
+		socket.ws.close();
+	}, 60_000);
+
+	it("tells the bot when an allowed action cannot be done, so it tells the owner", async () => {
+		// A process with no mail set up answers: the action settles as failed and the bot hears why.
+		const bare = (await harness.start({ idleMs: 30_000 })).base;
+		const { client, bot } = await accountWithBot(bare, "Unmailed");
+		await harness.script([{ tool: "send_email", args: { to: "c@example.com", subject: "3", body: "third" } }, "waiting", "Sorry, that email could not be sent."], undefined, true);
+		const socket = await uiSocket(bare, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Mail C", requestId: "r-failed" });
+		await expect.poll(async () => (await approvalsOf(client, bot.id)).length, { timeout: 20_000 }).toBe(1);
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 20_000 }).toBe(false);
+		const [approval] = await approvalsOf(client, bot.id);
+		expect(((await (await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json()) as { result: string }).result).toBe("ok");
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: Sorry, that email could not be sent.");
+		const told = ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { user: string }[] }).requests.at(-1)!.user;
+		expect(told).toMatch(/was allowed but could not be done: email sending is not set up/);
+		// The note is for the model only: the chat shows the card and the bot's answer, not the note.
+		expect(socket.messages(bot.id).some((line) => line.includes("could not be done"))).toBe(false);
+		socket.ws.close();
+	}, 60_000);
+});

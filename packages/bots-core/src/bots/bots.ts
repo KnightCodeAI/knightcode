@@ -262,3 +262,8 @@ export async function noteActivity(
 function defined<T extends object>(value: T): Partial<T> {
 	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<T>;
 }
+
+/** What the owner asked for last (their message), which Auto-Review checks an action against. */
+export async function noteOwnerRequest(sql: Sql, accountId: string, botId: string, text: string): Promise<void> {
+	await setMeta(sql, accountId, botId, "owner_request", text.slice(0, 4000));
+}

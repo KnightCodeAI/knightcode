@@ -8,6 +8,7 @@ export {
 	listBots,
 	nameTaken,
 	noteActivity,
+	noteOwnerRequest,
 	ownedBot,
 	setBotFlags,
 	setBotStatus,

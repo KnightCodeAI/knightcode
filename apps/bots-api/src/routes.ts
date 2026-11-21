@@ -35,6 +35,7 @@ import {
 	vaultPut,
 } from "@knightcode/bots-core/vault";
 import { historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
+import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, updateApprovalSettings } from "@knightcode/bots-core/approvals";
 import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
 import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
@@ -57,6 +58,10 @@ export interface RouteDependencies {
 	kek: CryptoKey;
 	/** Development servers only: local origins a vault credential may name over plain HTTP. */
 	devVaultOrigins: readonly string[];
+	/** The approval gate of one of the account's bots, for answering its approvals from any process. */
+	gateContext(principal: Principal, botId: string): GateContext;
+	/** A bot's cards changed: the process holding it shows the change. */
+	cardsChanged(botId: string): Promise<void>;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -182,6 +187,29 @@ export const HANDLERS: Handlers = {
 	},
 	listModels: async (deps, principal) => ({ models: await listModels(deps.models, deps.credentials(principal.accountId)) }),
 	listSecurityEvents: async (deps, principal) => ({ events: await inAccount(deps, principal, (sql) => listSecurityEvents(sql)) }),
+	getApprovalSettings: async (deps, principal) => inAccount(deps, principal, (sql) => approvalSettings(sql, principal.accountId)),
+	updateApprovalSettings: async (deps, principal, patch) => inAccount(deps, principal, (sql) => updateApprovalSettings(sql, principal.accountId, defined(patch))),
+
+	listApprovals: async (deps, principal, { botId }) => {
+		const approvals = await inAccount(deps, principal, async (sql) => {
+			const ids = botId ? [await ownedBot(sql, botId)] : (await sql.query<{ id: string }>("SELECT id FROM bots ORDER BY created_at")).rows.map((row) => row.id);
+			const all = [];
+			for (const id of ids) all.push(...(await botApprovals(sql, id)).map(clientApproval));
+			return all;
+		}).catch((error: unknown) => {
+			if (error instanceof BotError) throw new HttpError(error.status, error.code, error.message);
+			throw error;
+		});
+		return { approvals };
+	},
+	answerApproval: async (deps, principal, { id, decision }) => {
+		// Row-level security finds it among the account's bots; another account's approval is none at all.
+		const approval = await inAccount(deps, principal, (sql) => getApproval(sql, id));
+		if (!approval) throw notFound(`approval ${id}`);
+		const answered = await answerClientApproval(deps.gateContext(principal, approval.botId), id, decision);
+		await deps.cardsChanged(approval.botId);
+		return answered;
+	},
 
 	listVault: async (deps, principal) => ({ items: await inAccount(deps, principal, (sql) => vaultList(sql)) }),
 	putVault: async (deps, principal, item) => {

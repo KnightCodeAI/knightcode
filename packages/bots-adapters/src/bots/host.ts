@@ -1,6 +1,7 @@
 // What a bot's harness runs with on Node, in whichever process holds the bot: its agent (the bot's extension and the
-// account's models), its live view written to `bot_frames` for every process's sockets, and its status and newest
-// reply recorded for the account's bot list, each change sent as an account event. The Worker's BotObject did this
+// account's models, its actions through the approval gate), its live view written to `bot_frames` for every process's
+// sockets (the transcript with its cards, shown again when any process signals the cards changed), and its status and
+// newest reply recorded for the account's bot list, each change sent as an account event. The Worker's BotObject did this
 // in the object (#startLive, #arm, #recordActivity); here the holder does it, so a bot behaves the same on any process.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { encodeFrame, previewLine, type ServerFrame } from "@knightcode/bots-protocol";
@@ -15,12 +16,21 @@ import {
 } from "@knightcode/bots-core/bots";
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
-import { LiveView } from "@knightcode/bots-core/threads";
-import { appendAccountEvent, appendFrame, latestFrameVersion, scopedDatabase } from "@knightcode/bots-db";
+import { gate } from "@knightcode/bots-core/approvals";
+import { LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
+import {
+	appendAccountEvent,
+	appendFrame,
+	type Fanout,
+	latestFrameVersion,
+	scopedDatabase,
+	topics,
+} from "@knightcode/bots-db";
 import { createRegistry, type Extension, type Wake } from "@knightcode/durable";
 import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotHarnessOptions, RunningBot } from "../runs/runner.ts";
+import { type BotActionsConfig, gateContext, viewExtras } from "./actions.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -34,24 +44,42 @@ export interface BotHost {
 
 interface Hosted {
 	stopWatch(): Promise<unknown>;
+	stopCards(): void;
 	/** Frame writes, one at a time in version order. */
 	writing: Promise<void>;
 	/** The text of the newest answer this run, for the sidebar when the run ends. */
 	lastReply?: string;
 }
 
-/** What the bots run with besides the database: the account's models, and the file store's object storage and key. */
+/** What the bots run with besides the database: the account's models, the file store's object storage and key. */
 export interface BotHostConfig {
 	models: ModelsConfig;
 	storage: ObjectStorage;
 	/** The key-encryption key (ENCRYPTION_KEY). */
 	kek: CryptoKey;
+	/** Where the holder hears that a bot's cards changed, from any process. */
+	fanout: Pick<Fanout, "subscribe">;
+	/** Adapters for outward actions other topics register, by tool. */
+	adapters?: BotActionsConfig["adapters"];
+	/** Queues the backup delivery of approved actions. */
+	jobs: BotActionsConfig["jobs"];
+	/** Tells a bot something for the model only (an allowed action failed); see `BotActionsConfig.tellBot`. */
+	tellBot?: BotActionsConfig["tellBot"];
 }
 
 /** The host over `pool`. */
 export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	const database = scopedDatabase(pool);
 	const files = { database, storage: config.storage, kek: config.kek };
+	const actions: BotActionsConfig = {
+		pool,
+		database,
+		models: config.models,
+		kek: config.kek,
+		jobs: config.jobs,
+		...(config.adapters ? { adapters: config.adapters } : {}),
+		...(config.tellBot ? { tellBot: config.tellBot } : {}),
+	};
 	const hosted = new Map<string, Hosted>();
 	// The extensions a bot's harness opened with, until onOpen takes them into the bot's entry.
 	const opening = new Map<string, Extension[]>();
@@ -61,6 +89,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		const { core, toolSearch } = botExtensions({
 			settings: () => settingsOf(botId, accountId),
 			knowledge: botKnowledge(files, accountId, botId),
+			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
 			onReply: (text) => {
 				const entry = hosted.get(botId);
 				if (entry) entry.lastReply = text;
@@ -94,11 +123,16 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					extensions,
 				},
 			});
-			const live = new LiveView((query, limit, ctx) => root.entries(query, limit, undefined, ctx));
+			// The cards are read from Postgres before each projection that may change them; LiveView reads them synchronously.
+			let extras: ViewExtras = await viewExtras(database, accountId, botId);
+			const live = new LiveView(
+				(query, limit, ctx) => root.entries(query, limit, undefined, ctx),
+				() => extras,
+			);
 			// Versions continue after the newest stored one, so no socket mistakes this view's frames for older ones.
 			live.version = Math.max(live.version, (await latestFrameVersion(pool, accountId, botId)) + 1);
 			const watch = await root.watch(context);
-			const entry: Hosted = { stopWatch: () => watch.stop(), writing: Promise.resolve() };
+			const entry: Hosted = { stopWatch: () => watch.stop(), stopCards: () => undefined, writing: Promise.resolve() };
 			hosted.set(botId, entry);
 			const write = (frame: ServerFrame & { version: number }, kind: "view" | "ops") => {
 				entry.writing = entry.writing
@@ -115,6 +149,17 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				if (call.kind !== "value") return;
 				const delivery = live.update(call.value);
 				if (delivery) await write({ ...delivery, botId } as ServerFrame & { version: number }, delivery.type);
+			});
+			// A card asked or answered anywhere: read the cards again and send what changed, in turn with the frames above.
+			let refreshing = Promise.resolve();
+			entry.stopCards = config.fanout.subscribe(topics.botCards(botId), () => {
+				refreshing = refreshing
+					.then(async () => {
+						extras = await viewExtras(database, accountId, botId);
+						const delivery = live.refresh();
+						if (delivery) await write({ ...delivery, botId } as ServerFrame & { version: number }, delivery.type);
+					})
+					.catch((error: unknown) => console.error(`bot ${botId}: cards were not refreshed`, error));
 			});
 		},
 
@@ -138,6 +183,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const entry = hosted.get(bot.botId);
 			hosted.delete(bot.botId);
 			if (!entry) return;
+			entry.stopCards();
 			await entry.stopWatch();
 			await entry.writing;
 		},

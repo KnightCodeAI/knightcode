@@ -10,14 +10,23 @@ export interface JobPayloads {
 	 * One job per bot, replaced on every change (job key `bot-alarm:<botId>`), so the earliest wins.
 	 */
 	"bot-alarm": { botId: string; accountId: string };
+	/**
+	 * The backup delivery of one approved outward action (runtime rule 2): added when it is approved, it delivers the
+	 * action again if the direct delivery was lost, until it settles (job key `action-delivery:<botId>:<actionId>`).
+	 */
+	"action-delivery": { botId: string; accountId: string; actionId: string };
 }
 
 export type JobName = keyof JobPayloads;
 
 /** The job names, for the worker to check its handlers against; a name missing here fails type-checking. */
-export const JOB_NAMES = Object.keys({ "no-op": true, "bot-alarm": true } satisfies Record<JobName, true>) as JobName[];
+export const JOB_NAMES = Object.keys({ "no-op": true, "bot-alarm": true, "action-delivery": true } satisfies Record<
+	JobName,
+	true
+>) as JobName[];
 
 /** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
 export const jobKeys = {
 	botAlarm: (botId: string) => `bot-alarm:${botId}`,
+	actionDelivery: (botId: string, actionId: string) => `action-delivery:${botId}:${actionId}`,
 };

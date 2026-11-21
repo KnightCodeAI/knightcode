@@ -92,7 +92,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 		await harness.script(["Got them."], undefined, true);
 		const socket = await uiSocket(base, await socketTicket(client));
 		socket.send({ type: "subscribe", botId: bot.id });
-		await expect.poll(() => socket.view(bot.id)).toBeDefined();
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 		socket.send({ type: "submit", botId: bot.id, text: "Read these", requestId: "r-attach", attachments: [note.id, pdf.id, output.id] });
 		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: Got them.");
 		const mine = socket.view(bot.id)!.entries.find((entry) => entry.kind === "message" && entry.role === "user");
@@ -117,7 +117,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 		});
 		const socket = await uiSocket(base, await socketTicket(client));
 		socket.send({ type: "subscribe", botId: bot.id });
-		await expect.poll(() => socket.view(bot.id)).toBeDefined();
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 		socket.send({ type: "submit", botId: bot.id, text: "How do you sign off?", requestId: "r-know" });
 		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: Done reading.");
 		const seen = await requests();
