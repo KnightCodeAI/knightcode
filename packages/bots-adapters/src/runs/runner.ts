@@ -16,7 +16,7 @@ import {
 	withLease,
 } from "@knightcode/bots-db";
 import type pg from "pg";
-import type { OnAdmitted } from "./wake.ts";
+import type { InputHooks } from "./wake.ts";
 
 const context: Context = BACKGROUND_CONTEXT;
 
@@ -46,8 +46,8 @@ export interface BotRunnerOptions {
 	leaseTtlMs?: number;
 	/** How long an idle bot stays open before it closes; 10 s by default. */
 	idleMs?: number;
-	/** Called for each input once it is a submission, wherever it is taken (`takeInputs`). */
-	onAdmitted?: OnAdmitted;
+	/** Around each input, wherever it is taken (`takeInputs`). */
+	inputHooks?: InputHooks;
 }
 
 /** The bots this process runs. */
@@ -65,8 +65,8 @@ export interface BotRunner {
 	running(): readonly string[];
 	/** The bot if it is open here now (its harness is ready), else undefined. */
 	held(botId: string): RunningBot | undefined;
-	/** The options' hook for each admitted input. */
-	readonly onAdmitted?: OnAdmitted;
+	/** The options' hooks around each input. */
+	readonly inputHooks?: InputHooks;
 	/** Stops taking bots, lets each open harness finish its current step, closes them and releases their leases. */
 	drain(): Promise<void>;
 }
@@ -202,7 +202,7 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 		},
 		running: () => [...open.keys()],
 		held: (botId) => (open.has(botId) ? readyBots.get(botId) : undefined),
-		...(options.onAdmitted ? { onAdmitted: options.onAdmitted } : {}),
+		...(options.inputHooks ? { inputHooks: options.inputHooks } : {}),
 		async drain() {
 			draining = true;
 			const bots = await Promise.allSettled([...open.values()]);

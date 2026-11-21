@@ -10,16 +10,13 @@ import {
 	dispatchEvent,
 	type BotRunner,
 	cardsChanged,
-	channelInputAdmitted,
 	channelToBot,
 	createBotHost,
 	createBotRunner,
 	accountConnectors,
 	gateContext,
 	inputHooks,
-	type OnAdmitted,
 	openChannels,
-	routineInputAdmitted,
 	toolsChanged,
 	wakeRun,
 	webSignIns,
@@ -111,14 +108,10 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
 	const signIns = webSignIns(pool, composition.fanout);
-	// Each admitted input: a chat waits on its answer, and the run's grant and a routine's outcome follow it.
-	const onAdmitted: OnAdmitted = async (bot, input, id) => {
-		await channelInputAdmitted(database, bot, input, id);
-		await routineInputAdmitted(database, bot, input, id);
-	};
-	const inputs = inputHooks(pool, composition.fanout, onAdmitted);
+	// Around each input the holder takes: recall before it, a chat's reply and a routine's grant after it.
+	const inputs = inputHooks(pool, composition.fanout, host.inputHooks);
 	const runner = createBotRunner({
-		onAdmitted,
+		inputHooks: host.inputHooks,
 		pool,
 		fanout: composition.fanout,
 		harnessOptions: host.harnessOptions,

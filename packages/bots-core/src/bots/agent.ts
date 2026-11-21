@@ -2,9 +2,10 @@
 // settings hold them at each request), its knowledge files, its outward actions (through the approval gate), and the
 // hooks around each request: a reply right after a card that waits for the owner may be silent, an empty one is asked
 // again, and reasoning another upstream cannot read is left out. Copied from the "bot" and "knowledge" sections,
-// read_knowledge, send_email, comment_on_github and the request hooks of the Worker's tools/catalog.ts; the bot's other
-// tools (web, computer, memory) and the shortening of old messages arrive with their topics in phase 3b. Its apps'
-// tools and the apps section come from the connectors (`BotAgent.apps`): as on the Worker, they are part of this one
+// read_knowledge, send_email, comment_on_github, the memory sections, the shortening of old messages and the request
+// hooks of the Worker's tools/catalog.ts; the bot's other tools (web, computer) arrive with their topics in phase 3b,
+// and other topics' tools (routines, memory) come in through `BotAgent.tools`. Its apps' tools and the apps section come
+// from the connectors (`BotAgent.apps`): as on the Worker, they are part of this one
 // extension, built again and installed under the same name when the bot's apps change, so a bot stored before any app
 // existed gets them too. Deferred tools load through tool search, installed beside this extension.
 import { createToolSearchExtension } from "@knightcode/durable/tool-search";
@@ -19,6 +20,7 @@ import {
 } from "@knightcode/durable";
 import { type Gate, githubCommentTool, sendEmailTool } from "../actions/action-tools.ts";
 import { type Knowledge, knowledgeText, knowledgeTool } from "../files/knowledge.ts";
+import { shortenOldMessages } from "../memory/context-rules.ts";
 import { askedOwner, guardModelReply, reasoningGuard } from "../threads/model-reply.ts";
 import type { BotSettings } from "./settings.ts";
 
@@ -34,8 +36,10 @@ export interface BotAgent {
 	onReply(text: string): void;
 	/** The bot's apps as they are now: their tools (with use_app) and the apps section of its prompt. */
 	apps?: { tools: readonly ToolRegistration[]; text(): Promise<string | undefined> };
-	/** Tools other topics give the bot (its routines). */
+	/** Tools other topics give the bot (its routines, its memory). */
 	tools?: readonly ToolRegistration[];
+	/** The bot's memory as the prompt shows it: the owner's shared notes, then its own notes index and open work. */
+	memory?: { shared(): Promise<string | undefined>; own(): Promise<string | undefined> };
 }
 
 /** The bot's extensions: its own (sections, tools, hooks) and tool search over its deferred tools. */
@@ -59,7 +63,8 @@ function botExtension(agent: BotAgent): Extension {
 			hook(GenerationTask, {
 				beforeRequest: (request) => {
 					waitingForOwner = askedOwner(request.messages as readonly { role: string; content?: unknown }[]);
-					return { messages: reasoning.messages(request.messages) };
+					// Old messages are shortened by rule, so a long thread reaches a paid summary only when even that does not fit.
+					return { messages: reasoning.messages(shortenOldMessages(request.messages)) };
 				},
 				afterResponse: (message) => {
 					reasoning.response(message as AssistantMessage);
@@ -86,6 +91,10 @@ function botExtension(agent: BotAgent): Extension {
 			}),
 			section("knowledge", () => knowledgeText(agent.knowledge)),
 			section("apps", () => agent.apps?.text() ?? Promise.resolve(undefined)),
+			// Before the bot's own memory: it changes only when the owner shares or removes a note.
+			section("shared", () => agent.memory?.shared() ?? Promise.resolve(undefined)),
+			// Last: it changes the most, and the provider's cached prefix ends before it.
+			section("memory", () => agent.memory?.own() ?? Promise.resolve(undefined)),
 		],
 	});
 }

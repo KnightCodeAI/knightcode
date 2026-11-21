@@ -1,2 +1,26 @@
-// The memory topic. Its code arrives in phase 3 (apps/bots/docs/plans/node-runtime.md).
-export {};
+// The memory topic (spec section 6): a bot's notes and their search, recall before each message, the notes and open
+// work it always sees, what it learns after a run and the daily consolidation, history search, shared memory, and the
+// shortening of old messages.
+export { KEEP_RECENT, shortenOldMessages } from "./context-rules.ts";
+export { absoluteDates, countRun, dream } from "./dream.ts";
+export { extractAfterRun, NOTE_FORMAT, parseNotes } from "./extract.ts";
+export { HistoryIndex, historyTools, NotFound } from "./history.ts";
+export { IMPORT_PROMPT, importNotes } from "./import.ts";
+export { INDEX_MAX_LINES, memoryText, SHARED_MAX_NOTES, sharedText } from "./index-file.ts";
+export { recallNotes } from "./memory.ts";
+export { anyWord, type NoteInput, NotesStore, type NoteType, type StoredNote } from "./notes.ts";
+export { OpenWork } from "./open-work.ts";
+export {
+	ageLabel,
+	type Helper,
+	modelHelper,
+	RECALL_ENTRY,
+	RECALL_LIMIT,
+	type RecallData,
+	renderRecalled,
+	selectRecall,
+} from "./recall.ts";
+export { REDACTED, redactSecrets } from "./redact.ts";
+export { type Embedder, type NoteHit, openAiCompatibleEmbedder, searchNotes } from "./search.ts";
+export { looksPrivate, type SharedNotes, shareNotes } from "./shared.ts";
+export { type MemoryToolContext, memoryTools } from "./tools.ts";

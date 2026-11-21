@@ -45,7 +45,7 @@ export async function botFrame(
 		});
 		const attachments = frame.attachments ?? [];
 		const content = attachments.length ? await withAttachedFiles(work.files, accountId, typed, attachments, await seesImages(work, accountId, botId)) : typed;
-		await wakeRun(work.pool, work.runner, accountId, botId, { requestId: frame.requestId, content });
+		await wakeRun(work.pool, work.runner, accountId, botId, { requestId: frame.requestId, content, recall: frame.text });
 	} else if (frame.type === "stop") await wakeRun(work.pool, work.runner, accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
 	else if (frame.type === "answer") throw new Error("cards arrive with their topic in phase 3b");
 }

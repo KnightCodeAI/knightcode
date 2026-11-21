@@ -31,3 +31,4 @@ export {
 	runGrant,
 	storeWake,
 } from "./routines.ts";
+export { type BotMemoryConfig, emptyShared, SHARED_MEMORY, type SharedMemory } from "./memory.ts";

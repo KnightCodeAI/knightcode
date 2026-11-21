@@ -1146,6 +1146,11 @@ owner can overturn it.
 | 45 | The GitHub App is one setting group (`eventSettingsFrom`): its webhook (`/hooks/github`), installations bound to the installing user's account in `source_control_installations`, and `github.comment` posted as the app (`providers/source-control/github`), which replaces decision 18's "not set up" when the app is configured | Decision 18's carry-over, done with the source the comments answer |
 | 46 | The bot's status and newest-reply events are written before its alarm, chat replies and routine outcome are settled at the end of a run, and the routine outcome no longer depends on channels being set up | Found by the full suite: the sidebar's events waited behind that bookkeeping, and the slice test's one-second wait for them failed under load |
 | 47 | The API suite runs at most four test files at once (`maxWorkers`) | Each file starts two or three API processes with their own pools; on a 16-core machine the test Postgres reached its 100 connections (measured peak 102) and tests failed at random with 500s and timeouts |
+| 48 | Notes and history search use Postgres full-text search: a generated `tsvector` (the `simple` configuration, words as typed, as FTS5's default tokenizer) with a GIN index; a query matches any of its words; keyword scores are `ts_rank`, turned into the best match's share as FTS5's bm25 was | Section 5.1's plan; no second search engine |
+| 49 | The runner's input hook became `InputHooks` (`beforeSubmit`, `onAdmitted`), given by the host: recall runs in `beforeSubmit`, for inputs that carry the owner's own words (`BotInput.recall`) | Recall writes its entry ahead of the message, so it must run where the harness is open, just before the submit; the Worker recalled only for the owner's own messages |
+| 50 | After a run the holder extracts notes and runs the daily consolidation with the bot's own model, outside any transaction (the helper call), writing in one; `extracted_through` and the run count are in Postgres | As the Worker until settings carry a memory model; a long model call must not hold a pooled connection |
+| 51 | A note waiting for the owner, and the waiting note's inbox item, wait for the inbox topic; the note itself is stored and hidden from the bot as on the Worker | Carry-over |
+| 52 | Meaning-based search stays off until an embedding setting exists, as on the Worker (keyword search only); embeddings are stored as JSON when an embedder is given | Section 5.1 (no pgvector) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1464,6 +1469,42 @@ a Slack mention routine made in the editor and fired by a signed event
 (`70`-`72`). Not checked live: GitHub and Composio (no app or key on the dev
 stack; covered by the emulators in the tests).
 
+### 11.7 Memory (as built)
+
+- Migration `0010_memory`: `notes` (with `search`), `notes_state`,
+  `note_vectors`, `open_work`, `memory_dream_state`, `history_search`,
+  `history_search_state`, all with row-level security; shared memory is the
+  account document `shared-memory`.
+- bots-core `memory/`: `notes.ts`, `open-work.ts`, `history.ts` (search and
+  read, redacted), `dream.ts`, `memory.ts` (`recallNotes`), `tools.ts`
+  (save_note, forget_note, open_work); `recall.ts`, `search.ts`,
+  `extract.ts`, `shared.ts`, `index-file.ts`, `import.ts`, `redact.ts`,
+  `context-rules.ts` copied. The bot's extension takes `memory` (the shared
+  and memory sections) and shortens old messages in its request hook.
+- bots-adapters `bots/memory.ts`: the memory tools and sections, recall
+  before the owner's message, learning after a run (decisions 49, 50).
+- Routes: `listNotes`, `getNote`, `deleteNote`, `approveNote`,
+  `shareNotes`, `getSharedMemory`, `listOpenWork`, `addOpenWork`,
+  `updateOpenWork`, `deleteOpenWork`.
+
+Tests (10.2): `packages/bots-adapters/test/memory.test.ts` carries
+`memory.test.ts` case by case, `recall-evals.test.ts` (100, 1,000 and
+10,000 messages), `memory-review.test.ts`'s first case and
+`review-fixes.test.ts` 9 and 19, with a durable harness on memory storage
+as the bot's conversation; `packages/bots-core/test/memory-rules.test.ts`:
+redaction (`model-reply.test.ts`, its redaction half) and review 15;
+`apps/bots-api/test/memory.test.ts`: recall reaching the model across
+processes, review 14 (learning after a run), `shared-memory.test.ts`, the
+second case of `memory-review.test.ts`, and the routes. The fake model
+server's memory helper calls answer from a queue of their own (`memory`),
+so the extraction after each run never takes a reply a test scripted for
+its chat (the first full run failed five tests that way).
+
+Browser check (compose, 2026-11-21): a fact told in chat was saved after
+the run and shows in the bot's memory pane (`82`); an open-work item added
+there reached the prompt; a question about it recalled the note into the
+model's request (`83`).
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: a plugin's skills and helper presets on connect (skills), app
@@ -1491,6 +1532,10 @@ stack; covered by the emulators in the tests).
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots); a manager bot's routines for its
   helpers (fleet tools); a page button running a routine (pages).
+- Memory: a waiting note's inbox item and its settling (inbox, decision
+  51); a memory model and embedding setting (rest of account); recipes'
+  memory (rest of bots); importing notes (`importNotes`) has no route yet,
+  as on the Worker.
 - Channels: the question card's chat notice ("Reply here, or answer") and a
   typed reply answering it (with `ask_owner`); the progress lines to a
   waiting chat (`#sendProgress`, with `set_status`) and their two tests;

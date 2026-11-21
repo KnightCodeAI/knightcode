@@ -35,15 +35,19 @@ import { createRegistry, type Extension, type Registry, type Wake } from "@knigh
 import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotHarnessOptions, BotRunner, RunningBot } from "../runs/runner.ts";
+import type { InputHooks } from "../runs/wake.ts";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY, viewExtras } from "./actions.ts";
-import { type BotChannelsConfig, deliverReplies } from "./channels.ts";
+import { type BotChannelsConfig, channelInputAdmitted, deliverReplies } from "./channels.ts";
+import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
-import { type BotRoutinesConfig, rearmBot, routineOutcome, storeWake } from "./routines.ts";
+import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
 
 /** The runner hooks of the bot host; pass them to `createBotRunner` (with the inputs' hooks after `onOpen`). */
 export interface BotHost {
+	/** Around each input the holder takes: recall before it, a chat's reply and a routine's grant after it. */
+	inputHooks: InputHooks;
 	harnessOptions(botId: string, accountId: string): Promise<BotHarnessOptions>;
 	onOpen(bot: RunningBot): Promise<void>;
 	onWake(bot: RunningBot, wake: Wake): Promise<void>;
@@ -120,6 +124,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				}
 			: {}),
 	};
+	const memoryConfig: BotMemoryConfig = { database, models: config.models, kek: config.kek };
 	const hosted = new Map<string, Hosted>();
 	const delivering = new Map<string, Promise<void>>();
 	// The extensions and registry a bot's harness opened with, until onOpen takes them into the bot's entry.
@@ -137,17 +142,28 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					return undefined;
 				})
 			: undefined;
+		const outside = () => database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY));
+		// The conversation as the holder has it open (memory's tools run only in a run, where it is).
+		const memory = memoryAgent(
+			memoryConfig,
+			accountId,
+			botId,
+			() => config.runner().held(botId)!.harness.root(context),
+			outside,
+		);
 		const { core, toolSearch } = botExtensions({
 			...(apps ? { apps } : {}),
 			settings: () => settingsOf(botId, accountId),
 			knowledge: botKnowledge(files, accountId, botId),
 			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
+			memory: memory.memory,
 			tools: [
+				...memory.tools,
 				myRoutinesTool({
 					database,
 					accountId,
 					botId,
-					outside: () => database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY)),
+					outside,
 					// Its alarm follows its schedules, and its chat shows the change.
 					changed: async (appEvents) => {
 						await rearmBot(routines, accountId, botId);
@@ -165,6 +181,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	};
 
 	return {
+		inputHooks: {
+			beforeSubmit: (bot, input) => recallBeforeInput(memoryConfig, bot, input),
+			onAdmitted: async (bot, input, id) => {
+				await channelInputAdmitted(database, bot, input, id);
+				await routineInputAdmitted(database, bot, input, id);
+			},
+		},
 		async harnessOptions(botId, accountId) {
 			const registry = createRegistry();
 			const extensions = await extensionsOf(botId, accountId);
@@ -267,7 +290,12 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.then(() => (channels ? deliverReplies(database, channels, bot) : undefined))
 				.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error))
 				.then(() => routineOutcome(routines, bot))
-				.catch((error: unknown) => console.error(`bot ${botId}: routine outcome`, error));
+				.catch((error: unknown) => console.error(`bot ${botId}: routine outcome`, error))
+				// Memory learns from the run (once per run, however many wakes end it).
+				.then(async () =>
+					learnFromRun(memoryConfig, bot, await database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY))),
+				)
+				.catch((error: unknown) => console.error(`bot ${botId}: after run`, error));
 			delivering.set(botId, next);
 			await next;
 			if (delivering.get(botId) === next) delivering.delete(botId);

@@ -17,6 +17,7 @@
 		"./connectors": "./src/connectors/index.ts",
 		"./files": "./src/files/index.ts",
 		"./mail": "./src/mail/index.ts",
+		"./memory": "./src/memory/index.ts",
 		"./node/*": "./src/node/*.ts",
 		"./package.json": "./package.json",
 		"./routines": "./src/routines/index.ts",

@@ -26,6 +26,8 @@ export type BotInput =
 			afterCard?: boolean;
 			/** A routine's standing grant: what its run may do when outside text started it. */
 			grant?: Grant;
+			/** The owner's own message, as typed: notes relevant to it are recalled into the transcript ahead of it. */
+			recall?: string;
 	  }
 	/** The owner's Stop: queued inputs are withdrawn and the run's live tasks end. */
 	| { kind: "stop"; requestId: string }
@@ -62,17 +64,23 @@ export async function queueInput(
 
 /** Wakes the bot here to take its committed inputs, or tells the process running it. */
 export async function wakeBot(pool: pg.Pool, runner: BotRunner, accountId: string, botId: string): Promise<void> {
-	await runner.wake(botId, accountId, (bot) => takeInputs(pool, bot, runner.onAdmitted));
+	await runner.wake(botId, accountId, (bot) => takeInputs(pool, bot, runner.inputHooks));
 }
 
-/** Called for each input once it is a submission (the channels' replies wait on it). */
-export type OnAdmitted = (bot: RunningBot, input: BotInput, submissionId: string) => Promise<void>;
+/**
+ * What other topics do around each input the holder takes: `beforeSubmit` just before it is submitted (recall writes
+ * the notes it needs ahead of it), `onAdmitted` once it is a submission (a chat's reply and a routine's grant follow it).
+ */
+export interface InputHooks {
+	beforeSubmit?(bot: RunningBot, input: Extract<BotInput, { content: unknown }>): Promise<void>;
+	onAdmitted?(bot: RunningBot, input: BotInput, submissionId: string): Promise<void>;
+}
 
 /**
  * Applies every input waiting for the bot, oldest first, and deletes each once it is admitted. Called by the holder
  * when it opens the bot and whenever it is told of new work.
  */
-export async function takeInputs(pool: pg.Pool, bot: RunningBot, onAdmitted?: OnAdmitted): Promise<number> {
+export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHooks): Promise<number> {
 	const { rows } = await inAccount(pool, bot.accountId, (db) =>
 		db.query<{ id: string; input: string }>(
 			"SELECT id, input FROM bot_inputs WHERE bot_id = $1 ORDER BY created_at, id",
@@ -85,12 +93,13 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, onAdmitted?: On
 		if (input.kind === "stop") await root.abort(context);
 		else if (input.kind === "configure") await root.configure(input.change, context);
 		else {
+			await hooks?.beforeSubmit?.(bot, input);
 			// Admission is idempotent by request id: an input taken again after a crash finds its submission.
 			const submission = await root.submit(
 				{ type: "input", content: input.content, requestId: input.requestId, whenBusy: input.whenBusy ?? "steer" },
 				context,
 			);
-			await onAdmitted?.(bot, input, String(submission.id));
+			await hooks?.onAdmitted?.(bot, input, String(submission.id));
 		}
 		await inAccount(pool, bot.accountId, (db) => db.query("DELETE FROM bot_inputs WHERE id = $1", [row.id]));
 	}
@@ -101,7 +110,7 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, onAdmitted?: On
  * The runner hooks that take a bot's inputs: on open (what arrived while it was closed) and on every signal of new
  * work while it is open here. Pass them to `createBotRunner` (`onOpen`, `onClose`).
  */
-export function inputHooks(pool: pg.Pool, fanout: Pick<Fanout, "subscribe">, onAdmitted?: OnAdmitted) {
+export function inputHooks(pool: pg.Pool, fanout: Pick<Fanout, "subscribe">, hooks?: InputHooks) {
 	const listening = new Map<string, () => void>();
 	return {
 		async onOpen(bot: RunningBot): Promise<void> {
@@ -109,7 +118,7 @@ export function inputHooks(pool: pg.Pool, fanout: Pick<Fanout, "subscribe">, onA
 			let taking = Promise.resolve();
 			const take = () => {
 				taking = taking
-					.then(() => takeInputs(pool, bot, onAdmitted))
+					.then(() => takeInputs(pool, bot, hooks))
 					.then(() => undefined)
 					.catch((error: unknown) => console.error(`bot ${bot.botId}: taking new work failed`, error));
 				return taking;
