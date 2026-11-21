@@ -1,2 +1,31 @@
-// The routines topic. Its code arrives in phase 3 (apps/bots/docs/plans/node-runtime.md).
-export {};
+// The routines topic (spec section 12): a prompt on a bot with triggers (schedules, webhooks, mail, and the event
+// sources), each firing one run with the routine's grant; their history, retries, and the bot's own routines.
+export { addressOf, authenticated, emailMatches, mailEvent } from "./email-trigger.ts";
+export {
+	clientRuns,
+	HELD_BOT_POSTS,
+	LATE_MS,
+	outsideSourceOf,
+	ROUTINE_MAX_FAILURES,
+	ROUTINE_RETRY_MS,
+	routineInput,
+	routineMatches,
+	type RoutineRunSpec,
+	startedByOf,
+	takeEvent,
+	TRIGGERS_PER_MINUTE,
+} from "./fire.ts";
+export { missedSince, nextFire, parseCron } from "./schedule.ts";
+export {
+	nextScheduledAt,
+	RoutineConflict,
+	routineDeadline,
+	type RoutineInput,
+	routineNow,
+	type RoutineRun,
+	RoutineStore,
+	setRoutineClock,
+} from "./store.ts";
+export { myRoutinesTool, type RoutineToolContext } from "./tool.ts";
+export { asOutsideText, indexRoutine, routeKeys, routesFor, type TriggerEvent, type TriggerMatch } from "./triggers.ts";
+export { mintWebhook, webhookEvent, webhookMatches } from "./webhook.ts";

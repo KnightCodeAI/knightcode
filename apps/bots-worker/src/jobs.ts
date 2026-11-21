@@ -1,8 +1,17 @@
-// The job handlers. The bot alarm wakes the bot, which resumes due work and re-arms its alarm from its harness. The
+// The job handlers. The bot alarm fires the bot's due routines and retries, wakes the bot (which resumes due work) and
+// arms the alarm again for what comes next. The
 // backup delivery delivers an approved action whose direct delivery was lost, and comes back while it may still be sent.
 // The plugin index reads the official marketplaces once a day; a connector revoke the provider did not answer is tried
 // again until it goes through.
-import { type BotActionsConfig, type BotRunner, DELIVERY_BACKUP_MS, gateContext } from "@knightcode/bots-adapters";
+import {
+	type BotActionsConfig,
+	type BotRoutinesConfig,
+	type BotRunner,
+	DELIVERY_BACKUP_MS,
+	fireDue,
+	gateContext,
+	rearmBot,
+} from "@knightcode/bots-adapters";
 import type { JobHandlers } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { getAction } from "@knightcode/bots-core/actions";
 import { deliverAction } from "@knightcode/bots-core/approvals";
@@ -25,12 +34,16 @@ export interface ConnectorJobs {
 	fetch?: typeof fetch;
 }
 
-/** One handler per job name. `actions` is what the backup delivery runs on, `connectors` the connector jobs. */
+/**
+ * One handler per job name. `actions` is what the backup delivery runs on, `connectors` the connector jobs, `routines`
+ * the bot alarm's due routines.
+ */
 export function jobHandlers(
 	record: JobRecord,
 	runner: Pick<BotRunner, "wake">,
 	actions?: BotActionsConfig,
 	connectors?: ConnectorJobs,
+	routines?: BotRoutinesConfig,
 ): JobHandlers {
 	return {
 		"no-op": async ({ note }) => {
@@ -40,7 +53,11 @@ export function jobHandlers(
 		"bot-alarm": async ({ botId, accountId }) => {
 			// Running here or elsewhere, the bot's holder resumes it: opening resumes due work, and a harness already open
 			// was resumed when it opened. Either way the holder re-arms the alarm from its wake.
+			// Due routines first: their inputs are committed, then taken by whichever process opens the bot.
+			if (routines) await fireDue(routines, accountId, botId);
 			await runner.wake(botId, accountId, async (bot) => bot.harness.resume());
+			// The next deadline, whether or not the bot's wake changed (it may run elsewhere).
+			if (routines) await rearmBot(routines, accountId, botId);
 			record.ran("bot-alarm");
 		},
 		"action-delivery": async ({ botId, accountId, actionId }) => {

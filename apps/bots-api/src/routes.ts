@@ -35,6 +35,7 @@ import {
 	vaultPut,
 } from "@knightcode/bots-core/vault";
 import { claimNameAddress } from "@knightcode/bots-core/mail";
+import { RoutineStore } from "@knightcode/bots-core/routines";
 import { historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
 import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, updateApprovalSettings } from "@knightcode/bots-core/approvals";
 import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
@@ -43,6 +44,7 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import type pg from "pg";
 import { CHANNEL_HANDLERS, type ChannelRoutes } from "./channel-routes.ts";
+import { ROUTINE_HANDLERS, type RoutineRoutes } from "./routine-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
 
 /** What the handlers run on. */
@@ -69,6 +71,8 @@ export interface RouteDependencies {
 	connectorRoutes: ConnectorRoutes;
 	/** The channels' routes: the mail domain, Slack's install. */
 	channelRoutes: ChannelRoutes;
+	/** The routines' routes: firing them, and the site's origin for webhook URLs. */
+	routineRoutes: RoutineRoutes;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -255,6 +259,9 @@ export const HANDLERS: Handlers = {
 				});
 				// Its address from its name, when that makes a free one.
 				await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, created.id, principal.accountId, fields.name);
+				// A template's routines arrive paused, with no trigger until the user adds one.
+				for (const routine of template?.routines ?? [])
+					await new RoutineStore(sql, principal.accountId, created.id).create({ name: routine.name, prompt: routine.prompt, triggers: [], grant: { actions: [], targets: [], limits: {} }, active: false });
 				return botEntity(sql, principal.accountId, created.id);
 			}),
 		);
@@ -304,14 +311,6 @@ export const HANDLERS: Handlers = {
 		await botCall(() => inAccount(deps, principal, (sql) => ownedBot(sql, botId)));
 		return historyPage(viewOfFrames(await framesSince(deps.pool, principal.accountId, botId, undefined)), before, limit);
 	},
-	// Routine and coding runs arrive with their topics in phase 3b: a chat's run is stopped from its thread.
-	listRuns: async (deps, principal, { botId }) => {
-		if (botId) await botCall(() => inAccount(deps, principal, (sql) => ownedBot(sql, botId)));
-		return { runs: [] };
-	},
-	stopRun: async (_deps, _principal, { id }) => {
-		throw notFound(`run ${id}`);
-	},
 
 	uploadFile: async (deps, principal, { data, ...meta }) => {
 		const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
@@ -335,4 +334,5 @@ export const HANDLERS: Handlers = {
 	},
 	...CONNECTOR_HANDLERS,
 	...CHANNEL_HANDLERS,
+	...ROUTINE_HANDLERS,
 };

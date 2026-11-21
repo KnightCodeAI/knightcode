@@ -31,7 +31,8 @@ const slug = (name: string) =>
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-|-$/g, "") || "bot";
 
-async function meta(sql: Sql, botId: string, key: string): Promise<string | undefined> {
+/** One of the bot's own values (`bot_meta`). */
+export async function meta(sql: Sql, botId: string, key: string): Promise<string | undefined> {
 	const { rows } = await sql.query<{ value: string }>("SELECT value FROM bot_meta WHERE bot_id = $1 AND key = $2", [
 		botId,
 		key,
@@ -39,7 +40,8 @@ async function meta(sql: Sql, botId: string, key: string): Promise<string | unde
 	return rows[0]?.value;
 }
 
-async function setMeta(sql: Sql, accountId: string, botId: string, key: string, value: string): Promise<void> {
+/** Sets one of the bot's own values (`bot_meta`). */
+export async function setMeta(sql: Sql, accountId: string, botId: string, key: string, value: string): Promise<void> {
 	await sql.query(
 		"INSERT INTO bot_meta (account_id, bot_id, key, value) VALUES ($1, $2, $3, $4) ON CONFLICT (bot_id, key) DO UPDATE SET value = excluded.value",
 		[accountId, botId, key, value],

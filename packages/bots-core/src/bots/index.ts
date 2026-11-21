@@ -6,12 +6,14 @@ export {
 	botModel,
 	createBot,
 	listBots,
+	meta,
 	nameTaken,
 	noteActivity,
 	noteOwnerRequest,
 	ownedBot,
 	setBotFlags,
 	setBotStatus,
+	setMeta,
 	updateBot,
 } from "./bots.ts";
 export { BOT_EXTENSION, type BotAgent, botExtensions } from "./agent.ts";

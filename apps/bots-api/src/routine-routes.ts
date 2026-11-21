@@ -1,0 +1,149 @@
+// The routines' routes (spec section 12): a bot's routines and their runs in Activity, a test run, a webhook's URL,
+// and the cost of a watch. Copied from the Worker's api/work.ts (listRoutines to stopRun) and the BotObject methods
+// behind them; their edges changed from the bot object to bots-core's routines in the account's scope and the
+// routines' firing on Node. Each change re-indexes the routine's events and re-arms its bot's alarm.
+import { type BotRoutinesConfig, fireRoutine, rearmBot, wakeRun } from "@knightcode/bots-adapters";
+import type { Principal } from "@knightcode/bots-core/auth";
+import { accountBotIds, BotError, meta, ownedBot } from "@knightcode/bots-core/bots";
+import { clientRuns, indexRoutine, mintWebhook, RoutineConflict, routineNow, RoutineStore } from "@knightcode/bots-core/routines";
+import type { Sql } from "@knightcode/bots-ports";
+import type { Run } from "@knightcode/bots-protocol";
+import type { Handlers, RouteDependencies } from "./routes.ts";
+import { HttpError } from "./routes.ts";
+
+/** What the routine routes need besides the shared dependencies. */
+export interface RoutineRoutes {
+	config: BotRoutinesConfig;
+	appOrigin: string;
+}
+
+const inAccount = <T>(deps: RouteDependencies, principal: Principal, work: (sql: Sql) => Promise<T>): Promise<T> =>
+	deps.database.account(principal.accountId, async (sql) => {
+		try {
+			return await work(sql);
+		} catch (error) {
+			if (error instanceof BotError) throw new HttpError(error.status, error.code, error.message);
+			throw error;
+		}
+	});
+
+const notFound = (what: string) => new HttpError(404, "not_found", `no ${what}`);
+
+/** The bot holding routine `id` (another account's routine is indistinguishable from none). */
+async function routineBot(sql: Sql, id: string): Promise<string> {
+	const { rows } = await sql.query<{ bot_id: string }>("SELECT bot_id FROM routines WHERE id = $1", [id]);
+	if (!rows[0]) throw notFound(`routine ${id}`);
+	return rows[0].bot_id;
+}
+
+/** A bot's runs as Activity shows them. */
+async function botRuns(sql: Sql, accountId: string, botId: string, routineId?: string): Promise<Run[]> {
+	const store = new RoutineStore(sql, accountId, botId);
+	const ids = routineId ? [routineId] : (await store.list()).map((routine) => routine.id);
+	const runs = (await Promise.all(ids.map((id) => store.runs(id)))).flat();
+	return clientRuns(botId, runs, (await meta(sql, botId, "status")) === "working");
+}
+
+/** A routine changed: its bot's alarm follows its schedules. */
+async function changed(deps: RouteDependencies, principal: Principal, botId: string): Promise<void> {
+	await rearmBot(deps.routineRoutes.config, principal.accountId, botId);
+}
+
+/** Hours of computer a day a file or command watch may cost (the Worker's watch.ts; a check keeps it up 10 minutes). */
+const computerHoursPerDay = (everyMinutes: number) => Math.round(((24 * 60) / Math.max(everyMinutes, 60)) * (10 / 60) * 10) / 10;
+
+export const ROUTINE_HANDLERS: Handlers = {
+	listRoutines: async (deps, principal, { botId }) =>
+		inAccount(deps, principal, async (sql) => {
+			const ids = botId ? [await ownedBot(sql, botId)] : await accountBotIds(sql);
+			const routines = [];
+			for (const id of ids) routines.push(...(await new RoutineStore(sql, principal.accountId, id).list()));
+			return { routines };
+		}),
+	getRoutine: async (deps, principal, { id }) =>
+		inAccount(deps, principal, async (sql) => {
+			const routine = await new RoutineStore(sql, principal.accountId, await routineBot(sql, id)).get(id);
+			if (!routine) throw notFound(`routine ${id}`);
+			return routine;
+		}),
+	createRoutine: async (deps, principal, { botId, ...fields }) => {
+		const routine = await inAccount(deps, principal, async (sql) => {
+			const created = await new RoutineStore(sql, principal.accountId, await ownedBot(sql, botId)).create(fields);
+			await indexRoutine(sql, created, principal.accountId);
+			return created;
+		});
+		await changed(deps, principal, botId);
+		return routine;
+	},
+	updateRoutine: async (deps, principal, { id, ifUpdatedAt, ...patch }) => {
+		const routine = await inAccount(deps, principal, async (sql) => {
+			const store = new RoutineStore(sql, principal.accountId, await routineBot(sql, id));
+			const fields = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+			try {
+				const saved = await store.update(id, fields, ifUpdatedAt);
+				await indexRoutine(sql, saved, principal.accountId);
+				return saved;
+			} catch (error) {
+				if (error instanceof RoutineConflict)
+					throw new HttpError(409, "conflict", "This routine changed since you opened it (in another tab, or by the bot). Reload it to see the latest, then make your change again.");
+				throw error;
+			}
+		});
+		await changed(deps, principal, routine.botId);
+		return routine;
+	},
+	deleteRoutine: async (deps, principal, { id }) => {
+		const botId = await inAccount(deps, principal, async (sql) => {
+			const bot = await routineBot(sql, id);
+			await new RoutineStore(sql, principal.accountId, bot).delete(id);
+			return bot;
+		});
+		await changed(deps, principal, botId);
+		return { ok: true };
+	},
+	/** Runs a routine now, as its schedule would; the run as the client sees it. */
+	testRoutine: async (deps, principal, { id }) => {
+		const routine = await inAccount(deps, principal, async (sql) => new RoutineStore(sql, principal.accountId, await routineBot(sql, id)).get(id));
+		if (!routine) throw notFound(`routine ${id}`);
+		await fireRoutine(deps.routineRoutes.config, principal.accountId, routine, { firedAt: routineNow(), title: `Test run of ${routine.name}`, startedBy: "routine", lateMs: 0 });
+		const [run] = await inAccount(deps, principal, (sql) => botRuns(sql, principal.accountId, routine.botId, routine.id));
+		if (!run) throw new HttpError(429, "rate_limited", "This routine ran too often in the last minute.");
+		return run;
+	},
+	mintWebhook: async (deps, principal, { id }) =>
+		inAccount(deps, principal, async (sql) => {
+			const botId = await routineBot(sql, id);
+			const store = new RoutineStore(sql, principal.accountId, botId);
+			const routine = (await store.get(id))!;
+			const minted = await mintWebhook(sql, { routineId: id, botId, accountId: principal.accountId, origin: deps.routineRoutes.appOrigin });
+			const trigger = { kind: "webhook" as const, id: minted.id };
+			// The new URL takes the place of the editor's "webhook" placeholder and of any earlier URL, which no longer works.
+			await store.update(id, { triggers: [...routine.triggers.filter((existing) => existing.kind !== "webhook"), trigger] });
+			return { trigger, url: minted.url };
+		}),
+	estimateWatch: async (_deps, _principal, { trigger }) => ({
+		computerHoursPerMonth: trigger.kind === "watch" && trigger.target !== "connector" ? Math.round(computerHoursPerDay(trigger.everyMinutes) * 30 * 10) / 10 : 0,
+	}),
+
+	// Coding runs join Activity with their topic.
+	listRuns: async (deps, principal, filter) =>
+		inAccount(deps, principal, async (sql) => {
+			const ids = filter.botId ? [await ownedBot(sql, filter.botId)] : await accountBotIds(sql);
+			const runs = (await Promise.all(ids.map((id) => botRuns(sql, principal.accountId, id, filter.routineId)))).flat();
+			return {
+				runs: runs
+					.filter((run) => (filter.status === undefined || run.status === filter.status) && (filter.from === undefined || run.startedAt >= filter.from) && (filter.to === undefined || run.startedAt <= filter.to))
+					.sort((a, b) => b.startedAt - a.startedAt),
+			};
+		}),
+	stopRun: async (deps, principal, { id }) => {
+		const run = await inAccount(deps, principal, async (sql) => {
+			const { rows } = await sql.query<{ bot_id: string; routine_id: string }>("SELECT bot_id, routine_id FROM routine_runs WHERE id = $1", [id]);
+			if (!rows[0]) throw notFound(`run ${id}`);
+			return (await botRuns(sql, principal.accountId, rows[0].bot_id)).find((candidate) => candidate.id === id);
+		});
+		if (!run) throw notFound(`run ${id}`);
+		if (run.status === "running") await wakeRun(deps.pool, deps.routineRoutes.config.runner(), principal.accountId, run.botId, { kind: "stop", requestId: crypto.randomUUID() });
+		return { ...run, status: "stopped" as const, endedAt: Date.now() };
+	},
+};

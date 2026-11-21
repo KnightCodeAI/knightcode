@@ -1,0 +1,164 @@
+// my_routines (spec section 12): the bot schedules its own routines and reminders, lists them, and changes or cancels
+// those it made. It never changes the owner's routines: their grants were the owner's decision. Its routines carry no
+// grant (it acts as a run the owner started would, asking where it must), and a run that read outside text may not
+// schedule anything. The chat shows every change. Copied from the Worker's BotObject (#myRoutinesTool); its edges
+// changed from the object to `RoutineToolContext`.
+import { isReminder, type Routine, type Trigger } from "@knightcode/bots-protocol";
+import type { Database, Sql } from "@knightcode/bots-ports";
+import { defineTool, type ToolRegistration } from "@knightcode/durable";
+import { bool, lit, obj, opt, str, union } from "@knightcode/schema";
+import { addHostEntry } from "../threads/host-entries.ts";
+import { parseCron } from "./schedule.ts";
+import { type RoutineInput, RoutineStore } from "./store.ts";
+import { indexRoutine } from "./triggers.ts";
+
+/** What the tool runs on: the bot's routines, whether its run read outside text, and what follows a change. */
+export interface RoutineToolContext {
+	database: Database;
+	accountId: string;
+	botId: string;
+	/** Whether outside text started or entered the run going now. */
+	outside(): Promise<boolean>;
+	/** A routine changed: the bot's alarm follows its schedules, and its chat shows the note. */
+	changed(): Promise<void>;
+}
+
+const MAX_OWN = 20;
+
+const say = (value: string, isError = false) => ({
+	output: [{ type: "text" as const, text: value }],
+	...(isError ? { isError } : {}),
+});
+
+function describe(routine: Routine): string {
+	const when = routine.triggers
+		.map((trigger) =>
+			trigger.kind === "schedule"
+				? trigger.cron
+					? `cron "${trigger.cron}" ${trigger.timeZone}`
+					: `once at ${new Date(trigger.at ?? 0).toISOString()}`
+				: trigger.kind,
+		)
+		.join(", ");
+	const next = routine.nextRunAt ? `; next ${new Date(routine.nextRunAt).toISOString()}` : "";
+	const state = routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "paused";
+	return `- ${routine.id} "${routine.name}" (${state}; ${when || "no trigger"}${next}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
+}
+
+/** A schedule trigger from the tool's arguments, or why they do not make one. */
+function schedule(args: {
+	cron?: string | undefined;
+	at?: string | undefined;
+	timeZone?: string | undefined;
+}): Trigger | string {
+	const timeZone = args.timeZone?.trim() || "UTC";
+	try {
+		new Intl.DateTimeFormat("en", { timeZone });
+	} catch {
+		return `${timeZone} is not a time zone; use an IANA name such as Europe/London.`;
+	}
+	if (args.cron?.trim()) {
+		try {
+			parseCron(args.cron);
+		} catch (error) {
+			return error instanceof Error ? error.message : String(error);
+		}
+		return { kind: "schedule", cron: args.cron.trim(), timeZone };
+	}
+	const at = args.at ? Date.parse(args.at) : Number.NaN;
+	if (!Number.isFinite(at) || at <= Date.now())
+		return "Give `cron` (five fields), or `at` as a future ISO time such as 2026-12-01T09:00:00Z.";
+	return { kind: "schedule", at, timeZone };
+}
+
+/** The my_routines tool for one bot. */
+export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
+	const { database, accountId, botId } = context;
+	/** One change in the account's scope: the store, the routing rows, and the chat's note. */
+	const change = async <T>(note: string, work: (store: RoutineStore, sql: Sql) => Promise<T>): Promise<T> => {
+		const result = await database.account(accountId, async (sql) => {
+			const value = await work(new RoutineStore(sql, accountId, botId), sql);
+			await addHostEntry(sql, accountId, botId, {
+				kind: "event",
+				id: `event-${crypto.randomUUID()}`,
+				text: note,
+				createdAt: Date.now(),
+			});
+			return value;
+		});
+		await context.changed();
+		return result;
+	};
+	return defineTool({
+		name: "my_routines",
+		description:
+			"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses). cancel: id. You may change or cancel only routines you made; ask the owner for theirs.",
+		deferred: true,
+		parameters: obj({
+			action: union([lit("list"), lit("create"), lit("update"), lit("cancel")]),
+			id: opt(str()),
+			name: opt(str()),
+			prompt: opt(str()),
+			cron: opt(str()),
+			at: opt(str({ description: "ISO time, for a one-off reminder" })),
+			timeZone: opt(str({ description: "IANA time zone; UTC when left out" })),
+			active: opt(bool()),
+		}),
+		execute: async (args) => {
+			const routines = await database.account(accountId, (sql) => new RoutineStore(sql, accountId, botId).list());
+			if (args.action === "list")
+				return say(routines.length ? routines.map(describe).join("\n") : "You have no routines.");
+			// A schedule outlives the run: text from outside must not plant one (cancelling stays allowed).
+			if ((args.action === "create" || args.action === "update") && (await context.outside()))
+				return say(
+					"You read outside text in this run, so you cannot schedule or change routines now. Ask the owner, or do it in a run they start.",
+					true,
+				);
+			if (args.action === "create") {
+				if (!args.name?.trim() || !args.prompt?.trim()) return say("A routine needs a name and a prompt.", true);
+				if (routines.filter((routine) => routine.madeByBot).length >= MAX_OWN)
+					return say(`You already have ${MAX_OWN} routines of your own; cancel one first.`, true);
+				const trigger = schedule(args);
+				if (typeof trigger === "string") return say(trigger, true);
+				const name = args.name;
+				const prompt = args.prompt;
+				const routine = await change(`Scheduled the routine "${name.trim().slice(0, 120)}"`, async (store, sql) => {
+					const created = await store.create(
+						{ name, prompt, triggers: [trigger], grant: { actions: [], targets: [], limits: {} } },
+						{ madeByBot: true },
+					);
+					await indexRoutine(sql, created, accountId);
+					return created;
+				});
+				return say(`Scheduled.\n${describe(routine)}`);
+			}
+			const routine = routines.find((candidate) => candidate.id === args.id);
+			if (!routine) return say(`No routine ${args.id ?? ""}. List them first.`, true);
+			if (!routine.madeByBot) return say(`"${routine.name}" is the owner's routine; ask them to change it.`, true);
+			if (args.action === "cancel") {
+				await change(`Cancelled the routine "${routine.name}"`, (store) => store.delete(routine.id));
+				return say(`Cancelled "${routine.name}".`);
+			}
+			const patch: Partial<RoutineInput> = {};
+			if (args.name?.trim()) patch.name = args.name.trim().slice(0, 120);
+			if (args.prompt?.trim()) patch.prompt = args.prompt.slice(0, 20_000);
+			if (args.active !== undefined) patch.active = args.active;
+			if (args.cron?.trim() || args.at || args.timeZone) {
+				const current = routine.triggers.find((trigger) => trigger.kind === "schedule");
+				const trigger = schedule({
+					cron: args.cron ?? (args.at ? undefined : current?.cron),
+					at: args.at,
+					timeZone: args.timeZone ?? current?.timeZone,
+				});
+				if (typeof trigger === "string") return say(trigger, true);
+				patch.triggers = [trigger];
+			}
+			const updated = await change(`Changed the routine "${patch.name ?? routine.name}"`, async (store, sql) => {
+				const saved = await store.update(routine.id, patch);
+				await indexRoutine(sql, saved, accountId);
+				return saved;
+			});
+			return say(`Updated.\n${describe(updated)}`);
+		},
+	}) as ToolRegistration;
+}

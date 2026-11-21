@@ -1135,6 +1135,12 @@ owner can overturn it.
 | 34 | Chart pictures render in bots-adapters (`channels/charts.ts`) with the same resvg wasm and fonts, read from the installed packages; `@resvg/resvg-wasm` joins `pg` and `undici` as shared code the boundary check allows | A renderer with no service behind it is no vendor SDK. bots-core keeps the pure SVG (`chart-svg.ts`) |
 | 35 | Slack's install callback is `/auth/slack/callback` in bots-api; it records `slack_teams` and keeps the app's token in the account's credentials as `slack:<team>` | Same rows and names as the Worker |
 | 36 | A bot's address is claimed in the create and rename routes, in the same transaction; `botEntity` reports the newest address | The Worker did both in api/bots.ts and BotObject. A bot renamed by itself or its manager claims its address with those topics |
+| 37 | The bot's alarm stays one job, `bot-alarm:<id>` (runtime rule 5), armed from the database: the holder stores the harness's wake in `bot_meta` on every change, and any process arms the job from it and the routines' deadlines (`rearmBot`). The bot-alarm job fires the due routines and retries itself (`fireDue`), wakes the bot, and arms again | A routine edited on one process must move the alarm, and only the holder knows the harness's sleep; storing the wake keeps one job and one "earliest wins" rule without opening the bot |
+| 38 | A routine fires as a bot input with its grant (`BotInput.grant`); every admitted input is recorded in `run_inputs` by the runner's `onAdmitted`, and the run's grant is read from the holder's harness (`runner.held`) | As the Worker's `#admitted` and `#runGrant`; the gate that needs the grant runs in the holder, where the model's calls are made |
+| 39 | Until billing lands, every account may run routines | The Worker refused them only for a lapsed plan; no account has a plan on Node yet. Carry-over to billing |
+| 40 | A routine paused after three failures says so in the chat; the inbox item and the push notice wait for the inbox topic | Carry-over |
+| 41 | Email routines run on the forwarding Worker's raw mail: `/hooks/email` hands a mail to the bot's email routines first, and to its thread only when none fired, as the Worker's email handler did | Same order as the Worker |
+| 42 | A firing commits the bot's input, its outside mark and the run that advances the schedule in one transaction, and the bot is woken after the commit; `fireDue` claims due routines and retries with `FOR UPDATE SKIP LOCKED` | Found in the browser check: firing woke the bot, whose wake re-armed the alarm while the first job ran, so graphile started a second job for the same key that saw the routine still due; one reminder recorded four runs (the bot answered once: same request id). The Worker's order (input, then schedule) relied on the object running one alarm at a time. Proved: three `fireDue` at once record one run, and three without the lock |
 
 ### 11.1 Files and storage (as built)
 
@@ -1381,6 +1387,44 @@ its thread as outside text (`54`), and the answer goes from
 `courier.<handle>@…` with "Re:" and the threading headers. Not checked live:
 Slack (no workspace) and real sending (decision 28).
 
+### 11.6 Routines (as built, first part)
+
+- Migration `0009_routines`: `routines`, `routine_runs`, `routine_retries`,
+  `run_inputs`, `routine_triggers`, `source_control_installations`, all
+  with row-level security; routing reads in the system scope.
+- bots-core `routines/`: `schedule.ts` (copied), `store.ts` (the store and
+  the bot's earliest deadline), `triggers.ts` (events, outside text,
+  routing and indexing), `webhook.ts`, `email-trigger.ts`, `fire.ts`
+  (matching, held bot posts, a firing's input and request id, runs in
+  Activity), `tool.ts` (`my_routines`). The bot's extension takes `tools`.
+- bots-adapters `bots/routines.ts`: `fireRoutine`, `dispatchEvent`,
+  `routineEvent`, `fireDue`, `routineInputAdmitted`, `runGrant`,
+  `routineOutcome` (retries after 1 and 5 minutes, paused after three),
+  `storeWake` and `rearmBot` (decision 37). The runner has `held`; the host
+  gives the bot `my_routines`, arms the alarm and settles a routine's
+  outcome when the bot's work ends.
+- Routes: `listRoutines`, `getRoutine`, `createRoutine`, `updateRoutine`
+  (409 on a stale copy), `deleteRoutine`, `testRoutine`, `mintWebhook`,
+  `estimateWatch`, `listRuns` and `stopRun` for routine runs; `createBot`
+  adds a template's routines, paused. Hooks: `/hooks/w/<id>/<secret>`;
+  `/hooks/email` fires email routines (decision 41). Job: `bot-alarm` fires
+  due routines and retries.
+
+Tests (10.2): `apps/bots-api/test/routines.test.ts` carries
+`routines.test.ts` (the grant against an email's instructions, SPF/DKIM,
+an address from the name and an older one, missed firings coalesced (now
+by three alarms at once, decision 42) with the alarm job armed from the
+database, one webhook URL per routine,
+a run's end recorded, runs of overlapping events all ended),
+`my-routines.test.ts` (the bot's own routines, the owner's left alone, and
+a run that read outside text refused; the stale save, now as the route's
+409), `routine-retries.test.ts` (1 minute, 5 minutes, paused; the inbox
+half is carry-over) and `watch-estimate.test.ts` through the route.
+`packages/bots-core/test/schedule.test.ts`: the cron and daylight-saving
+cases; `packages/bots-adapters/test/alarm.test.ts`: `scheduler.test.ts`.
+The GitHub and Slack cases of `routines.test.ts` move with the event
+sources.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: a plugin's skills and helper presets on connect (skills), app
@@ -1401,6 +1445,13 @@ Slack (no workspace) and real sending (decision 28).
 - Rest of account: the account export (files included), passkeys, the
   desktop link and code exchange (the `Signed in on the desktop app` log line
   with it).
+- Routines: the GitHub App, Slack and Composio event sources, the GitHub
+  comment adapter, app-event trigger sync and notices (next commit); the
+  plan check (billing, decision 39); the paused routine's inbox item and
+  push notice (inbox, decision 40); the watch trigger stays unbuilt, as on
+  the Worker; the backup model a failed run moves to before it counts as
+  failed (`#fallBack`, rest of bots); a manager bot's routines for its
+  helpers (fleet tools); a page button running a routine (pages).
 - Channels: the question card's chat notice ("Reply here, or answer") and a
   typed reply answering it (with `ask_owner`); the progress lines to a
   waiting chat (`#sendProgress`, with `set_status`) and their two tests;

@@ -2,10 +2,10 @@
 // from here.
 import {
 	accountConnectors,
-	armBotAlarm,
 	type BotActionsConfig,
 	type BotHost,
 	type BotRunner,
+	type BotRoutinesConfig,
 	channelInputAdmitted,
 	channelSettingsFrom,
 	connectorSettingsFrom,
@@ -14,7 +14,7 @@ import {
 	objectStorageFrom,
 	type OnAdmitted,
 	openChannels,
-	type RunningBot,
+	routineInputAdmitted,
 	wakeRun,
 } from "@knightcode/bots-adapters";
 import { type JobAdder, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
@@ -23,7 +23,6 @@ import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "
 import { jobKeys } from "@knightcode/bots-ports";
 import { importKek } from "@knightcode/bots-core/vault";
 import { databaseUrls, type Fanout, openDatabase, openFanout, scopedDatabase, type Database } from "@knightcode/bots-db";
-import type { Wake } from "@knightcode/durable";
 import type pg from "pg";
 
 /** What the worker runs on. */
@@ -42,11 +41,12 @@ export interface WorkerComposition {
 	connectors(accountId: string): AccountConnectors;
 	/** Gives the composition the bot runner main made, for the notes it hands bots. */
 	useRunner(bots: BotRunner): void;
-	armAlarm(bot: RunningBot, wake: Wake): Promise<void>;
 	/** Take the inputs waiting for a bot when it opens here, and new ones while it is open. */
 	inputs: ReturnType<typeof inputHooks>;
-	/** Each admitted input: a chat's message waits on its submission. Give it to the runner. */
+	/** Each admitted input: a chat's message waits on its submission, a routine's input carries its grant. Give it to the runner. */
 	onAdmitted: OnAdmitted;
+	/** Firing routines: the alarm job fires the due ones. */
+	routines: BotRoutinesConfig;
 	close(): Promise<void>;
 }
 
@@ -70,7 +70,10 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	// signs, runs in bots-api.
 	const channels = openChannels(channelSettingsFrom(env), { database: scoped, kek, sessionSecret: env.SESSION_SECRET?.trim() ?? "", appOrigin });
 	const botChannels = { senders: channels.senders, appOrigin };
-	const onAdmitted: OnAdmitted = (bot, input, id) => channelInputAdmitted(scoped, bot, input, id);
+	const onAdmitted: OnAdmitted = async (bot, input, id) => {
+		await channelInputAdmitted(scoped, bot, input, id);
+		await routineInputAdmitted(scoped, bot, input, id);
+	};
 	const { sandboxOrigin: _sandbox, panelAncestors: _ancestors, ...edges } = connectorSettingsFrom(env, appOrigin);
 	const connectorConfig = {
 		...edges,
@@ -87,11 +90,11 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels }),
-		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels },
+		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current! }),
+		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness },
+		routines: { pool: database.pool, database: scoped, runner: () => runner.current!, jobs },
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		useRunner: (bots) => void (runner.current = bots),
-		armAlarm: (bot, wake) => armBotAlarm(jobs, bot, wake),
 		inputs: inputHooks(database.pool, fanout, onAdmitted),
 		onAdmitted,
 		async close() {

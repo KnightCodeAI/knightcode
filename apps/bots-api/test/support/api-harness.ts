@@ -10,6 +10,7 @@ import { openDatabase, openFanout, type Fanout } from "@knightcode/bots-db";
 import { createTestDatabase, type TestDatabase } from "@knightcode/bots-db/testing";
 import { migrateJobQueue, openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
+import { hmacHex } from "@knightcode/bots-core/channels";
 import { importKek } from "@knightcode/bots-core/vault";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import { createEmulator, type Emulator } from "emulate";
@@ -255,4 +256,27 @@ export async function accountWithBot(base: string, name: string): Promise<{ clie
 /** A ticket for the UI socket. */
 export async function socketTicket(client: Browser): Promise<string> {
 	return ((await (await client.post("/api/tickets", { scope: "socket" })).json()) as { ticket: string }).ticket;
+}
+
+/** A delivery from the forwarding Worker, signed with `secret` as it signs them. */
+export async function postMail(base: string, secret: string, mail: { from: string; to: string; raw: string }): Promise<Response> {
+	const body = JSON.stringify(mail);
+	const timestamp = String(Math.floor(Date.now() / 1000));
+	return fetch(`${base}/hooks/email`, {
+		method: "POST",
+		headers: { "content-type": "application/json", "x-mail-timestamp": timestamp, "x-mail-signature": await hmacHex(secret, `${timestamp}.${body}`) },
+		body,
+	});
+}
+
+/** A raw mail with the headers a test needs. */
+export function rawMail(mail: { subject: string; body: string; messageId?: string; references?: string; authenticated?: boolean }): string {
+	return [
+		`Subject: ${mail.subject}`,
+		...(mail.messageId ? [`Message-ID: ${mail.messageId}`] : []),
+		...(mail.references ? [`References: ${mail.references}`] : []),
+		...(mail.authenticated ? ["Authentication-Results: mx.example; spf=pass smtp.mailfrom=example.com"] : []),
+		"",
+		mail.body,
+	].join("\r\n");
 }

@@ -19,3 +19,15 @@ export {
 	emailWriteAdapter,
 	tellWaitingChats,
 } from "./channels.ts";
+export {
+	type BotRoutinesConfig,
+	dispatchEvent,
+	fireDue,
+	fireRoutine,
+	rearmBot,
+	routineEvent,
+	routineInputAdmitted,
+	routineOutcome,
+	runGrant,
+	storeWake,
+} from "./routines.ts";

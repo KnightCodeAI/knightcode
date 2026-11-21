@@ -44,6 +44,7 @@ import {
 	verifySlack,
 } from "@knightcode/bots-core/channels";
 import { verifyInboundMail } from "@knightcode/bots-core/mail";
+import { type TriggerEvent, webhookEvent } from "@knightcode/bots-core/routines";
 import { migrationsAtHead } from "@knightcode/bots-db";
 import type pg from "pg";
 import { type Handler, HANDLERS, HttpError, type RouteDependencies } from "./routes.ts";
@@ -70,6 +71,8 @@ export interface AppDependencies {
 		signedIn(accountId: string, text: string): Promise<void>;
 		/** Sends sign-in codes; undefined when mail is not set up. */
 		sendMail?: SendMail;
+		/** Routine events: each reaches the routines its key names; how many fired. */
+		routines: { dispatch(event: TriggerEvent): Promise<number> };
 		/** Chat apps and mail: their webhooks route messages to bots, and Slack's install returns here. */
 		channels: {
 			routing: ChannelRouting;
@@ -186,9 +189,9 @@ function mountAuth(app: Hono, routes: Routes): void {
 }
 
 /**
- * The channels' webhooks (the Worker's /hooks/telegram and /hooks/slack branches, and its email handler as
- * /hooks/email from the forwarding Worker). Each is checked before anything is read. Routine triggers on these hooks
- * (Slack events, matching mail) arrive with the routines topic.
+ * The webhooks (the Worker's /hooks/telegram, /hooks/slack and /hooks/w branches, and its email handler as /hooks/email
+ * from the forwarding Worker). Each is checked before anything is read. Slack's routine triggers arrive with the
+ * event sources.
  */
 function mountHooks(app: Hono, routes: Routes): void {
 	const { channels } = routes;
@@ -209,6 +212,16 @@ function mountHooks(app: Hono, routes: Routes): void {
 		await slackDirect(channels.routing, slackDirectMessages(body));
 		for (const message of slackChannelMessages(body)) await slackChannelPost(channels.routing, message);
 		return c.json({ ok: true, fired: 0 });
+	});
+	// A routine's webhook: the secret in the URL is checked against the stored hash before the body is read.
+	app.post("/hooks/w/:id/:secret", async (c) => {
+		const { id, secret } = c.req.param();
+		if (!/^[a-z0-9_]+$/.test(id) || !/^[A-Za-z0-9_-]+$/.test(secret)) return c.json({ error: "unauthorized" }, 401);
+		const event = await routes.database.system("webhook: check", async (sql) =>
+			webhookEvent(sql, { id, secret, body: await c.req.text(), ...(c.req.header("user-agent") ? { userAgent: c.req.header("user-agent")! } : {}) }),
+		);
+		if (!event) return c.json({ error: "unauthorized" }, 401);
+		return c.json({ ok: true, fired: await routes.routines.dispatch(event) });
 	});
 	app.post("/hooks/email", async (c) => {
 		const mail = await verifyInboundMail(c.req.raw, channels.inboundMailSecret);

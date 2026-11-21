@@ -19,6 +19,7 @@
 		"./mail": "./src/mail/index.ts",
 		"./node/*": "./src/node/*.ts",
 		"./package.json": "./package.json",
+		"./routines": "./src/routines/index.ts",
 		"./threads": "./src/threads/index.ts",
 		"./vault": "./src/vault/index.ts"
 	},

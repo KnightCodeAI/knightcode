@@ -63,6 +63,8 @@ export interface BotRunner {
 	): Promise<{ where: "here"; result: T | undefined } | { where: "elsewhere" }>;
 	/** The bots open here now. */
 	running(): readonly string[];
+	/** The bot if it is open here now (its harness is ready), else undefined. */
+	held(botId: string): RunningBot | undefined;
 	/** The options' hook for each admitted input. */
 	readonly onAdmitted?: OnAdmitted;
 	/** Stops taking bots, lets each open harness finish its current step, closes them and releases their leases. */
@@ -80,6 +82,8 @@ interface OpenBot extends RunningBot {
 /** Creates the runner. Bots open only through `wake` (or the recovery scan and alarm job, which call it). */
 export function createBotRunner(options: BotRunnerOptions): BotRunner {
 	const open = new Map<string, Promise<OpenBot>>();
+	/** The open bots whose harness is ready, for `held`. */
+	const readyBots = new Map<string, OpenBot>();
 	const leaseTtlMs = options.leaseTtlMs ?? 30_000;
 	const idleMs = options.idleMs ?? 10_000;
 	let draining = false;
@@ -163,8 +167,10 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 		});
 		const entry = opened.then((bot) => ({ ...bot, done, touch: bot.touch, close: bot.close }));
 		open.set(botId, entry);
+		void entry.then((bot) => readyBots.set(botId, bot)).catch(() => undefined);
 		void done.finally(() => {
 			if (open.get(botId) === entry) open.delete(botId);
+			readyBots.delete(botId);
 		});
 		// A failed open must not leave an entry behind for the next wake.
 		entry.catch(() => {
@@ -195,6 +201,7 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 			return { where: "here", result };
 		},
 		running: () => [...open.keys()],
+		held: (botId) => (open.has(botId) ? readyBots.get(botId) : undefined),
 		...(options.onAdmitted ? { onAdmitted: options.onAdmitted } : {}),
 		async drain() {
 			draining = true;

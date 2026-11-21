@@ -27,10 +27,8 @@ const bots = createBotRunner({
 		composition.inputs.onClose(bot);
 		await composition.host.onClose(bot);
 	},
-	onWake: async (bot, wake) => {
-		await composition.armAlarm(bot, wake);
-		await composition.host.onWake(bot, wake);
-	},
+	// The host arms the bot's alarm from its wake and its routines' deadlines.
+	onWake: (bot, wake) => composition.host.onWake(bot, wake),
 });
 composition.useRunner(bots);
 const stopRecovery = startRecovery(composition.pool, bots);
@@ -39,7 +37,7 @@ const runner = await startWorker({
 	connectionString: composition.connectionString,
 	concurrency: composition.concurrency,
 	crontab: CRONTAB,
-	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots, composition.actions, { connectors: composition.connectors }),
+	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots, composition.actions, { connectors: composition.connectors }, composition.routines),
 });
 running = true;
 void runner.promise.then(

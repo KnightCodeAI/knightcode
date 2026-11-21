@@ -5,8 +5,9 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import {
-	armBotAlarm,
 	type BotActionsConfig,
+	type BotRoutinesConfig,
+	dispatchEvent,
 	type BotRunner,
 	cardsChanged,
 	channelInputAdmitted,
@@ -16,12 +17,15 @@ import {
 	accountConnectors,
 	gateContext,
 	inputHooks,
+	type OnAdmitted,
 	openChannels,
+	routineInputAdmitted,
 	toolsChanged,
 	wakeRun,
 	webSignIns,
 } from "@knightcode/bots-adapters";
 import { recordSecurityEvent } from "@knightcode/bots-core/account";
+import { mailEvent } from "@knightcode/bots-core/routines";
 import { verifyTicket } from "@knightcode/bots-core/auth";
 import { accountModels, BotError } from "@knightcode/bots-core/bots";
 import { accountCredentials, signedInToProvider } from "@knightcode/bots-core/vault";
@@ -65,6 +69,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp", afterCard: true });
 	const channels = openChannels(composition.channels, { database, kek: composition.kek, sessionSecret: composition.sessionSecret, appOrigin: composition.appOrigin });
 	const botChannels = { senders: channels.senders, appOrigin: composition.appOrigin };
+	const routines: BotRoutinesConfig = { pool, database, runner: () => runnerRef!, jobs: composition.jobs };
 	const { sandboxOrigin, panelAncestors, ...connectorEdges } = composition.connectors;
 	const connectorConfig = {
 		...connectorEdges,
@@ -83,6 +88,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		tellBot,
 		connectors,
 		channels: botChannels,
+		harnessOf: (botId) => runnerRef?.held(botId)?.harness,
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 	};
 	const host = createBotHost(pool, {
@@ -94,14 +100,17 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		tellBot,
 		connectors: connectorConfig,
 		channels: botChannels,
+		runner: () => runnerRef!,
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
 	const signIns = webSignIns(pool, composition.fanout);
-	// A chat's message is now a submission whose answer it waits for.
-	const onAdmitted = (bot: Parameters<typeof channelInputAdmitted>[1], input: Parameters<typeof channelInputAdmitted>[2], id: string) =>
-		channelInputAdmitted(database, bot, input, id);
+	// Each admitted input: a chat waits on its answer, and the run's grant and a routine's outcome follow it.
+	const onAdmitted: OnAdmitted = async (bot, input, id) => {
+		await channelInputAdmitted(database, bot, input, id);
+		await routineInputAdmitted(database, bot, input, id);
+	};
 	const inputs = inputHooks(pool, composition.fanout, onAdmitted);
 	const runner = createBotRunner({
 		onAdmitted,
@@ -116,10 +125,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			inputs.onClose(bot);
 			await host.onClose(bot);
 		},
-		onWake: async (bot, wake) => {
-			await armBotAlarm(composition.jobs, bot, wake);
-			await host.onWake(bot, wake);
-		},
+		// The host arms the bot's alarm from its wake and its routines' deadlines.
+		onWake: (bot, wake) => host.onWake(bot, wake),
 		...(options.idleMs !== undefined ? { idleMs: options.idleMs } : {}),
 		...(options.leaseTtlMs !== undefined ? { leaseTtlMs: options.leaseTtlMs } : {}),
 	});
@@ -161,6 +168,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			},
 			signedIn: (accountId, text) =>
 				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
+			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
+			routines: { dispatch: (event) => dispatchEvent(routines, event) },
 			channelRoutes: {
 				mailDomain: composition.channels.mailDomain,
 				...(composition.channels.slack.clientId ? { slackInstallUrl: (accountId: string) => channels.slack.installUrl(accountId) } : {}),
@@ -178,6 +187,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 					telegramNotice: async (chatId, text) => channels.telegram?.notice(chatId, text),
 					slack: channels.senders.slack,
 					slackChannelName: (accountId, externalChat) => channels.slack.channelName(accountId, externalChat),
+					mailRoutines: (botId, mail) => dispatchEvent(routines, mailEvent(mail, botId)),
 				},
 				...(channels.telegram ? { telegram: channels.telegram } : {}),
 				...(composition.channels.slack.signingSecret ? { slackSigningSecret: composition.channels.slack.signingSecret } : {}),

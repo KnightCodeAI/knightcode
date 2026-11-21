@@ -8,4 +8,4 @@ export {
 	createBotRunner,
 	type RunningBot,
 } from "./runner.ts";
-export { type BotInput, inputHooks, type OnAdmitted, takeInputs, wakeRun } from "./wake.ts";
+export { type BotInput, inputHooks, type OnAdmitted, queueInput, takeInputs, wakeBot, wakeRun } from "./wake.ts";

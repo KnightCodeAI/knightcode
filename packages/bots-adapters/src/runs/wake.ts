@@ -4,8 +4,10 @@
 // `whenBusy: "steer"`). Each input carries its own request id, so taking one twice never places it twice; a stop or a
 // change of model is idempotent by nature.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
+import type { Grant } from "@knightcode/bots-protocol";
 import type { AgentChange, UserInput } from "@knightcode/durable";
 import { type Fanout, inAccount, topics } from "@knightcode/bots-db";
+import type { Sql } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "./runner.ts";
 
@@ -22,6 +24,8 @@ export type BotInput =
 			whenBusy?: "steer" | "followUp";
 			/** A note after a card the owner answered: chats whose run stopped for the card hear this run's answer. */
 			afterCard?: boolean;
+			/** A routine's standing grant: what its run may do when outside text started it. */
+			grant?: Grant;
 	  }
 	/** The owner's Stop: queued inputs are withdrawn and the run's live tasks end. */
 	| { kind: "stop"; requestId: string }
@@ -36,12 +40,28 @@ export async function wakeRun(
 	botId: string,
 	input: BotInput,
 ): Promise<void> {
-	await inAccount(pool, accountId, (db) =>
-		db.query(
-			"INSERT INTO bot_inputs (id, account_id, bot_id, input) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING",
-			[input.requestId, accountId, botId, JSON.stringify(input)],
-		),
+	await inAccount(pool, accountId, (db) => queueInput(db, accountId, botId, input));
+	await wakeBot(pool, runner, accountId, botId);
+}
+
+/**
+ * Records `input` for the bot inside the caller's transaction (in the account's scope), so it commits with whatever
+ * else the caller writes; wake the bot after the commit (`wakeBot`).
+ */
+export async function queueInput(
+	sql: Pick<Sql, "query">,
+	accountId: string,
+	botId: string,
+	input: BotInput,
+): Promise<void> {
+	await sql.query(
+		"INSERT INTO bot_inputs (id, account_id, bot_id, input) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING",
+		[input.requestId, accountId, botId, JSON.stringify(input)],
 	);
+}
+
+/** Wakes the bot here to take its committed inputs, or tells the process running it. */
+export async function wakeBot(pool: pg.Pool, runner: BotRunner, accountId: string, botId: string): Promise<void> {
 	await runner.wake(botId, accountId, (bot) => takeInputs(pool, bot, runner.onAdmitted));
 }
 

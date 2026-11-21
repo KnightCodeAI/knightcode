@@ -19,7 +19,8 @@ import {
 } from "@knightcode/bots-core/bots";
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
-import { gate } from "@knightcode/bots-core/approvals";
+import { gate, isOutside } from "@knightcode/bots-core/approvals";
+import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
 	appendAccountEvent,
@@ -33,10 +34,11 @@ import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
 import { createRegistry, type Extension, type Registry, type Wake } from "@knightcode/durable";
 import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
-import type { BotHarnessOptions, RunningBot } from "../runs/runner.ts";
-import { type BotActionsConfig, gateContext, viewExtras } from "./actions.ts";
+import type { BotHarnessOptions, BotRunner, RunningBot } from "../runs/runner.ts";
+import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY, viewExtras } from "./actions.ts";
 import { type BotChannelsConfig, deliverReplies } from "./channels.ts";
 import { botApps } from "./connectors.ts";
+import { type BotRoutinesConfig, rearmBot, routineOutcome, storeWake } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -76,6 +78,8 @@ export interface BotHostConfig {
 	connectors?: Omit<ConnectorsConfig, "database" | "storage">;
 	/** The chat apps and mail: answers go back to the chat they came from, send_email delivers. */
 	channels?: BotChannelsConfig;
+	/** The runner the bots run in: a routine fires through it, and a run's grant is read from its harness. */
+	runner(): BotRunner;
 }
 
 /** The host over `pool`. */
@@ -97,7 +101,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		...(config.tellBot ? { tellBot: config.tellBot } : {}),
 		...(connectors ? { connectors } : {}),
 		...(config.channels ? { channels: config.channels } : {}),
+		harnessOf: (botId) => config.runner().held(botId)?.harness,
 	};
+	const routines: BotRoutinesConfig = { pool, database, runner: config.runner, jobs: config.jobs };
 	const hosted = new Map<string, Hosted>();
 	const delivering = new Map<string, Promise<void>>();
 	// The extensions and registry a bot's harness opened with, until onOpen takes them into the bot's entry.
@@ -120,6 +126,19 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			settings: () => settingsOf(botId, accountId),
 			knowledge: botKnowledge(files, accountId, botId),
 			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
+			tools: [
+				myRoutinesTool({
+					database,
+					accountId,
+					botId,
+					outside: () => database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY)),
+					// Its alarm follows its schedules, and its chat shows the change.
+					changed: async () => {
+						await rearmBot(routines, accountId, botId);
+						await cardsChanged(pool, botId);
+					},
+				}),
+			],
 			onReply: (text) => {
 				const entry = hosted.get(botId);
 				if (entry) entry.lastReply = text;
@@ -208,6 +227,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 
 		async onWake(bot, wake) {
 			const { botId, accountId } = bot;
+			// The alarm: stored so any process can arm it again, and armed now from it and the routines' deadlines.
+			await storeWake(database, accountId, botId, wake);
+			await rearmBot(routines, accountId, botId);
 			// Every start and end of work passes here, so the bot list hears both at once.
 			const status = wake.active ? "working" : "idle";
 			const changed = await database.account(accountId, (sql) => setBotStatus(sql, accountId, botId, status));
@@ -217,6 +239,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				const channels = config.channels;
 				const next = (delivering.get(botId) ?? Promise.resolve())
 					.then(() => deliverReplies(database, channels, bot))
+					.then(() => routineOutcome(routines, bot))
 					.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error));
 				delivering.set(botId, next);
 				await next;

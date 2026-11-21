@@ -1,7 +1,6 @@
 // Messages arriving from chat apps and mail, routed to the bot their chat is linked to (spec section 10). Copied from
 // the Worker's worker.ts (the /hooks/telegram and /hooks/slack branches, slackChannelPost, receiveEmail); its edges
-// changed from D1 and the objects to `Database` and the `ChannelRouting` callbacks. Email routines (matching mail
-// fires a routine instead) arrive with the routines topic.
+// changed from D1 and the objects to `Database` and the `ChannelRouting` callbacks.
 import type { Database } from "@knightcode/bots-ports";
 import { markOnboarding } from "../account/account.ts";
 import { addressOwner } from "../mail/addresses.ts";
@@ -21,6 +20,8 @@ export interface ChannelRouting {
 	slack: ChannelSender;
 	/** A Slack channel's name for Settings; undefined when the app may not read it. */
 	slackChannelName(accountId: string, externalChat: string): Promise<string | undefined>;
+	/** Fires the bot's email routines a mail matches; how many fired. Without it mail always goes to the thread. */
+	mailRoutines?(botId: string, mail: InboundMail): Promise<number>;
 }
 
 /** One Telegram update's messages: a link code links the chat; a linked chat's message goes to its bot. */
@@ -134,11 +135,11 @@ const addressOf = (value: string) => (/<([^>]+)>/.exec(value)?.[1] ?? value).tri
 
 /**
  * Mail to a bot's address. Bounce reports count against the account's sending health. The sender becomes a
- * correspondent (replies to them are not capped). The mail goes to the bot's thread as outside text, and the bot's
- * answer is a reply. Whether it reached a bot.
+ * correspondent (replies to them are not capped). Matching email routines fire; otherwise the mail goes to the bot's
+ * thread as outside text, and the bot's answer is a reply. Whether it reached a bot.
  */
 export async function receiveMail(
-	routing: Pick<ChannelRouting, "database" | "toBot">,
+	routing: Pick<ChannelRouting, "database" | "toBot" | "mailRoutines">,
 	mail: InboundMail,
 ): Promise<boolean> {
 	const { database } = routing;
@@ -151,6 +152,8 @@ export async function receiveMail(
 		return true;
 	}
 	await database.account(bot.accountId, (sql) => recordCorrespondent(sql, bot.accountId, from));
+	// A matching email routine takes the mail; otherwise it goes to the bot's thread.
+	if (routing.mailRoutines && (await routing.mailRoutines(bot.botId, mail)) > 0) return true;
 	const messageId = headers.get("message-id");
 	const references = (headers.get("references") ?? "").split(/\s+/).filter(Boolean);
 	await routing.toBot(

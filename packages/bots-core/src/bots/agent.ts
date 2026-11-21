@@ -34,6 +34,8 @@ export interface BotAgent {
 	onReply(text: string): void;
 	/** The bot's apps as they are now: their tools (with use_app) and the apps section of its prompt. */
 	apps?: { tools: readonly ToolRegistration[]; text(): Promise<string | undefined> };
+	/** Tools other topics give the bot (its routines). */
+	tools?: readonly ToolRegistration[];
 }
 
 /** The bot's extensions: its own (sections, tools, hooks) and tool search over its deferred tools. */
@@ -51,6 +53,7 @@ function botExtension(agent: BotAgent): Extension {
 			sendEmailTool(agent.gate),
 			githubCommentTool(agent.gate),
 			...(agent.apps?.tools ?? []),
+			...(agent.tools ?? []),
 		] as ToolRegistration[],
 		hooks: [
 			hook(GenerationTask, {

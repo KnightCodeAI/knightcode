@@ -20,9 +20,11 @@ import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
 import { type Database, jobKeys } from "@knightcode/bots-ports";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
+import type { Harness } from "@knightcode/durable";
 import type pg from "pg";
 import { type BotChannelsConfig, emailWriteAdapter, tellWaitingChats } from "./channels.ts";
 import { connectorAdapter } from "./connectors.ts";
+import { runGrant } from "./routines.ts";
 
 /** The provenance key of the run going now (the Worker's RUN_KEY). */
 export const RUN_KEY = "current-run";
@@ -39,6 +41,8 @@ export interface BotActionsConfig {
 	connectors?: ConnectorsConfig;
 	/** The chat apps and mail: send_email's delivery, and the notice to a waiting chat when a card asks the owner. */
 	channels?: BotChannelsConfig;
+	/** The harness of a bot open in this process, for the grant of its run; undefined elsewhere. */
+	harnessOf?(botId: string): Harness | undefined;
 	/** Queues and removes the backup delivery jobs. */
 	jobs: Pick<JobAdder, "add" | "remove">;
 	/**
@@ -83,8 +87,11 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 		accountId,
 		botId,
 		outside: () => database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY)),
-		// Grants are a routine's; routines arrive with their topic, so every run is the owner's here.
-		runGrant: async () => undefined,
+		// A routine's grant, read from the harness of the process holding the bot (where the model's calls are gated).
+		runGrant: async () => {
+			const harness = config.harnessOf?.(botId);
+			return harness ? runGrant(database, harness, accountId, botId) : undefined;
+		},
 		reviewer: async () => {
 			const model = await database.account(accountId, (sql) => botModel(sql, botId));
 			return (
