@@ -49,6 +49,8 @@ export interface WorkerOptions {
 	handlers: JobHandlers;
 	/** Jobs run at once in this process; 4 by default. */
 	concurrency?: number;
+	/** Recurring jobs, in graphile's crontab format (`<minute> <hour> <day> <month> <weekday> <job name>`). */
+	crontab?: string;
 }
 
 /** Starts the worker. It stops on `runner.stop()`; the caller owns the process's signals. */
@@ -62,6 +64,7 @@ export function startWorker(options: WorkerOptions): Promise<Runner> {
 		connectionString: options.connectionString,
 		concurrency: options.concurrency ?? 4,
 		taskList,
+		...(options.crontab ? { crontab: options.crontab } : {}),
 		// The worker's main handles SIGTERM and SIGINT itself, so it can drain before the runner stops.
 		noHandleSignals: true,
 	});

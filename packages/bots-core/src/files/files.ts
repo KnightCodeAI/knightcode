@@ -41,7 +41,12 @@ const aad = (id: string) => `file:${id}`;
 const objectKey = (accountId: string, id: string) => `files/${accountId}/${id}`;
 
 /** The object-storage folders that hold an account's data: its files and its computers' saves. */
-export const accountPrefixes = (accountId: string) => [`files/${accountId}/`, `computers/${accountId}/`];
+/** Where an account's stored objects live: its files, its computers' saves, its MCP App panels. */
+export const accountPrefixes = (accountId: string) => [
+	`files/${accountId}/`,
+	`computers/${accountId}/`,
+	`panels/${accountId}/`,
+];
 
 type Row = {
 	id: string;

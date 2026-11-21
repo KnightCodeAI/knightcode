@@ -1,18 +1,37 @@
 // The job handlers. The bot alarm wakes the bot, which resumes due work and re-arms its alarm from its harness. The
 // backup delivery delivers an approved action whose direct delivery was lost, and comes back while it may still be sent.
+// The plugin index reads the official marketplaces once a day; a connector revoke the provider did not answer is tried
+// again until it goes through.
 import { type BotActionsConfig, type BotRunner, DELIVERY_BACKUP_MS, gateContext } from "@knightcode/bots-adapters";
 import type { JobHandlers } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { getAction } from "@knightcode/bots-core/actions";
 import { deliverAction } from "@knightcode/bots-core/approvals";
+import { type AccountConnectors, indexPlugins, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
+import { isDeleted } from "@knightcode/bots-core/auth";
 import { jobKeys } from "@knightcode/bots-ports";
+
+/** The recurring jobs (graphile's crontab): the plugin index at the Worker's cron time. */
+export const CRONTAB = "17 4 * * * plugin-index";
 
 /** What the handlers report to, so `/healthz` and tests can see that jobs ran. */
 export interface JobRecord {
 	ran(name: string): void;
 }
 
-/** One handler per job name. `actions` is what the backup delivery runs on. */
-export function jobHandlers(record: JobRecord, runner: Pick<BotRunner, "wake">, actions?: BotActionsConfig): JobHandlers {
+/** What the connector jobs run on. */
+export interface ConnectorJobs {
+	connectors(accountId: string): AccountConnectors;
+	/** Fetches for the plugin index (the global fetch in production; a fake in tests). */
+	fetch?: typeof fetch;
+}
+
+/** One handler per job name. `actions` is what the backup delivery runs on, `connectors` the connector jobs. */
+export function jobHandlers(
+	record: JobRecord,
+	runner: Pick<BotRunner, "wake">,
+	actions?: BotActionsConfig,
+	connectors?: ConnectorJobs,
+): JobHandlers {
 	return {
 		"no-op": async ({ note }) => {
 			console.info(`no-op job: ${note}`);
@@ -34,6 +53,21 @@ export function jobHandlers(record: JobRecord, runner: Pick<BotRunner, "wake">, 
 			if (state === "pending" || (state === "unknown" && kind !== undefined && kind !== "neither"))
 				await actions.jobs.add("action-delivery", { botId, accountId, actionId }, { jobKey: jobKeys.actionDelivery(botId, actionId), runAt: new Date(Date.now() + DELIVERY_BACKUP_MS) });
 			record.ran("action-delivery");
+		},
+		"plugin-index": async () => {
+			if (!actions) throw new Error("plugin-index needs the database");
+			// A marketplace that fails keeps its previous index; the next day tries again.
+			const stored = await indexPlugins(actions.database, connectors?.fetch);
+			console.info(`plugin index: ${stored} plugins`);
+			record.ran("plugin-index");
+		},
+		"connector-revoke": async ({ accountId }) => {
+			if (!actions || !connectors) throw new Error("connector-revoke needs the connectors");
+			// A deleted account's connections are revoked by its deletion, which stops until the provider answers.
+			if (await actions.database.system("connector revoke: deleted?", (sql) => isDeleted(sql, accountId))) return record.ran("connector-revoke");
+			if (!(await connectors.connectors(accountId).revokeLeftovers()))
+				await actions.jobs.add("connector-revoke", { accountId }, { jobKey: jobKeys.connectorRevoke(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) });
+			record.ran("connector-revoke");
 		},
 	};
 }

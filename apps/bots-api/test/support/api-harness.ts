@@ -13,8 +13,10 @@ import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
 import { importKek } from "@knightcode/bots-core/vault";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import { createEmulator, type Emulator } from "emulate";
+import pg from "pg";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
+import { type ConnectorSettings, connectorSettingsFrom } from "@knightcode/bots-adapters";
 import type { ApiComposition } from "../../src/composition.ts";
 import { type ApiServer, startApi } from "../../src/server.ts";
 import { FAKE_MODELS, type Reply, startFakeModelServer } from "./fake-model-server.ts";
@@ -28,7 +30,10 @@ export type FakeModels = Awaited<ReturnType<typeof startFakeModelServer>>;
 
 /** What a test file shares: the database, the emulator, the model server, the bucket, and the processes it started. */
 export interface ApiHarness {
-	database: TestDatabase;
+	database: TestDatabase & {
+		/** A query as the owner login, which sees every row: for a test to look at what was stored. */
+		query<R extends pg.QueryResultRow = pg.QueryResultRow>(text: string, values?: unknown[]): Promise<pg.QueryResult<R>>;
+	};
 	github: Emulator;
 	models: FakeModels;
 	storage: ReturnType<typeof memoryObjectStorage>;
@@ -36,7 +41,15 @@ export interface ApiHarness {
 	origin: string;
 	processes: { api: ApiServer; composition: ApiComposition }[];
 	/** Starts one bots-api process: its own pool, fanout and job adder over the shared database. */
-	start(options?: { idleMs?: number; leaseTtlMs?: number; modelUrl?: string; devVaultOrigins?: string[]; adapters?: ReadonlyMap<string, WriteAdapter> }): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
+	start(options?: {
+		idleMs?: number;
+		leaseTtlMs?: number;
+		modelUrl?: string;
+		devVaultOrigins?: string[];
+		adapters?: ReadonlyMap<string, WriteAdapter>;
+		/** Connectors: the provider (the Composio emulator), the hosts that may be private (the MCP emulator). */
+		connectors?: Partial<ConnectorSettings>;
+	}): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
 	close(): Promise<void>;
@@ -44,7 +57,16 @@ export interface ApiHarness {
 
 /** Opens the harness; call in `beforeAll` and close in `afterAll`. */
 export async function openApiHarness(): Promise<ApiHarness> {
-	const database = await createTestDatabase();
+	const created = await createTestDatabase();
+	const owner = new pg.Pool({ connectionString: created.ownerUrl, max: 2 });
+	const database: ApiHarness["database"] = {
+		...created,
+		query: (text, values) => owner.query(text, values),
+		drop: async () => {
+			await owner.end();
+			await created.drop();
+		},
+	};
 	await migrateJobQueue(database.ownerUrl, "bots_app");
 	const models = await startFakeModelServer();
 	// A free port for the origin; the processes themselves listen on their own.
@@ -92,6 +114,8 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				devRoutes: true,
 				devVaultOrigins: options.devVaultOrigins ?? [],
 				...(options.adapters ? { adapters: options.adapters } : {}),
+				// The origin is an IP address, so the panels' origin is set, as a deployment reached by address sets it.
+				connectors: { ...connectorSettingsFrom({ SANDBOX_ORIGIN: "http://sandbox.test" }, origin), ...options.connectors },
 				async close() {
 					await jobs.close();
 					await fanout.close();

@@ -1,0 +1,383 @@
+// Connectors on Node, against a real Postgres (skipped without BOTS_TEST_DATABASE_URL), the Composio emulator and the
+// MCP emulator, through the routes and a bot answering through the fake model. Copied from the Worker's
+// test/connectors.test.ts (the account cases), test/mcp-servers.test.ts, test/mcp-app-panels.test.ts and
+// test/composio-tools.test.ts; each case keeps its scenario and assertions, driven through bots-api's routes and the
+// bot's own tools instead of the objects' methods. Two processes stand in for two replicas where it matters: a
+// connection made on one is used by a bot running on the other.
+import { get } from "node:http";
+import type { Approval, CatalogEntry } from "@knightcode/bots-protocol";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+import { COMPOSIO_TEST_KEY, startComposio } from "./support/composio-emulator.ts";
+import { MCP_TEST_TOKEN, PANEL_HTML, startMcpServer } from "./support/mcp-emulator.ts";
+import { ComposioClient } from "@knightcode/bots-adapters/providers/integration/composio";
+
+describe.skipIf(!testServerUrl)("connectors", () => {
+	let harness: ApiHarness;
+	let composio: Awaited<ReturnType<typeof startComposio>>;
+	let mcp: Awaited<ReturnType<typeof startMcpServer>>;
+	let front = "";
+	let other = "";
+	let provider: ComposioClient;
+	const sandbox = "http://sandbox.test";
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		composio = await startComposio();
+		mcp = await startMcpServer();
+		provider = new ComposioClient({ apiKey: COMPOSIO_TEST_KEY, baseUrl: composio.url });
+		const connectors = { integration: provider, allowPrivate: [new URL(mcp.url).host], sandboxOrigin: sandbox };
+		front = (await harness.start({ idleMs: 30_000, connectors })).base;
+		other = (await harness.start({ idleMs: 30_000, connectors })).base;
+	}, 180_000);
+
+	afterAll(async () => {
+		await harness?.close();
+		await composio?.close();
+		await mcp?.close();
+	});
+
+	const catalog = async (client: Browser) => ((await (await client.get("/api/catalog")).json()) as { entries: CatalogEntry[] }).entries;
+	const entryOf = async (client: Browser, id: string) => (await catalog(client)).find((entry) => entry.id === id);
+	const held = (accountId: string) =>
+		harness.database.query<{ id: string; app_id: string }>(
+			"SELECT connected_account_id AS id, app_id FROM integration_accounts WHERE account_id = $1 ORDER BY seq",
+			[accountId],
+		);
+	const allow = (authorizeUrl: string) => fetch(`${authorizeUrl}&allow=1`, { redirect: "manual" });
+	const approvalsOf = async (client: Browser, botId: string) =>
+		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals;
+
+	/** Connects Gmail through Composio's page and gives the bot Gmail with `approvals`. */
+	async function gmailBot(name: string, approvals: "never" | "ask" = "never") {
+		const account = await accountWithBot(front, name);
+		const started = (await (await account.client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
+		await allow(started.authorizeUrl);
+		await catalog(account.client);
+		await account.client.patch(`/api/bots/${account.bot.id}`, { approvals });
+		await account.client.put(`/api/bots/${account.bot.id}/apps`, { appIds: ["gmail"] });
+		return account;
+	}
+
+	/** A path on the fake model server. */
+	const models = (path: string) => `${harness.models.url.slice(0, -"/v1".length)}${path}`;
+
+	/**
+	 * Runs one scripted turn: the model searches for `tool`, calls it with `args`, then says `after`. What it saw: the
+	 * call's result, and the tools it was offered after the search.
+	 */
+	async function turn(client: Browser, botId: string, text: string, tool: string, args: Record<string, unknown>, after = "ok") {
+		// Scripted for this bot only (known by its name in the prompt): another bot's request never takes its replies.
+		const name = ((await (await client.get(`/api/bots/${botId}`)).json()) as { name: string }).name;
+		await fetch(models("/__script"), {
+			method: "POST",
+			body: JSON.stringify({ reset: true, forBot: { [name]: [{ tool: "tool_search", args: { query: tool } }, { tool, args }, after] } }),
+		});
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId });
+		await expect.poll(() => socket.view(botId), { timeout: 10_000 }).toBeDefined();
+		// This turn's requests of this bot: the search, the call and the answer.
+		const since = Date.now();
+		const asked = async () =>
+			((await (await fetch(models("/__requests"))).json()) as { requests: { bot?: string; tool?: string; tools: string[]; start: number }[] }).requests.filter(
+				(request) => request.bot === name && request.start >= since,
+			);
+		socket.send({ type: "submit", botId, text, requestId: `r-${crypto.randomUUID()}` });
+		// The run has ended once the bot made its three requests and is idle again. After a card that waits for the owner
+		// the bot's own words are left out (the card is the message), so its text is not awaited.
+		await expect.poll(async () => (await asked()).length, { timeout: 30_000 }).toBe(3);
+		await expect.poll(() => socket.view(botId)?.running, { timeout: 30_000 }).toBe(false);
+		socket.ws.close();
+		// The request after the search offers the found tools, and the one after the call carries its result.
+		const [, offered, answered] = await asked();
+		return { result: answered?.tool ?? "", offered: offered?.tools ?? [] };
+	}
+
+	it("lists Gmail (Composio), Linear and Notion in one catalog; a Composio app connects on Composio's page and is revoked on disconnect", async () => {
+		const { client, accountId } = await accountWithBot(front, "Catalog");
+		const entries = await catalog(client);
+		for (const id of ["gmail", "linear", "notion"]) expect(entries.map((entry) => entry.id)).toContain(id);
+		const connected = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { entry: CatalogEntry; authorizeUrl: string };
+		expect(connected.authorizeUrl).toMatch(/\/connect\/ca_\d+\?next=/);
+		expect(connected.entry.connection?.status).toBe("reconnect");
+		// Merely opening OAuth must not advertise a usable connection.
+		expect((await entryOf(client, "gmail"))?.connection?.status).toBe("reconnect");
+		await allow(connected.authorizeUrl);
+		// Seen by another process too: the connection lives in the account's documents.
+		expect((await entryOf(otherClient(client), "gmail"))?.connection?.status).toBe("connected");
+		expect((await held(accountId)).rows.map((row) => row.app_id)).toEqual(["gmail"]);
+		await client.delete("/api/connections/gmail");
+		expect((await held(accountId)).rows).toEqual([]);
+	}, 60_000);
+
+	it("disconnects an app even when Composio does not answer, and revokes its connection on a later try", async () => {
+		const { client, accountId } = await accountWithBot(front, "Retry");
+		const connected = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
+		await allow(connected.authorizeUrl);
+		expect((await entryOf(client, "gmail"))?.connection?.status).toBe("connected");
+		// Composio is down for the revoke.
+		await fetch(`${composio.url}/__fail_deletes`, { method: "POST", headers: { "x-api-key": COMPOSIO_TEST_KEY }, body: JSON.stringify({ count: 1 }) });
+		await client.delete("/api/connections/gmail");
+		// Disconnected here all the same, with the connection still listed to revoke and a later try queued.
+		expect((await entryOf(client, "gmail"))?.connection).toBeUndefined();
+		expect((await held(accountId)).rows.map((row) => row.app_id)).toEqual(["gmail"]);
+		const queued = await harness.database.query<{ key: string }>("SELECT key FROM graphile_worker._private_jobs WHERE key = $1", [`connector-revoke:${accountId}`]);
+		expect(queued.rows).toHaveLength(1);
+		// The later try (the worker's connector-revoke job runs this) revokes it.
+		const process = harness.processes[0]!;
+		expect(await connectorsOf(process, accountId).revokeLeftovers()).toBe(true);
+		expect((await held(accountId)).rows).toEqual([]);
+	}, 60_000);
+
+	it("revokes an app's older Composio connections once a new sign-in completes", async () => {
+		const { client, accountId } = await accountWithBot(front, "Resign");
+		const first = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
+		await allow(first.authorizeUrl);
+		// An abandoned attempt, then a sign-in that completes.
+		await client.post("/api/connections/gmail", { skills: false });
+		const third = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
+		await allow(third.authorizeUrl);
+		expect((await entryOf(client, "gmail"))?.connection?.status).toBe("connected");
+		await expect.poll(async () => (await held(accountId)).rows.length, { timeout: 10_000 }).toBe(1);
+		expect(third.authorizeUrl).toContain(`/connect/${(await held(accountId)).rows[0]!.id}?`);
+		await client.delete("/api/connections/gmail");
+	}, 60_000);
+
+	it("connects a Composio app that has no hosted sign-in with the owner's API key, which Composio keeps", async () => {
+		const { client, accountId } = await accountWithBot(front, "Key app");
+		expect((await entryOf(client, "github_mcp"))?.auth).toBe("api_key");
+		// No key: refused in words, and nothing is left looking half connected.
+		const refused = await client.post("/api/connections/github_mcp", { skills: false });
+		expect(refused.status).toBe(400);
+		expect(((await refused.json()) as { message: string }).message).toBe("GitHub MCP needs an API key.");
+		expect((await entryOf(client, "github_mcp"))?.connection).toBeUndefined();
+		const connected = (await (await client.post("/api/connections/github_mcp", { skills: false, apiKey: "ghp_test_key" })).json()) as { entry: CatalogEntry; authorizeUrl?: string };
+		expect(connected.authorizeUrl).toBeUndefined();
+		expect(connected.entry.connection?.status).toBe("connected");
+		const id = (await held(accountId)).rows.find((row) => row.app_id === "github_mcp")!.id;
+		const { keys } = (await (await fetch(`${composio.url}/__keys`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as { keys: Record<string, Record<string, string>> };
+		expect(keys[id]).toEqual({ generic_api_key: "ghp_test_key" });
+		// The key went to Composio only.
+		const stored = await harness.database.query("SELECT 1 FROM provider_credentials WHERE account_id = $1 AND provider = 'app:github_mcp'", [accountId]);
+		expect(stored.rows).toEqual([]);
+		// An app that wants more than a key says which fields, instead of failing bare.
+		const deskly = await client.post("/api/connections/deskly", { skills: false, apiKey: "k" });
+		expect(((await deskly.json()) as { message: string }).message).toBe("Deskly needs more than an API key (Subdomain, API Key), so it cannot be connected here yet.");
+		await client.delete("/api/connections/github_mcp");
+	}, 60_000);
+
+	it("adds a server with a token, lists its tools, and refuses a wrong token without saving anything", async () => {
+		const { client, accountId } = await accountWithBot(front, "Own server");
+		const wrong = await client.post("/api/connections", { name: "Issues", url: mcp.url, auth: { kind: "token", token: "wrong" } });
+		expect(wrong.status).toBe(400);
+		expect(((await wrong.json()) as { message: string }).message).toMatch(/refused the sign-in/);
+		expect((await catalog(client)).some((entry) => entry.id === "issues")).toBe(false);
+		const entry = (await (await client.post("/api/connections", { name: "Issues", url: mcp.url, auth: { kind: "token", token: MCP_TEST_TOKEN } })).json()) as CatalogEntry;
+		expect(entry).toMatchObject({ id: "issues", custom: true, url: mcp.url, connection: { status: "connected" }, health: { status: "ok", toolCount: 2 } });
+		expect(entry.tools).toEqual([
+			{ name: "list_issues", description: "List open issues in a repository.", read: true },
+			{ name: "create_issue", description: "Open an issue.", read: false },
+		]);
+		// Nothing secret in what the client gets.
+		expect(JSON.stringify(await catalog(client))).not.toContain(MCP_TEST_TOKEN);
+		// Reads run under review, writes wait for the owner; an unknown tool is never called.
+		const account = connectorsOf(harness.processes[1]!, accountId);
+		expect(await account.mcpPermission("issues", "list_issues")).toBe("auto");
+		expect(await account.mcpPermission("issues", "create_issue")).toBe("approval");
+		expect(await account.mcpPermission("issues", "drop_everything")).toBe("blocked");
+		expect((await account.mcpCall("issues", "list_issues", { repo: "owner/repo" }, "automatic")).text).toContain("First issue in owner/repo");
+		await expect(account.mcpCall("issues", "create_issue", { repo: "owner/repo", title: "T" }, "automatic")).rejects.toThrow(/approval/);
+		expect((await account.mcpCall("issues", "create_issue", { repo: "owner/repo", title: "T" }, "approved")).text).toContain('Opened "T"');
+		await client.patch("/api/connections/issues", { permissions: { reads: "blocked", writes: "approval", tools: {} } });
+		await expect(account.mcpCall("issues", "list_issues", { repo: "owner/repo" }, "automatic")).rejects.toThrow(/blocked/);
+		await client.delete("/api/servers/issues");
+		expect((await catalog(client)).some((candidate) => candidate.id === "issues")).toBe(false);
+		expect(await account.mcpPermission("issues", "list_issues")).toBeUndefined();
+		// A shipped server is not the user's to remove.
+		const shipped = await client.delete("/api/servers/notion");
+		expect(((await shipped.json()) as { message: string }).message).toMatch(/own servers/);
+		// The security log says what happened, in words.
+		const events = ((await (await client.get("/api/security-events")).json()) as { events: { text: string }[] }).events.map((event) => event.text);
+		expect(events).toEqual(expect.arrayContaining([`Added your server Issues (${new URL(mcp.url).host})`, "Connected Issues", "Removed your server Issues", "Disconnected Issues"]));
+	}, 60_000);
+
+	it("tests a server before adding it, and takes the token in a named header", async () => {
+		const { client } = await accountWithBot(front, "Tester");
+		const test = async (url: string, auth: unknown) => (await (await client.post("/api/servers/test", { url, auth })).json()) as Record<string, unknown>;
+		expect(await test(mcp.url, { kind: "none" })).toMatchObject({ ok: false, needsSignIn: true });
+		expect(await test(mcp.url, { kind: "token", token: MCP_TEST_TOKEN })).toEqual({ ok: true, tools: ["list_issues", "create_issue"] });
+		expect(await test(mcp.url, { kind: "header", header: "Authorization", token: `Bearer ${MCP_TEST_TOKEN}` })).toMatchObject({ ok: true });
+		// Addresses that are not public https, and headers that would redirect the request, are refused.
+		expect(await test("http://example.com/mcp", { kind: "none" })).toMatchObject({ ok: false, error: expect.stringMatching(/https/) });
+		expect(await test("https://10.0.0.8/mcp", { kind: "none" })).toMatchObject({ ok: false, error: expect.stringMatching(/private/) });
+		expect(await test(mcp.url, { kind: "header", header: "Host", token: "x" })).toMatchObject({ ok: false, error: expect.stringMatching(/header name/) });
+		expect((await catalog(client)).some((entry) => entry.custom)).toBe(false);
+	}, 60_000);
+
+	it("offers a connected server's tools to a bot that has the app, through the approval gate", async () => {
+		const { client, bot } = await accountWithBot(other, "Server bot");
+		await client.post("/api/connections", { name: "Issues", url: mcp.url, auth: { kind: "token", token: MCP_TEST_TOKEN } });
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["issues"] });
+		// The bot runs on the first process; the server was added through the second.
+		const read = await turn(client, bot.id, "List the issues", "issues_list_issues", { repo: "owner/repo" });
+		expect(read.result).toContain("First issue in owner/repo");
+		// A write waits for the owner even when the bot never asks: the app's permission says so.
+		const write = await turn(client, bot.id, "Open one", "issues_create_issue", { repo: "owner/repo", title: "T" });
+		expect(write.result).toContain("Waiting for the owner's approval");
+		expect((await approvalsOf(client, bot.id)).map((approval) => approval.action.tool)).toEqual(["issues.create_issue"]);
+	}, 60_000);
+
+	it("registers Gmail tools behind tool search and returns a real profile result", async () => {
+		const { client, bot } = await gmailBot("Profile");
+		const { result, offered } = await turn(client, bot.id, "Who am I on Gmail?", "GMAIL_GET_PROFILE", { user_id: "me" });
+		// Deferred: offered only after tool_search found it.
+		expect(offered).toContain("GMAIL_GET_PROFILE");
+		expect(result).toContain("owner@example.com");
+		expect(result).not.toContain(COMPOSIO_TEST_KEY);
+	}, 60_000);
+
+	it("asks before a Gmail write even when the bot's mode is Never ask, and never resends it after a lost response", async () => {
+		const { client, bot } = await gmailBot("Writer");
+		const { result } = await turn(client, bot.id, "Mail the team", "GMAIL_SEND_EMAIL", { to: "team@example.com" });
+		expect(result).toMatch(/approval/i);
+		const [approval] = await approvalsOf(client, bot.id);
+		expect(approval?.action.tool).toBe("gmail.GMAIL_SEND_EMAIL");
+		// Answered on the other process: the write goes out once.
+		const answered = (await (await otherClient(client).post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json()) as { result: string };
+		expect(answered.result).toBe("ok");
+		const executed = ((await (await fetch(`${composio.url}/__executed`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as { executed: { tool: string }[] }).executed;
+		expect(executed.filter((call) => call.tool === "GMAIL_SEND_EMAIL")).toHaveLength(1);
+	}, 60_000);
+
+	it("rechecks the connector's blocked tools, and the bot's app access, instead of trusting what was offered", async () => {
+		const { client, bot } = await gmailBot("Rechecks");
+		await client.patch("/api/connections/gmail", { permissions: { reads: "auto", writes: "approval", tools: { GMAIL_GET_PROFILE: "blocked" } } });
+		expect((await turn(client, bot.id, "Profile?", "GMAIL_GET_PROFILE", { user_id: "me" })).result).toMatch(/blocked/i);
+		await client.patch("/api/connections/gmail", { permissions: { reads: "auto", writes: "approval", tools: {} } });
+		await client.put(`/api/bots/${bot.id}/apps`, { appIds: [] });
+		// The app's tools are gone from the bot; a call by name finds none.
+		const { result } = await turn(client, bot.id, "Profile again?", "GMAIL_GET_PROFILE", { user_id: "me" });
+		expect(result).not.toContain("owner@example.com");
+	}, 60_000);
+
+	it("uses the newest authorized connection after an older connection expires", async () => {
+		const { client, accountId, bot } = await gmailBot("Reconnected");
+		const previous = (await held(accountId)).rows[0]!.id;
+		await provider.deleteConnection(previous);
+		const started = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { entry: CatalogEntry; authorizeUrl: string };
+		expect(started.entry.connection?.status).toBe("reconnect");
+		await allow(started.authorizeUrl);
+		await catalog(client);
+		expect((await turn(client, bot.id, "Profile?", "GMAIL_GET_PROFILE", { user_id: "me" })).result).toContain("owner@example.com");
+	}, 60_000);
+
+	it("draws a tool's panel in the chat and serves it only from the sandbox origin, behind a signed link", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Weather");
+		const appsUrl = mcp.url.replace(/\/mcp$/, "/apps");
+		const added = (await (await client.post("/api/connections", { name: "Weather", url: appsUrl, auth: { kind: "token", token: MCP_TEST_TOKEN } })).json()) as CatalogEntry;
+		expect(added.health).toMatchObject({ status: "ok", toolCount: 5 });
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["weather"] });
+		const { result, offered } = await turn(client, bot.id, "Weather in Pune?", "weather_show_weather", { city: "Pune" });
+		expect(result).toContain("Pune: 31°C");
+		// The panel-only tool is not offered to the model; the model-only one is.
+		expect(offered).not.toContain("weather_refresh_weather");
+		const history = (await (await client.get(`/api/bots/${bot.id}/history`)).json()) as { entries: { id: string; kind: string; card?: Record<string, unknown> }[] };
+		const panel = history.entries.find((entry) => entry.kind === "card" && entry.card?.type === "app-panel")!;
+		expect(panel.card).toMatchObject({ appId: "weather", tool: "show_weather" });
+		expect(panel.card!.resource).toMatch(/^[0-9a-f]{64}$/);
+		expect(JSON.parse(panel.card!.input as string)).toEqual({ city: "Pune" });
+		expect(JSON.parse(panel.card!.result as string)).toMatchObject({ structuredContent: { city: "Pune", temperature: 31 } });
+		expect(harness.storage.keys()).toContain(`panels/${accountId}/${panel.card!.resource}.html`);
+		// The link is on the sandbox origin, and only that origin serves it, framed only by the app and the desktop app.
+		const { url } = (await (await client.get(`/api/bots/${bot.id}/entries/${panel.id}/panel`)).json()) as { url: string };
+		expect(url.startsWith(`${sandbox}/panel/`)).toBe(true);
+		const path = url.slice(sandbox.length);
+		// The sandbox origin is this same process reached under another name, as a proxy would route it.
+		const atSandbox = (route: string) => hostRequest(front, route, new URL(sandbox).host);
+		const served = await atSandbox(path);
+		expect(served.status).toBe(200);
+		expect(await served.text()).toBe(PANEL_HTML);
+		const policy = served.headers.get("content-security-policy")!;
+		expect(policy).toContain("connect-src 'none'");
+		expect(policy).toContain(`frame-ancestors ${harness.origin} app://desktop`);
+		const altered = `${path.slice(0, -2)}${path.endsWith("aa") ? "bb" : "aa"}`;
+		expect((await atSandbox(altered)).status).toBe(404);
+		// The sandbox origin serves nothing else: no API, no app.
+		expect((await atSandbox("/api/account")).status).toBe(404);
+		expect((await atSandbox("/healthz")).status).toBe(404);
+		// And the app's own origin never serves a panel.
+		expect(await (await fetch(`${front}${path}`)).text()).not.toBe(PANEL_HTML);
+		// Another account cannot get a link to this bot's panel.
+		const stranger = await accountWithBot(front, "Stranger");
+		expect((await stranger.client.get(`/api/bots/${bot.id}/entries/${panel.id}/panel`)).status).toBe(404);
+
+		// A panel-only tool, even a read the owner lets run on its own, waits for the owner when the panel asks.
+		const action = (body: unknown) => client.post(`/api/bots/${bot.id}/entries/${panel.id}/app-action`, { action: body });
+		const asked = (await (await action({ name: "refresh_weather", arguments: { city: "Delhi" } })).json()) as { approval?: Approval };
+		expect(asked.approval).toMatchObject({ state: "pending", action: { tool: "weather.refresh_weather" } });
+		// Asking again for the same call while the first waits shows the same card, not a second one.
+		const again = (await (await action({ name: "refresh_weather", arguments: { city: "Delhi" } })).json()) as { approval?: Approval };
+		expect(again.approval?.id).toBe(asked.approval?.id);
+		const elsewhere = (await (await action({ name: "refresh_weather", arguments: { city: "Pune" } })).json()) as { approval?: Approval };
+		expect(elsewhere.approval?.id).not.toBe(asked.approval?.id);
+		const refused = await action({ name: "admin_reset", arguments: {} });
+		expect(refused.status).toBe(400);
+		expect(((await refused.json()) as { message: string }).message).toBe("The panel may not call admin_reset.");
+		expect(((await (await action("not a call")).json()) as { message: string }).message).toMatch(/may not call/);
+	}, 60_000);
+
+	it("revokes the account's Composio connections when it is deleted, and removes its panels", async () => {
+		const { client, accountId } = await accountWithBot(front, "Leaving");
+		const started = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
+		await allow(started.authorizeUrl);
+		const connection = (await held(accountId)).rows[0]!.id;
+		// A stored panel of the account, as a tool with a panel leaves one.
+		await harness.storage.put(`panels/${accountId}/${"a".repeat(64)}.html`, new TextEncoder().encode("<p>panel</p>"));
+		const report = (await (await client.post("/__dev/delete", { accountId })).json()) as { revoked: { composio: number }; r2Objects: number };
+		expect(report.revoked.composio).toBe(1);
+		expect(report.r2Objects).toBe(1);
+		expect((await harness.database.query("SELECT 1 FROM integration_accounts WHERE account_id = $1", [accountId])).rows).toEqual([]);
+		// Revoked at Composio too: it no longer knows the connection.
+		await expect(provider.connectionStatus(connection)).rejects.toThrow(/404/);
+		expect(harness.storage.keys().some((key) => key.startsWith(`panels/${accountId}/`))).toBe(false);
+	}, 60_000);
+
+	/** The same browser on the other process. */
+	function otherClient(client: Browser): Browser {
+		const copy = { ...client };
+		const headers = () => ({ cookie: client.cookie(), "content-type": "application/json", origin: other });
+		return {
+			...copy,
+			get: (path: string) => fetch(`${other}${path}`, { headers: { cookie: client.cookie() }, redirect: "manual" }),
+			post: (path: string, body: unknown) => fetch(`${other}${path}`, { method: "POST", headers: headers(), body: JSON.stringify(body) }),
+		} as Browser;
+	}
+});
+
+/** A GET to `base` + `path` with the Host header `host` (fetch keeps the URL's own). */
+function hostRequest(base: string, path: string, host: string): Promise<{ status: number; text(): Promise<string>; headers: { get(name: string): string | null } }> {
+	const url = new URL(path, base);
+	return new Promise((resolve, reject) => {
+		const request = get({ hostname: url.hostname, port: url.port, path: url.pathname + url.search, headers: { host } }, (response) => {
+			let body = "";
+			response.setEncoding("utf8");
+			response.on("data", (chunk: string) => (body += chunk));
+			response.on("end", () =>
+				resolve({
+					status: response.statusCode ?? 0,
+					text: async () => body,
+					headers: { get: (name) => (response.headers[name.toLowerCase()] as string | undefined) ?? null },
+				}),
+			);
+		});
+		request.on("error", reject);
+	});
+}
+
+/** The account's connectors as a process holds them, for what the worker's jobs and the bot's adapters call. */
+function connectorsOf(process: ApiHarness["processes"][number], accountId: string) {
+	return process.api.connectors(accountId);
+}

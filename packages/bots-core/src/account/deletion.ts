@@ -1,9 +1,10 @@
 // Account deletion (spec section 15), the part the topics that have landed hold data for: a tombstone first, so
 // recovery and jobs cannot recreate the account; then each bot's stored work (its durable storage, frames, inputs),
 // the stored file bodies (the caller removes them before the rows, see files/deleteAccountObjects) and every account
-// row. Copied from the Worker's account/deletion.ts; its connections (Composio, Plaid, Stripe) and computer arrive
-// with their topics in phase 3b, each revoked or removed here before any row goes.
-import type { Sql } from "@knightcode/bots-ports";
+// row. Copied from the Worker's account/deletion.ts. The integration provider's connections are revoked first
+// (`revokeIntegrations`), while their credentials still exist; Plaid, Stripe and the computer arrive with their topics
+// in phase 3b, each revoked or removed here before any row goes.
+import type { Database, IntegrationProvider, Sql } from "@knightcode/bots-ports";
 
 export interface DeletionReport {
 	bots: number;
@@ -13,6 +14,7 @@ export interface DeletionReport {
 
 /** Tables with an `account_id` column, cleared row by row; per-bot rows go with their bot (ON DELETE CASCADE). */
 const ACCOUNT_TABLES = [
+	"integration_accounts",
 	"actions",
 	"approvals",
 	"host_entries",
@@ -47,6 +49,37 @@ const DURABLE_TABLES = [
 	"durable_metadata",
 	"durable_storages",
 ] as const;
+
+/**
+ * Revokes every connection the integration provider holds for the account, its registered events first (they hang on
+ * the connections). A failure stops here, before anything is deleted: the tombstone keeps the account frozen and running
+ * the deletion again finishes it. Returns how many connections were revoked.
+ */
+export async function revokeIntegrations(
+	database: Database,
+	provider: IntegrationProvider | undefined,
+	accountId: string,
+): Promise<number> {
+	const { rows } = await database.system("delete: integration connections", (sql) =>
+		sql.query<{ id: string }>("SELECT connected_account_id AS id FROM integration_accounts WHERE account_id = $1", [
+			accountId,
+		]),
+	);
+	if (rows.length === 0) return 0;
+	if (!provider) throw new Error("Composio connections cannot be revoked without its key; deletion stopped");
+	for (const instance of await provider.triggerInstances(accountId))
+		if (!(await provider.deleteTrigger(instance.id)))
+			throw new Error(`Composio did not remove the event ${instance.id}; deletion stopped`);
+	let revoked = 0;
+	for (const { id } of rows) {
+		if (!(await provider.deleteConnection(id))) throw new Error(`Composio did not revoke ${id}; deletion stopped`);
+		await database.system("delete: integration connection", (sql) =>
+			sql.query("DELETE FROM integration_accounts WHERE connected_account_id = $1", [id]),
+		);
+		revoked++;
+	}
+	return revoked;
+}
 
 /** Writes the tombstone, in its own commit before anything is deleted. Runs in the system scope. */
 export async function markDeleted(sql: Sql, accountId: string): Promise<void> {

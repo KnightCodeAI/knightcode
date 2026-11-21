@@ -1,10 +1,12 @@
 // The one place bots-worker reads the environment and picks its providers. Everything else receives what it needs
 // from here.
 import {
+	accountConnectors,
 	armBotAlarm,
 	type BotActionsConfig,
 	type BotHost,
 	type BotRunner,
+	connectorSettingsFrom,
 	createBotHost,
 	inputHooks,
 	objectStorageFrom,
@@ -13,6 +15,8 @@ import {
 } from "@knightcode/bots-adapters";
 import { type JobAdder, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { modelsConfigFrom } from "@knightcode/bots-core/bots";
+import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
+import { jobKeys } from "@knightcode/bots-ports";
 import { importKek } from "@knightcode/bots-core/vault";
 import { databaseUrls, type Fanout, openDatabase, openFanout, scopedDatabase, type Database } from "@knightcode/bots-db";
 import type { Wake } from "@knightcode/durable";
@@ -30,6 +34,8 @@ export interface WorkerComposition {
 	host: BotHost;
 	/** What delivering a bot's approved actions runs on (the backup delivery job). */
 	actions: BotActionsConfig;
+	/** An account's connectors, for the connector jobs. */
+	connectors(accountId: string): AccountConnectors;
 	/** Gives the composition the bot runner main made, for the notes it hands bots. */
 	useRunner(bots: BotRunner): void;
 	armAlarm(bot: RunningBot, wake: Wake): Promise<void>;
@@ -52,6 +58,16 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	const runner: { current?: BotRunner } = {};
 	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
 		wakeRun(database.pool, runner.current!, accountId, botId, { requestId, content: note, whenBusy: "followUp" });
+	const appOrigin = env.APP_ORIGIN?.trim() || "https://bots.knightcode.dev";
+	const { sandboxOrigin: _sandbox, panelAncestors: _ancestors, ...edges } = connectorSettingsFrom(env, appOrigin);
+	const connectorConfig = {
+		...edges,
+		appOrigin,
+		// A revoke the provider did not answer is tried again by the connector-revoke job, until it goes through.
+		retryRevokes: (accountId: string) =>
+			jobs.add("connector-revoke", { accountId }, { jobKey: jobKeys.connectorRevoke(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
+	};
+	const connectors: ConnectorsConfig = { ...connectorConfig, database: scopedDatabase(database.pool), storage };
 	return {
 		connectionString: urls.url,
 		healthPort: positive(env.WORKER_HEALTH_PORT) ?? 8081,
@@ -59,8 +75,9 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot }),
-		actions: { pool: database.pool, database: scopedDatabase(database.pool), models: modelsConfigFrom(env), kek, jobs, tellBot },
+		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig }),
+		actions: { pool: database.pool, database: scopedDatabase(database.pool), models: modelsConfigFrom(env), kek, jobs, tellBot, connectors },
+		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		useRunner: (bots) => void (runner.current = bots),
 		armAlarm: (bot, wake) => armBotAlarm(jobs, bot, wake),
 		inputs: inputHooks(database.pool, fanout),

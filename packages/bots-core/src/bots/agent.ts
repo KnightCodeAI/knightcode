@@ -3,11 +3,20 @@
 // hooks around each request: a reply right after a card that waits for the owner may be silent, an empty one is asked
 // again, and reasoning another upstream cannot read is left out. Copied from the "bot" and "knowledge" sections,
 // read_knowledge, send_email, comment_on_github and the request hooks of the Worker's tools/catalog.ts; the bot's other
-// tools (web, computer, apps, memory) and the shortening of old messages arrive with their topics in phase 3b. Deferred
-// tools load through tool search, installed beside this extension as the Worker's botExtensions does.
+// tools (web, computer, memory) and the shortening of old messages arrive with their topics in phase 3b. Its apps'
+// tools and the apps section come from the connectors (`BotAgent.apps`): as on the Worker, they are part of this one
+// extension, built again and installed under the same name when the bot's apps change, so a bot stored before any app
+// existed gets them too. Deferred tools load through tool search, installed beside this extension.
 import { createToolSearchExtension } from "@knightcode/durable/tool-search";
 import type { AssistantMessage } from "@knightcode/ai";
-import { defineExtension, type Extension, GenerationTask, hook, section } from "@knightcode/durable";
+import {
+	defineExtension,
+	type Extension,
+	GenerationTask,
+	hook,
+	section,
+	type ToolRegistration,
+} from "@knightcode/durable";
 import { type Gate, githubCommentTool, sendEmailTool } from "../actions/action-tools.ts";
 import { type Knowledge, knowledgeText, knowledgeTool } from "../files/knowledge.ts";
 import { askedOwner, guardModelReply, reasoningGuard } from "../threads/model-reply.ts";
@@ -23,6 +32,8 @@ export interface BotAgent {
 	/** Decides and delivers the bot's outward actions. */
 	gate: Gate;
 	onReply(text: string): void;
+	/** The bot's apps as they are now: their tools (with use_app) and the apps section of its prompt. */
+	apps?: { tools: readonly ToolRegistration[]; text(): Promise<string | undefined> };
 }
 
 /** The bot's extensions: its own (sections, tools, hooks) and tool search over its deferred tools. */
@@ -35,7 +46,12 @@ function botExtension(agent: BotAgent): Extension {
 	let waitingForOwner = false;
 	return defineExtension({
 		name: BOT_EXTENSION,
-		tools: [knowledgeTool(agent.knowledge), sendEmailTool(agent.gate), githubCommentTool(agent.gate)],
+		tools: [
+			knowledgeTool(agent.knowledge),
+			sendEmailTool(agent.gate),
+			githubCommentTool(agent.gate),
+			...(agent.apps?.tools ?? []),
+		] as ToolRegistration[],
 		hooks: [
 			hook(GenerationTask, {
 				beforeRequest: (request) => {
@@ -66,6 +82,7 @@ function botExtension(agent: BotAgent): Extension {
 				return lines.join("\n");
 			}),
 			section("knowledge", () => knowledgeText(agent.knowledge)),
+			section("apps", () => agent.apps?.text() ?? Promise.resolve(undefined)),
 		],
 	});
 }

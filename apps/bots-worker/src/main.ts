@@ -7,7 +7,7 @@ import { startWorker } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { loginIsBound, UNBOUND_LOGIN_WARNING } from "@knightcode/bots-db";
 import { composeWorker } from "./composition.ts";
 import { createHealthApp } from "./health.ts";
-import { jobHandlers } from "./jobs.ts";
+import { CRONTAB, jobHandlers } from "./jobs.ts";
 
 const composition = await composeWorker(process.env);
 if (!(await loginIsBound(composition.pool).catch(() => true))) console.warn(`WARNING: ${UNBOUND_LOGIN_WARNING}`);
@@ -37,7 +37,8 @@ const stopRecovery = startRecovery(composition.pool, bots);
 const runner = await startWorker({
 	connectionString: composition.connectionString,
 	concurrency: composition.concurrency,
-	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots, composition.actions),
+	crontab: CRONTAB,
+	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots, composition.actions, { connectors: composition.connectors }),
 });
 running = true;
 void runner.promise.then(

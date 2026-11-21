@@ -15,18 +15,32 @@ export interface JobPayloads {
 	 * action again if the direct delivery was lost, until it settles (job key `action-delivery:<botId>:<actionId>`).
 	 */
 	"action-delivery": { botId: string; accountId: string; actionId: string };
+	/**
+	 * The daily index of the official plugin marketplaces (the Worker's cron, 17 4 * * *), run by the worker's
+	 * crontab; its payload is graphile's own (`_cron`), unread.
+	 */
+	"plugin-index": Record<string, unknown>;
+	/**
+	 * Revokes the integration provider's connections an account no longer uses, after the provider did not answer a
+	 * disconnect; it comes back until they are gone (job key `connector-revoke:<accountId>`).
+	 */
+	"connector-revoke": { accountId: string };
 }
 
 export type JobName = keyof JobPayloads;
 
 /** The job names, for the worker to check its handlers against; a name missing here fails type-checking. */
-export const JOB_NAMES = Object.keys({ "no-op": true, "bot-alarm": true, "action-delivery": true } satisfies Record<
-	JobName,
-	true
->) as JobName[];
+export const JOB_NAMES = Object.keys({
+	"no-op": true,
+	"bot-alarm": true,
+	"action-delivery": true,
+	"plugin-index": true,
+	"connector-revoke": true,
+} satisfies Record<JobName, true>) as JobName[];
 
 /** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
 export const jobKeys = {
 	botAlarm: (botId: string) => `bot-alarm:${botId}`,
 	actionDelivery: (botId: string, actionId: string) => `action-delivery:${botId}:${actionId}`,
+	connectorRevoke: (accountId: string) => `connector-revoke:${accountId}`,
 };

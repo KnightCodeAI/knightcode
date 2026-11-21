@@ -3,8 +3,8 @@
 // addresses unless the user allowed it (a private service reached through their home connection). Credentials
 // (Authorization, cookies, API key headers) go only to the origin they were issued for: a redirect to another origin
 // drops them. Copied from the Worker's connectors/guarded-fetch.ts. On Workers the egress never reached private
-// networks, which closed the gap between this check and the connection (DNS rebinding); on Node that gap is open until
-// the connectors topic pins each connection to the checked address (node-runtime.md section 11, carry-over).
+// networks, which closed the gap between this check and the connection (DNS rebinding). On Node the policy's `fetch`
+// closes it: bots-adapters' public-only transport checks every address the connection itself resolves.
 
 /** Hosts a bot may not reach: loopback, private and link-local ranges, and local names. */
 export function isPublicHost(hostname: string): boolean {
@@ -43,6 +43,11 @@ export interface FetchPolicy {
 	allowPrivate: string[];
 	/** Resolves a name to its addresses; DNS over HTTPS by default. */
 	resolve?: (hostname: string) => Promise<string[]>;
+	/**
+	 * Makes one hop (the global fetch by default). A transport that refuses a private address at connect time closes
+	 * the gap between the check above and the connection, when a name resolves differently the second time.
+	 */
+	fetch?: (url: URL, init: RequestInit) => Promise<Response>;
 	maxRedirects?: number;
 }
 
@@ -109,7 +114,13 @@ export async function guardedFetch(
 			throw new Error(`redirected to another origin (${url.origin}); the credential is not sent there`);
 		const hopHeaders = new Headers(headers);
 		if (url.origin !== issuing) for (const name of CREDENTIALS) hopHeaders.delete(name);
-		const response = await fetch(url, { ...init, method, headers: hopHeaders, body, redirect: "manual" });
+		const response = await (policy.fetch ?? fetch)(url, {
+			...init,
+			method,
+			headers: hopHeaders,
+			body,
+			redirect: "manual",
+		});
 		const location = response.headers.get("location");
 		if (response.status < 300 || response.status >= 400 || !location) return response;
 		await response.body?.cancel();

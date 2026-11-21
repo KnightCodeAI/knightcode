@@ -11,8 +11,10 @@ import {
 	cardsChanged,
 	createBotHost,
 	createBotRunner,
+	accountConnectors,
 	gateContext,
 	inputHooks,
+	toolsChanged,
 	wakeRun,
 	webSignIns,
 } from "@knightcode/bots-adapters";
@@ -20,6 +22,8 @@ import { recordSecurityEvent } from "@knightcode/bots-core/account";
 import { verifyTicket } from "@knightcode/bots-core/auth";
 import { accountModels, BotError } from "@knightcode/bots-core/bots";
 import { accountCredentials, signedInToProvider } from "@knightcode/bots-core/vault";
+import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
+import { jobKeys } from "@knightcode/bots-ports";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { createApp } from "./app.ts";
 import { botFrame, botModelChanged, type BotWork } from "./bot-frames.ts";
@@ -34,6 +38,8 @@ export interface ApiServer {
 	/** The port it listens on (the composition's, or the one given by the system for port 0). */
 	port: number;
 	runner: BotRunner;
+	/** An account's connectors as this process reaches them (what the worker's connector jobs call, in tests). */
+	connectors(accountId: string): AccountConnectors;
 	/** Stops taking requests and sockets, hands the bots back once their current step is stored. */
 	stop(): Promise<void>;
 }
@@ -53,6 +59,15 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	let runnerRef: BotRunner | undefined;
 	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
 		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp" });
+	const { sandboxOrigin, panelAncestors, ...connectorEdges } = composition.connectors;
+	const connectorConfig = {
+		...connectorEdges,
+		appOrigin: composition.appOrigin,
+		// A revoke the provider did not answer is tried again by the worker's connector-revoke job, until it goes through.
+		retryRevokes: (accountId: string) =>
+			composition.jobs.add("connector-revoke", { accountId }, { jobKey: jobKeys.connectorRevoke(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
+	};
+	const connectors: ConnectorsConfig = { ...connectorConfig, database, storage: composition.storage };
 	const actions: BotActionsConfig = {
 		pool,
 		database,
@@ -60,9 +75,19 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		kek: composition.kek,
 		jobs: composition.jobs,
 		tellBot,
+		connectors,
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 	};
-	const host = createBotHost(pool, { models: composition.models, storage: composition.storage, kek: composition.kek, fanout: composition.fanout, jobs: composition.jobs, tellBot, ...(composition.adapters ? { adapters: composition.adapters } : {}) });
+	const host = createBotHost(pool, {
+		models: composition.models,
+		storage: composition.storage,
+		kek: composition.kek,
+		fanout: composition.fanout,
+		jobs: composition.jobs,
+		tellBot,
+		connectors: connectorConfig,
+		...(composition.adapters ? { adapters: composition.adapters } : {}),
+	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
 	const signIns = webSignIns(pool, composition.fanout);
@@ -104,6 +129,11 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			devVaultOrigins: composition.devVaultOrigins,
 			gateContext: ({ accountId }, botId) => gateContext(actions, accountId, botId),
 			cardsChanged: (botId) => cardsChanged(pool, botId),
+			connectorRoutes: {
+				connectors: (accountId) => accountConnectors(connectors, composition.kek, accountId),
+				toolsChanged: (botId) => toolsChanged(pool, botId),
+				sandboxOrigin,
+			},
 			signIns: {
 				begin: ({ accountId }, provider) => {
 					const store = credentials(accountId);
@@ -124,6 +154,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			devRoutes: composition.devRoutes,
 			...(composition.webRoot ? { webRoot: composition.webRoot } : {}),
 			stopBots: (accountId) => stopAccountBots(pool, runner, accountId),
+			panels: { storage: composition.storage, ancestors: panelAncestors },
+			...(composition.connectors.integration ? { integration: composition.connectors.integration } : {}),
 		},
 	});
 	const server = await new Promise<Server>((resolve) => {
@@ -157,6 +189,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		server,
 		port: (server.address() as AddressInfo).port,
 		runner,
+		connectors: (accountId) => accountConnectors(connectors, composition.kek, accountId),
 		async stop() {
 			closeSockets();
 			hub.close();

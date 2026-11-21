@@ -14,11 +14,13 @@ import {
 } from "@knightcode/bots-core/approvals";
 import { accountModels, botModel, type ModelsConfig } from "@knightcode/bots-core/bots";
 import { cardAnswerNote, hostEntries, type ViewExtras } from "@knightcode/bots-core/threads";
+import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
 import { type Database, jobKeys } from "@knightcode/bots-ports";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import type pg from "pg";
+import { connectorAdapter } from "./connectors.ts";
 
 /** The provenance key of the run going now (the Worker's RUN_KEY). */
 export const RUN_KEY = "current-run";
@@ -29,8 +31,10 @@ export interface BotActionsConfig {
 	database: Database;
 	models: ModelsConfig;
 	kek: CryptoKey;
-	/** Adapters for outward actions other topics register (channels, connectors), by tool. */
+	/** Adapters for outward actions other topics register (channels), by tool. */
 	adapters?: ReadonlyMap<string, WriteAdapter>;
+	/** The account's connectors: their adapters deliver app tool calls (`<app>.<tool>`) and `bot.use_app`. */
+	connectors?: ConnectorsConfig;
 	/** Queues and removes the backup delivery jobs. */
 	jobs: Pick<JobAdder, "add" | "remove">;
 	/**
@@ -52,14 +56,18 @@ const NOT_SET_UP: Record<string, string> = {
 	"github.comment": "The GitHub App is not set up.",
 };
 
-/** The adapter for `tool`: a registered one, else a refusal for a known tool, else none. */
-export function adapterFor(config: BotActionsConfig, tool: string): WriteAdapter | undefined {
+/** The adapter for `tool`: a registered one, a refusal for a known tool not set up, else the connectors' one. */
+export function adapterFor(
+	config: BotActionsConfig,
+	accountId: string,
+	botId: string,
+	tool: string,
+): WriteAdapter | undefined {
 	const registered = config.adapters?.get(tool);
 	if (registered) return registered;
 	const reason = NOT_SET_UP[tool];
-	return reason
-		? { id: tool, kind: "neither", send: async () => ({ ok: false, error: reason, retryable: false }) }
-		: undefined;
+	if (reason) return { id: tool, kind: "neither", send: async () => ({ ok: false, error: reason, retryable: false }) };
+	return config.connectors ? connectorAdapter(config.connectors, config, accountId, botId, tool) : undefined;
 }
 
 /** The gate's context for one bot; `ownerRequest` reads what the owner asked last from the bot's meta. */
@@ -84,7 +92,7 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 			);
 			return rows[0]?.value;
 		},
-		adapterFor: (tool) => adapterFor(config, tool),
+		adapterFor: (tool) => adapterFor(config, accountId, botId, tool),
 		queueDelivery: (actionId) =>
 			config.jobs.add(
 				"action-delivery",

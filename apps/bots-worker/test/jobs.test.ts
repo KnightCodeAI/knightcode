@@ -9,7 +9,9 @@ import { gate } from "@knightcode/bots-core/approvals";
 import { gateContext } from "@knightcode/bots-adapters";
 import { createTestDatabase, type TestDatabase, testServerUrl } from "@knightcode/bots-db/testing";
 import { createHealthApp } from "../src/health.ts";
-import { jobHandlers } from "../src/jobs.ts";
+import { CRONTAB, jobHandlers } from "../src/jobs.ts";
+import { pluginParts } from "@knightcode/bots-core/connectors";
+import { parseCrontab } from "graphile-worker";
 
 describe.skipIf(!testServerUrl)("jobs", () => {
 	let database: TestDatabase;
@@ -115,4 +117,43 @@ describe.skipIf(!testServerUrl)("jobs", () => {
 			await pool.end();
 		}
 	}, 60_000);
+
+	// The Worker's daily cron (17 4 * * *) is graphile's crontab here; the job indexes the marketplaces into the global
+	// plugin_catalog, which every account reads. From the Worker's plugin-parts.test.ts "the scheduled index asks GitHub
+	// for the listing with a User-Agent (it refuses requests without one) and stores the parts".
+	it("indexes the plugin marketplaces on the daily crontab, asking GitHub with a User-Agent", async () => {
+		expect(parseCrontab(CRONTAB).map((item) => item.task)).toEqual(["plugin-index"]);
+		const pool = new pg.Pool({ connectionString: database.runtimeUrl, max: 2 });
+		const PATHS = ["plugins/pr-tools/commands/review.md", "plugins/pr-tools/agents/test-writer.md", "plugins/pr-tools/skills/changelog/SKILL.md"];
+		const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input instanceof Request ? input.url : input);
+			if (url === "https://api.github.com/repos/anthropics/claude-plugins-official/git/trees/HEAD?recursive=1")
+				return new Headers(init?.headers).get("user-agent") ? Response.json({ tree: PATHS.map((path) => ({ path, type: "blob" })) }) : new Response("forbidden", { status: 403 });
+			if (url === "https://raw.githubusercontent.com/anthropics/claude-plugins-official/HEAD/.claude-plugin/marketplace.json")
+				return Response.json({ plugins: [{ name: "pr-tools", source: "./plugins/pr-tools" }] });
+			return new Response("not found", { status: 404 });
+		}) as typeof fetch;
+		const seen: string[] = [];
+		const actions = { pool, database: scopedDatabase(pool), models: {}, kek: undefined as never, jobs: { add: async () => {}, remove: async () => {} } };
+		const handlers = jobHandlers({ ran: (name) => seen.push(name) }, { wake: async () => ({ where: "elsewhere" }) }, actions, { connectors: () => undefined as never, fetch: fetcher });
+		try {
+			await handlers["plugin-index"]({});
+			expect(seen).toEqual(["plugin-index"]);
+			const parts = await actions.database.system("test", (sql) => pluginParts(sql, "pr-tools"));
+			expect(parts!.parts.map((part) => `${part.kind}:${part.name}`)).toEqual(["command:review", "agent:test-writer", "skill:changelog"]);
+			// Read by any account; written only by the system scope.
+			const owner = new pg.Client({ connectionString: database.ownerUrl });
+			await owner.connect();
+			try {
+				await owner.query("INSERT INTO accounts (id, workspace_id, created_at) VALUES ('acct-plugins', 'acct-plugins', 0)");
+			} finally {
+				await owner.end();
+			}
+			const read = await actions.database.account("acct-plugins", (sql) => sql.query("SELECT id FROM plugin_catalog"));
+			expect(read.rows).toEqual([{ id: "pr-tools" }]);
+			await expect(actions.database.account("acct-plugins", (sql) => sql.query("DELETE FROM plugin_catalog"))).resolves.toMatchObject({ rowCount: 0 });
+		} finally {
+			await pool.end();
+		}
+	});
 });

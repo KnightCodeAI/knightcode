@@ -1,8 +1,10 @@
 // What a bot's harness runs with on Node, in whichever process holds the bot: its agent (the bot's extension and the
 // account's models, its actions through the approval gate), its live view written to `bot_frames` for every process's
 // sockets (the transcript with its cards, shown again when any process signals the cards changed), and its status and
-// newest reply recorded for the account's bot list, each change sent as an account event. The Worker's BotObject did this
-// in the object (#startLive, #arm, #recordActivity); here the holder does it, so a bot behaves the same on any process.
+// newest reply recorded for the account's bot list, each change sent as an account event; and its apps' tools, part of
+// the bot's extension, which is built again under the same name when any process signals that its apps changed. The Worker's BotObject did this in the
+// object (#startLive, #arm, #recordActivity, #installTools); here the holder does it, so a bot behaves the same on any
+// process.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { encodeFrame, previewLine, type ServerFrame } from "@knightcode/bots-protocol";
 import {
@@ -26,17 +28,19 @@ import {
 	scopedDatabase,
 	topics,
 } from "@knightcode/bots-db";
-import { createRegistry, type Extension, type Wake } from "@knightcode/durable";
+import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
+import { createRegistry, type Extension, type Registry, type Wake } from "@knightcode/durable";
 import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotHarnessOptions, RunningBot } from "../runs/runner.ts";
 import { type BotActionsConfig, gateContext, viewExtras } from "./actions.ts";
+import { botApps } from "./connectors.ts";
 
 const context = BACKGROUND_CONTEXT;
 
 /** The runner hooks of the bot host; pass them to `createBotRunner` (with the inputs' hooks after `onOpen`). */
 export interface BotHost {
-	harnessOptions(botId: string, accountId: string): BotHarnessOptions;
+	harnessOptions(botId: string, accountId: string): Promise<BotHarnessOptions>;
 	onOpen(bot: RunningBot): Promise<void>;
 	onWake(bot: RunningBot, wake: Wake): Promise<void>;
 	onClose(bot: RunningBot): Promise<void>;
@@ -45,6 +49,7 @@ export interface BotHost {
 interface Hosted {
 	stopWatch(): Promise<unknown>;
 	stopCards(): void;
+	stopTools(): void;
 	/** Frame writes, one at a time in version order. */
 	writing: Promise<void>;
 	/** The text of the newest answer this run, for the sidebar when the run ends. */
@@ -65,12 +70,19 @@ export interface BotHostConfig {
 	jobs: BotActionsConfig["jobs"];
 	/** Tells a bot something for the model only (an allowed action failed); see `BotActionsConfig.tellBot`. */
 	tellBot?: BotActionsConfig["tellBot"];
+	/** The account's connectors: the bot's app tools and their adapters. Without it a bot has no apps. */
+	connectors?: Omit<ConnectorsConfig, "database" | "storage">;
 }
 
 /** The host over `pool`. */
 export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	const database = scopedDatabase(pool);
 	const files = { database, storage: config.storage, kek: config.kek };
+	const connectors: ConnectorsConfig | undefined = config.connectors && {
+		...config.connectors,
+		database,
+		storage: config.storage,
+	};
 	const actions: BotActionsConfig = {
 		pool,
 		database,
@@ -79,14 +91,26 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		jobs: config.jobs,
 		...(config.adapters ? { adapters: config.adapters } : {}),
 		...(config.tellBot ? { tellBot: config.tellBot } : {}),
+		...(connectors ? { connectors } : {}),
 	};
 	const hosted = new Map<string, Hosted>();
-	// The extensions a bot's harness opened with, until onOpen takes them into the bot's entry.
-	const opening = new Map<string, Extension[]>();
+	// The extensions and registry a bot's harness opened with, until onOpen takes them into the bot's entry.
+	const opening = new Map<string, { extensions: Extension[]; registry: Registry }>();
 	const settingsOf = (botId: string, accountId: string) =>
 		database.account(accountId, (sql) => new SettingsStore(sql, accountId, botId).read());
-	const extensionsOf = (botId: string, accountId: string) => {
+	/**
+	 * The bot's extensions with its apps as they are now. An app that cannot be listed now (a server down, the provider
+	 * not answering) leaves the bot its other tools.
+	 */
+	const extensionsOf = async (botId: string, accountId: string) => {
+		const apps = connectors
+			? await botApps(connectors, actions, accountId, botId).catch((error: unknown) => {
+					console.error(`bot ${botId}: its apps were not loaded`, error);
+					return undefined;
+				})
+			: undefined;
 		const { core, toolSearch } = botExtensions({
+			...(apps ? { apps } : {}),
 			settings: () => settingsOf(botId, accountId),
 			knowledge: botKnowledge(files, accountId, botId),
 			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
@@ -99,18 +123,18 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	};
 
 	return {
-		harnessOptions(botId, accountId) {
+		async harnessOptions(botId, accountId) {
 			const registry = createRegistry();
-			const extensions = extensionsOf(botId, accountId);
+			const extensions = await extensionsOf(botId, accountId);
 			for (const extension of extensions) registry.install(extension);
-			opening.set(botId, extensions);
+			opening.set(botId, { extensions, registry });
 			// The account's own provider credentials: a connected provider answers, an OAuth sign-in refreshes as needed.
 			return { models: accountModels(config.models, accountCredentials(database, config.kek, accountId)), registry };
 		},
 
 		async onOpen(bot) {
 			const { botId, accountId, harness } = bot;
-			const extensions = opening.get(botId)!;
+			const { extensions, registry } = opening.get(botId)!;
 			opening.delete(botId);
 			const model = await database.account(accountId, (sql) => botModel(sql, botId));
 			const settings = await settingsOf(botId, accountId);
@@ -132,7 +156,12 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			// Versions continue after the newest stored one, so no socket mistakes this view's frames for older ones.
 			live.version = Math.max(live.version, (await latestFrameVersion(pool, accountId, botId)) + 1);
 			const watch = await root.watch(context);
-			const entry: Hosted = { stopWatch: () => watch.stop(), stopCards: () => undefined, writing: Promise.resolve() };
+			const entry: Hosted = {
+				stopWatch: () => watch.stop(),
+				stopCards: () => undefined,
+				stopTools: () => undefined,
+				writing: Promise.resolve(),
+			};
 			hosted.set(botId, entry);
 			const write = (frame: ServerFrame & { version: number }, kind: "view" | "ops") => {
 				entry.writing = entry.writing
@@ -161,6 +190,14 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					})
 					.catch((error: unknown) => console.error(`bot ${botId}: cards were not refreshed`, error));
 			});
+			// Its apps changed anywhere (the owner's settings, use_app): its app tools are built again, one rebuild at a time.
+			let rebuilding = Promise.resolve();
+			entry.stopTools = config.fanout.subscribe(topics.botTools(botId), () => {
+				rebuilding = rebuilding
+					// The bot's extension again, under its own name: a stored conversation resolves it by name.
+					.then(async () => registry.install((await extensionsOf(botId, accountId))[0]!))
+					.catch((error: unknown) => console.error(`bot ${botId}: its apps were not reloaded`, error));
+			});
 		},
 
 		async onWake(bot, wake) {
@@ -184,6 +221,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			hosted.delete(bot.botId);
 			if (!entry) return;
 			entry.stopCards();
+			entry.stopTools();
 			await entry.stopWatch();
 			await entry.writing;
 		},

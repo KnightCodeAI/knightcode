@@ -22,7 +22,8 @@
 		"@knightcode/chord": "workspace:*",
 		"@knightcode/durable": "workspace:*",
 		"graphile-worker": "0.18.0",
-		"pg": "8.23.1"
+		"pg": "8.23.1",
+		"undici": "8.12.3"
 	},
 	"devDependencies": {
 		"@knightcode/schema": "workspace:*",

@@ -34,12 +34,18 @@ x-bots: &bots
     GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    # Connectors: Composio's apps, and where MCP App panels are served (a sibling name of APP_ORIGIN unless set).
+    COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
+    COMPOSIO_BASE_URL: ${COMPOSIO_BASE_URL:-}
+    SANDBOX_ORIGIN: ${SANDBOX_ORIGIN:-}
+    PANEL_ANCESTORS: ${PANEL_ANCESTORS:-}
     # Development only: never set these in a deployment.
     BOTS_DEV_SEED: ${BOTS_DEV_SEED:-}
     BOTS_DEV_MODEL_URL: ${BOTS_DEV_MODEL_URL:-}
     BOTS_DEV_MODEL_IDS: ${BOTS_DEV_MODEL_IDS:-}
     EMULATE_GITHUB_URL: ${EMULATE_GITHUB_URL:-}
     EMULATE_GOOGLE_URL: ${EMULATE_GOOGLE_URL:-}
+    EMULATE_MCP_URL: ${EMULATE_MCP_URL:-}
 
 services:
   postgres:

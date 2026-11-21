@@ -7,7 +7,10 @@ import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { matchRoute, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
-import { deleteAccountRows, markDeleted } from "@knightcode/bots-core/account";
+import { deleteAccountRows, markDeleted, revokeIntegrations } from "@knightcode/bots-core/account";
+import { BotError } from "@knightcode/bots-core/bots";
+import { isSandboxRequest, panelKey, panelResponse, readPanelToken } from "@knightcode/bots-core/connectors";
+import type { IntegrationProvider, ObjectStorage } from "@knightcode/bots-ports";
 import { deleteAccountObjects, getFile } from "@knightcode/bots-core/files";
 import {
 	CLEAR_SESSION_COOKIE,
@@ -46,6 +49,10 @@ export interface AppDependencies {
 		webRoot?: string;
 		/** Stops the account's bots everywhere and waits until none runs, before its rows are deleted. */
 		stopBots(accountId: string): Promise<void>;
+		/** MCP App panels: their bodies in storage, and the origins that may frame them besides the app's. */
+		panels: { storage: ObjectStorage; ancestors: readonly string[] };
+		/** The integration provider, whose connections an account's deletion revokes first. */
+		integration?: IntegrationProvider;
 		/** A sign-in line in the account's security log; a failure to write it never stops the sign-in. */
 		signedIn(accountId: string, text: string): Promise<void>;
 	};
@@ -54,6 +61,9 @@ export interface AppDependencies {
 /** Builds the app; `main` serves it, tests call `app.request`. */
 export function createApp(dependencies: AppDependencies): Hono {
 	const app = new Hono();
+	const routes = dependencies.routes;
+	// The sandbox origin serves app panels and nothing else: no API, no session, no app, no health.
+	if (routes) app.use("*", async (c, next) => (isSandboxRequest(new URL(c.req.url), routes.connectorRoutes.sandboxOrigin) ? servePanel(c, routes) : next()));
 	app.get("/healthz", (c) => c.json({ ok: true }));
 	// The Worker answered /health; kept so existing checks keep working.
 	app.get("/health", (c) => c.json({ ok: true }));
@@ -61,7 +71,6 @@ export function createApp(dependencies: AppDependencies): Hono {
 		const ready = await readiness(dependencies);
 		return c.json(ready, ready.ok ? 200 : 503);
 	});
-	const routes = dependencies.routes;
 	if (routes) {
 		// Cookie-authenticated state changes must come from this site (spec section 15).
 		app.use("/api/*", async (c, next) => (crossOrigin(c, routes.appOrigin) ? c.json({ error: "forbidden_origin" }, 403) : next()));
@@ -69,6 +78,7 @@ export function createApp(dependencies: AppDependencies): Hono {
 		mountAuth(app, routes);
 		if (routes.devRoutes) mountDev(app, routes);
 		app.get("/api/files/:id/content", (c) => fileContent(c, routes));
+		app.get("/api/mcp/callback", (c) => serverSignedIn(c, routes));
 		app.all("/api/*", (c) => api(c, routes));
 		if (routes.webRoot) mountWeb(app, routes.webRoot);
 	}
@@ -167,14 +177,52 @@ function mountDev(app: Hono, routes: Routes): void {
 		try {
 			await routes.database.system("dev delete: tombstone", (sql) => markDeleted(sql, accountId));
 			await routes.stopBots(accountId);
-			// Stored objects first: once the rows are gone nothing names them.
+			// Connections at the provider first, while their credentials exist; then stored objects, which once the rows are
+			// gone nothing names.
+			const composio = await revokeIntegrations(routes.database, routes.integration, accountId);
 			const objects = await deleteAccountObjects(routes.files.storage, accountId);
 			const report = await routes.database.system("dev delete: rows", (sql) => deleteAccountRows(sql, accountId));
-			return c.json({ ...report, r2Objects: objects });
+			return c.json({ ...report, r2Objects: objects, revoked: { ...report.revoked, composio } });
 		} catch (error) {
 			return c.json({ error: "delete_failed", message: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error) }, 500);
 		}
 	});
+}
+
+/**
+ * One app panel on the sandbox origin: the signed token in the path names the account and the stored body. Framed only
+ * by the web app, the desktop app and the origins PANEL_ANCESTORS lists.
+ */
+async function servePanel(c: Context, routes: Routes): Promise<Response> {
+	const match = /^\/panel\/([A-Za-z0-9_.-]{20,600})$/.exec(new URL(c.req.url).pathname);
+	const claim = match && c.req.method === "GET" ? await readPanelToken(routes.sessionSecret, match[1]!) : undefined;
+	const body = claim ? await routes.panels.storage.get(panelKey(claim.accountId, claim.resource)) : undefined;
+	if (!body) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
+	const chunks: Uint8Array[] = [];
+	for await (const chunk of body) chunks.push(chunk);
+	return panelResponse(Buffer.concat(chunks).toString("utf8"), [routes.appOrigin, DESKTOP_ORIGIN, ...routes.panels.ancestors]);
+}
+
+/** The desktop renderer's origin, which frames panels too. */
+const DESKTOP_ORIGIN = "app://desktop";
+
+/**
+ * The way back from an MCP server's sign-in page. The signed-in account's own pending sign-in must hold the `state`,
+ * so a link made for another account completes nothing here.
+ */
+async function serverSignedIn(c: Context, routes: Routes): Promise<Response> {
+	const principal = await readSession(routes.database, credentials(c));
+	const back = (appId: string | undefined, problem?: string) =>
+		c.redirect(`${routes.appOrigin}/connectors${appId ? `/${encodeURIComponent(appId)}` : ""}${problem ? `?problem=${encodeURIComponent(problem)}` : ""}`, 302);
+	if (!principal) return back(undefined, "Sign in to KnightCode Bots, then connect the app again.");
+	const state = c.req.query("state");
+	const code = c.req.query("code");
+	if (!state || !code) return back(undefined, c.req.query("error_description") ?? c.req.query("error") ?? "The sign-in was cancelled.");
+	try {
+		return back(await routes.connectorRoutes.connectors(principal.accountId).finishServerSignIn(state, code, c.req.query("iss") ?? undefined));
+	} catch (error) {
+		return back(undefined, (error instanceof Error ? error.message : String(error)).slice(0, 200));
+	}
 }
 
 /** A file of the signed-in account, served after the session check. */
@@ -220,6 +268,8 @@ async function api(c: Context, routes: Routes): Promise<Response> {
 		return c.json(await handler(routes, principal, input));
 	} catch (error) {
 		if (error instanceof HttpError) return c.json({ error: error.code, message: error.message }, error.status as 400);
+		// A bot the account does not own, from a handler that checks it in passing.
+		if (error instanceof BotError) return c.json({ error: error.code, message: error.message }, error.status as 400);
 		console.error("api", match.route.name, error);
 		return c.json({ error: "failed" }, 500);
 	}

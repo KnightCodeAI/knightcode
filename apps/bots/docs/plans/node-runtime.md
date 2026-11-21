@@ -1118,6 +1118,14 @@ owner can overturn it.
 | 17 | A card change (approval asked or answered) is a fanout signal `bot-cards:<bot>`; the process holding the bot re-reads its cards and sends the change | The answer may land on any replica; only the holder writes the bot's frames |
 | 18 | Without its provider, `email.send` and `github.comment` settle as failed ("email sending is not set up", "The GitHub App is not set up.") and the bot is told, as the Worker did without its mail binding or GitHub App; the real adapters land with channels (mail) and the GitHub source-control provider | The gate and the card work now; delivery waits for the provider topics |
 | 19 | Routine grants (`runGrant`) answer none until routines land; every run is treated as the owner's | Grants come only from routines |
+| 20 | Every connector request on Node goes through `publicOnlyFetch` (bots-adapters/src/network): `guardedFetch`'s policy takes a `fetch`, and this one is an undici Agent whose lookup refuses any private address the connection itself resolves; hosts in `allowPrivate` (only the MCP emulator, from EMULATE_MCP_URL) pass. `undici` is allowed in bots-adapters' shared code | Closes decision 12's gap (DNS rebinding: a name that answered public when checked and private when connecting). Adapted from the reference project's `createAddressCheckedLookup`. Proved: removing the check lets a rebinding name reach a loopback server, and the test fails |
+| 21 | Composio sits behind a port (`IntegrationProvider`, bots-ports) and its client is the `integration/composio` provider; D1's `composio_accounts` is `integration_accounts` (with `seq` for the Worker's rowid order) | The layout rule (vendor names out of core and table names); section 5.1 planned the rename |
+| 22 | Composio's app list is one stored copy in `global_docs` (system scope only), refreshed after 10 minutes behind the caller, instead of each user object's own copy | Every process and account reads the same list; it is the same for all accounts. A refresh runs once per process at a time |
+| 23 | The plugin index is the global `plugin_catalog` (readable by every account, written only in the system scope) and the Worker's daily cron is graphile's crontab `17 4 * * * plugin-index` in bots-worker | Section 4.3's plan |
+| 24 | A revoke Composio did not answer is a `connector-revoke:<account>` job, retried every 10 minutes until it goes through, instead of the user object's `revoke-pending` flag and alarm | Any process may disconnect; the job runs wherever the worker is. The disconnect itself never waits for Composio, as on the Worker |
+| 25 | A bot's app tools and apps section are part of its own extension (`bots-core`), built again from Postgres and installed under the same name when any process signals `bot-tools:<bot>` (`setBotApps`, an approved `use_app`) | As the Worker's `#installTools`. A separate extension was tried first: a bot whose stored agent predates it never selects it (durable resolves the stored extension list by name), so the apps must ride in the extension every bot already has |
+| 26 | The sandbox origin for MCP App panels is a setting (SANDBOX_ORIGIN), defaulting to `sandbox-<app host>` as on the Worker; a request whose Host is the sandbox's gets only `/panel/<token>`, everything else 404 | The Worker's routing by host, kept. An app reached by IP address has no sibling name, so it must set SANDBOX_ORIGIN, and start fails saying so. The web app frames https panels only (`isAllowed`, unchanged), so the plain-http local stack serves the panel but the app does not frame it |
+| 27 | A plugin's own skills and helper presets on connect, and the app events routines listen for (`listAppEvents`, trigger sync, Composio's notices), wait for the skills and routines topics; `listAppEvents` and `listHelperPresets` answer empty lists until then | They write skills and routine triggers, which those topics own. Carry-over |
 
 ### 11.1 Files and storage (as built)
 
@@ -1262,10 +1270,60 @@ Browser check (compose, 2026-11-21): a bot's `send_email` shows the
 approval card (Allow, Always allow, Not now) in the chat; Allow settles the
 action (as failed: no mail provider in compose yet) and the bot is told.
 
+### 11.4 Connectors (as built)
+
+- Migration `0007_connectors`: `integration_accounts`, `plugin_catalog`
+  (global), `global_docs` (system only).
+- bots-core `connectors/`: `catalog.ts`, `permissions.ts`, `mcp.ts`,
+  `mcp-apps.ts`, `mcp-tools.ts` (copied), `mcp-servers.ts` (documents in
+  Postgres; OAuth state spent under the document's row lock),
+  `plugin-index.ts` (D1 to Postgres), `app-tools.ts` (Composio's tools over
+  the port), `bot-apps.ts` (apps section, `use_app`), `account.ts` (the
+  user object's connector methods), `guarded-fetch.ts` (takes a transport).
+  `skills/files.ts` and `skills/github-import.ts`: the pure parts the plugin
+  index reads with.
+- bots-ports `integrations.ts`; bots-adapters
+  `providers/integration/composio`, `network/public-fetch.ts`,
+  `connectors/settings.ts`, `bots/connectors.ts` (app tools, the
+  `<app>.<tool>` and `bot.use_app` adapters).
+- Routes: the catalog, connect, disconnect, update, add, test, check and
+  remove; `setBotApps`; `getPanelUrl`, `appAction`; `/api/mcp/callback`;
+  the sandbox origin's `/panel/<token>`. Jobs: `plugin-index` (crontab),
+  `connector-revoke`. Account deletion revokes Composio's events and
+  connections first and removes `panels/<account>/`.
+
+Tests (10.2): `packages/bots-core/test/connectors.test.ts` (the pure cases of
+the Worker's `connectors.test.ts` and `plugin-parts.test.ts`, plus the
+transport hop), `apps-section.test.ts`;
+`packages/bots-adapters/test/public-fetch.test.ts` (DNS rebinding);
+`apps/bots-api/test/connectors.test.ts`: the account cases of
+`connectors.test.ts`, `mcp-servers.test.ts` (token, header, test,
+permissions, the bot's server tools), `mcp-app-panels.test.ts` (panel card,
+signed link, sandbox-only, a panel's call waits for the owner),
+`composio-tools.test.ts` (tools behind tool search, a write asks in Never
+ask and is sent once when answered on another process, blocked tools and
+removed access rechecked, the newest connection used), deletion revokes;
+`apps/bots-worker/test/jobs.test.ts`: the daily plugin index. Not yet
+ported: the OAuth server sign-in case of `mcp-servers.test.ts` (it fakes
+the global fetch for a made-up host, which the Node transport resolves for
+real; it needs an OAuth emulator on loopback) and the Auto-Review case
+(carry-over). `packages/bots-adapters/test/composio-auth.test.ts`: copied.
+
+Browser check (compose, 2026-11-21): the Connect apps catalog from Node
+(`40`); the add-server dialog (`41`; the web app accepts https addresses
+only, so the http emulator was added through the route); the server
+connected with 5 tools (`43`); a bot given the app found
+`weather_show_weather` with tool search, called it and answered, and its
+panel card was stored; the panel's link served the emulator's HTML from
+the sandbox origin under the panel policy (`45`), while the app framed it
+only as "cannot be shown here" (http, decision 26).
+
 ### 11.9 Carry-over (owed by a later topic)
 
-- Connectors: pin `guardedFetch`'s connections to the checked address
-  (decision 12) before any MCP or OAuth caller uses it.
+- Connectors: a plugin's skills and helper presets on connect (skills), app
+  events and their trigger sync and notices (routines), decision 27; the
+  OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
+  emulator, and the Auto-Review case of `composio-tools.test.ts`.
 - Approvals and actions: the bot's vault tools (`vaultTools`) and the
   secret-request card; `secret-request.test.ts` and the write path of
   `call_with_secret`. Also question and takeover cards, the inbox items an

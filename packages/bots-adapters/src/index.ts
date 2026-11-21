@@ -3,6 +3,8 @@
 export * from "./runs/index.ts";
 
 export * from "./bots/index.ts";
+export { type ConnectorSettings, connectorSettingsFrom } from "./connectors/settings.ts";
 export * from "./desktop/index.ts";
 export * from "./files/index.ts";
+export * from "./network/public-fetch.ts";
 export * from "./vault/index.ts";

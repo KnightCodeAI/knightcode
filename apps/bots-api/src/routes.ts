@@ -41,6 +41,7 @@ import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import type pg from "pg";
+import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
 
 /** What the handlers run on. */
 export interface RouteDependencies {
@@ -62,6 +63,8 @@ export interface RouteDependencies {
 	gateContext(principal: Principal, botId: string): GateContext;
 	/** A bot's cards changed: the process holding it shows the change. */
 	cardsChanged(botId: string): Promise<void>;
+	/** The connectors' routes: the account's connectors, the signal that a bot's apps changed, the panels' origin. */
+	connectorRoutes: ConnectorRoutes;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -257,6 +260,12 @@ export const HANDLERS: Handlers = {
 		if (patch.model !== undefined) await deps.modelChanged(principal, botId, bot.model);
 		return changed(deps, principal, bot);
 	},
+	setBotApps: async (deps, principal, { botId, appIds }) => {
+		const bot = await botCall(() => inAccount(deps, principal, (sql) => updateBot(sql, principal.accountId, botId, { appIds })));
+		// Its app tools follow its apps, from its next request.
+		await deps.connectorRoutes.toolsChanged(botId);
+		return changed(deps, principal, bot);
+	},
 	archiveBot: async (deps, principal, { botId }) =>
 		changed(deps, principal, await botCall(() => inAccount(deps, principal, (sql) => setBotFlags(sql, principal.accountId, botId, { archived: true, pinned: false })))),
 	restoreBot: async (deps, principal, { botId }) =>
@@ -308,4 +317,5 @@ export const HANDLERS: Handlers = {
 		if (!file) throw notFound(`file ${id}`);
 		return file;
 	},
+	...CONNECTOR_HANDLERS,
 };

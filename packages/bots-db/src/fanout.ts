@@ -126,6 +126,8 @@ export const topics = {
 	bot: (botId: string) => `bot:${botId}`,
 	/** A bot's cards changed (an approval asked or answered, a card answered): the process running it shows the change. */
 	botCards: (botId: string) => `bot-cards:${botId}`,
+	/** A bot's apps or their tools changed: the process running it builds its app tools again. */
+	botTools: (botId: string) => `bot-tools:${botId}`,
 	/** Work for a bot arrived (a message, an answer): the process running it picks it up. */
 	botWork: (botId: string) => `bot-work:${botId}`,
 	desktop: (accountId: string) => `desktop:${accountId}`,
