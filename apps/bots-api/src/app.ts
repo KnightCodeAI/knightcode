@@ -46,6 +46,8 @@ export interface AppDependencies {
 		webRoot?: string;
 		/** Stops the account's bots everywhere and waits until none runs, before its rows are deleted. */
 		stopBots(accountId: string): Promise<void>;
+		/** A sign-in line in the account's security log; a failure to write it never stops the sign-in. */
+		signedIn(accountId: string, text: string): Promise<void>;
 	};
 }
 
@@ -103,12 +105,12 @@ function mountAuth(app: Hono, routes: Routes): void {
 		app.get(`/auth/${provider}/callback`, async (c) =>
 			redirect(
 				c,
-				await completeOAuth(routes.database, routes.oauth, {
-					provider,
-					state: c.req.query("state") ?? "",
-					code: c.req.query("code") ?? "",
-					stateCookie: cookieOf(c, STATE_COOKIE),
-				}),
+				await completeOAuth(
+					routes.database,
+					routes.oauth,
+					{ provider, state: c.req.query("state") ?? "", code: c.req.query("code") ?? "", stateCookie: cookieOf(c, STATE_COOKIE) },
+					(accountId, signedInWith) => routes.signedIn(accountId, `Signed in on the web with ${signedInWith === "github" ? "GitHub" : "Google"}`),
+				),
 			),
 		);
 	}
@@ -130,6 +132,7 @@ function mountAuth(app: Hono, routes: Routes): void {
 			typeof email === "string" && typeof code === "string" ? await verifyEmailCode(routes.database, routes.sessionSecret, email, code) : undefined;
 		if (!accountId) return c.json({ error: "invalid_code" }, 401);
 		const token = await issueSession(routes.database, accountId, "web");
+		await routes.signedIn(accountId, "Signed in on the web");
 		c.header("set-cookie", sessionCookie(token));
 		return c.json({ ok: true, next: safeNext(typeof next === "string" ? next : "/") });
 	});

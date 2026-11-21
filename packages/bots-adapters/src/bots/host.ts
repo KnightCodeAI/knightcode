@@ -14,6 +14,7 @@ import {
 	SettingsStore,
 } from "@knightcode/bots-core/bots";
 import { botKnowledge } from "@knightcode/bots-core/files";
+import { accountCredentials } from "@knightcode/bots-core/vault";
 import { LiveView } from "@knightcode/bots-core/threads";
 import { appendAccountEvent, appendFrame, latestFrameVersion, scopedDatabase } from "@knightcode/bots-db";
 import { createRegistry, type Extension, type Wake } from "@knightcode/durable";
@@ -74,7 +75,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const extensions = extensionsOf(botId, accountId);
 			for (const extension of extensions) registry.install(extension);
 			opening.set(botId, extensions);
-			return { models: accountModels(config.models), registry };
+			// The account's own provider credentials: a connected provider answers, an OAuth sign-in refreshes as needed.
+			return { models: accountModels(config.models, accountCredentials(database, config.kek, accountId)), registry };
 		},
 
 		async onOpen(bot) {

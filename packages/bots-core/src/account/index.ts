@@ -3,3 +3,4 @@ export { markOnboarding, ONBOARDING, onboarding, readAccount, touch, updateAccou
 export { readDoc, updateDoc, writeDoc } from "./docs.ts";
 export { AccountState, type BotFlags, type GroupFlags, type Profile, type Sidebar } from "./state.ts";
 export { deleteAccountRows, type DeletionReport, markDeleted } from "./deletion.ts";
+export { listSecurityEvents, recordSecurityEvent } from "./audit.ts";

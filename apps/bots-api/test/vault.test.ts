@@ -1,0 +1,272 @@
+// The vault on Node (node-runtime.md section 11), against a real Postgres (skipped without BOTS_TEST_DATABASE_URL),
+// through bots-api's routes and bots-core's vault functions in the account's scope. Copied from the Worker's tests:
+// user.test.ts (a vault value never comes back through the API; a shared OAuth credential refreshes once for two
+// concurrent callers), vault-depth.test.ts (a login's field names listed without opening it, the vault's limits, the
+// shell's command variables only), security-log.test.ts (credentials and provider keys in words, without values) and
+// api.test.ts (provider keys, the settings a provider needs, enrollments, website sign-ins, the default model filled
+// from the newest provider, sign-ins marked on models). New: another account sees none of it, and a website sign-in
+// answered and read through a second bots-api process.
+import type { AuthInteraction } from "@knightcode/ai";
+import { defaultModelPerProvider } from "@knightcode/ai/default-models";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import {
+	accountCredentials,
+	importKek,
+	loginFields,
+	resolveAuth,
+	SignIns,
+	vaultDelete,
+	vaultEnvironment,
+	vaultList,
+	vaultPut,
+	vaultReveal,
+} from "@knightcode/bots-core/vault";
+import type { ProviderConnection, SecurityEvent, VaultItem } from "@knightcode/bots-protocol";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { type ApiHarness, browser, openApiHarness } from "./support/api-harness.ts";
+
+const KEK = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+describe.skipIf(!testServerUrl)("the vault", () => {
+	let harness: ApiHarness;
+	let base = "";
+	let kek: CryptoKey;
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		base = (await harness.start()).base;
+		kek = await importKek(KEK);
+	}, 180_000);
+
+	afterAll(async () => {
+		await harness?.close();
+	});
+
+	const database = () => scopedDatabase(harness.processes[0]!.composition.database.pool);
+	const signedIn = async () => {
+		const client = browser(base);
+		const { accountId } = (await (await client.post("/__dev/session", {})).json()) as { accountId: string };
+		return { client, accountId };
+	};
+	const events = async (client: ReturnType<typeof browser>) =>
+		((await (await client.get("/api/security-events")).json()) as { events: SecurityEvent[] }).events.map((event) => `${event.kind}: ${event.text}`);
+
+	it("never returns a vault value through the API, and another account sees none of it", async () => {
+		const { client } = await signedIn();
+		const created = await client.post("/api/vault", { kind: "api", name: "x", origin: "https://api.example", value: "s3cret" });
+		expect(created.status).toBe(200);
+		const createdBody = await created.text();
+		expect(createdBody).not.toContain("s3cret");
+		expect(JSON.parse(createdBody)).toMatchObject({ kind: "api", name: "x", origin: "https://api.example" });
+		const listed = await client.get("/api/vault");
+		expect(listed.status).toBe(200);
+		const body = await listed.text();
+		expect((JSON.parse(body) as { items: { name: string }[] }).items.map((item) => item.name)).toContain("x");
+		expect(body).not.toContain("s3cret");
+		// Stored sealed: the value is nowhere in the row.
+		const { rows } = await database().system("test: read sealed values", (sql) => sql.query<{ sealed: string }>("SELECT sealed FROM vault_items"));
+		expect(rows.length).toBeGreaterThan(0);
+		for (const row of rows) expect(row.sealed).not.toContain("s3cret");
+		const stranger = await signedIn();
+		expect(((await (await stranger.client.get("/api/vault")).json()) as { items: VaultItem[] }).items).toEqual([]);
+		// Plain HTTP is refused, and so is a variable that changes how commands run.
+		expect((await client.post("/api/vault", { kind: "api", name: "y", origin: "http://api.example", value: "v" })).status).toBe(400);
+		const blocked = await client.post("/api/vault", { kind: "env", name: "PATH", value: "x" });
+		expect(blocked.status).toBe(400);
+		expect(((await blocked.json()) as { message: string }).message).toMatch(/changes how commands run/);
+		expect((await client.delete(`/api/vault/${(JSON.parse(createdBody) as VaultItem).id}`)).status).toBe(200);
+		expect(((await (await client.get("/api/vault")).json()) as { items: VaultItem[] }).items).toEqual([]);
+	});
+
+	it("lists a login's field names without opening it, and refuses what does not belong in a vault", async () => {
+		const { accountId } = await signedIn();
+		await database().account(accountId, async (sql) => {
+			const item = await vaultPut(sql, kek, accountId, { kind: "login", name: "Clinic", origin: "https://clinic.example", value: JSON.stringify({ "member id": "M-42", phone: "555", password: "pw" }) });
+			expect(item.fields).toEqual(["member id", "phone", "password"]);
+			expect(JSON.stringify(await vaultList(sql))).not.toContain("M-42");
+			const many = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`f${index}`, "x"]));
+			await expect(vaultPut(sql, kek, accountId, { kind: "login", name: "Too many", origin: "https://a.example", value: JSON.stringify(many) })).rejects.toThrow(/1 to 8 fields/);
+			await expect(vaultPut(sql, kek, accountId, { kind: "api", name: "Big", origin: "https://a.example", value: "x".repeat(16_001) })).rejects.toThrow(/too long/);
+			// Variables that change what a command runs are not the vault's to set.
+			for (const name of ["PATH", "LD_PRELOAD", "NODE_OPTIONS", "ssh_auth_sock", "2FAST", "has space"])
+				await expect(vaultPut(sql, kek, accountId, { kind: "env", name, value: "x" })).rejects.toThrow();
+			expect((await vaultPut(sql, kek, accountId, { kind: "env", name: "STRIPE_KEY", value: "x" })).name).toBe("STRIPE_KEY");
+		});
+		const login = JSON.stringify({ "Member ID": "M-42", phone: "+1 555 0100", password: "hunter2" });
+		expect(loginFields(login)).toEqual(["Member ID", "phone", "password"]);
+		expect([loginFields("ada:hun:ter2"), loginFields("hunter2")]).toEqual([["username", "password"], ["password"]]);
+	});
+
+	it("hands the bot's shell its command variables, and nothing of the other kinds", async () => {
+		const { accountId } = await signedIn();
+		await database().account(accountId, async (sql) => {
+			await vaultPut(sql, kek, accountId, { kind: "env", name: "T_GREETING", value: "hello-env" });
+			await vaultPut(sql, kek, accountId, { kind: "api", name: "Billing", origin: "https://api.example.com", injection: "bearer", value: "sk_never_exported" });
+			expect(await vaultEnvironment(sql, kek, accountId)).toEqual({ T_GREETING: "hello-env" });
+		});
+	});
+
+	it("records credentials in words, without values; only the signed-in owner reads the log", async () => {
+		const { client, accountId } = await signedIn();
+		await database().account(accountId, async (sql) => {
+			const item = await vaultPut(sql, kek, accountId, { kind: "api", name: "Billing API", origin: "https://api.example.com", injection: "bearer", value: "sk_live_never_logged" });
+			expect(await vaultReveal(sql, kek, accountId, item.id, "inject")).toBe("sk_live_never_logged");
+			await vaultDelete(sql, accountId, item.id);
+		});
+		expect(await events(client)).toEqual([
+			"vault: Removed the API credential Billing API",
+			"vault: A bot used the API credential Billing API",
+			"vault: Added the API credential Billing API for https://api.example.com",
+		]);
+		expect(JSON.stringify(await (await client.get("/api/security-events")).json())).not.toContain("sk_live_never_logged");
+		expect((await fetch(`${base}/api/security-events`)).status).toBe(401);
+	});
+
+	it("records a provider key being removed as well as added, and nothing when there was none", async () => {
+		const { client } = await signedIn();
+		expect((await client.post("/api/providers/cerebras", { apiKey: "csk-never-logged" })).status).toBe(200);
+		await client.delete("/api/providers/cerebras");
+		await client.delete("/api/providers/cerebras");
+		expect(await events(client)).toEqual(["provider: Disconnected cerebras", "provider: Connected cerebras with an API key"]);
+		expect(JSON.stringify(await (await client.get("/api/security-events")).json())).not.toContain("csk-never-logged");
+	});
+
+	it("takes an API key from every provider that accepts one, and offers each sign-in", async () => {
+		const { client } = await signedIn();
+		const row = async (id: string) => ((await (await client.get("/api/providers")).json()) as { providers: ProviderConnection[] }).providers.find((provider) => provider.provider === id);
+		// OpenRouter offers both a key and a sign-in.
+		expect(await row("openrouter")).toMatchObject({ kind: "api_key", status: "available", signIn: true });
+		expect(await row("openai-codex")).toMatchObject({ kind: "oauth", status: "available", signIn: true, webSignIn: true });
+		await client.post("/api/providers/openrouter", { apiKey: "test-key" });
+		expect(await row("openrouter")).toMatchObject({ status: "connected" });
+		await client.delete("/api/providers/openrouter");
+		expect(await row("openrouter")).toMatchObject({ status: "available" });
+		// A key is the only thing the website takes; a sign-in-only provider is connected from the desktop app.
+		expect((await client.post("/api/providers/openai-codex", {})).status).toBe(400);
+	});
+
+	it("keeps what a provider needs beside its key, and refuses anything else", async () => {
+		const { client } = await signedIn();
+		const provider = "cloudflare-workers-ai";
+		const models = async () =>
+			((await (await client.get("/api/models")).json()) as { models: { provider: string }[] }).models.filter((model) => model.provider === provider).length;
+		const refused = async (body: unknown, pattern: RegExp) => {
+			const response = await client.post(`/api/providers/${provider}`, body);
+			expect(response.status).toBe(400);
+			expect(JSON.stringify(await response.json())).toMatch(pattern);
+		};
+		await refused({ apiKey: "test-key" }, /Account ID is required/);
+		await refused({ apiKey: "test-key", env: { CLOUDFLARE_ACCOUNT_ID: "a/../b" } }, /not valid/);
+		await refused({ apiKey: "test-key", env: { CLOUDFLARE_ACCOUNT_ID: "abc", PATH: "x" } }, /no setting/);
+		const azure = await client.post("/api/providers/azure", { apiKey: "test-key", env: { AZURE_OPENAI_BASE_URL: "http://internal" } });
+		expect(JSON.stringify(await azure.json())).toMatch(/not valid/);
+		expect((await client.post(`/api/providers/${provider}`, { apiKey: "test-key", env: { CLOUDFLARE_ACCOUNT_ID: "abc" } })).status).toBe(200);
+		expect(await models()).toBeGreaterThan(0);
+		await client.delete(`/api/providers/${provider}`);
+	});
+
+	it("gives a fresh account the connected provider's default model, and never guesses without one", async () => {
+		const { client } = await signedIn();
+		const refused = await client.post("/api/bots", { name: "Scout" });
+		expect(refused.status).toBe(400);
+		expect(JSON.stringify(await refused.json())).toMatch(/model_required|choose a model/);
+		await client.post("/api/providers/openrouter", { apiKey: "test-key" });
+		const openrouter = { provider: "openrouter", modelId: defaultModelPerProvider.openrouter! };
+		expect(((await (await client.get("/api/models")).json()) as { models: unknown[] }).models).toContainEqual(expect.objectContaining(openrouter));
+		expect(((await (await client.get("/api/account")).json()) as { defaultModel: unknown }).defaultModel).toEqual(openrouter);
+		// A default the account already has stays.
+		await client.post("/api/providers/deepseek", { apiKey: "test-key" });
+		expect(((await (await client.get("/api/account")).json()) as { defaultModel: unknown }).defaultModel).toEqual(openrouter);
+		expect(((await (await client.post("/api/bots", { name: "Scout" })).json()) as { model: unknown }).model).toEqual(openrouter);
+	});
+
+	it("gives a new bot a connected provider's default when the account has none, newest provider first", async () => {
+		const { client, accountId } = await signedIn();
+		// Stored straight in the credential store, as an account connected before defaults existed would have it.
+		const store = accountCredentials(database(), kek, accountId);
+		const put = async (provider: string) => {
+			await store.modify(provider, async () => ({ type: "api_key", key: "test-key" }));
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		};
+		await put("not-a-listed-provider");
+		expect((await client.post("/api/bots", { name: "Scout" })).status).toBe(400);
+		await put("deepseek");
+		await put("openrouter");
+		const openrouter = { provider: "openrouter", modelId: defaultModelPerProvider.openrouter! };
+		expect(((await (await client.post("/api/bots", { name: "Scout" })).json()) as { model: unknown }).model).toEqual(openrouter);
+		expect(((await (await client.get("/api/account")).json()) as { defaultModel: unknown }).defaultModel).toEqual(openrouter);
+	});
+
+	it("can use a stored sign-in from the desktop app, once per enrollment token, and marks its models", async () => {
+		const { client, accountId } = await signedIn();
+		const { token } = (await (await client.post("/api/providers/anthropic/enrollment", {})).json()) as { token: string };
+		const credential = { type: "oauth", access: "access", refresh: "refresh", expires: 4_102_444_800_000 };
+		expect((await client.post(`/api/providers/anthropic/enrollment/${token}`, { credential })).status).toBe(200);
+		// The token is spent.
+		expect((await client.post(`/api/providers/anthropic/enrollment/${token}`, { credential })).status).toBe(410);
+		const store = accountCredentials(database(), kek, accountId);
+		expect(await resolveAuth({}, store, "anthropic")).toBe(true);
+		const models = ((await (await client.get("/api/models")).json()) as { models: { provider: string; signIn?: boolean }[] }).models.filter((model) => model.provider === "anthropic");
+		expect(models.length).toBeGreaterThan(0);
+		for (const model of models) expect(model.signIn).toBe(true);
+		expect(await events(client)).toContain("provider: Signed in to anthropic from the desktop app");
+		// Another provider's token does not count for this one.
+		const other = (await (await client.post("/api/providers/xai/enrollment", {})).json()) as { token: string };
+		expect((await client.post(`/api/providers/anthropic/enrollment/${other.token}`, { credential })).status).toBe(410);
+		await client.delete("/api/providers/anthropic");
+	});
+
+	it("refreshes a shared OAuth credential once for two concurrent callers, in two processes", async () => {
+		const { accountId } = await signedIn();
+		// Two processes' pools, as two copies of the image share one database.
+		const second = await harness.start();
+		const stores = [harness.processes[0]!, harness.processes.at(-1)!].map(({ composition }) => accountCredentials(scopedDatabase(composition.database.pool), kek, accountId));
+		await stores[0]!.modify("anthropic", async () => ({ type: "oauth", access: "expired-access", refresh: "refresh-1", expires: Date.now() - 60_000 }));
+		const realFetch = globalThis.fetch;
+		let calls = 0;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = input instanceof Request ? input.url : String(input);
+			if (/\/oauth\/token$/.test(new URL(url).pathname)) {
+				calls++;
+				// Slow enough that a second caller would overlap a refresh in flight.
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				return Response.json({ access_token: "fresh-access", refresh_token: "refresh-2", expires_in: 3600 });
+			}
+			return realFetch(input, init);
+		}) as typeof fetch;
+		try {
+			expect(await Promise.all([resolveAuth({}, stores[0]!, "anthropic"), resolveAuth({}, stores[1]!, "anthropic"), resolveAuth({}, stores[0]!, "anthropic")])).toEqual([true, true, true]);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+		expect(calls).toBe(1);
+		expect(await stores[1]!.read("anthropic")).toMatchObject({ access: "fresh-access", refresh: "refresh-2" });
+		expect(second.base).not.toBe(base);
+	});
+});
+
+describe("website sign-ins in one process", () => {
+	it("runs a website sign-in to the end, with a code pasted back", async () => {
+		const signIns = new SignIns();
+		const login = async (interaction: AuthInteraction) => {
+			const method = await interaction.prompt({ type: "select", message: "How?", options: [{ id: "browser", label: "Browser login" }, { id: "copy", label: "Copy code login" }] });
+			expect(method).toBe("copy");
+			interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
+			expect(await interaction.prompt({ type: "manual_code", message: "Paste it" })).toBe("the-code");
+		};
+		expect(await signIns.begin("anthropic", login)).toMatchObject({ status: "waiting", url: "https://example.com/authorize" });
+		await vi.waitFor(() => expect(signIns.read("anthropic").needsCode).toBe(true));
+		signIns.answer("anthropic", "the-code");
+		await vi.waitFor(() => expect(signIns.read("anthropic").status).toBe("connected"));
+		const device = (interaction: AuthInteraction) =>
+			new Promise((_, reject) => {
+				interaction.notify({ type: "device_code", userCode: "AB-CD", verificationUri: "http://not-https.example" });
+				interaction.notify({ type: "device_code", userCode: "AB-CD", verificationUri: "https://example.com/device" });
+				interaction.signal?.addEventListener("abort", () => reject(interaction.signal?.reason));
+			});
+		expect(await signIns.begin("xai", device)).toMatchObject({ url: "https://example.com/device", code: "AB-CD" });
+		signIns.cancel("xai");
+		expect(signIns.read("xai")).toEqual({ status: "idle" });
+	});
+});

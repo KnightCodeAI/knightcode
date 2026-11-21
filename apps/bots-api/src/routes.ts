@@ -2,8 +2,8 @@
 // row-level-security scope. Copied from the Worker's api/account.ts, api/bots.ts, api/threads.ts and api/work.ts, the
 // handlers of the topics that have landed; every other route answers 501 until its topic lands. A change to a bot is
 // also sent to the account's open apps as an event, as the Worker's `changed` did.
-import type { Bot, RouteName, RouteRequest, RouteResponse } from "@knightcode/bots-protocol";
-import { onboarding, readAccount, touch, updateAccount, AccountState } from "@knightcode/bots-core/account";
+import type { Bot, RouteName, RouteRequest, RouteResponse, SignInState } from "@knightcode/bots-protocol";
+import { onboarding, readAccount, touch, updateAccount, AccountState, listSecurityEvents } from "@knightcode/bots-core/account";
 import { claimHandle, issueTicket, type Principal } from "@knightcode/bots-core/auth";
 import {
 	BotError,
@@ -13,10 +13,27 @@ import {
 	listModels,
 	listProviders,
 	type ModelsConfig,
+	nameTaken,
 	ownedBot,
 	setBotFlags,
 	updateBot,
 } from "@knightcode/bots-core/bots";
+import {
+	type AccountCredentials,
+	beginEnrollment,
+	checkedFields,
+	completeEnrollment,
+	connectApiKey,
+	disconnectProvider,
+	fillDefaultModel,
+	hasWebSignIn,
+	type ProviderAccess,
+	ProviderError,
+	vaultDelete,
+	VaultInputError,
+	vaultList,
+	vaultPut,
+} from "@knightcode/bots-core/vault";
 import { historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
 import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
 import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
@@ -34,6 +51,19 @@ export interface RouteDependencies {
 	files: FileStore;
 	/** The bot's model or thinking changed: the run that holds the bot uses it from its next request. */
 	modelChanged(principal: Principal, botId: string, model: Bot["model"]): Promise<void>;
+	/** The account's provider credentials. */
+	credentials(accountId: string): AccountCredentials;
+	/** The key-encryption key: vault values are sealed under the account's data key, which it wraps. */
+	kek: CryptoKey;
+	/** Development servers only: local origins a vault credential may name over plain HTTP. */
+	devVaultOrigins: readonly string[];
+	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
+	signIns: {
+		begin(principal: Principal, provider: string): Promise<SignInState>;
+		read(principal: Principal, provider: string): Promise<SignInState>;
+		answer(principal: Principal, provider: string, value: string): Promise<SignInState>;
+		cancel(principal: Principal, provider: string): Promise<void>;
+	};
 }
 
 export type Handler<N extends RouteName> = (deps: RouteDependencies, principal: Principal, request: RouteRequest<N>) => Promise<RouteResponse<N>>;
@@ -78,6 +108,24 @@ async function botCall<T>(work: () => Promise<T>): Promise<T> {
 	}
 }
 
+/** Runs a provider call, turning its refusals (a missing or malformed setting) into HTTP answers. */
+async function providerCall<T>(work: () => Promise<T>): Promise<T> {
+	try {
+		return await work();
+	} catch (error) {
+		if (error instanceof ProviderError) throw new HttpError(error.status, error.code, error.message);
+		throw error;
+	}
+}
+
+/** What connecting a provider runs on, for the principal's account. */
+const providerAccess = (deps: RouteDependencies, principal: Principal): ProviderAccess => ({
+	database: deps.database,
+	models: deps.models,
+	credentials: deps.credentials(principal.accountId),
+	accountId: principal.accountId,
+});
+
 const TICKET_TTL_MS = 60_000;
 
 export const HANDLERS: Handlers = {
@@ -107,8 +155,48 @@ export const HANDLERS: Handlers = {
 		await inAccount(deps, principal, (sql) => touch(sql, principal.accountId));
 		return { catchUp: null };
 	},
-	listProviders: async (deps) => ({ providers: listProviders(deps.models) }),
-	listModels: async (deps) => ({ models: await listModels(deps.models) }),
+	listProviders: async (deps, principal) => ({ providers: await listProviders(deps.models, deps.credentials(principal.accountId)) }),
+	connectProvider: async (deps, principal, { provider, apiKey, env: settings }) => {
+		if (!apiKey) throw new HttpError(400, "sign_in_on_desktop", "connect this provider from the desktop app");
+		return providerCall(async () => connectApiKey(providerAccess(deps, principal), provider, apiKey, checkedFields(provider, settings)));
+	},
+	disconnectProvider: async (deps, principal, { provider }) => {
+		await disconnectProvider(deps.database, deps.credentials(principal.accountId), principal.accountId, provider);
+		return { ok: true };
+	},
+	beginEnrollment: async (deps, principal, { provider }) => inAccount(deps, principal, (sql) => beginEnrollment(sql, principal.accountId, provider)),
+	completeEnrollment: async (deps, principal, { provider, token, credential }) => {
+		const result = await completeEnrollment(providerAccess(deps, principal), provider, token, credential as never);
+		if (!result) throw new HttpError(410, "enrollment_expired", "start connecting again");
+		return result;
+	},
+	beginSignIn: async (deps, principal, { provider }) => {
+		if (!hasWebSignIn(provider)) throw new HttpError(400, "sign_in_on_desktop", "this sign-in is in the desktop app");
+		return deps.signIns.begin(principal, provider);
+	},
+	readSignIn: async (deps, principal, { provider }) => deps.signIns.read(principal, provider),
+	answerSignIn: async (deps, principal, { provider, value }) => deps.signIns.answer(principal, provider, value),
+	cancelSignIn: async (deps, principal, { provider }) => {
+		await deps.signIns.cancel(principal, provider);
+		return { ok: true };
+	},
+	listModels: async (deps, principal) => ({ models: await listModels(deps.models, deps.credentials(principal.accountId)) }),
+	listSecurityEvents: async (deps, principal) => ({ events: await inAccount(deps, principal, (sql) => listSecurityEvents(sql)) }),
+
+	listVault: async (deps, principal) => ({ items: await inAccount(deps, principal, (sql) => vaultList(sql)) }),
+	putVault: async (deps, principal, item) => {
+		try {
+			return await inAccount(deps, principal, (sql) => vaultPut(sql, deps.kek, principal.accountId, item, deps.devVaultOrigins));
+		} catch (error) {
+			// What is wrong with the item (a blocked variable name, too many fields) is for the person to fix.
+			if (error instanceof VaultInputError) throw new HttpError(400, "invalid", error.message.slice(0, 200));
+			throw error;
+		}
+	},
+	deleteVault: async (deps, principal, { id }) => {
+		await inAccount(deps, principal, (sql) => vaultDelete(sql, principal.accountId, id));
+		return { ok: true as const };
+	},
 
 	listBots: async (deps, principal, { archived }) => ({
 		...(await inAccount(deps, principal, (sql) => listBots(sql, principal.accountId, archived ?? false))),
@@ -118,11 +206,16 @@ export const HANDLERS: Handlers = {
 	createBot: async (deps, principal, { templateId, ...fields }) => {
 		const template = templateId ? TEMPLATES.find((candidate) => candidate.id === templateId) : undefined;
 		if (templateId && !template) throw notFound(`template ${templateId}`);
+		if (await inAccount(deps, principal, (sql) => nameTaken(sql, fields.name)))
+			throw new HttpError(409, "name_taken", `You already have a bot called ${fields.name.trim()}. Give this one another name.`);
+		// Without an account default, the first connected provider with a listed default model gives one.
+		const model = fields.model ?? (await fillDefaultModel(providerAccess(deps, principal)));
 		const bot = await botCall(() =>
 			inAccount(deps, principal, (sql) =>
 				createBot(sql, principal.accountId, {
 					...(template ? { purpose: template.description, instructions: template.instructions, avatar: template.avatar, appIds: template.connectors } : {}),
 					...defined(fields),
+					...(model ? { model } : {}),
 					name: fields.name,
 				}),
 			),

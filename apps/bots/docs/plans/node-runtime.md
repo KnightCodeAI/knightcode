@@ -1108,6 +1108,11 @@ owner can overturn it.
 | 7 | The bot's extension now ships with tool search beside it (`botExtensions` returns `core` and `toolSearch`, as the Worker's does) | `read_knowledge` is deferred, so without tool search a bot could never load it. Bots created before this change keep their stored extension list without tool search: only test data exists (no data migration), so they are left as they are |
 | 8 | `/__dev/delete` reports `r2Objects` as the number of objects removed | The Worker's deletion report has that field; the name stays because the report is part of a dev contract the e2e setup reads |
 | 9 | Upload size stays uncapped by the server, as on the Worker | The Worker set no cap (only Workers' request limit applied); adding one would change behaviour. Hono on Node has no default body limit. Revisit in phase 5 with the proxy's limit |
+| 10 | Provider credentials serialize `modify` with a Postgres advisory transaction lock on `credential:<account>:<provider>`, plus an in-process chain, instead of `withLease` (as section 4.1 planned) | The lock is held by the transaction that re-reads and writes the row, so it cannot be lost mid-refresh the way a lease that fails to renew can, and it needs no lease row or renewal timer for a call that lasts one token request. The chain keeps callers in one process from each holding a pooled connection while they wait. Proved: three callers in two processes cause one refresh; without the lock, three |
+| 11 | Website sign-ins: the login stays in the process the page's begin reached; its state is a `sign_in_attempts` row; an answer or cancel from another replica is written to the row and signalled on `sign-in:<account>:<provider>` | Section 4.1's plan, built as written. A plain `withLease` was not needed: a new begin replaces the row's attempt id, and the old process stops when it sees the id change |
+| 12 | `guardedFetch` is copied unchanged apart from its header; on Node the DNS-rebinding gap it relied on Workers' egress to close is open until the connectors topic pins connections to the checked address | Only `call_with_secret` uses it so far, and its target is the credential's own HTTPS origin. Closing the gap needs an undici dispatcher with a checked lookup (The reference project's pattern); it belongs with the connectors topic, which has many more callers. Carry-over |
+| 13 | Refusals the client can act on are bots-core error classes (`ProviderError`, `VaultInputError`, as `BotError`), mapped to HTTP once in bots-api | Runtime rule 10; the Worker threw `HttpError` from `user/provider-fields.ts`, which bots-core cannot import |
+| 14 | Sign-ins write a security-log line (`Signed in on the web`, `... with GitHub/Google`), as the Worker's `noteSignIn` did; a failure to write it is logged and never stops the sign-in | Same behaviour as the Worker |
 
 ### 11.1 Files and storage (as built)
 
@@ -1156,6 +1161,77 @@ chat shows on the message and reaches the model; a knowledge file uploaded
 in a bot's settings is listed there and read by the bot; the download serves
 the original bytes. The Library tab lists pages and bot outputs only, so
 uploads and knowledge files are not shown there, on both stacks.
+
+### 11.2 Vault and secrets (as built)
+
+- Migration `0005_vault`: `vault_items`, `vault_reveals`,
+  `provider_credentials`, `enrollments`, `sign_in_attempts`,
+  `security_events`, all with row-level security; values sealed with the
+  account's data key.
+- `bots-core/src/vault`: `items.ts` (the Worker's `user/vault.ts` and the
+  vault methods of UserObject, security-log lines included),
+  `credentials.ts` (`accountCredentials`, a `CredentialStore` for
+  `@knightcode/ai`), `enrollment.ts`, `sign-in.ts` (copied, with an
+  `onChange` hook), `provider-fields.ts`, `providers.ts` (connect a key,
+  complete an enrollment, fill the default model), `tools.ts` and
+  `onepassword.ts` (copied unchanged).
+- `bots-core/src/account/audit.ts`: the security log.
+  `bots-core/src/connectors/guarded-fetch.ts`: copied (decision 12).
+- `bots-adapters/src/vault/sign-ins.ts`: website sign-ins across replicas.
+- Routes: `listProviders`, `connectProvider`, `disconnectProvider`,
+  `beginEnrollment`, `completeEnrollment`, `beginSignIn`, `readSignIn`,
+  `answerSignIn`, `cancelSignIn`, `listModels` (with the account's
+  credentials), `listSecurityEvents`, `listVault`, `putVault`,
+  `deleteVault`. `createBot` fills the default model from the newest
+  connected provider, as the Worker's did.
+- Bots now reach models through the account's own credentials (the bot
+  host passes `accountCredentials` to `accountModels`).
+- Not yet: the bot's vault tools (`call_with_secret`, `request_secret`
+  and the secret-request card) need cards (approvals and actions); coding
+  runs' sign-in hand-off (`codingCredential`) lands with coding runs; local
+  model servers with the desktop link; 1Password stays off, as on the
+  Worker.
+
+Tests (10.2): `apps/bots-api/test/vault.test.ts` carries `user.test.ts`
+"never returns a vault value through the API" and "refreshes a shared OAuth
+credential once for two concurrent callers" (now across two processes);
+`vault-depth.test.ts` "lists a login's field names...", "hands the bot's
+shell its command variables..." and the `loginFields` half of "reads any
+named field of a login" (the `loginField` half moves with the browser tools);
+`security-log.test.ts` the vault half of "records credentials, servers and
+approval changes" (servers and approvals move with their topics) and
+"records a provider key being removed as well as added"; `api.test.ts` "takes
+an API key from every provider", "can use a stored sign-in", "runs a website
+sign-in to the end", "keeps what a provider needs beside its key", "gives a
+fresh account the connected provider's default model", "gives a new bot a
+connected provider's default..." and the sign-in half of "names each model's
+provider and marks sign-ins". `packages/bots-core/test/vault-tools.test.ts`
+is `vault-tools.test.ts` unchanged. New:
+`packages/bots-adapters/test/sign-ins.test.ts` (a code pasted on another
+replica finishes the login; a cancel or a new begin elsewhere stops it).
+
+Browser check (compose, 2026-11-21): an API key saved under AI providers
+shows the provider connected; a vault item added under Vault is listed
+without its value (neither the API answer nor the page holds it); Activity,
+Security lists both events.
+
+### 11.9 Carry-over (owed by a later topic)
+
+- Connectors: pin `guardedFetch`'s connections to the checked address
+  (decision 12) before any MCP or OAuth caller uses it.
+- Approvals and actions: the bot's vault tools (`vaultTools`) and the
+  secret-request card; `secret-request.test.ts` and the write path of
+  `call_with_secret`.
+- Pages: `pageExport` into the file store; the page half of `api.test.ts`
+  "pins and deletes a page, and pins a file".
+- Computers and tools: screenshots, image outputs and `share_file` into the
+  file store; workspace saves under `computers/<account>/`; the
+  `loginField` half of `vault-depth.test.ts`.
+- Coding runs: `codingSignIn`, `codingCredential` over
+  `accountCredentials`.
+- Rest of account: the account export (files included), passkeys, the mail
+  port for `/auth/email`, the desktop link and code exchange (the
+  `Signed in on the desktop app` log line with it).
 
 ## Required tests
 

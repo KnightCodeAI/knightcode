@@ -128,4 +128,6 @@ export const topics = {
 	botWork: (botId: string) => `bot-work:${botId}`,
 	desktop: (accountId: string) => `desktop:${accountId}`,
 	desktopReply: (requestId: string) => `desktop-reply:${requestId}`,
+	/** A website sign-in got an answer or a cancel: the process running it takes it. */
+	signIn: (accountId: string, provider: string) => `sign-in:${accountId}:${provider}`,
 };

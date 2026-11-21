@@ -35,7 +35,7 @@ export interface ApiHarness {
 	origin: string;
 	processes: { api: ApiServer; composition: ApiComposition }[];
 	/** Starts one bots-api process: its own pool, fanout and job adder over the shared database. */
-	start(options?: { idleMs?: number; leaseTtlMs?: number; modelUrl?: string }): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
+	start(options?: { idleMs?: number; leaseTtlMs?: number; modelUrl?: string; devVaultOrigins?: string[] }): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: string[], url?: string, reset?: boolean): Promise<Response>;
 	close(): Promise<void>;
@@ -89,6 +89,7 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				storage,
 				kek,
 				devRoutes: true,
+				devVaultOrigins: options.devVaultOrigins ?? [],
 				async close() {
 					await jobs.close();
 					await fanout.close();

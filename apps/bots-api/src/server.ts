@@ -4,9 +4,11 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { armBotAlarm, type BotRunner, createBotHost, createBotRunner, inputHooks } from "@knightcode/bots-adapters";
+import { armBotAlarm, type BotRunner, createBotHost, createBotRunner, inputHooks, webSignIns } from "@knightcode/bots-adapters";
+import { recordSecurityEvent } from "@knightcode/bots-core/account";
 import { verifyTicket } from "@knightcode/bots-core/auth";
-import { BotError } from "@knightcode/bots-core/bots";
+import { accountModels, BotError } from "@knightcode/bots-core/bots";
+import { accountCredentials, signedInToProvider } from "@knightcode/bots-core/vault";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { createApp } from "./app.ts";
 import { botFrame, botModelChanged, type BotWork } from "./bot-frames.ts";
@@ -37,6 +39,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const database = scopedDatabase(pool);
 	const host = createBotHost(pool, { models: composition.models, storage: composition.storage, kek: composition.kek });
 	const files = { database, storage: composition.storage, kek: composition.kek };
+	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
+	const signIns = webSignIns(pool, composition.fanout);
 	const inputs = inputHooks(pool, composition.fanout);
 	const runner = createBotRunner({
 		pool,
@@ -69,6 +73,24 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			models: composition.models,
 			files,
 			modelChanged: (principal, botId, model) => botModelChanged(work, principal.accountId, botId, model),
+			credentials,
+			kek: composition.kek,
+			devVaultOrigins: composition.devVaultOrigins,
+			signIns: {
+				begin: ({ accountId }, provider) => {
+					const store = credentials(accountId);
+					// The login writes the credential to the account's store itself.
+					return signIns.begin(accountId, provider, async (interaction) => {
+						await accountModels(composition.models, store).login(provider, "oauth", interaction);
+						await signedInToProvider({ database, models: composition.models, credentials: store, accountId }, provider);
+					});
+				},
+				read: ({ accountId }, provider) => signIns.read(accountId, provider),
+				answer: ({ accountId }, provider, value) => signIns.answer(accountId, provider, value),
+				cancel: ({ accountId }, provider) => signIns.cancel(accountId, provider),
+			},
+			signedIn: (accountId, text) =>
+				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
 			oauth: composition.oauth,
 			appOrigin: composition.appOrigin,
 			devRoutes: composition.devRoutes,
@@ -110,6 +132,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		async stop() {
 			closeSockets();
 			hub.close();
+			signIns.close();
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 			// The current step of each bot finishes and is stored; another process takes the bot from there.
 			await runner.drain();

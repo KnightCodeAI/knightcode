@@ -7,6 +7,7 @@ import { type BotRunner, wakeRun } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { accountModels, botModel, type ModelsConfig, ownedBot } from "@knightcode/bots-core/bots";
 import { type FileStore, withAttachedFiles } from "@knightcode/bots-core/files";
+import { accountCredentials } from "@knightcode/bots-core/vault";
 import { viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
 import type { Database } from "@knightcode/bots-ports";
@@ -51,7 +52,8 @@ export async function botFrame(
 /** Whether the bot's model takes images, so an attached picture goes in as an image rather than a note. */
 async function seesImages(work: BotWork, accountId: string, botId: string): Promise<boolean> {
 	const model = await work.database.account(accountId, (sql) => botModel(sql, botId));
-	return model !== undefined && (accountModels(work.models).getModel(model.provider, model.modelId)?.input ?? []).includes("image");
+	const models = accountModels(work.models, accountCredentials(work.database, work.files.kek, accountId));
+	return model !== undefined && (models.getModel(model.provider, model.modelId)?.input ?? []).includes("image");
 }
 
 /** Tells the bot's run its model changed: the run uses it from its next request. */

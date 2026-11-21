@@ -15,7 +15,7 @@ import { openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers
 import { objectStorageFrom } from "@knightcode/bots-adapters";
 import type { OAuthConfig } from "@knightcode/bots-core/auth";
 import { type ModelsConfig, modelsConfigFrom } from "@knightcode/bots-core/bots";
-import { importKek } from "@knightcode/bots-core/vault";
+import { devVaultOrigins, importKek } from "@knightcode/bots-core/vault";
 import type { ObjectStorage } from "@knightcode/bots-ports";
 
 /** What the API server runs on. */
@@ -37,6 +37,8 @@ export interface ApiComposition {
 	kek: CryptoKey;
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
 	devRoutes: boolean;
+	/** Development only (BOTS_DEV_SEED=1, BOTS_DEV_VAULT_ORIGINS): local origins a vault credential may name. */
+	devVaultOrigins: readonly string[];
 	/** The built web app, when this process serves it (BOTS_WEB_ROOT). */
 	webRoot?: string;
 	close(): Promise<void>;
@@ -69,6 +71,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		storage,
 		kek,
 		devRoutes: env.BOTS_DEV_SEED === "1",
+		devVaultOrigins: devVaultOrigins(env),
 		...(env.BOTS_WEB_ROOT?.trim() ? { webRoot: env.BOTS_WEB_ROOT.trim() } : {}),
 		async close() {
 			await jobs.close();

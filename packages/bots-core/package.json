@@ -11,11 +11,12 @@
 		"./account": "./src/account/index.ts",
 		"./auth": "./src/auth/index.ts",
 		"./bots": "./src/bots/index.ts",
+		"./connectors": "./src/connectors/index.ts",
 		"./files": "./src/files/index.ts",
-		"./threads": "./src/threads/index.ts",
-		"./vault": "./src/vault/index.ts",
 		"./node/*": "./src/node/*.ts",
-		"./package.json": "./package.json"
+		"./package.json": "./package.json",
+		"./threads": "./src/threads/index.ts",
+		"./vault": "./src/vault/index.ts"
 	},
 	"dependencies": {
 		"@knightcode/ai": "workspace:*",
