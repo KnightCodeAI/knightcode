@@ -38,6 +38,8 @@ export interface BotAgent {
 	apps?: { tools: readonly ToolRegistration[]; text(): Promise<string | undefined> };
 	/** Tools other topics give the bot (its routines, its memory). */
 	tools?: readonly ToolRegistration[];
+	/** The skills section: the skills the bot may use. */
+	skills?(): Promise<string | undefined>;
 	/** The bot's memory as the prompt shows it: the owner's shared notes, then its own notes index and open work. */
 	memory?: { shared(): Promise<string | undefined>; own(): Promise<string | undefined> };
 }
@@ -91,6 +93,7 @@ function botExtension(agent: BotAgent): Extension {
 			}),
 			section("knowledge", () => knowledgeText(agent.knowledge)),
 			section("apps", () => agent.apps?.text() ?? Promise.resolve(undefined)),
+			section("skills", () => agent.skills?.() ?? Promise.resolve(undefined)),
 			// Before the bot's own memory: it changes only when the owner shares or removes a note.
 			section("shared", () => agent.memory?.shared() ?? Promise.resolve(undefined)),
 			// Last: it changes the most, and the provider's cached prefix ends before it.

@@ -1,7 +1,13 @@
 // The connectors topic (spec section 9): the catalog, connecting and disconnecting apps, the MCP servers KnightCode
 // reaches directly and their sign-ins, the integration provider's app tools, MCP App panels, the plugin index, and the
 // fetch that checks every hop of a request users and third parties choose.
-export { AccountConnectors, type Connection, type ConnectorsConfig, REVOKE_RETRY_MS } from "./account.ts";
+export {
+	AccountConnectors,
+	type Connection,
+	type ConnectorsConfig,
+	type HelperPreset,
+	REVOKE_RETRY_MS,
+} from "./account.ts";
 export { type AppToolContext, appTools, executeAppTool } from "./app-tools.ts";
 export { appsText, type AppsView, appsView, useAppTool } from "./bot-apps.ts";
 export { appKey, CURATED, curatedEntries, mergeCatalog } from "./catalog.ts";
@@ -27,4 +33,4 @@ export {
 export { cleanSchema, describeFailure, McpServers, type ServerTool } from "./mcp-servers.ts";
 export { mcpServerTools, toolName } from "./mcp-tools.ts";
 export { connectorGate, DEFAULT_PERMISSIONS, isRead, permissionFor } from "./permissions.ts";
-export { indexMarketplace, indexPlugins, pluginEntries, pluginParts, safePath } from "./plugin-index.ts";
+export { indexMarketplace, indexPlugins, partsOf, pluginEntries, pluginParts, safePath } from "./plugin-index.ts";

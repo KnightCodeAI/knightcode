@@ -5,9 +5,10 @@
 // updateConnection, addCustomServer, removeCustomServer, mcpTools, mcpPermission, mcpPanelMayCall, mcpCall and their
 // helpers). Its edges changed: the object's documents became the account's documents in Postgres, D1's
 // composio_accounts became `integration_accounts`, and the object's in-memory caches of the provider's catalog became
-// one stored copy (`integration-catalog`, refreshed after ten minutes) that every process reads. A plugin's own
-// skills and helper presets, and the app events routines listen for, arrive with their topics (node-runtime.md 11.9).
-import type { CatalogEntry, ServerAuth, SecurityEvent } from "@knightcode/bots-protocol";
+// one stored copy (`integration-catalog`, refreshed after ten minutes) that every process reads. Also an app's skills
+// and a plugin's own skills and helper presets on connect (the skills library), and the provider's registrations of
+// the app events routines listen for (`syncAppTriggers`).
+import type { CatalogEntry, ServerAuth, SecurityEvent, SkillFileUpload } from "@knightcode/bots-protocol";
 import type { CredentialStore } from "@knightcode/ai";
 import type { Database, IntegrationProvider, ObjectStorage, Sql } from "@knightcode/bots-ports";
 import { markOnboarding } from "../account/account.ts";
@@ -28,7 +29,8 @@ import type { FetchPolicy } from "./guarded-fetch.ts";
 import { capped, panelKey, panelResource } from "./mcp-apps.ts";
 import { McpServers, type ServerTool } from "./mcp-servers.ts";
 import { DEFAULT_PERMISSIONS, permissionFor } from "./permissions.ts";
-import { pluginEntries } from "./plugin-index.ts";
+import { fetchPluginPart, fetchPluginSkillFiles, pluginEntries, pluginParts } from "./plugin-index.ts";
+import { SkillLibrary } from "../skills/library.ts";
 
 /** One app's connection as the account keeps it. */
 export interface Connection {
@@ -248,7 +250,11 @@ export class AccountConnectors {
 		const source = sourceOf(await this.#sources(), appId);
 		// A server KnightCode reaches itself (a shipped one, or the user's own): signed in and checked here.
 		const server = source === "composio" ? undefined : await this.servers().config(appId);
-		if (server) return this.#connectServer(appId, server.auth, options);
+		if (server) {
+			const connected = await this.#connectServer(appId, server.auth, options);
+			await this.#addAppSkills(connected.entry, options.skills);
+			return connected;
+		}
 		// A provider-backed app: the user signs in on the provider's page, or gives the app's API key when it runs no
 		// sign-in for it. Either way the provider holds the credential (spec section 9), so the key is not kept here.
 		let authorizeUrl: string | undefined;
@@ -289,6 +295,9 @@ export class AccountConnectors {
 			);
 			if (!authorizeUrl) await markOnboarding(sql, this.#accountId, "app");
 		});
+		// A plugin brings its own commands, skills and helper presets; other apps get the skills written for them.
+		if (!(source === "plugins" && options.skills && (await this.#addPluginParts(appId))))
+			await this.#addAppSkills(entry, options.skills);
 		return { entry: (await this.#entry(appId))!, ...(authorizeUrl ? { authorizeUrl } : {}) };
 	}
 
@@ -404,6 +413,21 @@ export class AccountConnectors {
 		if (!revoked) await this.#config.retryRevokes?.(this.#accountId);
 		if (await this.servers().config(appId)) await this.servers().signOut(appId);
 		else await this.#credentials().delete(`app:${appId}`);
+		// What a plugin brought goes with it: its commands and skills, and its helper presets.
+		await this.#scope(async (sql) => {
+			const plugin = await pluginParts(sql, appId);
+			const library = new SkillLibrary(sql, this.#accountId);
+			if (plugin?.parts.length)
+				for (const skill of await library.list({ scope: "app" }))
+					if (skill.appId === appId) await library.delete(skill.id);
+			await updateDoc(
+				sql,
+				this.#accountId,
+				HELPER_PRESETS,
+				() => [] as HelperPreset[],
+				(presets) => presets.filter((preset) => preset.appId !== appId),
+			);
+		});
 		return { revoked };
 	}
 
@@ -618,6 +642,95 @@ export class AccountConnectors {
 		});
 	}
 
+	// ─── An app's skills and a plugin's parts (spec section 18) ─────────────────
+
+	/** Roles a bot can give a helper: each a name, when to use it, and the instructions the helper follows. */
+	helperPresets(): Promise<HelperPreset[]> {
+		return this.#scope((sql) => readDoc(sql, this.#accountId, HELPER_PRESETS, () => [] as HelperPreset[]));
+	}
+
+	/** The skills written for an app, added once each when the owner asks for them. */
+	async #addAppSkills(entry: CatalogEntry, wanted: boolean): Promise<void> {
+		if (!wanted || entry.skills.length === 0) return;
+		await this.#scope(async (sql) => {
+			const library = new SkillLibrary(sql, this.#accountId);
+			const existing = (await library.list({ scope: "app" })).filter((skill) => skill.appId === entry.id);
+			for (const skill of entry.skills)
+				if (!existing.some((have) => have.name === skill.name))
+					await library.add({
+						name: skill.name,
+						description: skill.description,
+						content: skill.description,
+						scope: "app",
+						appId: entry.id,
+					});
+		});
+	}
+
+	/**
+	 * A connected plugin's own files, read from its marketplace: command files and skills become skills the owner runs
+	 * with "/", agent files become helper presets. False when the plugin has none. The files are read before the
+	 * transaction that stores them, so no request holds a pooled connection.
+	 */
+	async #addPluginParts(appId: string): Promise<boolean> {
+		const plugin = await this.#scope((sql) => pluginParts(sql, appId));
+		if (!plugin || plugin.parts.length === 0) return false;
+		const fetcher = this.#config.transport ? (url: string) => this.#config.transport!(new URL(url), {}) : undefined;
+		const read: { kind: string; name: string; description: string; content: string; uploads?: SkillFileUpload[] }[] =
+			[];
+		// Each file read is a request: one connect brings at most this many skill files.
+		let budget = PLUGIN_SKILL_FILES_MAX;
+		for (const part of plugin.parts) {
+			const file = await fetchPluginPart(plugin.repo, part, fetcher).catch(() => undefined);
+			if (!file?.content) continue;
+			const brought =
+				part.kind !== "agent" && part.files?.length
+					? await fetchPluginSkillFiles(plugin.repo, part, budget, fetcher).catch(() => undefined)
+					: undefined;
+			budget -= brought?.uploads.length ?? 0;
+			read.push({
+				kind: part.kind,
+				name: file.name,
+				description: file.description,
+				content: file.content.slice(0, PLUGIN_TEXT_MAX),
+				...(brought ? { uploads: brought.uploads } : {}),
+			});
+		}
+		await this.#scope(async (sql) => {
+			const library = new SkillLibrary(sql, this.#accountId);
+			const mine = (await library.list({ scope: "app" })).filter((skill) => skill.appId === appId);
+			const presets = (await readDoc(sql, this.#accountId, HELPER_PRESETS, () => [] as HelperPreset[])).filter(
+				(preset) => preset.appId !== appId,
+			);
+			for (const file of read) {
+				if (file.kind === "agent") {
+					presets.push({ name: file.name, description: file.description, instructions: file.content, appId });
+					continue;
+				}
+				const description = file.description || (file.kind === "command" ? `The /${file.name} command` : "");
+				const old = mine.find((skill) => skill.name === file.name);
+				const skill = old
+					? await library.update(old.id, { description, content: file.content })
+					: await library.add({ name: file.name, description, content: file.content, scope: "app", appId });
+				// Files that do not fit a skill's limits are left behind; the skill's steps still arrive.
+				if (file.uploads || old?.files?.length)
+					await library
+						.replaceFiles(skill.id, file.uploads ?? [])
+						.catch((error: unknown) =>
+							console.warn("plugin skill files", appId, file.name, error instanceof Error ? error.message : error),
+						);
+			}
+			await updateDoc(
+				sql,
+				this.#accountId,
+				HELPER_PRESETS,
+				() => [] as HelperPreset[],
+				() => presets.slice(0, HELPER_PRESETS_MAX),
+			);
+		});
+		return true;
+	}
+
 	// ─── App events (spec section 12) ─────────────────────────────────────────
 
 	/**
@@ -768,6 +881,20 @@ export class AccountConnectors {
 		await this.#setConnection(appId, "reconnect");
 	}
 }
+
+/** A role a bot can give a helper: when to use it and the instructions the helper follows; from a plugin's agent file. */
+export interface HelperPreset {
+	name: string;
+	description: string;
+	instructions: string;
+	/** The plugin it came with. */
+	appId: string;
+}
+
+const HELPER_PRESETS = "helper-presets";
+const HELPER_PRESETS_MAX = 100;
+const PLUGIN_TEXT_MAX = 40_000;
+const PLUGIN_SKILL_FILES_MAX = 200;
 
 /** The app-event reconcile running for each account in this process. */
 const syncing = new Map<string, { again: boolean; done: Promise<boolean> }>();

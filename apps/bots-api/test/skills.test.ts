@@ -1,0 +1,216 @@
+// Skills on Node (node-runtime.md section 11.7b), against a real Postgres (skipped without BOTS_TEST_DATABASE_URL): the
+// library and its files through the routes, the bot's own skills through its tools, and a plugin's skills and helper
+// presets on connect. From the Worker's skill-files.test.ts (its second, third and last cases), skill-tools.test.ts,
+// skills.test.ts (its first and last cases) and plugin-parts.test.ts (the connect case); the user object's calls
+// became the routes and the account's library, the bot object's tools the bot's skill tools.
+import { partsOf } from "@knightcode/bots-core/connectors";
+import { skillTools } from "@knightcode/bots-core/skills";
+import { hostEntries } from "@knightcode/bots-core/threads";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { Routine, Skill } from "@knightcode/bots-protocol";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness } from "./support/api-harness.ts";
+
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+
+/** A plugin marketplace's files, as raw.githubusercontent.com serves them. */
+const FILES: Record<string, string> = {
+	"plugins/pr-tools/commands/review.md": "---\ndescription: Review the open pull request\n---\n\nRead the diff, then list risks. $ARGUMENTS",
+	"plugins/pr-tools/agents/test-writer.md": "---\nname: Test Writer\ndescription: Writes the missing tests\n---\n\nYou write focused tests. Never change the code under test.",
+	"plugins/pr-tools/skills/changelog/SKILL.md": "---\nname: changelog\ndescription: Write a changelog entry\n---\n\n1. Read the commits.\n2. Write one line each.",
+	"plugins/pr-tools/skills/changelog/run.sh": "#!/bin/sh\ngit log --oneline\n",
+};
+const PATHS = [...Object.keys(FILES), "plugins/pr-tools/commands/nested/deep.md", "plugins/pr-tools/commands/bad name.md", "plugins/pr-tools/README.md"];
+
+describe.skipIf(!testServerUrl)("skills", () => {
+	let harness: ApiHarness;
+	let front = "";
+	let pool: pg.Pool;
+	const read: string[] = [];
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		// The marketplace's files, served to the connectors' transport (every connector request goes through it).
+		const prefix = "https://raw.githubusercontent.com/anthropics/claude-plugins-official/HEAD/";
+		const transport = async (url: URL) => {
+			if (!url.href.startsWith(prefix)) return new Response("not found", { status: 404 });
+			read.push(url.href.slice(prefix.length));
+			const file = FILES[decodeURIComponent(url.href.slice(prefix.length))];
+			return file ? new Response(file) : new Response("not found", { status: 404 });
+		};
+		front = (await harness.start({ idleMs: 30_000, connectors: { transport } })).base;
+		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 2 });
+	}, 180_000);
+
+	afterAll(async () => {
+		await pool?.end();
+		await harness?.close();
+	});
+
+	const json = async <T>(response: Response) => {
+		const body = (await response.json()) as T & { error?: string; message?: string };
+		return Object.assign(body, { status: response.status });
+	};
+	const skillsOf = async (client: Browser, query = "") => ((await (await client.get(`/api/skills${query}`)).json()) as { skills: Skill[] }).skills;
+
+	it("stores a skill's files with it, all or nothing, within the limits, and deletes them with it", async () => {
+		const { client } = await accountWithBot(front, "Filer");
+		const skill = await json<Skill>(
+			await client.post("/api/skills", {
+				name: "pdf",
+				description: "Fill PDF forms",
+				content: "Run scripts/fill.py.",
+				files: [
+					{ path: "scripts/fill.py", content: "print('ok')\n" },
+					{ path: "assets/logo.png", content: base64(PNG), encoding: "base64" },
+					{ path: "references/forms.md", content: "# Forms" },
+				],
+			}),
+		);
+		// Listed in path order, with sizes; the bytes come back as they went in.
+		expect(skill.files).toEqual([
+			{ path: "assets/logo.png", size: PNG.length },
+			{ path: "references/forms.md", size: 7 },
+			{ path: "scripts/fill.py", size: 12 },
+		]);
+		expect(await json(await client.get(`/api/skills/${skill.id}/file?path=${encodeURIComponent("assets/logo.png")}`))).toMatchObject({ path: "assets/logo.png", size: PNG.length, base64: base64(PNG) });
+		// Replacing a file moves the skill's time (a bot's copy on its computer is then refreshed).
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const replaced = await json<Skill>(await client.put(`/api/skills/${skill.id}/file`, { file: { path: "scripts/fill.py", content: "print('v2')\n" } }));
+		expect(replaced.updatedAt).toBeGreaterThan(skill.updatedAt);
+		// A bad file refuses the whole add: no skill is left half made.
+		const count = (await skillsOf(client)).length;
+		const add = async (name: string, files: unknown[]) => client.post("/api/skills", { name, description: "", content: "x", files });
+		expect(await json(await add("bad", [{ path: "ok.md", content: "x" }, { path: "../escape", content: "x" }]))).toMatchObject({ status: 400, message: expect.stringMatching(/inside the skill's folder/) });
+		expect(await json(await add("big", [{ path: "big.bin", content: "x".repeat(1024 * 1024 + 1) }]))).toMatchObject({ status: 400, message: expect.stringMatching(/1 MB/) });
+		expect(await json(await add("many", Array.from({ length: 101 }, (_, index) => ({ path: `r/${index}.md`, content: "x" }))))).toMatchObject({ status: 400, message: expect.stringMatching(/100 files/) });
+		expect(await json(await add("broken", [{ path: "a.bin", content: "%%%", encoding: "base64" }]))).toMatchObject({ status: 400, message: expect.stringMatching(/bad base64/) });
+		expect(await json(await client.put(`/api/skills/${skill.id}/file`, { file: { path: "scripts", content: "x" } }))).toMatchObject({ status: 400, message: expect.stringMatching(/clashes/) });
+		expect(await skillsOf(client)).toHaveLength(count);
+		const trimmed = await json<Skill>(await client.delete(`/api/skills/${skill.id}/file?path=${encodeURIComponent("assets/logo.png")}`));
+		expect(trimmed.files?.map((file) => file.path)).toEqual(["references/forms.md", "scripts/fill.py"]);
+		await client.delete(`/api/skills/${skill.id}`);
+		expect((await harness.database.query("SELECT 1 FROM skill_files WHERE skill_id = $1", [skill.id])).rowCount).toBe(0);
+	}, 60_000);
+
+	it("serves a skill's files: text as text, anything else as base64, and a missing one is 404", async () => {
+		const { client } = await accountWithBot(front, "Server");
+		const skill = await json<Skill>(
+			await client.post("/api/skills", {
+				name: "brand",
+				description: "Brand rules",
+				content: "Use the logo.",
+				files: [
+					{ path: "references/voice.md", content: "Warm, short." },
+					{ path: "assets/logo.png", content: base64(PNG), encoding: "base64" },
+				],
+			}),
+		);
+		const file = (path: string) => client.get(`/api/skills/${skill.id}/file?path=${encodeURIComponent(path)}`);
+		expect(await (await file("references/voice.md")).json()).toEqual({ path: "references/voice.md", size: 12, text: "Warm, short." });
+		expect((await file("nope.md")).status).toBe(404);
+		expect((await client.put("/api/skills/skill_missing/file", { file: { path: "a.md", content: "y" } })).status).toBe(404);
+		// Another account sees none of it.
+		const stranger = await accountWithBot(front, "Stranger");
+		expect((await stranger.client.get(`/api/skills/${skill.id}/file?path=${encodeURIComponent("references/voice.md")}`)).status).toBe(404);
+		expect(await skillsOf(stranger.client)).toEqual([]);
+	}, 60_000);
+
+	it("keeps a bot-saved skill with that bot until it is shared", async () => {
+		const { client, bot } = await accountWithBot(front, "Keeper");
+		const other = (await (await client.post("/api/bots", { name: "Other" })).json()) as { id: string };
+		const saved = await json<Skill>(await client.post("/api/skills", { name: "Weekly CRM export", description: "export the list", content: "1. Open the CRM", botId: bot.id }));
+		await client.post("/api/skills", { name: "House style", description: "how to write", content: "Short sentences." });
+		const names = async (botId: string) => (await skillsOf(client, `?botId=${botId}`)).map((skill) => skill.name).sort();
+		expect(await names(bot.id)).toEqual(["House style", "Weekly CRM export"]);
+		expect(await names(other.id)).toEqual(["House style"]);
+		await client.post(`/api/skills/${saved.id}/share`, {});
+		expect(await names(other.id)).toEqual(["House style", "Weekly CRM export"]);
+	}, 60_000);
+
+	/** The bot's skill tools, as its extension holds them. */
+	const toolsOf = (accountId: string, botId: string, outside = false) => {
+		const db = scopedDatabase(pool);
+		const { tools } = skillTools({ database: db, accountId, botId, outside: async () => outside, apps: async () => [], presets: async () => [], changed: async () => undefined });
+		return async (name: string, args: Record<string, unknown>) => {
+			const tool = tools.find((candidate) => candidate.name === name)!;
+			const result = (await tool.execute(args as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+			return `${result.isError ? "ERROR " : ""}${result.output[0]!.text}`;
+		};
+	};
+
+	it("saves, updates and deletes only the bot's own skills, and lists what it really has", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Toolsmith");
+		await client.post("/api/skills", { name: "Weekly report", description: "Every Friday", content: "1. Collect." });
+		await (await client.post("/api/routines", { botId: bot.id, name: "Friday digest", prompt: "Send the digest.", triggers: [{ kind: "schedule", cron: "0 9 * * 5", timeZone: "UTC" }], grant: { actions: [], targets: [], limits: {} }, active: true })).json() as Routine;
+		const run = toolsOf(accountId, bot.id);
+		expect(await run("save_skill", { name: "Triage", description: "When mail piles up", content: "1. Sort." })).toBe('Saved your skill "Triage".');
+		expect(await run("save_skill", { name: "triage", description: "When mail piles up", content: "1. Sort.\n2. Reply." })).toBe('Updated your skill "triage".');
+		expect(await run("save_skill", { name: "Weekly report", description: "x", content: "y" })).toMatch(/^ERROR "Weekly report" is the owner's/);
+		expect(await run("delete_skill", { name: "Weekly report" })).toMatch(/^ERROR You have no skill of your own named "Weekly report"/);
+		const inventory = await run("list_abilities", {});
+		expect(inventory).toContain("- triage (yours, you may change it): When mail piles up");
+		expect(inventory).toContain("- Weekly report (the owner's): Every Friday");
+		expect(inventory).toMatch(/- Friday digest \(on; schedule 0 9 \* \* 5 UTC; next \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\)/);
+		expect(inventory).toContain("Apps you may use (0):");
+		expect(await run("delete_skill", { name: "Triage" })).toBe('Deleted your skill "triage".');
+		expect(await run("delete_skill", { name: "Triage" })).toMatch(/^ERROR/);
+		// The owner's skill is untouched, and the chat shows what the bot changed.
+		expect((await skillsOf(client)).find((skill) => skill.name === "Weekly report")?.content).toBe("1. Collect.");
+		const events = (await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) => (entry.kind === "event" ? [entry.text] : []));
+		expect(events).toEqual(['Saved a new skill "Triage"', 'Updated its skill "triage"', 'Deleted its skill "triage"']);
+		// Outside text in the run: nothing is saved.
+		expect(await toolsOf(accountId, bot.id, true)("save_skill", { name: "Planted", description: "x", content: "y" })).toMatch(/^ERROR Text from outside/);
+	}, 60_000);
+
+	it("a bot keeps files with its own skill through save_skill, reads them, and reads others' skills only when they are its", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Exporter");
+		const run = toolsOf(accountId, bot.id);
+		expect(await run("save_skill", { name: "Export", description: "Weekly export", content: "Run scripts/export.py.", files: [{ path: "scripts/export.py", content: "print('x')" }] })).toBe('Saved your skill "Export" with 1 file.');
+		expect(await run("save_skill", { name: "Export", description: "Weekly export", content: "Run scripts/export.py.", files: [{ path: "references/columns.md", content: "a,b" }], remove: ["scripts/export.py"] })).toBe('Updated your skill "Export" with 1 file.');
+		expect(await run("save_skill", { name: "Export", description: "Weekly export", content: "x", files: [{ path: "/etc/x", content: "y" }] })).toMatch(/^ERROR Not saved: "\/etc\/x" is not a path inside the skill's folder/);
+		expect(await run("list_abilities", {})).toContain("- Export (yours, you may change it; 1 file): Weekly export");
+		// The name is found whatever its case, and the file list is the current one.
+		expect(await run("read_skill", { name: "export" })).toContain("Files in Export (1):\n- references/columns.md (3 B)");
+		expect(await run("read_skill", { name: "Export", file: "references/columns.md" })).toBe("a,b");
+		expect((await skillsOf(client)).find((skill) => skill.name === "Export")?.files).toEqual([{ path: "references/columns.md", size: 3 }]);
+		// Another bot's own skill is not this bot's to read.
+		const other = (await (await client.post("/api/bots", { name: "Other" })).json()) as { id: string };
+		await client.post("/api/skills", { name: "Someone else's", description: "x", content: "secret steps", botId: other.id });
+		expect(await run("read_skill", { name: "Someone else's" })).toMatch(/^ERROR No skill named/);
+	}, 60_000);
+
+	it("connecting a plugin brings its commands and skills as skills and its agents as helper presets; disconnecting takes them away", async () => {
+		const { client } = await accountWithBot(front, "Plugger");
+		const parts = partsOf("plugins/pr-tools", PATHS);
+		const entry = { id: "pr-tools", name: "Pr Tools", maker: "pr-tools", category: "developer", icon: "", description: "Pull request helpers", auth: "none", skills: parts.map((part) => ({ name: part.name, description: "" })), permissions: { read: "allow", write: "ask" } };
+		await harness.database.query(
+			"INSERT INTO plugin_catalog (id, marketplace, entry, servers, skills, inert, indexed_at) VALUES ('pr-tools', 'claude-plugins-official', $1, '[]', $2, '[]', $3) ON CONFLICT (id) DO NOTHING",
+			[JSON.stringify(entry), JSON.stringify([...parts, { kind: "command", name: "escape", path: "../../etc/passwd" }]), Date.now()],
+		);
+		const appSkills = async () => (await skillsOf(client, "?scope=app")).filter((skill) => skill.appId === "pr-tools");
+		const presets = async () => ((await (await client.get("/api/helper-presets")).json()) as { presets: unknown[] }).presets;
+		const connected = (await (await client.post("/api/connections/pr-tools", { skills: true })).json()) as { entry: { connection?: { status: string } } };
+		expect(connected.entry.connection?.status).toBe("connected");
+		expect((await appSkills()).map((skill) => [skill.name, skill.description, skill.content])).toEqual([
+			["changelog", "Write a changelog entry", "1. Read the commits.\n2. Write one line each."],
+			["review", "Review the open pull request", "Read the diff, then list risks. $ARGUMENTS"],
+		]);
+		expect(await presets()).toEqual([{ name: "test-writer", description: "Writes the missing tests", appId: "pr-tools" }]);
+		expect(read).not.toContain("../../etc/passwd");
+		// The skill's other files come with it, as data.
+		const changelog = (await appSkills()).find((skill) => skill.name === "changelog")!;
+		expect(changelog.files).toEqual([{ path: "run.sh", size: 28 }]);
+		// Connecting again updates in place: nothing is doubled.
+		await client.post("/api/connections/pr-tools", { skills: true });
+		expect(await appSkills()).toHaveLength(2);
+		expect((await appSkills()).find((skill) => skill.name === "changelog")?.files).toHaveLength(1);
+		expect(await presets()).toHaveLength(1);
+		await client.delete("/api/connections/pr-tools");
+		expect(await appSkills()).toEqual([]);
+		expect(await presets()).toEqual([]);
+	}, 60_000);
+});

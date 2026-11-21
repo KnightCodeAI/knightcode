@@ -21,6 +21,7 @@ import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
+import { skillTools } from "@knightcode/bots-core/skills";
 import { LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
 	appendAccountEvent,
@@ -151,14 +152,30 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			() => config.runner().held(botId)!.harness.root(context),
 			outside,
 		);
+		const skills = skillTools({
+			database,
+			accountId,
+			botId,
+			outside,
+			apps: async () => {
+				if (!connectors) return [];
+				const appIds = (await settingsOf(botId, accountId)).appIds ?? [];
+				const entries = await accountConnectors(connectors, config.kek, accountId).catalog({ ids: appIds });
+				return entries.map((entry) => ({ name: entry.name, connected: entry.connection?.status === "connected" }));
+			},
+			presets: async () => (connectors ? accountConnectors(connectors, config.kek, accountId).helperPresets() : []),
+			changed: () => cardsChanged(pool, botId),
+		});
 		const { core, toolSearch } = botExtensions({
 			...(apps ? { apps } : {}),
 			settings: () => settingsOf(botId, accountId),
 			knowledge: botKnowledge(files, accountId, botId),
 			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
 			memory: memory.memory,
+			skills: skills.section,
 			tools: [
 				...memory.tools,
+				...skills.tools,
 				myRoutinesTool({
 					database,
 					accountId,
@@ -212,6 +229,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					extensions,
 				},
 			});
+			// The stored agent keeps the extensions it was created with: a bot made before one existed gets it added.
+			const selected = new Set((await root.agent(context)).extensions.map((extension) => extension.name));
+			const missing = extensions.filter((extension) => !selected.has(extension.name));
+			if (missing.length > 0) await root.configure({ extensions: { add: missing } }, context);
 			// The cards are read from Postgres before each projection that may change them; LiveView reads them synchronously.
 			let extras: ViewExtras = await viewExtras(database, accountId, botId);
 			const live = new LiveView(

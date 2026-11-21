@@ -36,6 +36,8 @@ const ACCOUNT_TABLES = [
 	"memory_dream_state",
 	"history_search",
 	"history_search_state",
+	"skill_files",
+	"skills",
 	"actions",
 	"approvals",
 	"host_entries",

@@ -331,10 +331,8 @@ export async function fetchPluginPart(
 	return { name: NAME.test(named) ? named : part.name, description: draft.description, content: draft.content };
 }
 
-/** The indexed plugins that offer a remote server, as a catalog source's entries. */
+/** Every indexed plugin, as a catalog source's entries: one with only commands, skills or agents is connected too. */
 export async function pluginEntries(sql: Sql): Promise<CatalogEntry[]> {
-	const { rows } = await sql.query<{ entry: CatalogEntry; servers: unknown[] }>(
-		"SELECT entry, servers FROM plugin_catalog",
-	);
-	return rows.filter((row) => row.servers.length > 0).map((row) => row.entry);
+	const { rows } = await sql.query<{ entry: CatalogEntry }>("SELECT entry FROM plugin_catalog");
+	return rows.map((row) => row.entry);
 }

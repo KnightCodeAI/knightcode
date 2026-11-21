@@ -1151,6 +1151,9 @@ owner can overturn it.
 | 50 | After a run the holder extracts notes and runs the daily consolidation with the bot's own model, outside any transaction (the helper call), writing in one; `extracted_through` and the run count are in Postgres | As the Worker until settings carry a memory model; a long model call must not hold a pooled connection |
 | 51 | A note waiting for the owner, and the waiting note's inbox item, wait for the inbox topic; the note itself is stored and hidden from the bot as on the Worker | Carry-over |
 | 52 | Meaning-based search stays off until an embedding setting exists, as on the Worker (keyword search only); embeddings are stored as JSON when an embedder is given | Section 5.1 (no pgvector) |
+| 53 | A skill's files are `bytea` rows in `skill_files`, stored with the skill in one transaction; the limits (1 MB a file, 100 files, paths inside the skill's folder) are checked before any write | The Worker kept them in the user object's SQLite; a skill and its files are added together or not at all, as there |
+| 55 | When a bot's harness opens, the extensions its stored agent lacks are added with `configure` | Found in the browser check: the stored agent keeps the extension list of the bot's first open, so a bot made before tool search existed (Echo, phase 3a) was never offered `tool_search` and could not load any deferred tool |
+| 54 | Every indexed plugin is a catalog entry, also one with only commands, skills or agents; a plugin's files are read before the transaction that stores its skills and helper presets | The Worker's user object listed every row of `plugin_catalog`; the copy had kept only plugins with a server, so a skill-only plugin could not be connected (found by the plugin-parts test) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1505,11 +1508,38 @@ the run and shows in the bot's memory pane (`82`); an open-work item added
 there reached the prompt; a question about it recalled the note into the
 model's request (`83`).
 
+### 11.7b Skills (as built)
+
+- Migration `0011_skills`: `skills` and `skill_files` (`bytea`), with
+  row-level security; account deletion removes both.
+- bots-core `skills/`: `library.ts` (`SkillLibrary`: add, list by scope,
+  bot and words, update, share, delete, a skill's files), `tools.ts`
+  (read_skill, list_abilities, save_skill, delete_skill and the skills
+  section); `files.ts`, `github-import.ts` and the drafts copied.
+  `AccountConnectors` adds an app's written skills when the owner asks for
+  them, and a plugin's commands, skills (with their files) and agents
+  (helper presets) on connect; disconnecting removes them (decision 54).
+- The bot's host gives the skill tools the bot's apps (from the catalog)
+  and the account's helper presets.
+- Routes: `listSkills`, `createSkill`, `updateSkill`, `deleteSkill`,
+  `shareSkill`, `readSkillFile`, `putSkillFile`, `deleteSkillFile`,
+  `previewGitHubSkills`, `addGitHubSkills`, `listHelperPresets`.
+
+Tests (10.2): `packages/bots-core/test/skills.test.ts` carries
+`skill-files.test.ts`'s pure cases (paths, GitHub import, a plugin skill's
+files); `apps/bots-api/test/skills.test.ts` its storing and serving
+cases, `skill-tools.test.ts`, `skills.test.ts` (bot-saved until shared,
+another bot's skill not readable) and `plugin-parts.test.ts`'s connect
+case, with the marketplace served through the connectors' transport.
+
+Browser check (compose, 2026-11-22): a skill made in the library with a
+file (`references/tone.md`) lists with "1 file" (`84`); its line reached
+Echo's prompt, and Echo, a bot from phase 3a, loaded `read_skill` with
+tool search and read the file (`86`, after decision 55).
+
 ### 11.9 Carry-over (owed by a later topic)
 
-- Connectors: a plugin's skills and helper presets on connect (skills), app
-  events and their trigger sync and notices (routines), decision 27; the
-  OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
+- Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
   emulator, and the Auto-Review case of `composio-tools.test.ts`.
 - Approvals and actions: the bot's vault tools (`vaultTools`) and the
   secret-request card; `secret-request.test.ts` and the write path of
@@ -1532,6 +1562,10 @@ model's request (`83`).
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots); a manager bot's routines for its
   helpers (fleet tools); a page button running a routine (pages).
+- Skills: saving a chat answer as a skill draft (`saveSkillDraft`,
+  `discardSkillDraft`, rest of bots); teaching on the computer and a
+  skill's files copied to the bot's computer (computers); recipes' skills
+  (rest of bots); start_helper's preset (helpers).
 - Memory: a waiting note's inbox item and its settling (inbox, decision
   51); a memory model and embedding setting (rest of account); recipes'
   memory (rest of bots); importing notes (`importNotes`) has no route yet,

@@ -67,8 +67,10 @@ export const CONNECTOR_HANDLERS: Handlers = {
 		await said(connectorsOf(deps, principal).removeCustomServer(appId));
 		return { ok: true };
 	},
-	// A plugin's helper presets arrive with the skills topic.
-	listHelperPresets: async () => ({ presets: [] }),
+	// Names and what each is for; a preset's instructions are for the helper, not the list.
+	listHelperPresets: async (deps, principal) => ({
+		presets: (await connectorsOf(deps, principal).helperPresets()).map(({ name, description, appId }) => ({ name, description, appId })),
+	}),
 
 	getPanelUrl: async (deps, principal, { botId, entryId }) => {
 		const card = await panelCard(deps, principal, botId, entryId);
