@@ -1126,6 +1126,15 @@ owner can overturn it.
 | 25 | A bot's app tools and apps section are part of its own extension (`bots-core`), built again from Postgres and installed under the same name when any process signals `bot-tools:<bot>` (`setBotApps`, an approved `use_app`) | As the Worker's `#installTools`. A separate extension was tried first: a bot whose stored agent predates it never selects it (durable resolves the stored extension list by name), so the apps must ride in the extension every bot already has |
 | 26 | The sandbox origin for MCP App panels is a setting (SANDBOX_ORIGIN), defaulting to `sandbox-<app host>` as on the Worker; a request whose Host is the sandbox's gets only `/panel/<token>`, everything else 404 | The Worker's routing by host, kept. An app reached by IP address has no sibling name, so it must set SANDBOX_ORIGIN, and start fails saying so. The web app frames https panels only (`isAllowed`, unchanged), so the plain-http local stack serves the panel but the app does not frame it |
 | 27 | A plugin's own skills and helper presets on connect, and the app events routines listen for (`listAppEvents`, trigger sync, Composio's notices), wait for the skills and routines topics; `listAppEvents` and `listHelperPresets` answer empty lists until then | They write skills and routine triggers, which those topics own. Carry-over |
+| 28 | Mail goes through a port (`MailSender`, bots-ports) with one provider, Cloudflare Email Service's REST API (`email/cloudflare`); the settings use phase 1's names (MAIL_PROVIDER, MAIL_DOMAIN, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_EMAIL_API_TOKEN), and a MAIL_PROVIDER other than `cloudflare` stops the start | Section 4.6's plan. SMTP and Resend are named in `.env.example` but nothing asked for them yet; failing at start beats a silent no-mail. Without a token, sign-in codes answer `email_unavailable` and a bot's mail fails "email sending is not set up", as the Worker without its binding |
+| 29 | A chat waiting on an answer is a `channel_replies` row keyed by the input's request id; the submission it becomes is filled in by the runner's new `onAdmitted` hook, wherever the input is taken | The Worker knew the submission at once (it submitted in the object). On Node the holder admits the input, possibly in another process; the hook is the one place every admission passes (`wakeRun`'s direct take and the fanout's) |
+| 30 | A chat whose run stopped for a card joins the run the owner's answer starts even when the answer came first (`after_card_submission` in `bot_meta`) | Found by the test: the owner answered the card while the stopped run was still ending, so the note's run was admitted before the chat was marked as waiting, and its answer never reached the chat. The Worker had the same window (`#replyAfterCard` found no row yet) |
+| 31 | The mail cap's check and record run under a lock on the account's `mail_health` row | The object and D1 serialized them; two processes could otherwise both take the 50th new recipient. Proved: 51 concurrent sends, exactly 50 go |
+| 32 | The owner's own message (from the app or their own chat) clears the run's outside mark when the bot is idle (`ownerSpoke`) | The Worker did this in submit and channelMessage; on Node the app's submit only noted the owner's request, so after one web page (connectors' `use_app`) or mail the bot stayed marked as outside for good. A gap from topics 3 and 4, fixed here |
+| 33 | Inbound mail is `POST /hooks/email` with the forwarding Worker's signature: HMAC-SHA256 hex of `<timestamp>.<body>` with INBOUND_MAIL_SECRET, within five minutes; the Worker is `infra/bots/email-ingress` (built, not deployed) | Section 7.1. Signed like Slack's events (the timestamp inside the signed text), so a captured delivery cannot be replayed later. Deploying it and the catch-all wait for the owner (phase 6) |
+| 34 | Chart pictures render in bots-adapters (`channels/charts.ts`) with the same resvg wasm and fonts, read from the installed packages; `@resvg/resvg-wasm` joins `pg` and `undici` as shared code the boundary check allows | A renderer with no service behind it is no vendor SDK. bots-core keeps the pure SVG (`chart-svg.ts`) |
+| 35 | Slack's install callback is `/auth/slack/callback` in bots-api; it records `slack_teams` and keeps the app's token in the account's credentials as `slack:<team>` | Same rows and names as the Worker |
+| 36 | A bot's address is claimed in the create and rename routes, in the same transaction; `botEntity` reports the newest address | The Worker did both in api/bots.ts and BotObject. A bot renamed by itself or its manager claims its address with those topics |
 
 ### 11.1 Files and storage (as built)
 
@@ -1318,6 +1327,60 @@ panel card was stored; the panel's link served the emulator's HTML from
 the sandbox origin under the panel policy (`45`), while the app framed it
 only as "cannot be shown here" (http, decision 26).
 
+### 11.5 Channels (as built)
+
+- Migration `0008_channels`: `channel_links`, `link_codes`, `slack_teams`,
+  `bot_addresses`, `mail_correspondents`, `mail_sends`, `mail_health`,
+  `channel_replies`, all with row-level security; webhooks route in the
+  system scope.
+- bots-core `channels/`: `contract.ts`, `format.ts` and `chart-svg.ts`
+  (copied), `linking.ts`, `slack-events.ts` (the signature check and the
+  event parsing), `settings.ts` (the user object's channel methods),
+  `inbound.ts` (the hooks' routing and `receiveMail`), `replies.ts` (the
+  chats waiting on an answer). bots-core `mail/`: `addresses.ts`, `mail.ts`
+  (reading mail, the cap and bounces, sending, the inbound signature).
+  bots-ports `mail.ts`.
+- bots-adapters: `providers/messaging/telegram`, `providers/messaging/slack`
+  (sender, names, install), `providers/email/cloudflare`,
+  `channels/settings.ts` (from the environment), `channels/charts.ts`,
+  `bots/channels.ts` (a chat's message into the bot, the answer back when
+  its work ends, the notice when a card waits, `send_email`'s adapter). The
+  runner takes `onAdmitted`; `BotInput` has `afterCard`.
+- Routes: `getChannels`, `createTelegramCode`, `createSlackChannelCode`,
+  `slackInstall`, `linkSlackDms`, `updateChannelLink`, `deleteChannelLink`,
+  `claimBotAddress`; `/hooks/telegram`, `/hooks/slack` (DMs and channel
+  posts; its routine triggers come with routines), `/hooks/email`,
+  `/auth/slack/callback`; `/auth/email` sends codes through the mail port.
+- `infra/bots/email-ingress`: the forwarding Worker (decision 33).
+
+Tests (10.2): `apps/bots-api/test/channels.test.ts` carries
+`channels.test.ts` case by case through two processes: the Telegram link,
+reply and `reply_parameters`; moving a chat; the group in Mentions only,
+Listen and room rules, the owner speaking by their own chat; charts as
+pictures and as data; the webhook secret; Slack DMs; the Slack channel code
+(refused from an account that did not install) and Listen; In-Reply-To and
+References on a reply from the bot's address; the 50-a-day cap (now 51
+concurrent sends), replies to correspondents, the pause after bounces;
+reserved, brand and taken addresses, the old one kept after a rename; mail
+as outside text and review 3.2's forged owner address. "Tells a Telegram
+chat where to answer" and "the answer that follows a card" run on an
+approval card here (the question card is carry-over).
+`packages/bots-core/test/channel-format.test.ts` is `channel-format.test.ts`
+unchanged; `mail.test.ts` has the mail-reading case and the address rules.
+`approvals.test.ts` "tells the bot when an allowed action cannot be done"
+now gives its bot an address, so its mail still fails for having no
+provider.
+
+Browser check (compose, the Telegram emulator, a catcher for the mail API,
+2026-11-21): a new bot gets its address from its name and Settings, Chat
+apps lists it (`50`); Get code for Courier (`51`); the code sent to the
+webhook links the chat, and Settings shows "Telegram · Direct messages, To
+Courier" (`52`); a Telegram message reaches the thread and the answer goes
+back as a reply to it (`53`); a signed mail to Courier's address appears in
+its thread as outside text (`54`), and the answer goes from
+`courier.<handle>@…` with "Re:" and the threading headers. Not checked live:
+Slack (no workspace) and real sending (decision 28).
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: a plugin's skills and helper presets on connect (skills), app
@@ -1335,9 +1398,16 @@ only as "cannot be shown here" (http, decision 26).
   `loginField` half of `vault-depth.test.ts`.
 - Coding runs: `codingSignIn`, `codingCredential` over
   `accountCredentials`.
-- Rest of account: the account export (files included), passkeys, the mail
-  port for `/auth/email`, the desktop link and code exchange (the
-  `Signed in on the desktop app` log line with it).
+- Rest of account: the account export (files included), passkeys, the
+  desktop link and code exchange (the `Signed in on the desktop app` log line
+  with it).
+- Channels: the question card's chat notice ("Reply here, or answer") and a
+  typed reply answering it (with `ask_owner`); the progress lines to a
+  waiting chat (`#sendProgress`, with `set_status`) and their two tests;
+  email routines and Slack's routine triggers on the hooks, with
+  `slackUserName` (routines); a bot renaming itself claiming its address
+  (fleet tools); the coding run's `KC_GIT_EMAIL` from the address (coding
+  runs); deploying `email-ingress` and the catch-all (phase 6, owner).
 
 ## Required tests
 

@@ -18,6 +18,7 @@ const bots = createBotRunner({
 	pool: composition.pool,
 	fanout: composition.fanout,
 	harnessOptions: composition.host.harnessOptions,
+	onAdmitted: composition.onAdmitted,
 	onOpen: async (bot) => {
 		await composition.host.onOpen(bot);
 		await composition.inputs.onOpen(bot);

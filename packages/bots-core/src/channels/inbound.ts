@@ -1,0 +1,172 @@
+// Messages arriving from chat apps and mail, routed to the bot their chat is linked to (spec section 10). Copied from
+// the Worker's worker.ts (the /hooks/telegram and /hooks/slack branches, slackChannelPost, receiveEmail); its edges
+// changed from D1 and the objects to `Database` and the `ChannelRouting` callbacks. Email routines (matching mail
+// fires a routine instead) arrive with the routines topic.
+import type { Database } from "@knightcode/bots-ports";
+import { markOnboarding } from "../account/account.ts";
+import { addressOwner } from "../mail/addresses.ts";
+import { mailHeaders, mailText, recordBounce, recordCorrespondent } from "../mail/mail.ts";
+import type { ChannelLink, ChannelSender, InboundMessage } from "./contract.ts";
+import { consumeLinkCode, linkFor, slackInstaller } from "./linking.ts";
+import { setChannelTitle } from "./settings.ts";
+
+/** What routing needs besides the database. */
+export interface ChannelRouting {
+	database: Database;
+	/** Hands a message to its bot: committed, then the bot woken where this process is (or told). */
+	toBot(link: ChannelLink, inbound: InboundMessage, options: { outside: boolean }): Promise<void>;
+	/** Tells a Telegram chat something outside a bot's thread (link confirmations, "send your code"). */
+	telegramNotice(chatId: string, text: string): Promise<void>;
+	/** The Slack sender (for a channel's "Linked" answer). */
+	slack: ChannelSender;
+	/** A Slack channel's name for Settings; undefined when the app may not read it. */
+	slackChannelName(accountId: string, externalChat: string): Promise<string | undefined>;
+}
+
+/** One Telegram update's messages: a link code links the chat; a linked chat's message goes to its bot. */
+export async function telegramMessages(routing: ChannelRouting, messages: InboundMessage[]): Promise<void> {
+	const { database } = routing;
+	for (const message of messages) {
+		// A code is tried first, so a chat already linked can move to another bot.
+		const linked = await database.system("telegram: link code", (sql) =>
+			consumeLinkCode(sql, { channel: "telegram", code: message.text, externalChat: message.externalChat }),
+		);
+		const link = linked
+			? undefined
+			: await database.system("telegram: route", (sql) => linkFor(sql, "telegram", message.externalChat));
+		if (link) {
+			// "Mentions only": the rest of the group's talk is not for the bot.
+			if (link.mode === "mentions" && message.mentioned === false) continue;
+			// Group chats (negative ids) carry other people's words: outside text. The owner is known by their own linked
+			// private chat, whose id is their Telegram user id.
+			const outside =
+				message.externalChat.startsWith("-") &&
+				(await database.system("telegram: sender", (sql) => linkFor(sql, "telegram", message.externalUser)))
+					?.accountId !== link.accountId;
+			await routing.toBot(link, message, { outside });
+			continue;
+		}
+		// An unlinked group's talk is not for the bot: only being named there gets the "send your code" answer.
+		if (!linked && message.mentioned === false) continue;
+		// A chat app linked: the getting-started step is done. A group is known by its name.
+		if (linked)
+			await database.account(linked.accountId, async (sql) => {
+				await markOnboarding(sql, linked.accountId, "chat-app");
+				if (message.title)
+					await setChannelTitle(sql, linked.accountId, `telegram:${message.externalChat}`, message.title);
+			});
+		await routing.telegramNotice(
+			message.externalChat,
+			!linked
+				? "Send the link code shown in KnightCode Bots, Settings, Chat apps."
+				: linked.mode === "mentions"
+					? "Linked. Mention me or reply to me here to reach your bot. To have it follow the whole chat, choose Listen in KnightCode Bots, Settings, Chat apps."
+					: "Linked. Your messages here now go to your bot.",
+		);
+	}
+}
+
+/** The owner's DMs with the Slack app go to the bot they linked ("Link DMs"). */
+export async function slackDirect(routing: ChannelRouting, messages: InboundMessage[]): Promise<void> {
+	for (const message of messages) {
+		const link = await routing.database.system("slack: route", (sql) => linkFor(sql, "slack", message.externalChat));
+		if (link) await routing.toBot(link, message, { outside: false });
+	}
+}
+
+/**
+ * A post in a Slack channel. Mentioning the app with a link code from Settings links the channel (Mentions only to
+ * start); in a linked channel, Mentions only passes what names the app, Listen passes everything. Only the owner who
+ * installed the app speaks as the owner; other bots' posts reach the bot only when they name it, so two bots
+ * listening in one channel cannot keep answering each other.
+ */
+export async function slackChannelPost(routing: ChannelRouting, message: InboundMessage): Promise<void> {
+	const { database } = routing;
+	const [team] = message.externalChat.split(":");
+	if (message.mentioned) {
+		const code = message.text.replace(/<@[A-Z0-9]+>/g, "").trim();
+		const linked = await database.system("slack: link code", async (sql) => {
+			const link = await consumeLinkCode(sql, {
+				channel: "slack",
+				code,
+				externalChat: message.externalChat,
+				group: true,
+			});
+			// A code from an account that did not install the app in this workspace links nothing.
+			if (link && !(await slackInstaller(sql, team!, link.accountId))) {
+				await sql.query("DELETE FROM channel_links WHERE channel = 'slack' AND external_chat = $1", [
+					message.externalChat,
+				]);
+				return null;
+			}
+			return link;
+		});
+		if (linked === null) return;
+		if (linked) {
+			const name = await routing.slackChannelName(linked.accountId, message.externalChat);
+			await database.account(linked.accountId, async (sql) => {
+				await markOnboarding(sql, linked.accountId, "chat-app");
+				if (name) await setChannelTitle(sql, linked.accountId, `slack:${message.externalChat}`, name);
+			});
+			await routing.slack.send(linked, {
+				text: "Linked. Mention me here to reach your bot. To have it follow the whole channel, choose Listen in KnightCode Bots, Settings, Chat apps.",
+			});
+			return;
+		}
+	}
+	const link = await database.system("slack: route", (sql) => linkFor(sql, "slack", message.externalChat));
+	if (!link || (link.mode === "mentions" && !message.mentioned)) return;
+	if (message.externalUser.startsWith("bot:") && !message.mentioned) return;
+	const owner = (await database.system("slack: installer", (sql) => slackInstaller(sql, team!, link.accountId)))
+		?.ownerUserId;
+	await routing.toBot(link, message, { outside: !owner || message.externalUser !== owner });
+}
+
+/** One mail as the forwarding Worker delivers it: the envelope and the raw message. */
+export interface InboundMail {
+	from: string;
+	to: string;
+	raw: string;
+}
+
+/** `Name <a@b>` or `a@b` as `a@b`, lower-case. */
+const addressOf = (value: string) => (/<([^>]+)>/.exec(value)?.[1] ?? value).trim().toLowerCase();
+
+/**
+ * Mail to a bot's address. Bounce reports count against the account's sending health. The sender becomes a
+ * correspondent (replies to them are not capped). The mail goes to the bot's thread as outside text, and the bot's
+ * answer is a reply. Whether it reached a bot.
+ */
+export async function receiveMail(
+	routing: Pick<ChannelRouting, "database" | "toBot">,
+	mail: InboundMail,
+): Promise<boolean> {
+	const { database } = routing;
+	const bot = await database.system("mail: route", (sql) => addressOwner(sql, addressOf(mail.to)));
+	if (!bot) return false;
+	const from = addressOf(mail.from);
+	const headers = mailHeaders(mail.raw);
+	if (/^(mailer-daemon|postmaster)@/i.test(from) || /multipart\/report/i.test(headers.get("content-type") ?? "")) {
+		await database.account(bot.accountId, (sql) => recordBounce(sql, bot.accountId));
+		return true;
+	}
+	await database.account(bot.accountId, (sql) => recordCorrespondent(sql, bot.accountId, from));
+	const messageId = headers.get("message-id");
+	const references = (headers.get("references") ?? "").split(/\s+/).filter(Boolean);
+	await routing.toBot(
+		{ channel: "email", externalChat: from, accountId: bot.accountId, botId: bot.botId, mode: "direct" },
+		{
+			channel: "email",
+			externalChat: from,
+			externalUser: from,
+			// As the Worker's email handler: at most 2 MB of mail read, 200,000 characters of it kept.
+			text: mailText(mail.raw.slice(0, 2_000_000)).slice(0, 200_000),
+			...(messageId ? { messageId } : {}),
+			references,
+			subject: headers.get("subject") ?? "",
+		},
+		// Mail is always outside text: an envelope sender, even the owner's address, proves nothing about who wrote it.
+		{ outside: true },
+	);
+	return true;
+}

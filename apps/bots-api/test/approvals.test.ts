@@ -126,6 +126,9 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		// A process with no mail set up answers: the action settles as failed and the bot hears why.
 		const bare = (await harness.start({ idleMs: 30_000 })).base;
 		const { client, bot } = await accountWithBot(bare, "Unmailed");
+		// With an address, so what stops the mail is that no mail provider is set up.
+		await client.post("/api/account/handle", { handle: `u${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}` });
+		expect(((await (await client.put(`/api/bots/${bot.id}/address`, { local: "unmailed" })).json()) as { result: string }).result).toBe("ok");
 		await harness.script([{ tool: "send_email", args: { to: "c@example.com", subject: "3", body: "third" } }, "waiting", "Sorry, that email could not be sent."], undefined, true);
 		const socket = await uiSocket(bare, await socketTicket(client));
 		socket.send({ type: "subscribe", botId: bot.id });

@@ -6,10 +6,14 @@ import {
 	type BotActionsConfig,
 	type BotHost,
 	type BotRunner,
+	channelInputAdmitted,
+	channelSettingsFrom,
 	connectorSettingsFrom,
 	createBotHost,
 	inputHooks,
 	objectStorageFrom,
+	type OnAdmitted,
+	openChannels,
 	type RunningBot,
 	wakeRun,
 } from "@knightcode/bots-adapters";
@@ -41,6 +45,8 @@ export interface WorkerComposition {
 	armAlarm(bot: RunningBot, wake: Wake): Promise<void>;
 	/** Take the inputs waiting for a bot when it opens here, and new ones while it is open. */
 	inputs: ReturnType<typeof inputHooks>;
+	/** Each admitted input: a chat's message waits on its submission. Give it to the runner. */
+	onAdmitted: OnAdmitted;
 	close(): Promise<void>;
 }
 
@@ -57,8 +63,14 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	// The bot runner main makes; a note for a bot (an allowed action that failed) wakes it through that runner.
 	const runner: { current?: BotRunner } = {};
 	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
-		wakeRun(database.pool, runner.current!, accountId, botId, { requestId, content: note, whenBusy: "followUp" });
+		wakeRun(database.pool, runner.current!, accountId, botId, { requestId, content: note, whenBusy: "followUp", afterCard: true });
 	const appOrigin = env.APP_ORIGIN?.trim() || "https://bots.knightcode.dev";
+	const scoped = scopedDatabase(database.pool);
+	// The worker only sends on the channels (a bot's answers, its mail); Slack's install, which the session secret
+	// signs, runs in bots-api.
+	const channels = openChannels(channelSettingsFrom(env), { database: scoped, kek, sessionSecret: env.SESSION_SECRET?.trim() ?? "", appOrigin });
+	const botChannels = { senders: channels.senders, appOrigin };
+	const onAdmitted: OnAdmitted = (bot, input, id) => channelInputAdmitted(scoped, bot, input, id);
 	const { sandboxOrigin: _sandbox, panelAncestors: _ancestors, ...edges } = connectorSettingsFrom(env, appOrigin);
 	const connectorConfig = {
 		...edges,
@@ -67,7 +79,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		retryRevokes: (accountId: string) =>
 			jobs.add("connector-revoke", { accountId }, { jobKey: jobKeys.connectorRevoke(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
 	};
-	const connectors: ConnectorsConfig = { ...connectorConfig, database: scopedDatabase(database.pool), storage };
+	const connectors: ConnectorsConfig = { ...connectorConfig, database: scoped, storage };
 	return {
 		connectionString: urls.url,
 		healthPort: positive(env.WORKER_HEALTH_PORT) ?? 8081,
@@ -75,12 +87,13 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig }),
-		actions: { pool: database.pool, database: scopedDatabase(database.pool), models: modelsConfigFrom(env), kek, jobs, tellBot, connectors },
+		host: createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels }),
+		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels },
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		useRunner: (bots) => void (runner.current = bots),
 		armAlarm: (bot, wake) => armBotAlarm(jobs, bot, wake),
-		inputs: inputHooks(database.pool, fanout),
+		inputs: inputHooks(database.pool, fanout, onAdmitted),
+		onAdmitted,
 		async close() {
 			await jobs.close();
 			await fanout.close();

@@ -27,10 +27,23 @@ import {
 	sessionCookie,
 	STATE_COOKIE,
 	startOAuth,
+	type SendMail,
 	TooManyCodes,
 	verifyEmailCode,
 	verifyTicket,
 } from "@knightcode/bots-core/auth";
+import {
+	type ChannelRouting,
+	type InboundMessage,
+	receiveMail,
+	slackChannelMessages,
+	slackChannelPost,
+	slackDirect,
+	slackDirectMessages,
+	telegramMessages,
+	verifySlack,
+} from "@knightcode/bots-core/channels";
+import { verifyInboundMail } from "@knightcode/bots-core/mail";
 import { migrationsAtHead } from "@knightcode/bots-db";
 import type pg from "pg";
 import { type Handler, HANDLERS, HttpError, type RouteDependencies } from "./routes.ts";
@@ -55,6 +68,18 @@ export interface AppDependencies {
 		integration?: IntegrationProvider;
 		/** A sign-in line in the account's security log; a failure to write it never stops the sign-in. */
 		signedIn(accountId: string, text: string): Promise<void>;
+		/** Sends sign-in codes; undefined when mail is not set up. */
+		sendMail?: SendMail;
+		/** Chat apps and mail: their webhooks route messages to bots, and Slack's install returns here. */
+		channels: {
+			routing: ChannelRouting;
+			/** Telegram's webhook check; undefined when Telegram is not set up. */
+			telegram?: { verify(request: Request): Promise<InboundMessage[] | undefined> };
+			slackSigningSecret?: string;
+			inboundMailSecret?: string;
+			/** Records Slack's install for the account that started it; the outcome Settings shows. */
+			completeSlackInstall(query: { state?: string; code?: string }): Promise<string>;
+		};
 	};
 }
 
@@ -77,6 +102,7 @@ export function createApp(dependencies: AppDependencies): Hono {
 		app.use("/auth/*", async (c, next) => (crossOrigin(c, routes.appOrigin) ? c.json({ error: "forbidden_origin" }, 403) : next()));
 		mountAuth(app, routes);
 		if (routes.devRoutes) mountDev(app, routes);
+		mountHooks(app, routes);
 		app.get("/api/files/:id/content", (c) => fileContent(c, routes));
 		app.get("/api/mcp/callback", (c) => serverSignedIn(c, routes));
 		app.all("/api/*", (c) => api(c, routes));
@@ -128,8 +154,8 @@ function mountAuth(app: Hono, routes: Routes): void {
 		const { email } = (await c.req.json().catch(() => ({}))) as { email?: unknown };
 		if (typeof email !== "string") return c.json({ error: "bad_request" }, 400);
 		try {
-			// The mail port arrives in phase 3b: until then no code can be sent, as the Worker without its binding.
-			await sendEmailCode(routes.database, routes.sessionSecret, undefined, email);
+			// Without mail set up no code can be sent, as the Worker without its binding.
+			await sendEmailCode(routes.database, routes.sessionSecret, routes.sendMail, email);
 		} catch (error) {
 			if (error instanceof TooManyCodes) return c.json({ error: "too_many_codes" }, 429);
 			return c.json({ error: "email_unavailable" }, 400);
@@ -146,12 +172,49 @@ function mountAuth(app: Hono, routes: Routes): void {
 		c.header("set-cookie", sessionCookie(token));
 		return c.json({ ok: true, next: safeNext(typeof next === "string" ? next : "/") });
 	});
+	// Slack's redirect back after "Add to Slack": Settings, Chat apps shows the outcome.
+	app.get("/auth/slack/callback", async (c) => {
+		const outcome = await routes.channels.completeSlackInstall({ state: c.req.query("state") ?? "", code: c.req.query("code") ?? "" });
+		return c.redirect(new URL(`/settings/channels?slack=${outcome}`, routes.appOrigin).href, 302);
+	});
 	app.post("/auth/sign-out", async (c) => {
 		await revokeSession(routes.database, cookieOf(c, SESSION_COOKIE));
 		c.header("set-cookie", CLEAR_SESSION_COOKIE);
 		return c.json({ ok: true });
 	});
 	app.all("/auth/*", (c) => c.json({ error: "not_found" }, 404));
+}
+
+/**
+ * The channels' webhooks (the Worker's /hooks/telegram and /hooks/slack branches, and its email handler as
+ * /hooks/email from the forwarding Worker). Each is checked before anything is read. Routine triggers on these hooks
+ * (Slack events, matching mail) arrive with the routines topic.
+ */
+function mountHooks(app: Hono, routes: Routes): void {
+	const { channels } = routes;
+	app.post("/hooks/telegram", async (c) => {
+		const messages = await channels.telegram?.verify(c.req.raw);
+		if (messages === undefined) return c.json({ error: "unauthorized" }, 401);
+		await telegramMessages(channels.routing, messages);
+		return c.json({ ok: true });
+	});
+	app.post("/hooks/slack", async (c) => {
+		// Slack's endpoint check is answered only on a correctly signed request.
+		const body = await verifySlack(c.req.raw, channels.slackSigningSecret);
+		if (body === undefined) return c.json({ error: "unauthorized" }, 401);
+		const parsed = JSON.parse(body) as { type?: string; challenge?: string };
+		if (parsed.type === "url_verification") return c.json({ challenge: parsed.challenge });
+		// Slack resends an event it did not hear back about within 3 s; the first delivery is still being handled.
+		if (c.req.header("x-slack-retry-reason") === "http_timeout") return c.json({ ok: true, fired: 0 });
+		await slackDirect(channels.routing, slackDirectMessages(body));
+		for (const message of slackChannelMessages(body)) await slackChannelPost(channels.routing, message);
+		return c.json({ ok: true, fired: 0 });
+	});
+	app.post("/hooks/email", async (c) => {
+		const mail = await verifyInboundMail(c.req.raw, channels.inboundMailSecret);
+		if (!mail) return c.json({ error: "unauthorized" }, 401);
+		return c.json({ ok: true, delivered: await receiveMail(channels.routing, mail) });
+	});
 }
 
 function redirect(c: Context, to: { location: string; cookies: string[] }): Response {

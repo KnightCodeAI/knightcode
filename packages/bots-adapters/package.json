@@ -14,6 +14,7 @@
 	},
 	"dependencies": {
 		"@aws-sdk/client-s3": "3.1171.0",
+		"@fontsource/libre-franklin": "5.3.0",
 		"@knightcode/ai": "workspace:*",
 		"@knightcode/bots-core": "workspace:*",
 		"@knightcode/bots-db": "workspace:*",
@@ -21,6 +22,7 @@
 		"@knightcode/bots-protocol": "workspace:*",
 		"@knightcode/chord": "workspace:*",
 		"@knightcode/durable": "workspace:*",
+		"@resvg/resvg-wasm": "2.6.2",
 		"graphile-worker": "0.18.0",
 		"pg": "8.23.1",
 		"undici": "8.12.3"

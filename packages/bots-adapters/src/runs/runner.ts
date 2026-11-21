@@ -16,6 +16,7 @@ import {
 	withLease,
 } from "@knightcode/bots-db";
 import type pg from "pg";
+import type { OnAdmitted } from "./wake.ts";
 
 const context: Context = BACKGROUND_CONTEXT;
 
@@ -45,6 +46,8 @@ export interface BotRunnerOptions {
 	leaseTtlMs?: number;
 	/** How long an idle bot stays open before it closes; 10 s by default. */
 	idleMs?: number;
+	/** Called for each input once it is a submission, wherever it is taken (`takeInputs`). */
+	onAdmitted?: OnAdmitted;
 }
 
 /** The bots this process runs. */
@@ -60,6 +63,8 @@ export interface BotRunner {
 	): Promise<{ where: "here"; result: T | undefined } | { where: "elsewhere" }>;
 	/** The bots open here now. */
 	running(): readonly string[];
+	/** The options' hook for each admitted input. */
+	readonly onAdmitted?: OnAdmitted;
 	/** Stops taking bots, lets each open harness finish its current step, closes them and releases their leases. */
 	drain(): Promise<void>;
 }
@@ -190,6 +195,7 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 			return { where: "here", result };
 		},
 		running: () => [...open.keys()],
+		...(options.onAdmitted ? { onAdmitted: options.onAdmitted } : {}),
 		async drain() {
 			draining = true;
 			const bots = await Promise.allSettled([...open.values()]);

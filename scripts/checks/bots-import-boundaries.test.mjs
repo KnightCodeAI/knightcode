@@ -76,8 +76,9 @@ const VENDOR_ALLOWED_OUTSIDE_PROVIDERS = {
 	"apps/bots-worker": ["hono", "@hono/node-server", "pg"],
 	"infra/bots": [],
 };
-/** Vendor packages bots-adapters may use in its shared code (outside providers/): drivers and the HTTP client. */
-const ADAPTERS_SHARED_VENDORS = ["pg", "undici"];
+/** Vendor packages bots-adapters may use in its shared code (outside providers/): drivers, the HTTP client, and the
+ * chart renderer (no service behind it). */
+const ADAPTERS_SHARED_VENDORS = ["pg", "undici", "@resvg/resvg-wasm"];
 
 // One left-to-right scan: comments and strings are consumed as they are met, so "import" inside them is never read
 // as code.

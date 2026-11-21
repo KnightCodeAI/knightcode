@@ -10,9 +10,10 @@ import {
 	botApprovals,
 	clientApproval,
 	type GateContext,
+	clearOutside,
 	isOutside,
 } from "@knightcode/bots-core/approvals";
-import { accountModels, botModel, type ModelsConfig } from "@knightcode/bots-core/bots";
+import { accountModels, botModel, type ModelsConfig, noteOwnerRequest } from "@knightcode/bots-core/bots";
 import { cardAnswerNote, hostEntries, type ViewExtras } from "@knightcode/bots-core/threads";
 import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
 import { accountCredentials } from "@knightcode/bots-core/vault";
@@ -20,6 +21,7 @@ import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
 import { type Database, jobKeys } from "@knightcode/bots-ports";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import type pg from "pg";
+import { type BotChannelsConfig, emailWriteAdapter, tellWaitingChats } from "./channels.ts";
 import { connectorAdapter } from "./connectors.ts";
 
 /** The provenance key of the run going now (the Worker's RUN_KEY). */
@@ -35,6 +37,8 @@ export interface BotActionsConfig {
 	adapters?: ReadonlyMap<string, WriteAdapter>;
 	/** The account's connectors: their adapters deliver app tool calls (`<app>.<tool>`) and `bot.use_app`. */
 	connectors?: ConnectorsConfig;
+	/** The chat apps and mail: send_email's delivery, and the notice to a waiting chat when a card asks the owner. */
+	channels?: BotChannelsConfig;
 	/** Queues and removes the backup delivery jobs. */
 	jobs: Pick<JobAdder, "add" | "remove">;
 	/**
@@ -65,6 +69,7 @@ export function adapterFor(
 ): WriteAdapter | undefined {
 	const registered = config.adapters?.get(tool);
 	if (registered) return registered;
+	if (tool === "email.send" && config.channels) return emailWriteAdapter(config.channels.senders, accountId, botId);
 	const reason = NOT_SET_UP[tool];
 	if (reason) return { id: tool, kind: "neither", send: async () => ({ ok: false, error: reason, retryable: false }) };
 	return config.connectors ? connectorAdapter(config.connectors, config, accountId, botId, tool) : undefined;
@@ -114,11 +119,27 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 						),
 				}
 			: {}),
-		waiting: async (_title, approval) => {
+		waiting: async (title, approval) => {
 			await cardsChanged(config.pool, botId);
 			await appendAccountEvent(config.pool, accountId, { kind: "approval", approval });
+			if (config.channels) await tellWaitingChats(config.database, config.channels, accountId, botId, title);
 		},
 	};
+}
+
+/**
+ * The owner's own words reached the bot (the app, or their own chat): what Auto-Review checks against, and a run they
+ * start while the bot is idle starts clean of an earlier run's outside mark.
+ */
+export async function ownerSpoke(database: Database, accountId: string, botId: string, text: string): Promise<void> {
+	await database.account(accountId, async (sql) => {
+		await noteOwnerRequest(sql, accountId, botId, text);
+		const { rows } = await sql.query<{ value: string }>(
+			"SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'status'",
+			[botId],
+		);
+		if (rows[0]?.value !== "working") await clearOutside(sql, botId, [RUN_KEY]);
+	});
 }
 
 /** Tells the process holding the bot (any process) that its cards changed, so its view shows them. */

@@ -1,12 +1,13 @@
 // Bots and the sidebar: a protocol Bot is the bot's own settings and status, the account's sidebar flags (pin,
 // archive, section, unread, needs-you) and the bot's email address. Copied from the Worker's api/bots.ts (createBot,
 // botEntity, the handlers' logic) and BotObject (claim, create, entity, fromClient, register, instructionVersions);
-// their edges changed from object stubs and D1 to `Sql` in the account's transaction. Email addresses, groups,
+// their edges changed from object stubs and D1 to `Sql` in the account's transaction. Claiming addresses, groups,
 // routines, templates' routines and the manager flag arrive with their topics in phase 3b.
 import type { Bot, Section } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { markOnboarding, readAccount } from "../account/account.ts";
 import { AccountState, type BotFlags, type Sidebar } from "../account/state.ts";
+import { botEmail } from "../mail/addresses.ts";
 import { type BotSettings, SettingsStore } from "./settings.ts";
 
 /** A refusal the caller can act on; the API maps `status` and `code` to its answer. */
@@ -77,6 +78,8 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 	const last = await meta(sql, botId, "last_activity");
 	const preview = await meta(sql, botId, "last_preview");
 	const flags: BotFlags = (sidebar ?? (await new AccountState(sql, accountId).sidebar())).bots[botId] ?? {};
+	// The newest address: the one it sends from (earlier ones keep delivering).
+	const email = await botEmail(sql, botId);
 	return {
 		id: botId,
 		name: settings.name,
@@ -108,6 +111,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		needsYou: flags.needsYou ?? false,
 		...(flags.sectionId ? { sectionId: flags.sectionId } : {}),
 		...(flags.main ? { main: true } : {}),
+		...(email ? { email } : {}),
 	};
 }
 

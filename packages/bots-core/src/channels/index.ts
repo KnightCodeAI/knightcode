@@ -1,2 +1,47 @@
-// The channels topic. Its code arrives in phase 3 (apps/bots/docs/plans/node-runtime.md).
-export {};
+// The channels topic (spec section 10): chats in Telegram and Slack and mail linked to a user's bot, their messages
+// routed to it, and its answers sent back, with charts as pictures.
+export { chartSvg, chartText, chartTitle, drawable, extractCharts } from "./chart-svg.ts";
+export {
+	type ChannelDelivery,
+	type ChannelId,
+	type ChannelLink,
+	type ChannelOutbound,
+	type ChannelSender,
+	type ChannelSenders,
+	type InboundMessage,
+	notSetUp,
+	type OutboundImage,
+} from "./contract.ts";
+export { splitMarkdown, toSlackMrkdwn, toTelegramHtml } from "./format.ts";
+export {
+	type ChannelRouting,
+	type InboundMail,
+	receiveMail,
+	slackChannelPost,
+	slackDirect,
+	telegramMessages,
+} from "./inbound.ts";
+export { consumeLinkCode, issueLinkCode, linkFor, setLink, slackInstaller } from "./linking.ts";
+export {
+	channelInputText,
+	channelRequestId,
+	pendingReplies,
+	recordChannelReply,
+	replyAdmitted,
+	replyAfterCard,
+	replyDone,
+	waitAfterCard,
+	type WaitingReply,
+	waitingChats,
+	waitingNotice,
+} from "./replies.ts";
+export {
+	channelRules,
+	channels,
+	deleteChannelLink,
+	linkCode,
+	linkSlackDms,
+	setChannelTitle,
+	updateChannelLink,
+} from "./settings.ts";
+export { hmacHex, sameSignature, slackChannelMessages, slackDirectMessages, verifySlack } from "./slack-events.ts";

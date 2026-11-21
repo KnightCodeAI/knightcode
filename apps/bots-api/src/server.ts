@@ -9,11 +9,14 @@ import {
 	type BotActionsConfig,
 	type BotRunner,
 	cardsChanged,
+	channelInputAdmitted,
+	channelToBot,
 	createBotHost,
 	createBotRunner,
 	accountConnectors,
 	gateContext,
 	inputHooks,
+	openChannels,
 	toolsChanged,
 	wakeRun,
 	webSignIns,
@@ -57,8 +60,11 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	// A note for the model only, as a follow-up input: it starts the bot again, or waits behind its run. The runner it
 	// wakes is made below; the note is only ever sent once it exists.
 	let runnerRef: BotRunner | undefined;
+	// A note after a card: chats whose run stopped for the card hear the answer of the run it starts.
 	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
-		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp" });
+		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp", afterCard: true });
+	const channels = openChannels(composition.channels, { database, kek: composition.kek, sessionSecret: composition.sessionSecret, appOrigin: composition.appOrigin });
+	const botChannels = { senders: channels.senders, appOrigin: composition.appOrigin };
 	const { sandboxOrigin, panelAncestors, ...connectorEdges } = composition.connectors;
 	const connectorConfig = {
 		...connectorEdges,
@@ -76,6 +82,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		jobs: composition.jobs,
 		tellBot,
 		connectors,
+		channels: botChannels,
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 	};
 	const host = createBotHost(pool, {
@@ -86,13 +93,18 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		jobs: composition.jobs,
 		tellBot,
 		connectors: connectorConfig,
+		channels: botChannels,
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
 	const signIns = webSignIns(pool, composition.fanout);
-	const inputs = inputHooks(pool, composition.fanout);
+	// A chat's message is now a submission whose answer it waits for.
+	const onAdmitted = (bot: Parameters<typeof channelInputAdmitted>[1], input: Parameters<typeof channelInputAdmitted>[2], id: string) =>
+		channelInputAdmitted(database, bot, input, id);
+	const inputs = inputHooks(pool, composition.fanout, onAdmitted);
 	const runner = createBotRunner({
+		onAdmitted,
 		pool,
 		fanout: composition.fanout,
 		harnessOptions: host.harnessOptions,
@@ -149,6 +161,41 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			},
 			signedIn: (accountId, text) =>
 				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
+			channelRoutes: {
+				mailDomain: composition.channels.mailDomain,
+				...(composition.channels.slack.clientId ? { slackInstallUrl: (accountId: string) => channels.slack.installUrl(accountId) } : {}),
+			},
+			...(channels.mail.sender
+				? {
+						sendMail: (message: { to: string; subject: string; text: string }) =>
+							channels.mail.sender!.send({ ...message, from: `KnightCode Bots <signin@${channels.mail.domain}>` }),
+					}
+				: {}),
+			channels: {
+				routing: {
+					database,
+					toBot: (link, inbound, options) => channelToBot(pool, database, runner, link, inbound, options),
+					telegramNotice: async (chatId, text) => channels.telegram?.notice(chatId, text),
+					slack: channels.senders.slack,
+					slackChannelName: (accountId, externalChat) => channels.slack.channelName(accountId, externalChat),
+				},
+				...(channels.telegram ? { telegram: channels.telegram } : {}),
+				...(composition.channels.slack.signingSecret ? { slackSigningSecret: composition.channels.slack.signingSecret } : {}),
+				...(channels.inboundMailSecret ? { inboundMailSecret: channels.inboundMailSecret } : {}),
+				completeSlackInstall: async (query) => {
+					const install = await channels.slack.completeInstall(query);
+					if (install.outcome !== "installed") return install.outcome;
+					// The workspace routes its events and DMs to the account; the app's token is kept with its credentials.
+					await database.account(install.accountId, (sql) =>
+						sql.query(
+							"INSERT INTO slack_teams (team_id, account_id, owner_user_id) VALUES ($1, $2, $3) ON CONFLICT (team_id, account_id) DO UPDATE SET owner_user_id = excluded.owner_user_id",
+							[install.team, install.accountId, install.ownerUserId ?? null],
+						),
+					);
+					await credentials(install.accountId).modify(`slack:${install.team}`, async () => ({ type: "api_key", key: install.token }));
+					return "installed";
+				},
+			},
 			oauth: composition.oauth,
 			appOrigin: composition.appOrigin,
 			devRoutes: composition.devRoutes,

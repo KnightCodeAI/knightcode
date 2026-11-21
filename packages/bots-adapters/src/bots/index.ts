@@ -5,8 +5,17 @@ export {
 	cardsChanged,
 	DELIVERY_BACKUP_MS,
 	gateContext,
+	ownerSpoke,
 	RUN_KEY,
 	viewExtras,
 } from "./actions.ts";
 export { accountConnectors, botApps, connectorAdapter, toolsChanged } from "./connectors.ts";
 export { type BotHost, type BotHostConfig, createBotHost } from "./host.ts";
+export {
+	type BotChannelsConfig,
+	channelInputAdmitted,
+	channelToBot,
+	deliverReplies,
+	emailWriteAdapter,
+	tellWaitingChats,
+} from "./channels.ts";

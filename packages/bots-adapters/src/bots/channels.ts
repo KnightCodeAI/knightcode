@@ -1,0 +1,162 @@
+// A bot's chats on Node (spec section 10): a message from a linked chat or mail goes to the bot's run (committed,
+// then woken where this process is, as the owner's own messages are), and the run's answer goes back to the chat it
+// came from once the run ends, on whichever process held the bot. A chat that cannot show a card is told where to
+// answer it. Copied from the Worker's BotObject (channelMessage, #deliverReplies, #waitForOwner's chat half,
+// #replyAfterCard, emailWriteAdapter); its edges changed from the object to `channel_replies` and the runner hooks.
+import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
+import type { WriteAdapter } from "@knightcode/bots-core/actions";
+import { markOutside } from "@knightcode/bots-core/approvals";
+import {
+	type ChannelLink,
+	type ChannelSenders,
+	channelInputText,
+	channelRequestId,
+	channelRules,
+	type InboundMessage,
+	pendingReplies,
+	recordChannelReply,
+	replyAdmitted,
+	replyAfterCard,
+	replyDone,
+	waitAfterCard,
+	waitingChats,
+	waitingNotice,
+} from "@knightcode/bots-core/channels";
+import { isQuiet } from "@knightcode/bots-core/threads";
+import type { Database } from "@knightcode/bots-ports";
+import type pg from "pg";
+import type { BotRunner, RunningBot } from "../runs/runner.ts";
+import { type BotInput, wakeRun } from "../runs/wake.ts";
+import { replyWithCharts } from "../channels/charts.ts";
+import { ownerSpoke, RUN_KEY } from "./actions.ts";
+
+const context = BACKGROUND_CONTEXT;
+
+/** What a bot's chats need: every channel's sender and the site's origin (for "answer in KnightCode Bots"). */
+export interface BotChannelsConfig {
+	senders: ChannelSenders;
+	appOrigin: string;
+}
+
+/** Hands a chat's message to its bot: the chat waits for the answer, the message is committed and the bot woken. */
+export async function channelToBot(
+	pool: pg.Pool,
+	database: Database,
+	runner: BotRunner,
+	link: ChannelLink,
+	inbound: InboundMessage,
+	options: { outside: boolean },
+): Promise<void> {
+	const { accountId, botId } = link;
+	const requestId = channelRequestId(inbound);
+	const rules = await database.account(accountId, async (sql) => {
+		if (options.outside)
+			await markOutside(sql, accountId, botId, RUN_KEY, inbound.channel === "email" ? "email" : "channel");
+		await recordChannelReply(sql, accountId, requestId, link, inbound);
+		return link.mode === "direct" ? undefined : channelRules(sql, accountId, `${link.channel}:${link.externalChat}`);
+	});
+	if (!options.outside) await ownerSpoke(database, accountId, botId, inbound.text);
+	await wakeRun(pool, runner, accountId, botId, {
+		requestId,
+		content: channelInputText(link, inbound, options.outside, rules),
+	});
+}
+
+/**
+ * The runner's hook for each admitted input: a chat's message is now a submission whose answer it waits for, and a
+ * note after a card (`afterCard`) starts the run whose answer the chats stopped by that card hear.
+ */
+export async function channelInputAdmitted(
+	database: Database,
+	bot: RunningBot,
+	input: BotInput,
+	submissionId: string,
+): Promise<void> {
+	if (input.kind === "stop" || input.kind === "configure") return;
+	await database.account(bot.accountId, async (sql) => {
+		await replyAdmitted(sql, bot.botId, input.requestId, submissionId);
+		if (input.afterCard) await replyAfterCard(sql, bot.accountId, bot.botId, submissionId);
+	});
+}
+
+/** Sends answered chat messages' answers back where they came from, each once. Called when the bot's work ends. */
+export async function deliverReplies(database: Database, config: BotChannelsConfig, bot: RunningBot): Promise<void> {
+	const { accountId, botId, harness } = bot;
+	const pending = await database.account(accountId, (sql) => pendingReplies(sql, botId));
+	if (pending.length === 0) return;
+	const root = await harness.root(context);
+	let again = false;
+	for (const row of pending) {
+		const submission = await harness.submission(row.submissionId as never, context);
+		const record = submission ? await submission.status(context) : undefined;
+		if (record && record.status !== "done" && record.status !== "unanswered") continue;
+		const answer =
+			record?.status === "done" && record.type === "input"
+				? (await root.entries({ minEntryId: record.answer, maxEntryId: record.answer }, 1, undefined, context)).items[0]
+				: undefined;
+		const message = answer?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
+		const text = (message?.content ?? [])
+			.filter((block) => block.type === "text")
+			.map((block) => block.text)
+			.join("");
+		// A run that ended without words stopped for the owner (a card): the chat hears the answer of the run their
+		// answer starts.
+		if (answer && !text) {
+			// The owner's answer may already have started (and ended) that run: then its answer is delivered now.
+			if (
+				(await database.account(accountId, (sql) => waitAfterCard(sql, botId, row.requestId, row.submissionId))) ===
+				"moved"
+			)
+				again = true;
+			continue;
+		}
+		await database.account(accountId, (sql) => replyDone(sql, botId, row.requestId));
+		// PASS is the bot choosing to stay quiet (a room it only listens in): nothing is sent.
+		if (!answer || !text || isQuiet(text)) continue;
+		// These apps cannot draw a chart block: each becomes a picture (or its data as text).
+		const reply = await replyWithCharts(text, row.link.channel === "email");
+		const sent = await config.senders[row.link.channel]
+			.send(row.link, {
+				text: reply.text,
+				...(reply.images.length ? { images: reply.images } : {}),
+				...(row.replyTo ? { replyTo: row.replyTo } : {}),
+				...(row.references ? { references: row.references } : {}),
+				...(row.subject ? { subject: row.subject } : {}),
+			})
+			.catch((error: unknown) => ({ ok: false as const, error: String(error), retryable: false }));
+		if (!sent.ok) console.error(`bot ${botId}: a ${row.link.channel} reply was not sent: ${sent.error}`);
+	}
+	if (again) await deliverReplies(database, config, bot);
+}
+
+/** A card now waits for the owner: a chat app waiting on this bot, which cannot show the card, is told where to answer. */
+export async function tellWaitingChats(
+	database: Database,
+	config: BotChannelsConfig,
+	accountId: string,
+	botId: string,
+	title: string,
+	typed = false,
+): Promise<void> {
+	const where = `${config.appOrigin}/bots/${encodeURIComponent(botId)}`;
+	for (const link of await database.account(accountId, (sql) => waitingChats(sql, botId)))
+		await config.senders[link.channel]
+			.send(link, { text: waitingNotice(link, title, where, typed) })
+			.catch((error: unknown) => console.error(`bot ${botId}: waiting notice`, error));
+}
+
+/** send_email's delivery: a "neither" adapter (a sent mail cannot be checked or deduplicated, so it is never resent). */
+export function emailWriteAdapter(senders: ChannelSenders, accountId: string, botId: string): WriteAdapter {
+	return {
+		id: "email.send",
+		kind: "neither",
+		send: async (action) => {
+			const args = action.intent.args as { to: string; subject: string; body: string };
+			const link: ChannelLink = { channel: "email", externalChat: args.to, accountId, botId, mode: "direct" };
+			const result = await senders.email.send(link, { text: args.body, subject: args.subject });
+			return result.ok
+				? { ok: true }
+				: { ok: false, error: result.error, ...(result.retryable === false ? { retryable: false } : {}) };
+		},
+	};
+}

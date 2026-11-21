@@ -34,6 +34,7 @@ import {
 	vaultList,
 	vaultPut,
 } from "@knightcode/bots-core/vault";
+import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
 import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, updateApprovalSettings } from "@knightcode/bots-core/approvals";
 import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
@@ -41,6 +42,7 @@ import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import type pg from "pg";
+import { CHANNEL_HANDLERS, type ChannelRoutes } from "./channel-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
 
 /** What the handlers run on. */
@@ -65,6 +67,8 @@ export interface RouteDependencies {
 	cardsChanged(botId: string): Promise<void>;
 	/** The connectors' routes: the account's connectors, the signal that a bot's apps changed, the panels' origin. */
 	connectorRoutes: ConnectorRoutes;
+	/** The channels' routes: the mail domain, Slack's install. */
+	channelRoutes: ChannelRoutes;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -242,21 +246,33 @@ export const HANDLERS: Handlers = {
 		// Without an account default, the first connected provider with a listed default model gives one.
 		const model = fields.model ?? (await fillDefaultModel(providerAccess(deps, principal)));
 		const bot = await botCall(() =>
-			inAccount(deps, principal, (sql) =>
-				createBot(sql, principal.accountId, {
+			inAccount(deps, principal, async (sql) => {
+				const created = await createBot(sql, principal.accountId, {
 					...(template ? { purpose: template.description, instructions: template.instructions, avatar: template.avatar, appIds: template.connectors } : {}),
 					...defined(fields),
 					...(model ? { model } : {}),
 					name: fields.name,
-				}),
-			),
+				});
+				// Its address from its name, when that makes a free one.
+				await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, created.id, principal.accountId, fields.name);
+				return botEntity(sql, principal.accountId, created.id);
+			}),
 		);
 		return changed(deps, principal, bot);
 	},
 	getBot: async (deps, principal, { botId }) =>
 		botCall(() => inAccount(deps, principal, async (sql) => botEntity(sql, principal.accountId, await ownedBot(sql, botId)))),
 	updateBot: async (deps, principal, { botId, ...patch }) => {
-		const bot = await botCall(() => inAccount(deps, principal, (sql) => updateBot(sql, principal.accountId, botId, defined(patch) as Partial<Bot>)));
+		const bot = await botCall(() =>
+			inAccount(deps, principal, async (sql) => {
+				const before = patch.name !== undefined ? (await botEntity(sql, principal.accountId, await ownedBot(sql, botId))).name : undefined;
+				const updated = await updateBot(sql, principal.accountId, botId, defined(patch) as Partial<Bot>);
+				if (before === undefined || updated.name === before) return updated;
+				// A new name brings its address; the old one keeps delivering.
+				await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, botId, principal.accountId, updated.name);
+				return botEntity(sql, principal.accountId, botId);
+			}),
+		);
 		if (patch.model !== undefined) await deps.modelChanged(principal, botId, bot.model);
 		return changed(deps, principal, bot);
 	},
@@ -318,4 +334,5 @@ export const HANDLERS: Handlers = {
 		return file;
 	},
 	...CONNECTOR_HANDLERS,
+	...CHANNEL_HANDLERS,
 };

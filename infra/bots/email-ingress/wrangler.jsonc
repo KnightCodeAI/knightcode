@@ -1,0 +1,11 @@
+// The forwarding Worker for inbound bot mail (node-runtime.md 7.1). Deployed by hand with the owner's approval, with
+// `wrangler secret put INBOUND_MAIL_SECRET`; Email Routing's catch-all on MAIL_DOMAIN points at it.
+{
+	"name": "knightcode-bots-email-ingress",
+	"main": "index.ts",
+	"compatibility_date": "2026-11-01",
+	"vars": {
+		"HOOK_URL": "https://railway-staging.bots.knightcode.dev/hooks/email",
+		"MAIL_DOMAIN": "bots.knightcode.dev"
+	}
+}

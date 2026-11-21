@@ -12,7 +12,13 @@ import {
 	UNBOUND_LOGIN_WARNING,
 } from "@knightcode/bots-db";
 import { openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
-import { type ConnectorSettings, connectorSettingsFrom, objectStorageFrom } from "@knightcode/bots-adapters";
+import {
+	type ChannelSettings,
+	channelSettingsFrom,
+	type ConnectorSettings,
+	connectorSettingsFrom,
+	objectStorageFrom,
+} from "@knightcode/bots-adapters";
 import type { OAuthConfig } from "@knightcode/bots-core/auth";
 import { type ModelsConfig, modelsConfigFrom } from "@knightcode/bots-core/bots";
 import { devVaultOrigins, importKek } from "@knightcode/bots-core/vault";
@@ -36,10 +42,12 @@ export interface ApiComposition {
 	storage: ObjectStorage;
 	/** The key-encryption key (ENCRYPTION_KEY) that wraps each account's data key. */
 	kek: CryptoKey;
-	/** Adapters that deliver outward actions, by tool; their providers arrive with the channel topic. */
+	/** Adapters that deliver outward actions, by tool, in place of the built-in ones (tests). */
 	adapters?: ReadonlyMap<string, WriteAdapter>;
 	/** Connectors (spec section 9): the integration provider, the hosts that may be private, the panels' origin. */
 	connectors: ConnectorSettings;
+	/** Chat apps and mail (spec section 10): Telegram, Slack, the mail provider and domain, the inbound mail secret. */
+	channels: ChannelSettings;
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
 	devRoutes: boolean;
 	/** Development only (BOTS_DEV_SEED=1, BOTS_DEV_VAULT_ORIGINS): local origins a vault credential may name. */
@@ -74,6 +82,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		appOrigin,
 		oauth: oauthConfig(env),
 		connectors: connectorSettingsFrom(env, appOrigin),
+		channels: channelSettingsFrom(env),
 		models: modelsConfigFrom(env),
 		storage,
 		kek,

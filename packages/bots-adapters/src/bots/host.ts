@@ -1,10 +1,11 @@
 // What a bot's harness runs with on Node, in whichever process holds the bot: its agent (the bot's extension and the
 // account's models, its actions through the approval gate), its live view written to `bot_frames` for every process's
 // sockets (the transcript with its cards, shown again when any process signals the cards changed), and its status and
-// newest reply recorded for the account's bot list, each change sent as an account event; and its apps' tools, part of
-// the bot's extension, which is built again under the same name when any process signals that its apps changed. The Worker's BotObject did this in the
-// object (#startLive, #arm, #recordActivity, #installTools); here the holder does it, so a bot behaves the same on any
-// process.
+// newest reply recorded for the account's bot list, each change sent as an account event; its apps' tools, part of
+// the bot's extension, which is built again under the same name when any process signals that its apps changed; and
+// its answers to chat apps and mail, sent when its work ends. The Worker's BotObject did this in the object
+// (#startLive, #arm, #recordActivity, #installTools, #deliverReplies); here the holder does it, so a bot behaves the
+// same on any process.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { encodeFrame, previewLine, type ServerFrame } from "@knightcode/bots-protocol";
 import {
@@ -34,6 +35,7 @@ import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotHarnessOptions, RunningBot } from "../runs/runner.ts";
 import { type BotActionsConfig, gateContext, viewExtras } from "./actions.ts";
+import { type BotChannelsConfig, deliverReplies } from "./channels.ts";
 import { botApps } from "./connectors.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -72,6 +74,8 @@ export interface BotHostConfig {
 	tellBot?: BotActionsConfig["tellBot"];
 	/** The account's connectors: the bot's app tools and their adapters. Without it a bot has no apps. */
 	connectors?: Omit<ConnectorsConfig, "database" | "storage">;
+	/** The chat apps and mail: answers go back to the chat they came from, send_email delivers. */
+	channels?: BotChannelsConfig;
 }
 
 /** The host over `pool`. */
@@ -92,8 +96,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		...(config.adapters ? { adapters: config.adapters } : {}),
 		...(config.tellBot ? { tellBot: config.tellBot } : {}),
 		...(connectors ? { connectors } : {}),
+		...(config.channels ? { channels: config.channels } : {}),
 	};
 	const hosted = new Map<string, Hosted>();
+	const delivering = new Map<string, Promise<void>>();
 	// The extensions and registry a bot's harness opened with, until onOpen takes them into the bot's entry.
 	const opening = new Map<string, { extensions: Extension[]; registry: Registry }>();
 	const settingsOf = (botId: string, accountId: string) =>
@@ -206,6 +212,16 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const status = wake.active ? "working" : "idle";
 			const changed = await database.account(accountId, (sql) => setBotStatus(sql, accountId, botId, status));
 			if (changed) await appendAccountEvent(pool, accountId, { kind: "bot-status", botId, status });
+			// Work done: the chats it answered hear the answer. One delivery at a time, so an answer is sent once.
+			if (!wake.active && config.channels) {
+				const channels = config.channels;
+				const next = (delivering.get(botId) ?? Promise.resolve())
+					.then(() => deliverReplies(database, channels, bot))
+					.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error));
+				delivering.set(botId, next);
+				await next;
+				if (delivering.get(botId) === next) delivering.delete(botId);
+			}
 			const entry = hosted.get(botId);
 			if (wake.active || !entry?.lastReply) return;
 			const preview = previewLine(entry.lastReply);
