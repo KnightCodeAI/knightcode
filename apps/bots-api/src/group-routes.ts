@@ -6,7 +6,9 @@ import { AccountState } from "@knightcode/bots-core/account";
 import { ownedBot } from "@knightcode/bots-core/bots";
 import { createGroup, deleteGroup, groupOf, MAX_MEMBERS, MIN_MEMBERS, updateGroup } from "@knightcode/bots-core/groups";
 import { hostEntries, hostEntry } from "@knightcode/bots-core/threads";
-import { groupChanged, groupView } from "@knightcode/bots-adapters";
+import { GROUP_REACTIONS, groupChanged, groupView } from "@knightcode/bots-adapters";
+import { updateDoc } from "@knightcode/bots-core/account";
+import { type Reactions, toggleReaction } from "@knightcode/bots-core/threads";
 import type { Group } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import type { Handlers, RouteDependencies } from "./routes.ts";
@@ -55,6 +57,20 @@ export const GROUP_HANDLERS: Handlers = {
 	deleteGroup: async (deps, principal, { groupId }) => {
 		await groupFor(deps, principal, groupId);
 		await inAccount(deps, principal, (sql) => deleteGroup(sql, groupId));
+		return { ok: true };
+	},
+	reactInGroup: async (deps, principal, { groupId, entryId, emoji }) => {
+		await groupFor(deps, principal, groupId);
+		const view = await groupView(deps, principal.accountId, groupId, undefined, Number.MAX_SAFE_INTEGER);
+		if (!view.entries.some((entry) => entry.id === entryId)) throw new HttpError(404, "not_found", `no message ${entryId}`);
+		await deps.database.account(principal.accountId, (sql) =>
+			updateDoc<Record<string, Reactions>>(sql, principal.accountId, GROUP_REACTIONS, () => ({}), (all) => ({
+				...all,
+				[groupId]: toggleReaction(all[groupId] ?? {}, entryId, emoji),
+			})),
+		);
+		// The group's open chats show the reaction at once.
+		await groupChanged(deps, principal.accountId, groupId);
 		return { ok: true };
 	},
 	getGroupHistory: async (deps, principal, { groupId, before, limit }) => {

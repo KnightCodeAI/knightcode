@@ -1,0 +1,192 @@
+// What the owner does to a bot's thread besides writing in it: reacting to a message, clearing the chat, answering a
+// card (a skill draft saved or discarded, a requested secret added or declined, the bot's settings change undone), and
+// a link's preview. Copied from the Worker's api/threads.ts and the bot object's react, clearConversation, answerCard
+// and saveSkillDraft; their edges changed to the account's Postgres scope, the bot's queued input (a clear reaches the
+// process holding the bot) and the fanout.
+import { publicOnlyFetch, queueInput, resolveInboxItem, undoOwnSettings } from "@knightcode/bots-adapters";
+import type { Principal } from "@knightcode/bots-core/auth";
+import { botEntity, meta, ownedBot, setMeta } from "@knightcode/bots-core/bots";
+import { guardedFetch } from "@knightcode/bots-core/connectors";
+import { SkillLibrary } from "@knightcode/bots-core/skills";
+import {
+	cardAnswerNote,
+	decodeEntities,
+	hostEntries,
+	hostEntry,
+	patchCard,
+	toggleReaction,
+} from "@knightcode/bots-core/threads";
+import { vaultPut } from "@knightcode/bots-core/vault";
+import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
+import type { Card } from "@knightcode/bots-protocol";
+import type { Sql } from "@knightcode/bots-ports";
+import { type Handlers, HttpError, type RouteDependencies } from "./routes.ts";
+
+export const THREAD_HANDLERS: Handlers = {
+	react: async (deps, principal, { botId, entryId, emoji }) => {
+		await inBot(deps, principal, botId, async (sql) => {
+			const reactions = JSON.parse((await meta(sql, botId, "reactions")) || "{}");
+			await setMeta(sql, principal.accountId, botId, "reactions", JSON.stringify(toggleReaction(reactions, entryId, emoji)));
+		});
+		await deps.cardsChanged(botId);
+		return { ok: true };
+	},
+	/**
+	 * The owner's fresh start: the model's context begins again (its old entries stay as history the bot can search),
+	 * the chat shows nothing older, and waiting cards and approvals are closed. Notes, skills, files and settings are
+	 * untouched. Not while the bot is working: its run would land in the new chat.
+	 */
+	clearConversation: async (deps, principal, { botId }) => {
+		const { approvals, cards } = await inBot(deps, principal, botId, async (sql) => {
+			if ((await meta(sql, botId, "status")) === "working")
+				throw new HttpError(409, "busy", "The bot is working. Stop it first, then clear the chat.");
+			// Approvals from the old chat can no longer be answered into it.
+			const approvals = (
+				await sql.query<{ id: string }>(
+					"UPDATE approvals SET state = 'expired' WHERE bot_id = $1 AND state = 'pending' RETURNING id",
+					[botId],
+				)
+			).rows.map((row) => row.id);
+			const cards = (await hostEntries(sql, botId)).filter((entry) => entry.kind === "card").map((entry) => entry.id);
+			await setMeta(sql, principal.accountId, botId, "cleared_at", String(Date.now()));
+			await setMeta(sql, principal.accountId, botId, "last_preview", "");
+			await queueInput(sql, principal.accountId, botId, { kind: "clear", requestId: `clear:${crypto.randomUUID()}` });
+			return { approvals, cards };
+		});
+		// Their inbox items go with them, and so do those of the old chat's question and takeover cards.
+		for (const approvalId of approvals) await resolveInboxItem(deps.inbox, principal.accountId, { approvalId });
+		for (const entryId of cards) await resolveInboxItem(deps.inbox, principal.accountId, { entryId });
+		await publish(deps.pool, { topic: topics.botWork(botId) });
+		await deps.cardsChanged(botId);
+		await botChanged(deps, principal, botId);
+		return { ok: true };
+	},
+	discardSkillDraft: async (deps, principal, { botId, entryId }) => {
+		await answerCard(deps, principal, botId, entryId, (card) =>
+			card.type === "skill-draft" ? { ...card, state: "discarded" } : undefined,
+		);
+		return { ok: true };
+	},
+	saveSkillDraft: async (deps, principal, { botId, entryId, ...draft }) => {
+		const skill = await inBot(deps, principal, botId, async (sql) => {
+			const card = await cardOf(sql, botId, entryId);
+			if (card.type !== "skill-draft") throw new HttpError(400, "invalid", "that card is not a skill draft");
+			const saved = await new SkillLibrary(sql, principal.accountId).add({ ...draft, scope: "bot", botId });
+			await patchCard(sql, botId, entryId, () => ({ ...card, state: "saved" }));
+			return saved;
+		});
+		await deps.cardsChanged(botId);
+		return skill;
+	},
+	answerSecretRequest: async (deps, principal, { botId, entryId, value, once }) => {
+		const answered = await inBot(deps, principal, botId, async (sql) => {
+			const card = await cardOf(sql, botId, entryId);
+			if (card.type !== "secret-request") throw new HttpError(400, "invalid", "that card does not request a secret");
+			if (card.state !== "open") return undefined;
+			// The value is sealed in the vault at once and never stored here; a one-task value is deleted when the task ends.
+			if (value) {
+				const item = await vaultPut(sql, deps.kek, principal.accountId, {
+					kind: card.kind,
+					name: card.name,
+					origin: card.origin,
+					value,
+				} as Parameters<typeof vaultPut>[3]);
+				if (once)
+					await setMeta(
+						sql,
+						principal.accountId,
+						botId,
+						"once_secrets",
+						JSON.stringify([...(JSON.parse((await meta(sql, botId, "once_secrets")) || "[]") as string[]), item.id]),
+					);
+			}
+			await patchCard(sql, botId, entryId, () => ({ ...card, state: !value ? "dismissed" : once ? "once" : "saved" }));
+			return card;
+		});
+		if (!answered) return { ok: true };
+		await resolveInboxItem(deps.inbox, principal.accountId, { entryId });
+		await deps.cardsChanged(botId);
+		// The bot asked and ended its turn: it hears the answer (never the value) and goes on.
+		await deps.tellBot(
+			principal.accountId,
+			botId,
+			cardAnswerNote(
+				!value
+					? `The owner chose not to add ${answered.name}. Go on without it, or tell them what you could not do.`
+					: `The owner added ${answered.name} (${answered.kind}, ${answered.origin}) to the vault${once ? "; it is for this task only and is deleted when the task ends" : ""}. Use it now.`,
+			),
+			`secret:${entryId}`,
+		);
+		return { ok: true };
+	},
+	undoSettingsChange: async (deps, principal, { botId, entryId }) => {
+		await inBot(deps, principal, botId, async (sql) => {
+			if ((await cardOf(sql, botId, entryId)).type !== "settings-change")
+				throw new HttpError(400, "invalid", "that card is not a settings change");
+		});
+		await undoOwnSettings(
+			{ pool: deps.pool, database: deps.database, models: deps.models, kek: deps.kek, mailDomain: deps.channelRoutes.mailDomain },
+			principal.accountId,
+			botId,
+		);
+		await answerCard(deps, principal, botId, entryId, (card) =>
+			card.type === "settings-change" ? { ...card, undone: true } : undefined,
+		);
+		return deps.database.account(principal.accountId, (sql) => botEntity(sql, principal.accountId, botId));
+	},
+	linkPreview: async (_deps, _principal, { url }) => {
+		let host: string;
+		try {
+			host = new URL(url).host;
+		} catch {
+			throw new HttpError(400, "invalid", "not a URL");
+		}
+		// Public pages only, through the guarded fetch; a preview is a title at most.
+		try {
+			const response = await guardedFetch(url, { headers: { accept: "text/html" } }, { allowPrivate: [], fetch: publicOnlyFetch() });
+			const html = (await response.text()).slice(0, 200_000);
+			const metaTag = (name: string) =>
+				new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i").exec(html)?.[1];
+			const rawTitle = metaTag("og:title") ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim();
+			const rawDescription = metaTag("og:description") ?? metaTag("description");
+			const title = rawTitle && decodeEntities(rawTitle);
+			const description = rawDescription && decodeEntities(rawDescription);
+			return { ...(title ? { title } : {}), site: host, ...(description ? { description } : {}) };
+		} catch {
+			return { site: host };
+		}
+	},
+};
+
+/** `work` in the account's scope, once the bot is known to be the principal's. */
+const inBot = <T>(deps: RouteDependencies, principal: Principal, botId: string, work: (sql: Sql) => Promise<T>) =>
+	deps.database.account(principal.accountId, async (sql) => {
+		await ownedBot(sql, botId);
+		return work(sql);
+	});
+
+async function cardOf(sql: Sql, botId: string, entryId: string): Promise<Card> {
+	const entry = await hostEntry(sql, botId, entryId);
+	if (entry?.kind !== "card") throw new HttpError(404, "not_found", `no card ${entryId}`);
+	return entry.card;
+}
+
+/** Changes one card of the bot, refused when the card takes no such answer; open views show the change. */
+async function answerCard(
+	deps: RouteDependencies,
+	principal: Principal,
+	botId: string,
+	entryId: string,
+	change: (card: Card) => Card | undefined,
+): Promise<void> {
+	await inBot(deps, principal, botId, async (sql) => {
+		if (!change(await cardOf(sql, botId, entryId))) throw new HttpError(400, "invalid", "that card takes no such answer");
+		await patchCard(sql, botId, entryId, change);
+	});
+	await deps.cardsChanged(botId);
+}
+
+async function botChanged(deps: RouteDependencies, principal: Principal, botId: string): Promise<void> {
+	const bot = await deps.database.account(principal.accountId, (sql) => botEntity(sql, principal.accountId, botId));
+	await appendAccountEvent(deps.pool, principal.accountId, { kind: "bot", bot });
+}

@@ -13,7 +13,7 @@ import {
 	clearOutside,
 	isOutside,
 } from "@knightcode/bots-core/approvals";
-import { accountModels, botModel, type ModelsConfig, noteOwnerRequest } from "@knightcode/bots-core/bots";
+import { accountModels, botModel, meta, type ModelsConfig, noteOwnerRequest } from "@knightcode/bots-core/bots";
 import { cardAnswerNote, hostEntries, type ViewExtras } from "@knightcode/bots-core/threads";
 import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
 import { accountCredentials } from "@knightcode/bots-core/vault";
@@ -219,6 +219,11 @@ export async function viewExtras(database: Database, accountId: string, botId: s
 			createdAt: approval.expiresAt - APPROVAL_TTL_MS,
 			card: { type: "approval" as const, approval: clientApproval(approval) as Approval },
 		}));
-		return { entries: [...(await hostEntries(sql, botId)), ...cards], reactions: {} };
+		const cleared = await meta(sql, botId, "cleared_at");
+		return {
+			entries: [...(await hostEntries(sql, botId)), ...cards],
+			reactions: JSON.parse((await meta(sql, botId, "reactions")) || "{}"),
+			...(cleared ? { clearedAt: Number(cleared) } : {}),
+		};
 	});
 }

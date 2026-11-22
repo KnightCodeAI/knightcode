@@ -18,3 +18,5 @@ export {
 } from "./live-view.ts";
 export { APPROVAL_WAITING, ASKED_OWNER, askedOwner, guardModelReply, reasoningGuard } from "./model-reply.ts";
 export { splitReplyContext, withReplyContext, type ReplyContext } from "./reply-context.ts";
+export { type Reactions, toggleReaction } from "./reactions.ts";
+export { decodeEntities } from "./entities.ts";

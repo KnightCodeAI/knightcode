@@ -43,7 +43,16 @@ export {
 	pushKeysFrom,
 	resolveInboxItem,
 } from "./inbox.ts";
-export { type BotGroupsConfig, groupChanged, groupRunning, groupTurn, groupView, runGroup } from "./groups.ts";
+export {
+	type BotGroupsConfig,
+	GROUP_REACTIONS,
+	groupChanged,
+	groupRunning,
+	groupTurn,
+	groupView,
+	runGroup,
+} from "./groups.ts";
+export { type SelfSettingsConfig, undoOwnSettings, updateOwnSettings } from "./self-settings.ts";
 export { FLEET_ACTIONS, fleetAdapter, fleetDeps, offeredToolNames, offerFleet } from "./fleet.ts";
 export {
 	type BotCodingConfig,

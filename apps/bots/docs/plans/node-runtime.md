@@ -1211,6 +1211,9 @@ owner can overturn it.
 | 110 | A recipe's setup skill, when the importer asks to run it, reaches the new bot as a note that starts it (`tellBot`) | The Worker submitted it as the owner's message from inside the bot object |
 | 111 | Passkey challenges are a system-scope table (`0019_passkey_challenges`); the ceremonies' WebAuthn calls are the passkey provider's | As the Worker's D1 table; a sign-in's challenge has no account yet |
 | 112 | Deleting an account (its route and the development one share it) also destroys every computer the account ran | The Worker destroyed its computer object's machine; on Node a computer is rows plus a machine at the provider, which outlive the rows otherwise |
+| 113 | Clearing a chat is done in the account's scope (approvals expired, card inbox items closed, `cleared_at`) and a `clear` input the holder applies (the conversation reset); refused while the bot works | The Worker did it all inside the bot object; the conversation lives with whichever process holds the bot |
+| 114 | Reactions are a bot's `reactions` meta (shown through the view extras) and, for groups, the account document `group-reactions` | The Worker kept them in the bot object's meta and the user object's state |
+| 115 | A one-task secret's id is kept in the bot's `once_secrets` meta when its card is answered; deleting it when the task ends comes with the bot's vault tools (approvals carry-over) | The Worker deleted it at the run's end; the card that asks for it comes with those tools |
 
 ### 11.1 Files and storage (as built)
 
@@ -1875,9 +1878,12 @@ files against this plan. Each line is crossed out in the commit that does it.
 - ~~Account routes: passkeys (`beginPasskey`, `addPasskey`, `deletePasskey`,
   and passkey sign-in at `/auth/passkey`), `deleteAccount`, `search`~~
   (account commit; bots-api `account.test.ts`).
-- Bot and thread routes: `clearConversation`, `react`, `reactInGroup`, `undoSettingsChange`, `saveSkillDraft`,
-  `discardSkillDraft`, `answerSecretRequest`, `linkPreview`,
-  `startTeaching`, `stopTeaching`, `discardTeaching`.
+- ~~Bot and thread routes: `clearConversation`, `react`, `reactInGroup`,
+  `undoSettingsChange` (with update_bot's settings-change card),
+  `saveSkillDraft`, `discardSkillDraft`, `answerSecretRequest`,
+  `linkPreview`, and `/api/favicon`~~ (threads commit; bots-api
+  `threads.test.ts`).
+- Bot routes: `startTeaching`, `stopTeaching`, `discardTeaching`.
 - Settings routes: `getBackupModels`, `setBackupModels`, local models
   (`getLocalModels`, `findLocalModels`, `saveLocalServer`,
   `removeLocalServer`), home routing (`getHomeRouting`,
@@ -1886,15 +1892,17 @@ files against this plan. Each line is crossed out in the commit that does it.
   `disconnectOnePassword`, which answer "not available" as on the Worker).
 - Desktop: the desktop link and code exchange, its HTTP tunnel.
 - Computers 14d and the carry-over in 11.9.
-- Worker tests no section names yet: `clear-chat`, `group-preview`,
-  `socket-close`, `takeover-hold`, `e2b-computer`, `link-preview`,
+- Worker tests no section names yet: `group-preview`,
+  `socket-close`, `takeover-hold`, `e2b-computer`,
   `running-activity`, `backup-models`, `http-tunnel`, `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
   meaning: the Containers provider is gone, decision 99), `desktop-link`,
   `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
   `charts`. Carried: `show-tools` (bots-api `bot-tools.test.ts`), `today`,
   `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`), `recipes`
   (bots-core and bots-api `recipes.test.ts`, with `api.test.ts`'s duplicate
-  case and export, import and restore through their routes).
+  case and export, import and restore through their routes), `link-preview`
+  and `clear-chat` (bots-api `threads.test.ts`; clear-chat's question card
+  is one the test adds until ask_owner lands, then its own case).
 
 ### 11.9 Carry-over (owed by a later topic)
 
@@ -1929,11 +1937,10 @@ files against this plan. Each line is crossed out in the commit that does it.
   approval asked again expiring the stale one's item (computers). The
   desktop badge count (`badgeCount`) is not built: the Worker never called
   it.
-- Groups and bot messages: reactions in a group (`reactInGroup`, with
-  `react`, rest of bots/threads); files sent with a bot message, to and
-  from the computer (computers, decision 68).
-- Skills: saving a chat answer as a skill draft (`saveSkillDraft`,
-  `discardSkillDraft`, rest of bots); teaching on the computer and a
+- Groups and bot messages: files sent with a bot message, to and from the
+  computer (computers, decision 68).
+- Skills: drafting a skill from a chat answer (save-as-skill's
+  `draftFromRun`; the draft's save and discard routes are built); teaching on the computer and a
   skill's files copied to the bot's computer (computers); recipes' skills
   (rest of bots).
 - Memory: a memory model and embedding setting (rest of account); recipes'

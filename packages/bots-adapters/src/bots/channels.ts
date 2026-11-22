@@ -74,7 +74,7 @@ export async function channelInputAdmitted(
 	input: BotInput,
 	submissionId: string,
 ): Promise<void> {
-	if (input.kind === "stop" || input.kind === "configure") return;
+	if (input.kind && input.kind !== "input") return;
 	await database.account(bot.accountId, async (sql) => {
 		await replyAdmitted(sql, bot.botId, input.requestId, submissionId);
 		if (input.afterCard) await replyAfterCard(sql, bot.accountId, bot.botId, submissionId);

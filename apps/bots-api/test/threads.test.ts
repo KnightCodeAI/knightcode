@@ -1,0 +1,153 @@
+// The owner's actions on a thread on Node (node-runtime.md section 11.17), against a real Postgres (skipped without
+// BOTS_TEST_DATABASE_URL) and the fake model server: reactions in a bot's chat and in a group, clearing the chat (cards
+// and their inbox items close, nothing older shows, the next answer stands alone), a skill draft saved or discarded, a
+// requested secret added (sealed in the vault, never shown to the bot) or declined, the bot's own settings change
+// undone from its card, and link previews and site icons. From the Worker's clear-chat.test.ts (with a card the test
+// adds in place of ask_owner's question) and link-preview.test.ts, and the bot object's answerCard cases.
+import { addCard, decodeEntities, hostEntries } from "@knightcode/bots-core/threads";
+import { vaultList } from "@knightcode/bots-core/vault";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { Bot, Card, ConversationView, Group, InboxItem } from "@knightcode/bots-protocol";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+
+describe.skipIf(!testServerUrl)("threads", () => {
+	let harness: ApiHarness;
+	let front = "";
+	let pool: pg.Pool;
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		front = (await harness.start({ idleMs: 30_000 })).base;
+		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 2 });
+	}, 180_000);
+
+	afterAll(async () => {
+		await pool?.end();
+		await harness?.close();
+	});
+
+	const json = async <T>(response: Response) => {
+		if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+		return (await response.json()) as T;
+	};
+	const model = (path: string, body?: unknown) =>
+		fetch(`${harness.models.url.replace(/\/v1$/, "")}${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+	const requests = async (bot: string) =>
+		((await (await model("/__requests")).json()) as { requests: { bot?: string; user: string; recent: string; tool?: string }[] }).requests.filter(
+			(request) => request.bot === bot,
+		);
+	const db = () => scopedDatabase(pool);
+	const card = async (accountId: string, botId: string, body: Card) => (await db().account(accountId, (sql) => addCard(sql, accountId, botId, body))).id;
+	const cardsOf = async (accountId: string, botId: string) =>
+		(await db().account(accountId, (sql) => hostEntries(sql, botId))).flatMap((entry) => (entry.kind === "card" ? [{ id: entry.id, card: entry.card }] : []));
+	/** The bot's run for `text`, to its end; the socket stays open for the view. */
+	const run = async (client: Parameters<typeof socketTicket>[0], botId: string, text: string, requestId: string) => {
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId });
+		await expect.poll(() => socket.view(botId), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId, text, requestId });
+		await expect.poll(() => socket.view(botId)?.running, { timeout: 30_000 }).toBe(true);
+		await expect.poll(() => socket.view(botId)?.running, { timeout: 30_000 }).toBe(false);
+		return socket;
+	};
+
+	it("toggles the owner's reaction on a message in a bot's chat and in a group", async () => {
+		const { client, bot } = await accountWithBot(front, "Reactor");
+		await model("/__script", { forBot: { Reactor: ["Hello there."] } });
+		const socket = await run(client, bot.id, "hi", "r-react");
+		const reply = socket.view(bot.id)!.entries.find((entry) => entry.kind === "message" && entry.role === "assistant")!;
+		await json(await client.post(`/api/bots/${bot.id}/entries/${reply.id}/reactions`, { emoji: "👍" }));
+		await expect.poll(() => (socket.view(bot.id)!.entries.find((entry) => entry.id === reply.id) as { reactions?: unknown }).reactions).toEqual([{ emoji: "👍", count: 1, mine: true }]);
+		await json(await client.post(`/api/bots/${bot.id}/entries/${reply.id}/reactions`, { emoji: "👍" }));
+		await expect.poll(() => (socket.view(bot.id)!.entries.find((entry) => entry.id === reply.id) as { reactions?: unknown }).reactions).toBeUndefined();
+		socket.ws.close();
+
+		const other = await json<Bot>(await client.post("/api/bots", { name: "Reactor Two" }));
+		const group = await json<Group>(await client.post("/api/groups", { name: "Pair", memberIds: [bot.id, other.id], leadId: bot.id }));
+		await harness.database.query("INSERT INTO group_messages (account_id, group_id, seq, author, text, at) VALUES ((SELECT account_id FROM bot_groups WHERE id = $1), $1, 1, 'user', 'hello group', $2)", [group.id, Date.now()]);
+		await json(await client.post(`/api/groups/${group.id}/entries/${group.id}-1/reactions`, { emoji: "🎉" }));
+		const view = await json<ConversationView>(await client.get(`/api/groups/${group.id}/history`));
+		expect(view.entries[0]).toMatchObject({ id: `${group.id}-1`, reactions: [{ emoji: "🎉", count: 1, mine: true }] });
+		expect((await client.post(`/api/groups/${group.id}/entries/nowhere/reactions`, { emoji: "🎉" })).status).toBe(404);
+	}, 60_000);
+
+	it("starts the chat again: nothing older shows, the old card is closed, and the next answer stands alone", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Clearer");
+		await model("/__script", { forBot: { Clearer: ["Coffee, I think.", "A fresh hello."] } });
+		(await run(client, bot.id, "what should I drink", "r-1")).ws.close();
+		const takeover = await card(accountId, bot.id, { type: "takeover", reason: "Sign in for me", state: "requested" });
+		await harness.database.query("INSERT INTO inbox_items (id, account_id, kind, bot_id, title, entry_id, created_at) VALUES ($1, $2, 'takeover', $3, 'Sign in', $4, $5)", [`inbox-${crypto.randomUUID()}`, accountId, bot.id, takeover, Date.now()]).catch(() => undefined);
+		await json(await client.post(`/api/bots/${bot.id}/clear`, {}));
+		const history = await json<ConversationView>(await client.get(`/api/bots/${bot.id}/history`));
+		expect(history.entries).toEqual([]);
+		const inbox = await json<{ items: InboxItem[] }>(await client.get("/api/inbox"));
+		expect(inbox.items.some((item) => item.entryId === takeover && !item.done)).toBe(false);
+		const socket = await run(client, bot.id, "hello again", "r-2");
+		expect(socket.view(bot.id)!.entries.flatMap((entry) => (entry.kind === "message" ? [entry.text] : []))).toEqual(["hello again", "A fresh hello."]);
+		// The model starts from the new context: the old exchange is not in what it reads.
+		expect((await requests("Clearer")).at(-1)!.recent).not.toContain("what should I drink");
+		socket.ws.close();
+	}, 90_000);
+
+	it("saves or discards a skill draft from its card", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Drafter");
+		const draft = { name: "Weekly report", description: "How I write it", content: "1. Gather. 2. Write." };
+		const kept = await card(accountId, bot.id, { type: "skill-draft", draft, state: "draft" } as Card);
+		const dropped = await card(accountId, bot.id, { type: "skill-draft", draft, state: "draft" } as Card);
+		const skill = await json<{ name: string; scope: string; botId: string }>(await client.post(`/api/bots/${bot.id}/entries/${kept}/save-skill`, draft));
+		expect(skill).toMatchObject({ name: "Weekly report", scope: "bot", botId: bot.id });
+		await json(await client.post(`/api/bots/${bot.id}/entries/${dropped}/discard-skill`, {}));
+		const states = Object.fromEntries((await cardsOf(accountId, bot.id)).map((entry) => [entry.id, (entry.card as { state?: string }).state]));
+		expect(states).toMatchObject({ [kept]: "saved", [dropped]: "discarded" });
+		// A card that is not a draft takes no such answer.
+		const other = await card(accountId, bot.id, { type: "run-setup", skill: "x" });
+		expect((await client.post(`/api/bots/${bot.id}/entries/${other}/discard-skill`, {})).status).toBe(400);
+	}, 60_000);
+
+	it("a requested secret is sealed in the vault and the bot hears that it was added, never the value", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Asker");
+		await model("/__script", { forBot: { Asker: ["Thanks, signing in now.", "Fine, I will go without."] } });
+		const asked = await card(accountId, bot.id, { type: "secret-request", name: "Shop login", origin: "https://shop.example", kind: "login", state: "open" });
+		await json(await client.post(`/api/bots/${bot.id}/entries/${asked}/secret`, { value: "hunter2-secret" }));
+		await expect.poll(async () => (await requests("Asker")).length, { timeout: 20_000 }).toBeGreaterThan(0);
+		const told = (await requests("Asker")).at(-1)!.recent;
+		expect(told).toContain("Shop login");
+		expect(told).not.toContain("hunter2-secret");
+		const items = await db().account(accountId, (sql) => vaultList(sql));
+		expect(items.map((item) => item.name)).toContain("Shop login");
+		expect(JSON.stringify(items)).not.toContain("hunter2-secret");
+		const declined = await card(accountId, bot.id, { type: "secret-request", name: "Bank PIN", origin: "https://bank.example", kind: "login", state: "open" });
+		await json(await client.post(`/api/bots/${bot.id}/entries/${declined}/secret`, {}));
+		const states = Object.fromEntries((await cardsOf(accountId, bot.id)).map((entry) => [entry.id, (entry.card as { state?: string }).state]));
+		expect(states).toMatchObject({ [asked]: "saved", [declined]: "dismissed" });
+	}, 60_000);
+
+	it("the bot's own settings change shows as a card, and Undo on it restores the settings", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Shifter");
+		await model("/__script", { forBot: { Shifter: [{ tool: "update_bot", args: { purpose: "Plans trips" } }, "Updated."] } });
+		(await run(client, bot.id, "You plan trips now.", "r-shift")).ws.close();
+		const change = (await cardsOf(accountId, bot.id)).find((entry) => entry.card.type === "settings-change")!;
+		expect(change.card).toMatchObject({ field: "purpose", before: "", after: "Plans trips", undone: false });
+		expect((await json<Bot>(await client.get(`/api/bots/${bot.id}`))).purpose).toBe("Plans trips");
+		const undone = await json<Bot>(await client.post(`/api/bots/${bot.id}/entries/${change.id}/undo`, {}));
+		expect(undone.purpose).toBe("");
+		expect((await cardsOf(accountId, bot.id)).find((entry) => entry.id === change.id)!.card).toMatchObject({ undone: true });
+	}, 60_000);
+
+	it("previews links and serves site icons to signed-in owners only, never from private hosts", async () => {
+		expect(decodeEntities("Join the world&#39;s most widely adopted &amp; trusted &#x2014; &quot;platform&quot;")).toBe(
+			"Join the world's most widely adopted & trusted — \"platform\"",
+		);
+		expect(decodeEntities("&bogus; &#0; stays")).toBe("&bogus; &#0; stays");
+		const { client } = await accountWithBot(front, "Linker");
+		// A private address is never fetched: the preview is the host alone.
+		expect(await json(await client.get(`/api/link-preview?url=${encodeURIComponent("http://127.0.0.1:1/x")}`))).toEqual({ site: "127.0.0.1:1" });
+		expect((await client.get(`/api/link-preview?url=${encodeURIComponent("not a url")}`)).status).toBe(400);
+		expect((await fetch(`${front}/api/favicon/github.com`)).status).toBe(401);
+		for (const host of ["localhost", "127.0.0.1", "10.0.0.1"]) expect((await client.get(`/api/favicon/${host}`)).status).toBe(404);
+		expect((await client.get("/api/favicon/a_b")).status).toBe(404);
+	}, 60_000);
+});

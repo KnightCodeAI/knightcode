@@ -235,7 +235,7 @@ export async function routineInputAdmitted(
 	input: BotInput,
 	submissionId: string,
 ): Promise<void> {
-	if (input.kind === "stop" || input.kind === "configure") return;
+	if (input.kind && input.kind !== "input") return;
 	await database.account(bot.accountId, async (sql) => {
 		await sql.query(
 			"INSERT INTO run_inputs (request_id, account_id, bot_id, submission_id, grant_json, at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (request_id) DO UPDATE SET submission_id = excluded.submission_id",

@@ -15,6 +15,7 @@ import {
 	codingRunLive,
 	codingStatus,
 	finishPasskey,
+	publicOnlyFetch,
 	revokeBilling,
 } from "@knightcode/bots-adapters";
 import { bearer, codingCredential, verifyRunToken } from "@knightcode/bots-core/runs";
@@ -25,6 +26,7 @@ import { BotError } from "@knightcode/bots-core/bots";
 import { isDeleted } from "@knightcode/bots-core/auth";
 import { isSandboxRequest, panelKey, panelResponse, readPanelToken } from "@knightcode/bots-core/connectors";
 import type { IntegrationProvider, ObjectStorage } from "@knightcode/bots-ports";
+import { guardedFetch } from "@knightcode/bots-core/connectors";
 import { deleteAccountObjects, getFile } from "@knightcode/bots-core/files";
 import { pageMarkdown, sharedPage } from "@knightcode/bots-core/pages";
 import {
@@ -144,6 +146,8 @@ export function createApp(dependencies: AppDependencies): Hono {
 		if (routes.devRoutes) mountDev(app, routes);
 		mountHooks(app, routes);
 		mountCodingRuns(app, routes, routes.sessionSecret);
+		// A site's icon for a link in the chat, fetched here so the browser never contacts the site.
+		app.get("/api/favicon/:host{[a-zA-Z0-9.-]{1,253}}", (c) => siteIcon(c, routes, c.req.param("host").toLowerCase()));
 		// Deleting the account: the owner types their handle to confirm.
 		app.post("/api/account/delete", async (c) => {
 			const principal = await readSession(routes.database, credentials(c));
@@ -389,6 +393,36 @@ function mountDev(app: Hono, routes: Routes): void {
 			return c.json({ error: "delete_failed", message: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error) }, 500);
 		}
 	});
+}
+
+const ICON_TYPES = /^image\/(png|x-icon|vnd\.microsoft\.icon|gif|jpeg|webp)$/;
+
+/**
+ * A site's favicon (signed-in only, so this is no open proxy). Public addresses only, small raster images only; anything
+ * else is a 404 and the link shows without an icon. Copied from the Worker's worker.ts (siteIcon).
+ */
+async function siteIcon(c: Context, routes: Routes, host: string): Promise<Response> {
+	if (!(await readSession(routes.database, credentials(c)))) return c.json({ error: "unauthorized" }, 401);
+	try {
+		const response = await guardedFetch(
+			`https://${host}/favicon.ico`,
+			{ headers: { accept: "image/*" } },
+			{ allowPrivate: [], fetch: publicOnlyFetch() },
+		);
+		const type = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+		const body = response.ok && ICON_TYPES.test(type) ? await response.arrayBuffer() : undefined;
+		if (!body || body.byteLength > 100_000) return c.json({ error: "not_found" }, 404);
+		return new Response(body, {
+			headers: {
+				"content-type": type,
+				"cache-control": "private, max-age=86400",
+				"x-content-type-options": "nosniff",
+				"content-security-policy": "default-src 'none'",
+			},
+		});
+	} catch {
+		return c.json({ error: "not_found" }, 404);
+	}
 }
 
 /**

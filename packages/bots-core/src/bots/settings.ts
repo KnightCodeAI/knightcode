@@ -80,6 +80,23 @@ export class SettingsStore {
 		);
 	}
 
+	/** Restores the settings before the newest change; undefined when there is nothing to undo. */
+	async undo(): Promise<BotSettings | undefined> {
+		await this.#sql.query("SELECT 1 FROM bot_settings WHERE bot_id = $1 FOR UPDATE", [this.#botId]);
+		const { rows } = await this.#sql.query<{ version: number; value: Partial<BotSettings> }>(
+			"DELETE FROM bot_settings_history WHERE bot_id = $1 AND version = (SELECT max(version) FROM bot_settings_history WHERE bot_id = $1) RETURNING version, value",
+			[this.#botId],
+		);
+		const last = rows[0];
+		if (!last) return undefined;
+		const restored = { ...DEFAULTS, ...last.value };
+		await this.#sql.query(
+			"INSERT INTO bot_settings (account_id, bot_id, value) VALUES ($1, $2, $3::jsonb) ON CONFLICT (bot_id) DO UPDATE SET value = excluded.value",
+			[this.#accountId, this.#botId, JSON.stringify(restored)],
+		);
+		return restored;
+	}
+
 	/** Every earlier version, oldest first, with when it was replaced, then the current one. */
 	async history(): Promise<{ settings: BotSettings; at: number }[]> {
 		const { rows } = await this.#sql.query<{ value: Partial<BotSettings>; at: string }>(

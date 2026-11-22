@@ -93,7 +93,11 @@ export async function deleteGroup(sql: Sql, groupId: string): Promise<void> {
 }
 
 /** The group's thread: its messages and the turns a bot passed on or let time out, in time order. */
-export async function groupEntries(sql: Sql, groupId: string): Promise<Entry[]> {
+export async function groupEntries(
+	sql: Sql,
+	groupId: string,
+	reactions: Record<string, { emoji: string; count: number; mine: boolean }[]> = {},
+): Promise<Entry[]> {
 	const messages = await sql.query<{ seq: number; author: string; text: string; at: string }>(
 		"SELECT seq, author, text, at FROM group_messages WHERE group_id = $1 ORDER BY seq",
 		[groupId],
@@ -114,6 +118,7 @@ export async function groupEntries(sql: Sql, groupId: string): Promise<Entry[]> 
 				...(row.author === "user" ? {} : { botId: row.author }),
 				text: row.text,
 				createdAt: Number(row.at),
+				...(reactions[id]?.length ? { reactions: reactions[id] } : {}),
 			};
 		}),
 		...turns.rows.map((row): Entry => ({

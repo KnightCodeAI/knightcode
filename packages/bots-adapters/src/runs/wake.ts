@@ -32,7 +32,9 @@ export type BotInput =
 	/** The owner's Stop: queued inputs are withdrawn and the run's live tasks end. */
 	| { kind: "stop"; requestId: string }
 	/** The owner changed the bot's model or thinking level: the next request uses it. */
-	| { kind: "configure"; requestId: string; change: Pick<AgentChange, "model" | "thinkingLevel"> };
+	| { kind: "configure"; requestId: string; change: Pick<AgentChange, "model" | "thinkingLevel"> }
+	/** The owner cleared the chat: the model's context starts again (the old entries stay as searchable history). */
+	| { kind: "clear"; requestId: string };
 
 /** Commits `input` for the bot, then wakes the bot here or tells the process running it. */
 export async function wakeRun(
@@ -92,6 +94,7 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 		const input = JSON.parse(row.input) as BotInput;
 		if (input.kind === "stop") await root.abort(context);
 		else if (input.kind === "configure") await root.configure(input.change, context);
+		else if (input.kind === "clear") await root.reset(undefined, context);
 		else {
 			await hooks?.beforeSubmit?.(bot, input);
 			// Admission is idempotent by request id: an input taken again after a crash finds its submission.

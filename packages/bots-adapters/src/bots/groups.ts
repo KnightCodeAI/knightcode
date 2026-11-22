@@ -18,6 +18,8 @@ import {
 	type TurnAnswer,
 } from "@knightcode/bots-core/groups";
 import { modelHelper } from "@knightcode/bots-core/memory";
+import { readDoc } from "@knightcode/bots-core/account";
+import type { Reactions } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, LeaseHeldError, publish, topics, withLease } from "@knightcode/bots-db";
 import type { ConversationView } from "@knightcode/bots-protocol";
@@ -45,6 +47,9 @@ export async function groupRunning(pool: pg.Pool, groupId: string): Promise<bool
 	return rows.length > 0;
 }
 
+/** The account document holding each group's reactions, by group id. */
+export const GROUP_REACTIONS = "group-reactions";
+
 /** The group's thread as the client sees it (a page, or the whole thread for a live view). */
 export async function groupView(
 	config: BotGroupsConfig,
@@ -53,7 +58,13 @@ export async function groupView(
 	before?: string,
 	limit = 50,
 ): Promise<ConversationView> {
-	const entries = await config.database.account(accountId, (sql) => groupEntries(sql, groupId));
+	const entries = await config.database.account(accountId, async (sql) =>
+		groupEntries(
+			sql,
+			groupId,
+			(await readDoc<Record<string, Reactions>>(sql, accountId, GROUP_REACTIONS, () => ({})))[groupId] ?? {},
+		),
+	);
 	return pageOf(entries, await groupRunning(config.pool, groupId), before, limit);
 }
 
