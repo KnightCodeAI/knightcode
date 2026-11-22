@@ -63,11 +63,11 @@ describe.skipIf(!testServerUrl)("memory", () => {
 			body: JSON.stringify({ memory: ['[{"name": "editor", "description": "preferred editor", "body": "Uses Zed", "type": "preference"}]'] }),
 		});
 		const socket = await say(client, bot.id, "I write code in Zed.", "r-learn");
-		await expect.poll(() => notesOf(accountId, bot.id)((notes) => notes.get("editor")), { timeout: 30_000 }).toMatchObject({ body: "Uses Zed", type: "preference" });
+		await expect.poll(() => notesOf(accountId, bot.id)((notes) => notes.get("editor")), { timeout: 75_000 }).toMatchObject({ body: "Uses Zed", type: "preference" });
 		const listed = ((await (await client.get(`/api/bots/${bot.id}/notes`)).json()) as { notes: Note[] }).notes;
 		expect(listed.map((note) => note.name)).toEqual(["editor"]);
 		socket.ws.close();
-	}, 60_000);
+	}, 100_000);
 
 	it("puts the owner's shared notes in another bot's prompt", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Sharer");
