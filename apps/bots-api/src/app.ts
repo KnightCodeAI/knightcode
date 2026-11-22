@@ -31,6 +31,8 @@ import { deleteAccountObjects, getFile } from "@knightcode/bots-core/files";
 import { pageMarkdown, sharedPage } from "@knightcode/bots-core/pages";
 import {
 	CLEAR_SESSION_COOKIE,
+	sha256,
+	randomToken,
 	completeOAuth,
 	createAccount,
 	handleOf,
@@ -193,6 +195,8 @@ function crossOrigin(c: Context, appOrigin: string): boolean {
 	if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return false;
 	// A bearer session or a ticket is sent deliberately, never by the browser on its own: no cross-site risk.
 	if (c.req.header("authorization")) return false;
+	// The desktop app trades a one-time code here; the code is the credential, not a cookie.
+	if (new URL(c.req.url).pathname === "/auth/desktop/exchange") return false;
 	// Behind a proxy or tunnel the request's own address is not the site's, so APP_ORIGIN counts too.
 	const origin = c.req.header("origin");
 	return origin !== new URL(c.req.url).origin && origin !== appOrigin;
@@ -224,6 +228,40 @@ function mountAuth(app: Hono, routes: Routes): void {
 			return c.json({ error: "email_unavailable" }, 400);
 		}
 		return c.json({ ok: true });
+	});
+	// The desktop app signs in through the browser: a signed-in browser hands it a one-time code for its state.
+	app.get("/auth/desktop", async (c) => {
+		const state = c.req.query("state") ?? "";
+		if (!/^[A-Za-z0-9_-]{16,128}$/.test(state)) return c.json({ error: "bad_request" }, 400);
+		const principal = await readSession(routes.database, credentials(c));
+		if (!principal)
+			return c.redirect(new URL(`/signin?next=${encodeURIComponent(`/auth/desktop?state=${state}`)}`, routes.appOrigin).href, 302);
+		const code = randomToken(24);
+		await routes.database.account(principal.accountId, async (sql) =>
+			sql.query("INSERT INTO desktop_codes (code_hash, account_id, state, expires_at) VALUES ($1, $2, $3, $4)", [
+				await sha256(code),
+				principal.accountId,
+				state,
+				Date.now() + 5 * 60_000,
+			]),
+		);
+		return new Response(null, { status: 302, headers: { location: `knightcode://bots-signin?code=${code}&state=${state}` } });
+	});
+	app.post("/auth/desktop/exchange", async (c) => {
+		const { code, state } = (await c.req.json().catch(() => ({}))) as { code?: unknown; state?: unknown };
+		if (typeof code !== "string" || typeof state !== "string") return c.json({ error: "bad_request" }, 400);
+		const hash = await sha256(code);
+		const row = await routes.database.system("desktop: exchange", async (sql) =>
+			(
+				await sql.query<{ account_id: string; state: string; expires_at: string }>(
+					"DELETE FROM desktop_codes WHERE code_hash = $1 RETURNING account_id, state, expires_at",
+					[hash],
+				)
+			).rows[0],
+		);
+		if (!row || row.state !== state || Number(row.expires_at) <= Date.now()) return c.json({ error: "invalid_code" }, 401);
+		await routes.signedIn(row.account_id, "Signed in on the desktop app");
+		return c.json({ token: await issueSession(routes.database, row.account_id, "desktop"), accountId: row.account_id });
 	});
 	// Passkeys: options for a ceremony (a registration when signed in, else a sign-in), and its answer.
 	app.post("/auth/passkey/options", async (c) => {

@@ -1215,6 +1215,11 @@ owner can overturn it.
 | 114 | Reactions are a bot's `reactions` meta (shown through the view extras) and, for groups, the account document `group-reactions` | The Worker kept them in the bot object's meta and the user object's state |
 | 115 | A one-task secret's id is kept in the bot's `once_secrets` meta when its card is answered; deleting it when the task ends comes with the bot's vault tools (approvals carry-over) | The Worker deleted it at the run's end; the card that asks for it comes with those tools |
 | 116 | The fall-back to backup models runs in the holder at the run's end, before a routine's outcome; a run that carried on leaves the outcome to its next end | As the Worker's onWake. Node had shown nothing when a run's model failed; it now says what failed, as the Worker did |
+| 117 | The desktop's socket is served by a bots-api process, which holds the relay's lease `desktop:<account>` while it is open and runs the requests any process queues; a second socket waits for the lease | The relay was built in phase 2 for this; the Worker's user object held the socket itself |
+| 118 | A raw connection through the desktop (a local model, a page on the home route) is one relay request: the HTTP request's bytes down, the answer's bytes back in base64 pieces, read by the HTTP reader | Keeps the relay's one-request, one-streamed-answer shape; the Worker wrote frames on the socket directly |
+| 119 | A local model lookup's address is on the desktop's allow-list through an account document with an expiry (`local-probing`) | The Worker kept it in the user object's memory; the desktop may read its allow-list from another process |
+| 120 | A run's model registry takes the account's local servers again when they change (`account-models:<account>`), in place | The Worker told each bot object; on Node a held bot's registry is built when it opens |
+| 121 | Tailscale's single-use key and join script are copied but not called: joining at a computer's start is owed with the computers' network settings (packaging) | The Worker never called them either |
 
 ### 11.1 Files and storage (as built)
 
@@ -1866,9 +1871,10 @@ files against this plan. Each line is crossed out in the commit that does it.
 - ~~Bot tools: `set_status`, `update_bot` (with the address rename),
   `web_fetch`, `web_search`, `help`; the abilities and today sections; the
   owner's tool switches and `listBotTools`~~ (bot-tools commit).
+- ~~Bot tools: `run_on_my_computer`~~ (desktop commit).
 - Bot tools: `#sendProgress` (with `set_status`), `ask_owner` (question
   card, its chat notice and a typed reply), `request_takeover`,
-  `generate_image`, `share_file`, `run_on_my_computer`.
+  `generate_image`, `share_file`.
 - ~~Run pieces: the repeat guard~~ (bot-tools commit).
 - ~~Run pieces: failure text (`failureDetail`), the backup model a failed
   run falls back to (`#fallBack`)~~ (settings commit).
@@ -1889,23 +1895,27 @@ files against this plan. Each line is crossed out in the commit that does it.
 - ~~Settings routes: backup models, home routing (stored), Tailscale,
   1Password (not available, as on the Worker)~~ (settings commit; bots-api
   `settings.test.ts`).
-- Settings routes: local models (`getLocalModels`, `findLocalModels`,
-  `saveLocalServer`, `removeLocalServer`) and home routing's desktop view,
-  with the desktop link.
-- Desktop: the desktop link and code exchange, its HTTP tunnel.
+- ~~Settings routes: local models and home routing's desktop view~~
+  (desktop commit).
+- ~~Desktop: the desktop link (its socket holding the relay), the desktop
+  sign-in's code exchange, the HTTP tunnel, local models, home routing's
+  page loads through the desktop~~ (desktop commit; bots-api
+  `desktop.test.ts`, bots-core `desktop.test.ts`).
 - Computers 14d and the carry-over in 11.9.
 - Worker tests no section names yet: `group-preview`,
   `socket-close`, `takeover-hold`, `e2b-computer`,
-  `running-activity`, `http-tunnel`, `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
-  meaning: the Containers provider is gone, decision 99), `desktop-link`,
-  `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
+  `running-activity`, `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
+  meaning: the Containers provider is gone, decision 99), `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
   `charts`. Carried: `show-tools` (bots-api `bot-tools.test.ts`), `today`,
   `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`), `recipes`
   (bots-core and bots-api `recipes.test.ts`, with `api.test.ts`'s duplicate
   case and export, import and restore through their routes), `link-preview`
   and `clear-chat` (bots-api `threads.test.ts`; clear-chat's question card
   is one the test adds until ask_owner lands, then its own case),
-  `backup-models` (bots-api `settings.test.ts`).
+  `backup-models` (bots-api `settings.test.ts`), `desktop-link` (its
+  command, revoked-session and Tailscale cases; its enrollment case is
+  `vault.test.ts`'s), `local-models` and `http-tunnel` (bots-api and
+  bots-core `desktop.test.ts`).
 
 ### 11.9 Carry-over (owed by a later topic)
 
@@ -1928,8 +1938,6 @@ files against this plan. Each line is crossed out in the commit that does it.
   address), `#killCoding` on Stop, `#checkCoding` (the hold renewed, the
   two-hour limit), releasing the hold when a run ends, and offering
   start_coding_task (its `coding.run` adapter).
-- Rest of account: the desktop link and code exchange (the `Signed in on
-  the desktop app` log line with it).
 - Payments: auto top-up is stored and shown, and Composio overage is never
   reserved, both as on the Worker.
 - Routines: the watch trigger stays unbuilt, as on the Worker.

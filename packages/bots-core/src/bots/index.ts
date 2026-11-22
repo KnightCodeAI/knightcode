@@ -31,6 +31,7 @@ export {
 	todayText,
 } from "./agent.ts";
 export { RepeatGuard, REPEAT_LIMIT } from "./repeat-guard.ts";
+export { localProvider, localProviderId, withLocalModels } from "./local-models.ts";
 export { type BotSnapshot, exportRecipe, type ImportPlan, importRecipe, type PlanItem } from "./recipes.ts";
 export {
 	OutsideText,

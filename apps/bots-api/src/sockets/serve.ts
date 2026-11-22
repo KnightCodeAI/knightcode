@@ -4,7 +4,7 @@
 // the desktop link joins with the desktop sign-in in phase 3b.
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
-import type { Screens } from "@knightcode/bots-adapters";
+import { type DesktopLinkDeps, desktopLink, type Screens } from "@knightcode/bots-adapters";
 import { WebSocketServer, type WebSocket } from "ws";
 import { type BotSocketDependencies, botSocket, type ServerSocket } from "./bot-socket.ts";
 import { type UiSocketDependencies, uiSocket } from "./ui-socket.ts";
@@ -16,6 +16,7 @@ export interface SocketDependencies {
 	bot: BotSocketDependencies;
 	ui: UiSocketDependencies;
 	screens: Screens;
+	desktop: DesktopLinkDeps;
 }
 
 type Served = { message(text: string): Promise<void>; closed(): void };
@@ -27,6 +28,21 @@ export function serveSockets(server: Server, dependencies: SocketDependencies): 
 		const path = (request.url ?? "").split("?")[0]!;
 		const screen = /^\/api\/computer\/screen\/([^/]+)$/.exec(path);
 		if (screen) return void serveScreen(wss, dependencies.screens, screen[1]!, request, socket, head);
+		// The desktop app's computer link: its ticket comes in the first frame and must name this account.
+		const desktop = /^\/api\/desktop\/([^/]+)\/link$/.exec(path);
+		if (desktop) {
+			const accountId = decodeURIComponent(desktop[1]!);
+			wss.handleUpgrade(request, socket, head, (ws: WebSocket) => {
+				const link = desktopLink(dependencies.desktop, accountId, { send: (text) => ws.send(text), close: (code, reason) => ws.close(code, reason) });
+				let queue = Promise.resolve();
+				ws.on("message", (data) => {
+					queue = queue.then(() => link.message(data.toString())).catch((error: unknown) => console.error("desktop frame failed", error));
+				});
+				ws.on("close", () => link.closed());
+				ws.on("error", () => link.closed());
+			});
+			return;
+		}
 		const bot = /^\/api\/bots\/([^/]+)\/socket$/.exec(path);
 		let serve: ((socket: ServerSocket) => Served) | undefined;
 		if (path === "/api/socket") serve = (client) => uiSocket(client, dependencies.ui);

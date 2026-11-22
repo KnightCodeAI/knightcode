@@ -9,6 +9,7 @@ import {
 	type BotComputersConfig,
 	type BotPaymentsConfig,
 	computerProviders,
+	createDesktopRelay,
 	createScreens,
 	type BotRoutinesConfig,
 	dispatchEvent,
@@ -31,7 +32,7 @@ import {
 import { recordSecurityEvent } from "@knightcode/bots-core/account";
 import { groupOf } from "@knightcode/bots-core/groups";
 import { mailEvent } from "@knightcode/bots-core/routines";
-import { verifyTicket } from "@knightcode/bots-core/auth";
+import { sessionLive, verifyTicket } from "@knightcode/bots-core/auth";
 import { accountModels, BotError } from "@knightcode/bots-core/bots";
 import { accountCredentials, signedInToProvider } from "@knightcode/bots-core/vault";
 import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
@@ -89,6 +90,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	};
 	const connectors: ConnectorsConfig = { ...connectorConfig, database, storage: composition.storage };
 	const payments: BotPaymentsConfig = { ...composition.payments, appOrigin: composition.appOrigin };
+	// The owner's desktop app: its socket is served here, and a run on any process reaches it through the relay.
+	const desktop = createDesktopRelay(pool, composition.fanout);
 	const computers: BotComputersConfig = {
 		pool,
 		database,
@@ -96,6 +99,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		storage: composition.storage,
 		kek: composition.kek,
 		provider: composition.computerProvider ?? computerProviders(composition.computers, database),
+		home: { pool, database, kek: composition.kek, models: composition.models, relay: desktop },
 		...(composition.computers.idleMs ? { idleMs: composition.computers.idleMs } : {}),
 	};
 	// A bot's screen in the owner's browser: its URLs are signed like sessions and point at this site.
@@ -122,6 +126,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		payments,
 	};
 	const host = createBotHost(pool, {
+		desktop,
 		models: composition.models,
 		storage: composition.storage,
 		kek: composition.kek,
@@ -204,6 +209,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
 			computerRoutes: { config: computers, screens },
 			toolChoices: (accountId, botId) => host.toolChoices(botId, accountId),
+			desktop,
 			codingRoutes: {
 				config: {
 					pool,
@@ -286,6 +292,12 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	};
 	const closeSockets = serveSockets(server, {
 		screens,
+		desktop: {
+			pool,
+			relay: desktop,
+			verifyTicket: socketTicket,
+			sessionLive: (accountId, sessionId) => sessionLive(database, accountId, sessionId),
+		},
 		bot: {
 			pool,
 			hub,

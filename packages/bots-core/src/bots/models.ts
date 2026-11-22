@@ -93,8 +93,11 @@ export async function listProviders(config: ModelsConfig, credentials: Credentia
 }
 
 /** The models the account's connected providers offer; the user picks each model. A sign-in's models are marked. */
-export async function listModels(config: ModelsConfig, credentials: CredentialStore): Promise<ModelOption[]> {
-	const models = accountModels(config, credentials);
+export async function listModels(
+	config: ModelsConfig,
+	credentials: CredentialStore,
+	models: MutableModels = accountModels(config, credentials),
+): Promise<ModelOption[]> {
 	const names = new Map(models.getProviders().map((provider) => [provider.id, provider.name]));
 	const signedIn = new Set(
 		(await credentials.list()).filter((item) => item.type === "oauth").map((item) => item.providerId),

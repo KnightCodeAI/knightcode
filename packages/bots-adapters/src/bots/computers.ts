@@ -48,6 +48,7 @@ import { type Database, jobKeys, type ObjectStorage, type Sql } from "@knightcod
 import type { Transport } from "@knightcode/env";
 import type pg from "pg";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
+import { homeFetch, type LocalModelsConfig } from "../desktop/local-models.ts";
 
 /** What the computers run on: the database, the jobs, the file store and key (saves), and their provider. */
 export interface BotComputersConfig {
@@ -62,6 +63,8 @@ export interface BotComputersConfig {
 	idleMs?: number;
 	/** Tests only: the computers' clock. */
 	now?: () => number;
+	/** Home routing through the owner's desktop app: a page the bot opens comes over their connection. */
+	home?: LocalModelsConfig;
 }
 
 /** The computers' clock: the configured one, else the real one. */
@@ -203,7 +206,13 @@ export async function computerBrowser(
 	if (!(await holds(config, computer, botId))) return { error: "The computer is not running for this bot." };
 	if (!provider.browser) return { error: "This computer has no browser." };
 	if (request.action === "fill") return { error: "Fill logins with fillLogin." };
-	const { pointer, ...result } = await provider.browser(computer, await botUserFor(botId), request);
+	// Home routing through the desktop app: the page comes over the owner's own connection.
+	const routed =
+		request.action === "navigate" && config.home
+			? await homeFetch(config.home, parseComputerName(computer).accountId, request.url)
+			: undefined;
+	if (routed && !routed.ok) return { error: routed.error };
+	const { pointer, ...result } = await provider.browser(computer, await botUserFor(botId), request, routed);
 	if (pointer && request.action === "act")
 		await pointed(config, computer, botId, pointer.x, pointer.y, request.do === "click");
 	return result;

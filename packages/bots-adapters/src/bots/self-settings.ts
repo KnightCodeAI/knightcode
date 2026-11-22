@@ -24,6 +24,8 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import type pg from "pg";
 import { queueInput } from "../runs/wake.ts";
 import { RUN_KEY } from "./actions.ts";
+import { accountModelsWithLocal } from "../desktop/local-models.ts";
+import type { DesktopRelay } from "../desktop/relay.ts";
 
 export interface SelfSettingsConfig {
 	pool: pg.Pool;
@@ -32,6 +34,8 @@ export interface SelfSettingsConfig {
 	kek: CryptoKey;
 	/** The domain bots' addresses are on, for a new name's address. */
 	mailDomain?: string;
+	/** The desktop relay, so a model on a local server counts as the owner's. */
+	relay?: DesktopRelay;
 }
 
 /** Applies the bot's own change and what follows it, with its card in the chat; the settings after. */
@@ -42,7 +46,7 @@ export async function updateOwnSettings(
 	input: UpdateBotInput,
 ): Promise<BotSettings> {
 	const { database } = config;
-	const models = accountModels(config.models, accountCredentials(database, config.kek, accountId));
+	const models = await accountModelsWithLocal(config, accountId);
 	const { before, next } = await database.account(accountId, async (sql) => {
 		const store = new SettingsStore(sql, accountId, botId);
 		const before = await store.read();

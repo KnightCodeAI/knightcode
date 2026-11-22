@@ -133,6 +133,8 @@ export const topics = {
 	/** A group's thread changed (a message, a turn, its run started or ended): its open chats read it again. */
 	group: (groupId: string) => `group:${groupId}`,
 	desktop: (accountId: string) => `desktop:${accountId}`,
+	/** The account's local model servers changed: running bots offer the new ones from their next request. */
+	accountModels: (accountId: string) => `account-models:${accountId}`,
 	desktopReply: (requestId: string) => `desktop-reply:${requestId}`,
 	/** A website sign-in got an answer or a cancel: the process running it takes it. */
 	signIn: (accountId: string, provider: string) => `sign-in:${accountId}:${provider}`,

@@ -17,6 +17,7 @@
 		"./channels": "./src/channels/index.ts",
 		"./computers": "./src/computers/index.ts",
 		"./connectors": "./src/connectors/index.ts",
+		"./desktop": "./src/desktop/index.ts",
 		"./files": "./src/files/index.ts",
 		"./groups": "./src/groups/index.ts",
 		"./help": "./src/help/index.ts",

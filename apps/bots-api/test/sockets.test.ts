@@ -30,6 +30,8 @@ describe.skipIf(!testServerUrl)("socket endpoints", () => {
 		closeSockets = serveSockets(server, {
 			// Screens have their own tests (computers.test.ts); here every screen is refused.
 			screens: noScreens,
+			// The desktop link has its own tests (desktop.test.ts); here no ticket is good for it.
+			desktop: { pool, relay: undefined as never, verifyTicket: async () => undefined, sessionLive: async () => false },
 			bot: {
 				pool,
 				hub,

@@ -61,9 +61,19 @@ import { SKILL_HANDLERS } from "./skill-routes.ts";
 import { ROUTINE_HANDLERS, type RoutineRoutes } from "./routine-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
 import { RECIPE_HANDLERS } from "./recipe-routes.ts";
+import { accountModelsWithLocal, type DesktopRelay, type LocalModelsConfig } from "@knightcode/bots-adapters";
 import { ACCOUNT_HANDLERS } from "./account-routes.ts";
 import { THREAD_HANDLERS } from "./thread-routes.ts";
 import { SETTINGS_HANDLERS } from "./settings-routes.ts";
+
+/** The local model servers' config for the principal's account: the relay, when this server has one. */
+export const localModelsConfig = (deps: RouteDependencies): LocalModelsConfig => ({
+	pool: deps.pool,
+	database: deps.database,
+	kek: deps.kek,
+	models: deps.models,
+	...(deps.desktop ? { relay: deps.desktop } : {}),
+});
 
 /** What the handlers run on. */
 export interface RouteDependencies {
@@ -103,6 +113,8 @@ export interface RouteDependencies {
 	codingRoutes: CodingRoutes;
 	/** The computer's routes: the computers. */
 	computerRoutes: ComputerRoutes;
+	/** The owner's desktop app, through the relay: local models and the desktop's view of home routing. */
+	desktop?: DesktopRelay;
 	/** The bot's tools for its settings screen, each on or off. */
 	toolChoices(accountId: string, botId: string): Promise<{ name: string; description: string; enabled: boolean }[]>;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
@@ -257,7 +269,13 @@ export const HANDLERS: Handlers = {
 		await deps.signIns.cancel(principal, provider);
 		return { ok: true };
 	},
-	listModels: async (deps, principal) => ({ models: await listModels(deps.models, deps.credentials(principal.accountId)) }),
+	listModels: async (deps, principal) => ({
+		models: await listModels(
+			deps.models,
+			deps.credentials(principal.accountId),
+			await accountModelsWithLocal(localModelsConfig(deps), principal.accountId),
+		),
+	}),
 	listSecurityEvents: async (deps, principal) => ({ events: await inAccount(deps, principal, (sql) => listSecurityEvents(sql)) }),
 	getApprovalSettings: async (deps, principal) => inAccount(deps, principal, (sql) => approvalSettings(sql, principal.accountId)),
 	updateApprovalSettings: async (deps, principal, patch) => inAccount(deps, principal, (sql) => updateApprovalSettings(sql, principal.accountId, defined(patch))),

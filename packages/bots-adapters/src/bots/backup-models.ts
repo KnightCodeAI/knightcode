@@ -22,6 +22,8 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { BACKGROUND_CONTEXT as context } from "@knightcode/chord/context";
 import type pg from "pg";
 import type { RunningBot } from "../runs/runner.ts";
+import { accountModelsWithLocal } from "../desktop/local-models.ts";
+import type { DesktopRelay } from "../desktop/relay.ts";
 import { cardsChanged } from "./actions.ts";
 
 export const BACKUP_MODELS = "backup-models";
@@ -34,12 +36,12 @@ export function backupModels(sql: Sql, accountId: string): Promise<BackupModel[]
 /** Keeps only the account's own models, each once, at most five; a thinking level only where the model offers it. */
 export async function setBackupModels(
 	database: Database,
-	config: { models: ModelsConfig; kek: CryptoKey },
+	config: { pool: pg.Pool; models: ModelsConfig; kek: CryptoKey; relay?: DesktopRelay },
 	accountId: string,
 	models: readonly BackupModel[],
 ): Promise<BackupModel[]> {
 	// The same models the account's bots can reach.
-	const registry = accountModels(config.models, accountCredentials(database, config.kek, accountId));
+	const registry = await accountModelsWithLocal({ ...config, database }, accountId);
 	const available = new Map((await registry.getAvailable()).map((model) => [`${model.provider}/${model.id}`, model]));
 	const seen = new Set<string>();
 	const kept = models
@@ -66,6 +68,8 @@ export interface FallBackConfig {
 	database: Database;
 	models: ModelsConfig;
 	kek: CryptoKey;
+	/** The desktop relay, so backups on a local model server count. */
+	relay?: DesktopRelay;
 }
 
 /**
@@ -104,7 +108,7 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 		return false;
 	}
 	await setBotMeta("failure_seen", String(failure.taskId));
-	const models = accountModels(config.models, accountCredentials(database, config.kek, accountId));
+	const models = await accountModelsWithLocal(config, accountId);
 	const key = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
 	const tried = [...state.tried];
 	if (tried.length === 0 && primary) tried.push(key(primary));

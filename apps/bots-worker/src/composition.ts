@@ -14,6 +14,7 @@ import {
 	connectorSettingsFrom,
 	eventSettingsFrom,
 	createBotHost,
+	createDesktopRelay,
 	inputHooks,
 	objectStorageFrom,
 	openChannels,
@@ -94,6 +95,8 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	const connectors: ConnectorsConfig = { ...connectorConfig, database: scoped, storage };
 	const bank = plaidFrom(env);
 	const computerSettings = computerSettingsFrom(env);
+	// A run here reaches the owner's desktop app through the relay; its socket is held by a bots-api process.
+	const desktop = createDesktopRelay(database.pool, fanout);
 	const computers: BotComputersConfig = {
 		pool: database.pool,
 		database: scoped,
@@ -102,10 +105,11 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		kek,
 		// Screens are served by bots-api; the worker never issues one.
 		provider: computerProviders(computerSettings, scoped),
+		home: { pool: database.pool, database: scoped, kek, models: modelsConfigFrom(env), relay: desktop },
 		...(computerSettings.idleMs ? { idleMs: computerSettings.idleMs } : {}),
 	};
 	const payments: BotPaymentsConfig = { stripe: stripeSettingsFrom(env), ...(bank ? { bank } : {}), appOrigin };
-	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers });
+	const host = createBotHost(database.pool, { desktop, models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers });
 	return {
 		host,
 		connectionString: urls.url,

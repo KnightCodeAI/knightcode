@@ -27,6 +27,10 @@ import { markOutside } from "@knightcode/bots-core/approvals";
 import { publicOnlyFetch } from "../network/public-fetch.ts";
 import { updateOwnSettings } from "./self-settings.ts";
 import { fallBack } from "./backup-models.ts";
+import { accountModelsWithLocal } from "../desktop/local-models.ts";
+import { desktopExec } from "../desktop/desktop.ts";
+import type { DesktopRelay } from "../desktop/relay.ts";
+import { myComputerTool } from "./my-computer.ts";
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
@@ -132,6 +136,8 @@ export interface BotHostConfig {
 	push?: PushKeys;
 	/** Payments and bank data: buy and bank_accounts where they are offered, and a purchase's delivery. */
 	payments?: BotPaymentsConfig;
+	/** The owner's desktop app, reached through the relay: run_on_my_computer and local models. Without it, neither. */
+	desktop?: DesktopRelay;
 	/** The computers: a bot with computer access gets its shell, files, browser and desktop. Without it, none. */
 	computers?: BotComputersConfig;
 }
@@ -187,6 +193,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	 * The bot's extensions with its apps as they are now. An app that cannot be listed now (a server down, the provider
 	 * not answering) leaves the bot its other tools.
 	 */
+	// Each held bot's subscription to its account's local model changes.
+	const modelRefresh = new Map<string, () => void>();
 	// Each bot's choosable tools as last built, for its settings screen.
 	const choices = new Map<string, { name: string; description: string }[]>();
 	// Each bot's computer, while this process holds the bot.
@@ -302,12 +310,17 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 							models: config.models,
 							kek: config.kek,
 							...(config.channels?.mailDomain ? { mailDomain: config.channels.mailDomain } : {}),
+							...(config.desktop ? { relay: config.desktop } : {}),
 						},
 						accountId,
 						botId,
 						input,
 					),
 				) as ToolRegistration,
+				// Commands on the owner's own computer, through the desktop app; one session per build of the tools.
+				...(config.desktop
+					? [myComputerTool((session, command) => desktopExec(config.desktop!, accountId, { botId, session, command }))]
+					: []),
 				...memory.tools,
 				...skills.tools,
 				messageBotTool({
@@ -393,9 +406,32 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const extensions = await extensionsOf(botId, accountId);
 			for (const extension of extensions) registry.install(extension);
 			opening.set(botId, { extensions, registry });
+			const localConfig = {
+				pool,
+				database,
+				kek: config.kek,
+				models: config.models,
+				...(config.desktop ? { relay: config.desktop } : {}),
+			};
+			const models = await accountModelsWithLocal(localConfig, accountId);
+			// The owner's local model servers changed: this bot's models follow from its next request.
+			modelRefresh.get(botId)?.();
+			modelRefresh.set(
+				botId,
+				config.fanout.subscribe(topics.accountModels(accountId), () => {
+					void accountModelsWithLocal(localConfig, accountId)
+						.then((fresh) => {
+							for (const provider of models.getProviders())
+								if (provider.id.startsWith("local-")) models.deleteProvider(provider.id);
+							for (const provider of fresh.getProviders())
+								if (provider.id.startsWith("local-")) models.setProvider(provider);
+						})
+						.catch((error: unknown) => console.error(`bot ${botId}: local models`, error));
+				}),
+			);
 			// The account's own provider credentials: a connected provider answers, an OAuth sign-in refreshes as needed.
 			return {
-				models: accountModels(config.models, accountCredentials(database, config.kek, accountId)),
+				models,
 				registry,
 				// Shell and file tools run on the bot's computer, as its own OS user, when it has access.
 				env: async () =>
@@ -526,7 +562,18 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.then(() => (channels ? deliverReplies(database, channels, bot) : undefined))
 				.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error))
 				// A run the model did not answer goes to the account's next backup model before anything else.
-				.then(() => fallBack({ pool, database, models: config.models, kek: config.kek }, bot))
+				.then(() =>
+					fallBack(
+						{
+							pool,
+							database,
+							models: config.models,
+							kek: config.kek,
+							...(config.desktop ? { relay: config.desktop } : {}),
+						},
+						bot,
+					),
+				)
 				.catch((error: unknown) => {
 					console.error(`bot ${botId}: backup model`, error);
 					return false;
@@ -559,6 +606,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		},
 
 		async onClose(bot) {
+			modelRefresh.get(bot.botId)?.();
+			modelRefresh.delete(bot.botId);
 			await computers.get(bot.botId)?.release();
 			computers.delete(bot.botId);
 			const entry = hosted.get(bot.botId);

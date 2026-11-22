@@ -1,14 +1,24 @@
 // The account's model and network settings: backup models, home routing, Tailscale, and 1Password (whose agent sign-in
 // is not built until its integration is settled, as on the Worker). Copied from the Worker's api/settings.ts and the
 // user object and account state (backupModels, homeRouting, updateHomeRouting, tailscale, joinTailscale,
-// leaveTailscale); their edges changed to account documents and the account's credential store. Local model servers,
-// and home routing's desktop view of them, come with the desktop link.
-import { backupModels, setBackupModels } from "@knightcode/bots-adapters";
+// leaveTailscale, localModels to removeLocalServer); their edges changed to account documents, the account's credential
+// store, and the desktop relay for local model servers.
+import {
+	backupModels,
+	findLocalModels,
+	homeRoutingForDesktop,
+	localHosts,
+	localModels,
+	removeLocalServer,
+	saveLocalServer,
+	setBackupModels,
+} from "@knightcode/bots-adapters";
 import { readDoc, updateDoc, writeDoc } from "@knightcode/bots-core/account";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import type { Credential } from "@knightcode/ai";
 import type { HomeRouting, Tailscale } from "@knightcode/bots-protocol";
-import { type Handlers, HttpError } from "./routes.ts";
+import { publish, topics } from "@knightcode/bots-db";
+import { type Handlers, HttpError, localModelsConfig } from "./routes.ts";
 
 const HOME_ROUTING = "home-routing";
 const TAILSCALE = "tailscale";
@@ -20,17 +30,36 @@ export const SETTINGS_HANDLERS: Handlers = {
 		models: await deps.database.account(principal.accountId, (sql) => backupModels(sql, principal.accountId)),
 	}),
 	setBackupModels: async (deps, principal, { models }) => ({
-		models: await setBackupModels(deps.database, { models: deps.models, kek: deps.kek }, principal.accountId, models),
+		models: await setBackupModels(deps.database, localModelsConfig(deps), principal.accountId, models),
 	}),
-	getHomeRouting: async (deps, principal) =>
-		deps.database.account(principal.accountId, (sql) => readDoc(sql, principal.accountId, HOME_ROUTING, homeRoutingDefault)),
-	updateHomeRouting: async (deps, principal, patch) =>
-		deps.database.account(principal.accountId, (sql) =>
+	// The desktop app reads this to decide which private addresses it may connect to.
+	getHomeRouting: async (deps, principal) => {
+		const routing = await deps.database.account(principal.accountId, (sql) =>
+			readDoc(sql, principal.accountId, HOME_ROUTING, homeRoutingDefault),
+		);
+		return principal.client === "desktop" ? homeRoutingForDesktop(localModelsConfig(deps), principal.accountId, routing) : routing;
+	},
+	updateHomeRouting: async (deps, principal, patch) => {
+		// A local model server's address is not the owner's to add here: it is reached only as a model, and would
+		// otherwise stay allowed for pages after the server is removed.
+		const reserved = new Set(await localHosts(localModelsConfig(deps), principal.accountId));
+		const allowed = patch.allowedPrivateHosts?.filter((host) => !reserved.has(host.toLowerCase()));
+		return deps.database.account(principal.accountId, (sql) =>
 			updateDoc(sql, principal.accountId, HOME_ROUTING, homeRoutingDefault, (routing) => ({
 				...routing,
 				...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)),
+				...(allowed ? { allowedPrivateHosts: allowed } : {}),
 			})),
-		),
+		);
+	},
+	getLocalModels: async (deps, principal) => localModels(localModelsConfig(deps), principal.accountId),
+	findLocalModels: async (deps, principal, { url, key, id }) => ({
+		models: await told(findLocalModels(localModelsConfig(deps), principal.accountId, url, key, id)),
+	}),
+	saveLocalServer: async (deps, principal, input) =>
+		modelsChanged(deps, principal.accountId, await told(saveLocalServer(localModelsConfig(deps), principal.accountId, input))),
+	removeLocalServer: async (deps, principal, { id }) =>
+		modelsChanged(deps, principal.accountId, await removeLocalServer(localModelsConfig(deps), principal.accountId, id)),
 	getTailscale: async (deps, principal) =>
 		deps.database.account(principal.accountId, (sql) => readDoc(sql, principal.accountId, TAILSCALE, tailscaleDefault)),
 	joinTailscale: async (deps, principal, { authKey, exitNode }) => {
@@ -55,3 +84,18 @@ export const SETTINGS_HANDLERS: Handlers = {
 	},
 	disconnectOnePassword: async () => ({ ok: true }),
 };
+
+/** A refusal the owner can act on (a bad address, a server that does not answer) keeps its sentence. */
+async function told<T>(work: Promise<T>): Promise<T> {
+	try {
+		return await work;
+	} catch (error) {
+		throw new HttpError(400, "invalid", (error instanceof Error ? error.message : String(error)).slice(0, 300));
+	}
+}
+
+/** The account's running bots hear that its local models changed, and offer the new ones from their next request. */
+async function modelsChanged<T>(deps: Parameters<NonNullable<Handlers["getLocalModels"]>>[0], accountId: string, value: T): Promise<T> {
+	await publish(deps.pool, { topic: topics.accountModels(accountId) });
+	return value;
+}
