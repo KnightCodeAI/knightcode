@@ -36,6 +36,8 @@ const context = BACKGROUND_CONTEXT;
 export interface BotChannelsConfig {
 	senders: ChannelSenders;
 	appOrigin: string;
+	/** The domain bots' addresses are on (a renamed bot claims its new name's address). */
+	mailDomain?: string;
 }
 
 /** Hands a chat's message to its bot: the chat waits for the answer, the message is committed and the bot woken. */

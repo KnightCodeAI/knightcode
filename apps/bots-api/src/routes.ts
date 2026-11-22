@@ -97,6 +97,8 @@ export interface RouteDependencies {
 	codingRoutes: CodingRoutes;
 	/** The computer's routes: the computers. */
 	computerRoutes: ComputerRoutes;
+	/** The bot's tools for its settings screen, each on or off. */
+	toolChoices(accountId: string, botId: string): Promise<{ name: string; description: string; enabled: boolean }[]>;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -333,7 +335,14 @@ export const HANDLERS: Handlers = {
 			}),
 		);
 		if (patch.model !== undefined) await deps.modelChanged(principal, botId, bot.model);
+		// Its tools follow its powers and the owner's switches, from its next request.
+		if (patch.computerAccess !== undefined || patch.disabledTools !== undefined || patch.approvals !== undefined)
+			await deps.connectorRoutes.toolsChanged(botId);
 		return changed(deps, principal, bot);
+	},
+	listBotTools: async (deps, principal, { botId }) => {
+		await botCall(() => inAccount(deps, principal, (sql) => ownedBot(sql, botId)));
+		return { tools: await deps.toolChoices(principal.accountId, botId) };
 	},
 	setBotApps: async (deps, principal, { botId, appIds }) => {
 		const bot = await botCall(() => inAccount(deps, principal, (sql) => updateBot(sql, principal.accountId, botId, { appIds })));

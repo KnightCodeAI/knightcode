@@ -21,6 +21,23 @@ export {
 	setMeta,
 	updateBot,
 } from "./bots.ts";
-export { BOT_EXTENSION, type BotAgent, botExtensions } from "./agent.ts";
+export {
+	abilitiesText,
+	ALWAYS_ON,
+	BOT_EXTENSION,
+	type BotAgent,
+	botExtensions,
+	choosableTools,
+	todayText,
+} from "./agent.ts";
+export { RepeatGuard, REPEAT_LIMIT } from "./repeat-guard.ts";
+export {
+	OutsideText,
+	type UpdateBotInput,
+	updateBotFromChat,
+	updateBotTool,
+	type UpdateRules,
+	WidensPowers,
+} from "./update-bot.ts";
 export { accountModels, listModels, listProviders, type ModelsConfig, modelsConfigFrom } from "./models.ts";
 export { type BotSettings, SettingsStore } from "./settings.ts";

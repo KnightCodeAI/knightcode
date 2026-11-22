@@ -2,9 +2,10 @@
 // settings hold them at each request), its knowledge files, its outward actions (through the approval gate), and the
 // hooks around each request: a reply right after a card that waits for the owner may be silent, an empty one is asked
 // again, and reasoning another upstream cannot read is left out. Copied from the "bot" and "knowledge" sections,
-// read_knowledge, send_email, comment_on_github, the memory sections, the shortening of old messages and the request
-// hooks of the Worker's tools/catalog.ts; the bot's other tools (web, computer) arrive with their topics in phase 3b,
-// and other topics' tools (routines, memory) come in through `BotAgent.tools`. Its apps' tools and the apps section come
+// read_knowledge, send_email, comment_on_github, set_status, the web tools, help, the abilities and today sections, the
+// owner's tool switches (update_bot always on), the repeat guard, the memory sections, the shortening of old messages
+// and the request hooks of the Worker's tools/catalog.ts; other topics' tools (update_bot, routines, memory, the
+// computer) come in through `BotAgent.tools`. Its apps' tools and the apps section come
 // from the connectors (`BotAgent.apps`): as on the Worker, they are part of this one
 // extension, built again and installed under the same name when the bot's apps change, so a bot stored before any app
 // existed gets them too. Deferred tools load through tool search, installed beside this extension.
@@ -12,13 +13,19 @@ import { createToolSearchExtension } from "@knightcode/durable/tool-search";
 import type { AssistantMessage } from "@knightcode/ai";
 import {
 	defineExtension,
+	defineTool,
 	type Extension,
 	GenerationTask,
 	hook,
 	section,
 	type ToolRegistration,
 } from "@knightcode/durable";
+import { obj, str } from "@knightcode/schema";
 import { type Gate, githubCommentTool, sendEmailTool } from "../actions/action-tools.ts";
+import { HELP_DOCS } from "../help/help-docs.ts";
+import { helpTool } from "../help/help-tool.ts";
+import { type WebAccess, webTools } from "../web/web-tools.ts";
+import { RepeatGuard } from "./repeat-guard.ts";
 import { type Knowledge, knowledgeText, knowledgeTool } from "../files/knowledge.ts";
 import { shortenOldMessages } from "../memory/context-rules.ts";
 import { askedOwner, guardModelReply, reasoningGuard } from "../threads/model-reply.ts";
@@ -44,6 +51,93 @@ export interface BotAgent {
 	skills?(): Promise<string | undefined>;
 	/** The bot's memory as the prompt shows it: the owner's shared notes, then its own notes index and open work. */
 	memory?: { shared(): Promise<string | undefined>; own(): Promise<string | undefined> };
+	/** Whether the bot has its computer (the abilities section says what it can do with it). */
+	computer?: boolean;
+	/** The owner's IANA time zone, when the account has one. */
+	timeZone?(): Promise<string | undefined>;
+	/** How the web tools reach the web; `entered` runs when web text enters the run (the outside mark). */
+	web?: WebAccess & { entered(): Promise<void> };
+	/** Tools the owner turned off for this bot (update_bot stays on). */
+	disabled?: readonly string[];
+}
+
+/** A bot always reads and narrows its own settings: this one cannot be turned off. */
+export const ALWAYS_ON = ["update_bot"];
+
+/** The line beside the bot's face while it works; the chat shows the run's latest call (runningActivity). */
+const statusTool = defineTool({
+	name: "set_status",
+	description:
+		'Tell the owner in a few words what you are doing ("Resuming the Axis load") as longer work starts or moves on.',
+	parameters: obj({ status: str() }),
+	execute: async () => ({ output: [{ type: "text" as const, text: "Shown." }] }),
+});
+
+/** Every tool the bot could have before the owner's switches, less its apps' tools: the settings screen's list. */
+export function choosableTools(agent: BotAgent): readonly ToolRegistration[] {
+	return allTools(agent).filter((tool) => !ALWAYS_ON.includes(tool.name));
+}
+
+function allTools(agent: BotAgent): ToolRegistration[] {
+	return [
+		statusTool,
+		knowledgeTool(agent.knowledge),
+		sendEmailTool(agent.gate),
+		githubCommentTool(agent.gate),
+		...webTools(agent.web?.entered, agent.computer ?? false, agent.web ?? {}),
+		helpTool(HELP_DOCS),
+		...(agent.tools ?? []),
+	] as ToolRegistration[];
+}
+
+/** The bot's tools as offered: the owner's switches applied, each behind the run's repeat guard, its apps' too. */
+function offeredTools(agent: BotAgent): ToolRegistration[] {
+	const off = new Set((agent.disabled ?? []).filter((name) => !ALWAYS_ON.includes(name)));
+	// One guard per build of the extension, which is one run's worth of calls.
+	const repeats = new RepeatGuard();
+	return [...allTools(agent), ...((agent.apps?.tools ?? []) as ToolRegistration[])]
+		.filter((tool) => !off.has(tool.name))
+		.map((tool) => repeats.wrap(tool));
+}
+
+/** Today's date where the owner is, and their time zone for anything the bot schedules. */
+export function todayText(zone: string, now = new Date()): string {
+	// A zone the runtime does not know reads as UTC rather than dropping the section.
+	const timeZone = (() => {
+		try {
+			new Intl.DateTimeFormat("en", { timeZone: zone });
+			return zone;
+		} catch {
+			return "UTC";
+		}
+	})();
+	const day = new Intl.DateTimeFormat("en-GB", {
+		timeZone,
+		weekday: "long",
+		day: "numeric",
+		month: "long",
+		year: "numeric",
+	}).format(now);
+	return `The owner's time zone is ${timeZone}; today there is ${day}. Give dates and times in it, and pass it as timeZone when you schedule.`;
+}
+
+/** What the bot can do beyond chat, said once in the prompt so it reaches for the right tool instead of replying in text. */
+export function abilitiesText(computer: boolean): string {
+	return [
+		"How you work:",
+		"- Pages: when the owner asks for a page, dashboard, report, tracker or anything they will look at again, build it with save_page (HTML, shown in the app) instead of writing it into chat. Gather the data first.",
+		'- Charts in chat: write a ```chart block holding JSON {"kind":"bar"|"line"|"area"|"pie","title":"…","labels":["…"],"series":[{"name":"…","values":[1,2]}]}; the app draws it, and chat apps get it as a picture. Never draw charts in text.',
+		...(computer
+			? [
+					"- Your computer: a Linux desktop (Chrome, a terminal, Python with uv, Node, git, gh, pandoc) that you and the owner share, with your own home folder; files in /home/shared are shared with the owner's other bots. The owner can watch your screen and take control.",
+					"- Websites: use browser_navigate, browser_snapshot (page text plus element refs) and browser_act on your visible Chrome. For anything that is not a web page, take a computer_screenshot and use computer_act. Run commands with bash.",
+					"- Show your work: after a step the owner would want to see (a page you opened, a result on screen), call show_screen with a one-line caption; it posts the screenshot in the chat. To hand the owner a file you made or downloaded, attach it with share_file (find it with tool_search). Keep the owner posted with one short sentence when a task takes several steps.",
+					"- When a site needs the owner (a sign-in you do not have, a CAPTCHA, a code sent to their phone), ask them to take control with request_takeover instead of guessing.",
+				]
+			: []),
+		"- Outward actions (email, apps, GitHub, Slack) go through the owner's approval rules; when one waits for approval, carry on and tell the owner.",
+		"- Before saying you have (or lack) a skill, routine or app, check with list_abilities (find it with tool_search); keep your own skills current with save_skill.",
+	].join("\n");
 }
 
 /** The bot's extensions: its own (sections, tools, hooks) and tool search over its deferred tools. */
@@ -56,13 +150,7 @@ function botExtension(agent: BotAgent): Extension {
 	let waitingForOwner = false;
 	return defineExtension({
 		name: BOT_EXTENSION,
-		tools: [
-			knowledgeTool(agent.knowledge),
-			sendEmailTool(agent.gate),
-			githubCommentTool(agent.gate),
-			...(agent.apps?.tools ?? []),
-			...(agent.tools ?? []),
-		] as ToolRegistration[],
+		tools: offeredTools(agent),
 		hooks: [
 			hook(GenerationTask, {
 				beforeRequest: (request) => {
@@ -95,12 +183,15 @@ function botExtension(agent: BotAgent): Extension {
 				return lines.join("\n");
 			}),
 			section("knowledge", () => knowledgeText(agent.knowledge)),
+			section("abilities", () => abilitiesText(agent.computer ?? false)),
 			section("apps", () => agent.apps?.text() ?? Promise.resolve(undefined)),
 			section("skills", () => agent.skills?.() ?? Promise.resolve(undefined)),
 			// Before the bot's own memory: it changes only when the owner shares or removes a note.
 			section("shared", () => agent.memory?.shared() ?? Promise.resolve(undefined)),
 			// Last: it changes the most, and the provider's cached prefix ends before it.
 			section("memory", () => agent.memory?.own() ?? Promise.resolve(undefined)),
+			// After memory: it changes once a day. Without it the bot guesses the date and schedules in UTC.
+			section("today", async () => todayText((await agent.timeZone?.().catch(() => undefined)) || "UTC")),
 		],
 	});
 }

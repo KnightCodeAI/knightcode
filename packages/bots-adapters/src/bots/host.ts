@@ -10,15 +10,22 @@ import type { AssistantMessage } from "@knightcode/ai";
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { encodeFrame, previewLine, type ServerFrame } from "@knightcode/bots-protocol";
 import {
+	type BotAgent,
 	botExtensions,
 	botModel,
+	choosableTools,
 	meta,
 	type ModelsConfig,
 	accountModels,
 	noteActivity,
 	setBotStatus,
 	SettingsStore,
+	updateBotTool,
 } from "@knightcode/bots-core/bots";
+import { readAccount } from "@knightcode/bots-core/account";
+import { markOutside } from "@knightcode/bots-core/approvals";
+import { publicOnlyFetch } from "../network/public-fetch.ts";
+import { updateOwnSettings } from "./self-settings.ts";
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
@@ -82,6 +89,8 @@ export interface BotHost {
 	onOpen(bot: RunningBot): Promise<void>;
 	onWake(bot: RunningBot, wake: Wake): Promise<void>;
 	onClose(bot: RunningBot): Promise<void>;
+	/** The bot's tools for its settings screen (not its apps', and update_bot is always on), each on or off. */
+	toolChoices(botId: string, accountId: string): Promise<{ name: string; description: string; enabled: boolean }[]>;
 }
 
 interface Hosted {
@@ -177,6 +186,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	 * The bot's extensions with its apps as they are now. An app that cannot be listed now (a server down, the provider
 	 * not answering) leaves the bot its other tools.
 	 */
+	// Each bot's choosable tools as last built, for its settings screen.
+	const choices = new Map<string, { name: string; description: string }[]>();
 	// Each bot's computer, while this process holds the bot.
 	const computers = new Map<string, BotComputer>();
 	const computerOf = async (botId: string, accountId: string) => {
@@ -266,14 +277,36 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			}),
 			deferred: true as const,
 		} as ToolRegistration;
-		const { core, toolSearch } = botExtensions({
+		const agent: BotAgent = {
 			...(apps ? { apps } : {}),
 			settings: () => settingsOf(botId, accountId),
+			computer: settings.computerAccess && config.computers !== undefined,
+			timeZone: () => database.account(accountId, async (sql) => (await readAccount(sql, accountId)).timeZone),
+			web: {
+				transport: publicOnlyFetch(),
+				// Web text in the run: the outside mark, as any page the bot reads.
+				entered: () => database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web")),
+			},
+			disabled: settings.disabledTools ?? [],
 			knowledge: botKnowledge(files, accountId, botId),
 			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
 			memory: memory.memory,
 			skills: skills.section,
 			tools: [
+				updateBotTool((input) =>
+					updateOwnSettings(
+						{
+							pool,
+							database,
+							models: config.models,
+							kek: config.kek,
+							...(config.channels?.mailDomain ? { mailDomain: config.channels.mailDomain } : {}),
+						},
+						accountId,
+						botId,
+						input,
+					),
+				) as ToolRegistration,
 				...memory.tools,
 				...skills.tools,
 				messageBotTool({
@@ -325,12 +358,24 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				if (entry) entry.lastReply = text;
 			},
 			onResponse: (message) => void hosted.get(botId)?.responses.push(message),
-		});
+		};
+		choices.set(
+			botId,
+			choosableTools(agent).map((tool) => ({ name: tool.name, description: tool.description })),
+		);
+		const { core, toolSearch } = botExtensions(agent);
 		ownTools = core.tools ?? [];
 		return [core, toolSearch];
 	};
 
 	return {
+		/** The bot's tools for its settings screen (not its apps', and update_bot is always on), each on or off. */
+		async toolChoices(botId: string, accountId: string) {
+			// Built now, so a bot that has not run since it changed lists its tools as they are.
+			await extensionsOf(botId, accountId);
+			const off = new Set((await settingsOf(botId, accountId)).disabledTools ?? []);
+			return (choices.get(botId) ?? []).map((tool) => ({ ...tool, enabled: !off.has(tool.name) }));
+		},
 		inputHooks: {
 			beforeSubmit: async (bot, input) => {
 				await offerFleet(actions, bot, input);

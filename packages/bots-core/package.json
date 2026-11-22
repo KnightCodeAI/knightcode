@@ -19,6 +19,7 @@
 		"./connectors": "./src/connectors/index.ts",
 		"./files": "./src/files/index.ts",
 		"./groups": "./src/groups/index.ts",
+		"./help": "./src/help/index.ts",
 		"./inbox": "./src/inbox/index.ts",
 		"./mail": "./src/mail/index.ts",
 		"./memory": "./src/memory/index.ts",
@@ -30,7 +31,8 @@
 		"./runs": "./src/runs/index.ts",
 		"./skills": "./src/skills/index.ts",
 		"./threads": "./src/threads/index.ts",
-		"./vault": "./src/vault/index.ts"
+		"./vault": "./src/vault/index.ts",
+		"./web": "./src/web/index.ts"
 	},
 	"dependencies": {
 		"@knightcode/ai": "workspace:*",

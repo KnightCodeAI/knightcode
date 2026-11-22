@@ -76,8 +76,9 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	const scoped = scopedDatabase(database.pool);
 	// The worker only sends on the channels (a bot's answers, its mail); Slack's install, which the session secret
 	// signs, runs in bots-api.
-	const channels = openChannels(channelSettingsFrom(env), { database: scoped, kek, sessionSecret: env.SESSION_SECRET?.trim() ?? "", appOrigin });
-	const botChannels = { senders: channels.senders, appOrigin };
+	const channelSettings = channelSettingsFrom(env);
+	const channels = openChannels(channelSettings, { database: scoped, kek, sessionSecret: env.SESSION_SECRET?.trim() ?? "", appOrigin });
+	const botChannels = { senders: channels.senders, appOrigin, mailDomain: channelSettings.mailDomain };
 	const { sandboxOrigin: _sandbox, panelAncestors: _ancestors, ...edges } = connectorSettingsFrom(env, appOrigin);
 	const connectorConfig = {
 		...edges,

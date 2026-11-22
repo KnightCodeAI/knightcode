@@ -1,0 +1,206 @@
+// The bot's own tools and prompt pieces: the owner's date, the repeat guard, web text, a quiet reply, and update_bot's
+// rules. From the Worker's today.test.ts, repeat-guard.test.ts and web-fetch.test.ts (the search case runs against a
+// given fetch instead of a replaced global one).
+import type { ToolRegistration } from "@knightcode/durable";
+import { expect, it } from "vitest";
+import {
+	type BotSettings,
+	OutsideText,
+	REPEAT_LIMIT,
+	RepeatGuard,
+	type SettingsStore,
+	todayText,
+	updateBotFromChat,
+	WidensPowers,
+} from "../src/bots/index.ts";
+import { isQuiet } from "../src/threads/index.ts";
+import {
+	BLOCKED_SEARCH_WITH_COMPUTER,
+	clip,
+	decodeBody,
+	htmlToText,
+	SearchBlocked,
+	searchResults,
+	webTools,
+} from "../src/web/index.ts";
+
+it("gives the owner's date, not UTC's, and falls back to UTC for an unknown zone", () => {
+	// 23:53 UTC on 18 November is already 19 November in India.
+	const now = new Date("2026-11-18T23:53:00Z");
+	expect(todayText("Asia/Kolkata", now)).toContain("Asia/Kolkata; today there is Thursday, 19 November 2026");
+	expect(todayText("Not/AZone", now)).toContain("UTC; today there is Wednesday, 18 November 2026");
+});
+
+function counted(answer: () => string) {
+	let runs = 0;
+	const tool = {
+		name: "bash",
+		description: "",
+		parameters: {},
+		execute: async () => {
+			runs += 1;
+			return { output: [{ type: "text", text: answer() }] };
+		},
+	} as unknown as ToolRegistration;
+	return { tool, runs: () => runs };
+}
+const call = async (tool: ToolRegistration, args: unknown) =>
+	(await tool.execute(args as never, undefined as never, undefined as never)) as {
+		output: { text: string }[];
+		isError?: boolean;
+	};
+
+it("refuses the same call once it has given the same result three times, without running it", async () => {
+	const guard = new RepeatGuard();
+	const { tool, runs } = counted(() => "nothing yet");
+	const wrapped = guard.wrap(tool);
+	for (let round = 0; round < REPEAT_LIMIT; round++)
+		expect((await call(wrapped, { command: "ls", cwd: "/x" })).isError).toBeUndefined();
+	// Key order does not make it a different call.
+	const refused = await call(wrapped, { cwd: "/x", command: "ls" });
+	expect(refused.isError).toBe(true);
+	expect(refused.output[0]!.text).toMatch(/same result each time/);
+	expect(runs()).toBe(REPEAT_LIMIT);
+	expect((await call(wrapped, { command: "ls", cwd: "/x" })).output[0]!.text).toMatch(/Stop calling it/);
+	// A different call goes through and clears the count.
+	expect((await call(wrapped, { command: "pwd" })).isError).toBeUndefined();
+	expect((await call(wrapped, { command: "ls", cwd: "/x" })).isError).toBeUndefined();
+	expect(runs()).toBe(REPEAT_LIMIT + 2);
+});
+
+it("counts a call that fails by throwing, as reading a missing file does", async () => {
+	const guard = new RepeatGuard();
+	let runs = 0;
+	const tool = {
+		name: "read",
+		description: "",
+		parameters: {},
+		execute: async () => {
+			runs += 1;
+			throw new Error("ENOENT: no such file or directory");
+		},
+	} as unknown as ToolRegistration;
+	const wrapped = guard.wrap(tool);
+	for (let round = 0; round < REPEAT_LIMIT; round++)
+		await expect(call(wrapped, { path: "/missing" })).rejects.toThrow(/ENOENT/);
+	const refused = await call(wrapped, { path: "/missing" });
+	expect(refused.isError).toBe(true);
+	expect(runs).toBe(REPEAT_LIMIT);
+});
+
+it("lets a call repeat while its result keeps changing (waiting for a page to load)", async () => {
+	const guard = new RepeatGuard();
+	let tick = 0;
+	const { tool, runs } = counted(() => `loading ${tick++}`);
+	const wrapped = guard.wrap(tool);
+	for (let round = 0; round < 8; round++) expect((await call(wrapped, { ref: "page" })).isError).toBeUndefined();
+	expect(runs()).toBe(8);
+});
+
+it("reads PASS as the bot staying quiet, and nothing else", () => {
+	expect(["PASS", " PASS.\n", "pass", "PASS on that one", "I will pass"].map(isQuiet)).toEqual([
+		true,
+		true,
+		false,
+		false,
+		false,
+	]);
+});
+
+it("reports the search engine's bot check as an error, not as no results", () => {
+	const challenge = '<html><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div></html>';
+	expect(() => searchResults(challenge)).toThrow(SearchBlocked);
+	expect(searchResults("<html><p>No results.</p></html>")).toEqual([]);
+	const page =
+		'<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fbun.sh%2F">Bun</a><a class="result__snippet">Fast</a>';
+	expect(searchResults(page)).toEqual([{ title: "Bun", url: "https://bun.sh/", snippet: "Fast" }]);
+});
+
+it("a blocked search points the bot at pages it knows first, and asks the owner about the browser only after that", async () => {
+	const challenge = '<html><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div></html>';
+	const blocked = (async () =>
+		new Response(challenge, { status: 202, headers: { "content-type": "text/html" } })) as unknown as typeof fetch;
+	const run = async (computer: boolean) =>
+		call(
+			webTools(undefined, computer, { fetch: blocked }).find((tool) => tool.name === "web_search")! as ToolRegistration,
+			{ query: "x" },
+		);
+	const withComputer = await run(true);
+	expect(withComputer.output[0]!.text).toBe(BLOCKED_SEARCH_WITH_COMPUTER);
+	const without = await run(false);
+	expect(without.isError).toBe(true);
+	expect(without.output[0]!.text).toMatch(
+		/web_fetch[\s\S]*Only if you still cannot answer, tell the owner search is blocked/,
+	);
+});
+
+it("decodes the charset the page declares, drops HTML comments and never cuts a surrogate pair", () => {
+	expect(decodeBody(new Uint8Array([0x63, 0x61, 0x66, 0xe9]), "text/html; charset=windows-1252")).toBe("café");
+	const meta = new Uint8Array([
+		...new TextEncoder().encode('<meta charset="iso-8859-1"><p>'),
+		0xe9,
+		...new TextEncoder().encode("</p>"),
+	]);
+	expect(decodeBody(meta, "text/html")).toContain("<p>é</p>");
+	expect(decodeBody(new TextEncoder().encode("ok"), "text/plain; charset=made-up")).toBe("ok");
+	expect(htmlToText("<p>Shown</p><!-- <p>hidden</p> secret note -->\n<p>Also shown</p><!-- unclosed")).toBe(
+		"Shown\n\nAlso shown",
+	);
+	const cut = clip(`${"a".repeat(9)}😀tail`, 10);
+	expect(cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+	expect(clip("short", 10)).toBe("short");
+});
+
+/** A settings store in memory, as update_bot reads and writes it. */
+function memoryStore(initial: Partial<BotSettings> = {}) {
+	let current: BotSettings = {
+		name: "Ada",
+		purpose: "",
+		instructions: "",
+		instructionsVersion: 1,
+		computerAccess: true,
+		approvals: "default",
+		...initial,
+	};
+	const writes: BotSettings[] = [];
+	const store = {
+		read: async () => current,
+		write: async (next: BotSettings) => {
+			writes.push(next);
+			current = next;
+		},
+	} as unknown as SettingsStore;
+	return { store, writes };
+}
+
+it("update_bot narrows powers, refuses widening them and any change while outside text is in the run", async () => {
+	const { store, writes } = memoryStore({ computerAccess: false, approvals: "default", updatedBy: "manager-1" });
+	// Reading changes nothing.
+	expect((await updateBotFromChat(store, {})).name).toBe("Ada");
+	expect(writes).toHaveLength(0);
+	await expect(updateBotFromChat(store, { computerAccess: true })).rejects.toThrow(WidensPowers);
+	await expect(updateBotFromChat(store, { approvals: "never" })).rejects.toThrow(WidensPowers);
+	await expect(updateBotFromChat(store, { appIds: ["gmail"] })).rejects.toThrow(WidensPowers);
+	expect((await updateBotFromChat(store, { approvals: "ask" })).approvals).toBe("ask");
+	await expect(updateBotFromChat(store, { name: "Grace" }, { outside: true })).rejects.toThrow(OutsideText);
+	// Narrowing still works with outside text in the run.
+	expect((await updateBotFromChat(store, { approvals: "ask" }, { outside: true })).approvals).toBe("ask");
+	const renamed = await updateBotFromChat(store, { name: "  Grace  ", instructions: "Be brief." });
+	expect(renamed).toMatchObject({ name: "Grace", instructions: "Be brief.", instructionsVersion: 2 });
+	// The bot's own change is no longer the manager's.
+	expect(renamed.updatedBy).toBeUndefined();
+});
+
+it("update_bot takes only the owner's models and the thinking levels the model has", async () => {
+	const { store } = memoryStore();
+	const rules = {
+		model: async (provider: string, modelId: string) =>
+			provider === "fake" && modelId === "fake-model" ? { thinking: ["low", "high"] } : undefined,
+	};
+	await expect(updateBotFromChat(store, { model: "other/x" }, rules)).rejects.toThrow(/not one of your models/);
+	expect((await updateBotFromChat(store, { model: "fake/fake-model", thinking: "high" }, rules)).model).toEqual({
+		provider: "fake",
+		modelId: "fake-model",
+	});
+	await expect(updateBotFromChat(store, { thinking: "max" }, rules)).rejects.toThrow(/thinking levels are low, high/);
+});

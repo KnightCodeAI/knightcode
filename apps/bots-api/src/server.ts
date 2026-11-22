@@ -73,7 +73,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
 		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp", afterCard: true });
 	const channels = openChannels(composition.channels, { database, kek: composition.kek, sessionSecret: composition.sessionSecret, appOrigin: composition.appOrigin });
-	const botChannels = { senders: channels.senders, appOrigin: composition.appOrigin };
+	const botChannels = { senders: channels.senders, appOrigin: composition.appOrigin, mailDomain: composition.channels.mailDomain };
 	const push = composition.push ? { push: composition.push } : {};
 	const routines: BotRoutinesConfig = { pool, database, runner: () => runnerRef!, jobs: composition.jobs, ...push };
 	const { sandboxOrigin, panelAncestors, ...connectorEdges } = composition.connectors;
@@ -203,6 +203,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
 			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
 			computerRoutes: { config: computers, screens },
+			toolChoices: (accountId, botId) => host.toolChoices(botId, accountId),
 			codingRoutes: {
 				config: {
 					pool,

@@ -1205,6 +1205,8 @@ owner can overturn it.
 | 104 | VNC bytes that arrive before the screen listens are kept for it | x11vnc greets as soon as it is reached; a channel that dropped them left the viewer waiting forever |
 | 105 | Maintenance is the stored job (`maintenance_job`) the `computer-alarm` job runs under the computer's lease at once; a stored job is always due now, so nothing postpones it, and a rerun after its save does not save again | The Worker's alarm ran it the same way |
 | 106 | A job's rebuilt machine is filled from the save without the start's resume or snapshot paths; a computer that slept when Update, Recover or Reset began is stopped again afterwards | The Worker's `#start(true)`. The Worker left that machine running while its state said stopped; on Docker nothing would ever stop it |
+| 107 | The bot's own tools are bots-core's: `set_status`, the web tools (bots-adapters' public-only transport under the guarded fetch), `help` (the help documents as strings, copied from `apps/bots/docs/help`), and `update_bot` (applied in the account's scope; a new model or thinking level is queued as a `configure` input, a power turned off rebuilds the tools, a new name claims its address) | As the Worker's tools/catalog.ts. The route's own settings change now rebuilds the tools too, which Node had missed |
+| 108 | The repeat guard is one per build of the bot's extension | The Worker reset it at each run; on Node the extension is built when the bot opens and again when its tools change |
 
 ### 11.1 Files and storage (as built)
 
@@ -1846,6 +1848,48 @@ the browser on the owner's E2B account: the Computer tab woke the paused
 sandbox and showed its desktop live, the owner took control and typed into
 the bot's Chrome, Update saved, replaced the sandbox and put the workspace
 back, and Stop saved, paused the sandbox and closed the screen.
+
+### 11.17 Phase 3b close-out checklist (2026-11-22)
+
+Found by checking the protocol's routes against `HANDLERS`, the Worker's
+tool names and source files against the Node source, and the Worker's test
+files against this plan. Each line is crossed out in the commit that does it.
+
+- ~~Bot tools: `set_status`, `update_bot` (with the address rename),
+  `web_fetch`, `web_search`, `help`; the abilities and today sections; the
+  owner's tool switches and `listBotTools`~~ (bot-tools commit).
+- Bot tools: `#sendProgress` (with `set_status`), `ask_owner` (question
+  card, its chat notice and a typed reply), `request_takeover`,
+  `generate_image`, `share_file`, `run_on_my_computer`.
+- ~~Run pieces: the repeat guard~~ (bot-tools commit).
+- Run pieces: failure text (`failureDetail`), the account limits
+  (`withinLimit`), connector skills in the prompt (`offeredSkills`,
+  `connectorPromptLines`), the backup model a failed run falls back to
+  (`#fallBack`), the stuck guard's notice.
+- Account routes: passkeys (`beginPasskey`, `addPasskey`, `deletePasskey`,
+  and passkey sign-in at `/auth/passkey`), `exportAccount`, `deleteAccount`,
+  `search`.
+- Bot and thread routes: `duplicateBot`, `clearConversation`,
+  `restoreInstructions`, `exportBot`, `importRecipe` (recipes),
+  `react`, `reactInGroup`, `undoSettingsChange`, `saveSkillDraft`,
+  `discardSkillDraft`, `answerSecretRequest`, `linkPreview`,
+  `startTeaching`, `stopTeaching`, `discardTeaching`.
+- Settings routes: `getBackupModels`, `setBackupModels`, local models
+  (`getLocalModels`, `findLocalModels`, `saveLocalServer`,
+  `removeLocalServer`), home routing (`getHomeRouting`,
+  `updateHomeRouting`), Tailscale (`getTailscale`, `joinTailscale`,
+  `leaveTailscale`), 1Password (`getOnePassword`, `connectOnePassword`,
+  `disconnectOnePassword`, which answer "not available" as on the Worker).
+- Desktop: the desktop link and code exchange, its HTTP tunnel.
+- Computers 14d and the carry-over in 11.9.
+- Worker tests no section names yet: `clear-chat`, `group-preview`,
+  `socket-close`, `takeover-hold`, `e2b-computer`, `link-preview`,
+  `running-activity`, `backup-models`, `http-tunnel`, `recipes`,
+  `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
+  meaning: the Containers provider is gone, decision 99), `desktop-link`,
+  `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
+  `charts`. Carried: `show-tools` (bots-api `bot-tools.test.ts`), `today`,
+  `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`).
 
 ### 11.9 Carry-over (owed by a later topic)
 

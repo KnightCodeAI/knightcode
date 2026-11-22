@@ -1,0 +1,186 @@
+// The bundled help documents the help tool answers from. Copied from the Worker's apps/bots/docs/help/*.md, which its
+// tools/help-docs.ts imported as text modules; they are strings here so every runtime and bundler reads them.
+import type { HelpDocs } from "./help-tool.ts";
+
+export const HELP_DOCS: HelpDocs = {
+	approvals: `# Approvals
+
+Before a bot changes something outside its chat (sends mail, posts, pays, edits
+a file in an app), it follows your approval mode:
+
+- Never ask: it acts on runs you started, and within a routine's standing grant.
+- Auto: a reviewer model you choose lets on-task, undoable actions through and
+  asks about the rest.
+- Ask: it asks before every change.
+
+Allow and Block lists hold exact tools or sites. Blocked actions are refused in
+every mode. Text from outside (email, webhooks, other people's messages, web
+pages, other bots) can never widen what a bot may do; such runs act only within
+their routine's grant and ask about anything else. An approval covers one exact
+action, once.
+`,
+	billing: `# Usage and billing
+
+Model use is billed by your own AI providers. KnightCode Bots charges for the
+bot's computer time, connected-app calls and linked bank accounts, from your
+credit balance. Set a monthly spending limit in Settings > Usage & Billing; work
+that would go past it stops and tells you. Every purchase a bot makes for you
+needs your passkey.
+`,
+	channels: `# Chat apps and email
+
+Every bot has its own email address on bots.knightcode.dev and answers mail in
+the same thread. You can also talk to a bot from Telegram and Slack; the
+conversation is the same thread you see in the web and desktop apps.
+
+- Telegram: in Settings, Chat apps, pick a bot and send the code shown to the
+  KnightCode Bots Telegram bot.
+- Slack: Add to Slack installs the app in your workspace; Link DMs sends your
+  direct messages with it to one bot.
+- Mail and messages from other people are outside text: they can steer a bot,
+  but never widen what it may do.
+`,
+	computer: `# The computer
+
+Each account has one cloud computer that its bots share, each bot as its own
+user with its own browser profile. It wakes when a bot needs it or you open the
+Computer tab. A screen you can see keeps it awake; once no bot is working and
+no screen is in view, it sleeps after ten idle minutes. After two hours awake,
+only a working bot or you in control keep it up. Open tabs and sign-ins come
+back when it wakes.
+
+- Computer time is metered in five-minute blocks. At your spending limit the
+  computer stops; chat keeps working.
+- The screen starts in view-only mode. Take control lets you use it yourself;
+  Teach a task records you doing a task so the bot can write it up as a skill.
+- If the computer cannot start or the screen disconnects, use Try again in the
+  preview. If no computer time is available, check Settings → Billing first.
+- Home connection routing sends the computer's web traffic out through your own
+  connection, through the desktop app or a Tailscale exit node.
+- In the desktop app, "Let bots use this computer" lets bots run commands on
+  your own PC. The app asks before the first command in each session.
+`,
+	connectors: `# Connected apps
+
+Connect Apps lists every app bots can use: the makers' own servers, KnightCode
+plugins and a long tail of other apps, as one catalog. Connections belong to
+you; each bot chooses which of them it uses, and asks before using a new one.
+
+- Connecting an app can add its skills (one checkbox, ticked by default).
+- Finish its sign-in, then enable the app under the bot's Settings → Connected
+  apps. Enabling it for one bot does not enable it for other bots.
+- Composio tools and their argument schemas are fetched from the selected app,
+  not from a fixed tool list. The bot finds them through tool search.
+- A requested approval runs that exact call once. The bot resumes with the
+  result after approval; a blocked tool never runs.
+- A usage note tells bots how to use an app ("Always draft, never send").
+- Reads and writes each have a permission: automatic, needs approval, or off.
+- Some apps sign in through a service that holds their tokens; the connect
+  screen says so.
+`,
+	"getting-started": `# Getting started
+
+A bot is an assistant with its own chat, memory, files and computer. Create one
+from the sidebar's New Bot button, start from blank or a template, and give it a
+name and instructions.
+
+- Your bots run on your own AI provider accounts. Connect them in Settings >
+  General.
+- Talk to a bot in its chat. It keeps working when you close the app; you get a
+  notification when it needs you.
+- Connect apps (mail, calendar, code, files) from Connect apps so a bot can use
+  them.
+- Choose how bots ask before acting in Settings > Approvals.
+
+## Group chats
+
+Choose New group chat in Search, or New group with a bot from its sidebar menu.
+The chat column opens a To: field. Select bots from the suggestions, or type
+to search by name. Each selected bot appears as a chip; click its × to remove
+it, or press Backspace in an empty field to remove the last bot. After selecting
+2 to 10 bots, press Enter in the empty field to create and open the group.
+The first selected bot becomes the lead. The initial name lists the bots in
+selection order: “New and Finley” or “New, Finley, and Random.”
+Press Escape to cancel.
+
+Click a group's name above its conversation to open or close its details pane.
+The pane has Details, Library and Members tabs. Library shows files shared in
+recent messages. Edit the group name above the tabs. Details contains the lead
+and turn budget. Changes save immediately; there is no separate group-settings
+dialog.
+
+In Members, click a bot to open its chat. Hover over a member to reveal Remove,
+or choose Add Member and search for another bot. Changes save immediately.
+Groups need 2 to 10 bots. If you remove the lead, the first remaining member
+becomes the lead.
+`,
+	memory: `# Memory
+
+Each bot keeps notes: one fact per note, with a name and a one-line description.
+It sees the list of notes every time and recalls the relevant ones in full
+before answering. Notes older than a day show their age.
+
+- Read, download or delete notes in the bot's Library.
+- "Share with all my bots" moves chosen notes to shared memory; notes that look
+  private stay where they are.
+- Old messages stay searchable: the bot can search and read its whole chat
+  history.
+- To bring memory from another assistant, use Import in the Library and paste
+  its answer.
+`,
+	pages: `# Pages
+
+Bots build pages: documents and live dashboards with text, tables, charts,
+files, widgets and buttons.
+
+- A widget reads its data straight from a routine's latest output, an app, or a
+  file. It refreshes when its routine runs and never calls a model, so it costs
+  no tokens.
+- A button runs a routine, or an app action after your approval.
+- Pages keep their versions; you can edit any page, and a bot edits only the
+  pages it made.
+`,
+	payments: `# Payments
+
+In the US, a bot can buy things for you from the wallet you link in Settings,
+Payments.
+
+- Each bot has a limit per purchase and per month; a purchase over the limit is
+  refused.
+- Every purchase asks first and is approved with your passkey, over that exact
+  merchant, item and amount.
+- The bot pays with a single-use card or token limited to that purchase. Card
+  numbers never appear in chat, logs or screenshots.
+`,
+	routines: `# Routines
+
+A routine runs a bot on a schedule or when something happens (a webhook, a new
+email, a GitHub event). Each routine has a standing grant: the actions it may
+take on its own, on which targets, with limits such as "at most 20 a day".
+Anything outside the grant asks you first. Missed firings while a bot was busy
+are combined into one catch-up run.
+`,
+	skills: `# Skills
+
+A skill is written know-how a bot reads when it does that task: the steps, when
+to use it, what to check and when to ask first. Only each skill's one-line
+description sits in the bot's prompt until it is used.
+
+- Your skills are every bot's; a skill a bot saves stays with that bot until you
+  share it.
+- After a multi-step task, ask the bot to save it as a skill.
+- Teach a task: in the computer view, show the bot how by doing it once.
+  Passwords go through Protected input, which is never recorded. Save the draft,
+  and a routine can run it.
+- A skill can come with files, as an Agent Skills folder does: references/ the
+  bot reads when a step needs them, scripts/ it runs on its computer, assets/
+  such as templates. Add them under Files in the skill's editor (at most 100
+  files, 1 MB each, 10 MB together).
+- When a bot uses a skill with scripts or assets and has a computer, the files
+  are put in ~/skills/<name> there. Without a computer it can still read the
+  references.
+- Add skills from GitHub (a repository or a folder in one) or Upload a folder or
+  .zip with SKILL.md: their files come with them. Hidden and secret-looking files
+  are left out, and nothing runs until a bot runs it on its computer.
+`,
+};
