@@ -4,8 +4,9 @@
 // Copied from the Worker's BotObject (channelMessage, #waitingChats, #deliverReplies' bookkeeping, #replyAfterCard);
 // its edge changed from the object's SQLite to `Sql` in the account's scope. The rows are keyed by the input's request
 // id; the submission it became is written by the process that admitted it.
+import type { AssistantMessage } from "@knightcode/ai";
 import type { Sql } from "@knightcode/bots-ports";
-import { LISTEN_NOTE, ROOM_RULES_NOTE } from "../threads/live-view.ts";
+import { isQuiet, LISTEN_NOTE, ROOM_RULES_NOTE } from "../threads/live-view.ts";
 import type { ChannelLink, InboundMessage } from "./contract.ts";
 
 /** One chat waiting on an answer. */
@@ -158,4 +159,24 @@ export function waitingNotice(link: ChannelLink, title: string, where: string, t
 	return link.mode !== "direct"
 		? "Waiting for the owner's answer in KnightCode Bots."
 		: `${title}\n${typed ? "Reply here, or answer" : "Answer"} in KnightCode Bots: ${where}`;
+}
+
+/** The longest progress line a chat app is sent. */
+const PROGRESS_MAX = 300;
+
+/**
+ * What a model response says about the work while it goes on, for chat apps waiting on the run: words said before more
+ * tool calls, or the status the bot sets beside its face. Undefined for a final answer, silence or a quiet PASS.
+ */
+export function progressLine(message: Pick<AssistantMessage, "content">): string | undefined {
+	const calls = message.content.filter((block) => block.type === "toolCall");
+	if (calls.length === 0) return undefined;
+	const status = calls.find((call) => call.name === "set_status")?.arguments.status;
+	const said = message.content
+		.map((block) => (block.type === "text" ? block.text : ""))
+		.join("")
+		.trim();
+	const line = said || (typeof status === "string" ? status.trim() : "");
+	if (!line || isQuiet(line)) return undefined;
+	return line.length > PROGRESS_MAX ? `${line.slice(0, PROGRESS_MAX - 1)}…` : line;
 }

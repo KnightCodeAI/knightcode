@@ -1213,13 +1213,15 @@ owner can overturn it.
 | 112 | Deleting an account (its route and the development one share it) also destroys every computer the account ran | The Worker destroyed its computer object's machine; on Node a computer is rows plus a machine at the provider, which outlive the rows otherwise |
 | 113 | Clearing a chat is done in the account's scope (approvals expired, card inbox items closed, `cleared_at`) and a `clear` input the holder applies (the conversation reset); refused while the bot works | The Worker did it all inside the bot object; the conversation lives with whichever process holds the bot |
 | 114 | Reactions are a bot's `reactions` meta (shown through the view extras) and, for groups, the account document `group-reactions` | The Worker kept them in the bot object's meta and the user object's state |
-| 115 | A one-task secret's id is kept in the bot's `once_secrets` meta when its card is answered; deleting it when the task ends comes with the bot's vault tools (approvals carry-over) | The Worker deleted it at the run's end; the card that asks for it comes with those tools |
+| 115 | A one-task secret's id is kept in the bot's `once_secrets` meta when its card is answered, and the secrets are deleted when the bot's work ends (the host's `onWake`) | The Worker deleted them at the run's end |
 | 116 | The fall-back to backup models runs in the holder at the run's end, before a routine's outcome; a run that carried on leaves the outcome to its next end | As the Worker's onWake. Node had shown nothing when a run's model failed; it now says what failed, as the Worker did |
 | 117 | The desktop's socket is served by a bots-api process, which holds the relay's lease `desktop:<account>` while it is open and runs the requests any process queues; a second socket waits for the lease | The relay was built in phase 2 for this; the Worker's user object held the socket itself |
 | 118 | A raw connection through the desktop (a local model, a page on the home route) is one relay request: the HTTP request's bytes down, the answer's bytes back in base64 pieces, read by the HTTP reader | Keeps the relay's one-request, one-streamed-answer shape; the Worker wrote frames on the socket directly |
 | 119 | A local model lookup's address is on the desktop's allow-list through an account document with an expiry (`local-probing`) | The Worker kept it in the user object's memory; the desktop may read its allow-list from another process |
 | 120 | A run's model registry takes the account's local servers again when they change (`account-models:<account>`), in place | The Worker told each bot object; on Node a held bot's registry is built when it opens |
 | 121 | Tailscale's single-use key and join script are copied but not called: joining at a computer's start is owed with the computers' network settings (packaging) | The Worker never called them either |
+| 122 | A takeover request holds the computer with one hold that lasts 30 minutes (`acquireComputer`'s `ttlMs`), released when the owner answers or the chat is cleared | The Worker renewed a short lease on the bot's alarm; a hold's expiry already makes the computer's alarm let it go |
+| 123 | A progress line's 20-second gap is kept per process (the host's memory), as the Worker kept it per object | A bot runs in one process at a time; a move between processes may send one line early |
 
 ### 11.1 Files and storage (as built)
 
@@ -1872,9 +1874,12 @@ files against this plan. Each line is crossed out in the commit that does it.
   `web_fetch`, `web_search`, `help`; the abilities and today sections; the
   owner's tool switches and `listBotTools`~~ (bot-tools commit).
 - ~~Bot tools: `run_on_my_computer`~~ (desktop commit).
-- Bot tools: `#sendProgress` (with `set_status`), `ask_owner` (question
-  card, its chat notice and a typed reply), `request_takeover`,
-  `generate_image`, `share_file`.
+- ~~Bot tools: `#sendProgress` (with `set_status`), `ask_owner` (question
+  card, its chat notice and a typed reply), `request_takeover` (its
+  computer hold), deleting one-task secrets when the work ends~~ (cards
+  commit; bots-api `cards.test.ts`, and cases in `channels.test.ts`,
+  `computers.test.ts` and `threads.test.ts`).
+- Bot tools: `generate_image`, `share_file`.
 - ~~Run pieces: the repeat guard~~ (bot-tools commit).
 - ~~Run pieces: failure text (`failureDetail`), the backup model a failed
   run falls back to (`#fallBack`)~~ (settings commit).
@@ -1903,15 +1908,15 @@ files against this plan. Each line is crossed out in the commit that does it.
   `desktop.test.ts`, bots-core `desktop.test.ts`).
 - Computers 14d and the carry-over in 11.9.
 - Worker tests no section names yet: `group-preview`,
-  `socket-close`, `takeover-hold`, `e2b-computer`,
-  `running-activity`, `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
+  `socket-close`, `e2b-computer`,
+  `running-activity`, `save-coordinator`, `worker`, `cloudflare-computer` (no Node
   meaning: the Containers provider is gone, decision 99), `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
   `charts`. Carried: `show-tools` (bots-api `bot-tools.test.ts`), `today`,
   `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`), `recipes`
   (bots-core and bots-api `recipes.test.ts`, with `api.test.ts`'s duplicate
   case and export, import and restore through their routes), `link-preview`
-  and `clear-chat` (bots-api `threads.test.ts`; clear-chat's question card
-  is one the test adds until ask_owner lands, then its own case),
+  and `clear-chat` (bots-api `threads.test.ts`), `cards` (bots-api
+  `cards.test.ts`), `takeover-hold` (bots-api `computers.test.ts`),
   `backup-models` (bots-api `settings.test.ts`), `desktop-link` (its
   command, revoked-session and Tailscale cases; its enrollment case is
   `vault.test.ts`'s), `local-models` and `http-tunnel` (bots-api and
@@ -1923,9 +1928,9 @@ files against this plan. Each line is crossed out in the commit that does it.
   emulator, and the Auto-Review case of `composio-tools.test.ts`.
 - Approvals and actions: the bot's vault tools (`vaultTools`) and the
   secret-request card (with its inbox item); `secret-request.test.ts` and
-  the write path of `call_with_secret`. Also question and takeover cards
-  (with their inbox items, needs-you and push notice), and grants from
-  routines (decision 19).
+  the write path of `call_with_secret`. ~~Also question and takeover cards
+  (with their inbox items, needs-you and push notice)~~ (cards commit), and
+  grants from routines (decision 19).
 - Packaging (phase 5): a host firewall rule for the computers' networks
   (decision 97) in the install script. Computers 14d: teaching's recording
   of the owner's input on a control screen (the Worker's `InputRecorder`
@@ -1955,10 +1960,10 @@ files against this plan. Each line is crossed out in the commit that does it.
 - Memory: a memory model and embedding setting (rest of account); recipes'
   memory (rest of bots); importing notes (`importNotes`) has no route yet,
   as on the Worker.
-- Channels: the question card's chat notice ("Reply here, or answer") and a
+- Channels: ~~the question card's chat notice ("Reply here, or answer") and a
   typed reply answering it (with `ask_owner`); the progress lines to a
-  waiting chat (`#sendProgress`, with `set_status`) and their two tests;
-  email routines and Slack's routine triggers on the hooks, with
+  waiting chat (`#sendProgress`, with `set_status`) and their two tests~~
+  (cards commit); email routines and Slack's routine triggers on the hooks, with
   `slackUserName` (routines); a bot renamed by itself (update_bot) or by
   its manager (edit_bot_profile) claiming its new name's address (rest of
   bots, with update_bot; the actions config needs the mail domain);

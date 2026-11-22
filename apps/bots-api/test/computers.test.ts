@@ -2,8 +2,9 @@
 // and the in-memory fake provider: idle sleep and 5-minute blocks, tabs and sign-ins restored from the save, a run's
 // hold, the spending limit (and chat still working), one bot's shell kept out of another's Chrome profile, a lowered
 // limit stopping a running computer, two bots waking it together, an open command channel, the provider's own deadline,
-// two hours awake, and the computer.use card once outside text is in the run. From the Worker's computer.test.ts: its
-// lifecycle, isolation, budget, review 3.16/3.17, keep-alive, the bot-run two-hour case and the four computer.use cases;
+// two hours awake, a takeover request keeping it awake, and the computer.use card once outside text is in the run.
+// From the Worker's computer.test.ts (its lifecycle, isolation, budget, review 3.16/3.17, keep-alive, the bot-run
+// two-hour case and the four computer.use cases) and takeover-hold.test.ts;
 // the computer object's calls became bots-adapters' computers over the account's Postgres scope and the
 // `computer-alarm` job's work, run here on a test clock. The screens' cases (and the two-hour cases a screen holds)
 // arrive with 14c, the image's own (Chrome's flags, the guard's config) with 14b.
@@ -309,6 +310,25 @@ describe.skipIf(!testServerUrl)("computers", () => {
 	};
 	const said = (socket: Awaited<ReturnType<typeof asking>>["socket"], botId: string) =>
 		(socket.view(botId)?.entries ?? []).flatMap((entry: Entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
+
+	it("holds the computer awake while a takeover request is open, and lets go when the owner answers", async () => {
+		const { accountId, bot, socket } = await asking(
+			"Taker",
+			[{ tool: "request_takeover", args: { reason: "Sign in to example.com" } }, "Waiting for you.", "Carried on."],
+			"sign me in",
+		);
+		const holds = async () => (await harness.database.query("SELECT 1 FROM computer_holds WHERE bot_id = $1", [bot.id])).rowCount;
+		const card = () => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "takeover");
+		await expect.poll(card, { timeout: 30_000 }).toBeDefined();
+		// The run is over, yet the computer is still held for the owner.
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		expect(await holds()).toBe(1);
+		expect(fakeOf(accountId).running).toBe(true);
+		socket.send({ type: "answer", botId: bot.id, entryId: card()!.id, requestId: "a-take", value: "skip" });
+		await expect.poll(holds, { timeout: 10_000 }).toBe(0);
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Carried on.");
+		socket.ws.close();
+	}, 90_000);
 
 	it("after the bot reads a page, its next computer step asks the owner once; allowed, the run goes on", async () => {
 		const login = { id: "" };

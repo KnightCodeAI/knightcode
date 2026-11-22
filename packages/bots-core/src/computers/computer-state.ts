@@ -64,7 +64,7 @@ export async function holdsOf(sql: Sql, computer: string): Promise<Hold[]> {
 	return rows.map((row) => ({ id: row.id, botId: row.bot_id, kind: row.kind, expiresAt: Number(row.expires_at) }));
 }
 
-/** A new hold for `botId`, counted as activity. */
+/** A new hold for `botId`, counted as activity; it lapses after `ttlMs` unless renewed. */
 export async function addHold(
 	sql: Sql,
 	accountId: string,
@@ -72,11 +72,12 @@ export async function addHold(
 	botId: string,
 	kind: HoldKind,
 	now: number,
+	ttlMs = HOLD_TTL_MS,
 ): Promise<string> {
 	const id = `hold_${crypto.randomUUID()}`;
 	await sql.query(
 		"INSERT INTO computer_holds (id, account_id, computer, bot_id, kind, expires_at) VALUES ($1, $2, $3, $4, $5, $6)",
-		[id, accountId, computer, botId, kind, now + HOLD_TTL_MS],
+		[id, accountId, computer, botId, kind, now + ttlMs],
 	);
 	await setComputerMeta(sql, accountId, computer, "last_active", String(now));
 	return id;

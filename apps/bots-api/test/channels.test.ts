@@ -1,9 +1,7 @@
 // Channels end to end on Node (node-runtime.md section 11.5), against a real Postgres (skipped without
 // BOTS_TEST_DATABASE_URL), with the Telegram emulator, a signed Slack event sender and a recording mail sender. From
 // the Worker's channels.test.ts, case by case; its object and D1 calls became the routes, the hooks and the stored
-// rows, and two processes share the work: a hook lands on one, the bot may run on the other. Carried over: the
-// question card's "Reply here" notice and the progress lines need ask_owner and set_status (their topics); the
-// approval card stands in for "tells a chat where to answer" and "the answer that follows a card".
+// rows, and two processes share the work: a hook lands on one, the bot may run on the other.
 import type { OutgoingMail } from "@knightcode/bots-ports";
 import { hmacHex } from "@knightcode/bots-core/channels";
 import { NEW_RECIPIENTS_PER_DAY, sendMail } from "@knightcode/bots-core/mail";
@@ -13,7 +11,7 @@ import { withoutRoomNotes } from "@knightcode/bots-core/threads";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Approval, Bot, Channels } from "@knightcode/bots-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { accountWithBot, type ApiHarness, type Browser, openApiHarness } from "./support/api-harness.ts";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
 import { startTelegram, TELEGRAM_TEST_SECRET, TELEGRAM_TEST_TOKEN } from "./support/telegram-emulator.ts";
 
 const SLACK_SECRET = "test-slack-signing-secret";
@@ -55,7 +53,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		if (address) expect((await (await made.client.put(`/api/bots/${made.bot.id}/address`, { local: name.toLowerCase() })).json()) as { result: string }).toMatchObject({ result: "ok" });
 		return { ...made, handle };
 	};
-	const answering = (bot: string, replies: (string | { tool: string; args: Record<string, unknown> })[]) =>
+	const answering = (bot: string, replies: (string | { tool: string; args: Record<string, unknown>; say?: string })[]) =>
 		fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { [bot]: replies } }) });
 	/** What the bot's model was given as the user's words, newest last. */
 	const userMessages = async (bot: string) => {
@@ -105,6 +103,45 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		const answered = await fetch(`${other}/api/approvals/${approval!.id}`, { method: "POST", headers: { cookie: client.cookie(), origin: other, "content-type": "application/json" }, body: JSON.stringify({ decision: "allow" }) });
 		expect(answered.status).toBe(200);
 		await expect.poll(async () => (await telegramSent(558)).map((m) => m.text), { timeout: 30_000 }).toContain("Sorry, the mail could not go.");
+	}, 60_000);
+
+	it("tells a Telegram chat it can reply to a question, and sends the answer that follows the owner's answer", async () => {
+		const { client, bot, accountId } = await owner("Quizzer", false);
+		await answering("Quizzer", [{ tool: "ask_owner", args: { question: "Which city?", choices: ["Paris", "Rome"] } }, "", "Rome it is."]);
+		await setLink(accountId, bot.id, "telegram", "559");
+		await postTelegramUpdate(front, 559, "Book me a trip");
+		await expect.poll(async () => (await telegramSent(559)).find((m) => m.text.startsWith("Which city?")), { timeout: 20_000 }).toBeDefined();
+		const notice = (await telegramSent(559)).find((m) => m.text.startsWith("Which city?"))!;
+		expect(notice.text).toMatch(new RegExp(`\\nReply here, or answer in KnightCode Bots: https?://\\S+/bots/${bot.id}$`));
+		const entryId = await harness.database
+			.query<{ id: string }>("SELECT id FROM host_entries WHERE bot_id = $1 AND entry->'card'->>'type' = 'question'", [bot.id])
+			.then((result) => result.rows[0]!.id);
+		const socket = await uiSocket(other, await socketTicket(client));
+		socket.send({ type: "answer", botId: bot.id, entryId, requestId: "a-quiz", value: "Rome" });
+		await expect.poll(async () => (await telegramSent(559)).map((m) => m.text), { timeout: 30_000 }).toContain("Rome it is.");
+		socket.ws.close();
+	}, 60_000);
+
+	it("posts what the bot says between steps to the chat, at most one line every 20 seconds", async () => {
+		const { bot, accountId } = await owner("Stepper", false);
+		await answering("Stepper", [
+			{ tool: "list_abilities", args: {}, say: "Looking at what I can do." },
+			{ tool: "list_abilities", args: {}, say: "Checking once more." },
+			"All done.",
+		]);
+		await setLink(accountId, bot.id, "telegram", "5160");
+		await postTelegramUpdate(front, 5160, "Do the thing");
+		await expect.poll(async () => (await telegramSent(5160)).map((m) => m.text), { timeout: 30_000 }).toContain("All done.");
+		expect((await telegramSent(5160)).map((m) => m.text)).toEqual(["Looking at what I can do.", "All done."]);
+	}, 60_000);
+
+	it("posts the status the bot sets to the chat as progress", async () => {
+		const { bot, accountId } = await owner("Statuser", false);
+		await answering("Statuser", [{ tool: "set_status", args: { status: "Opening the two pages" } }, "Both open."]);
+		await setLink(accountId, bot.id, "telegram", "5161");
+		await postTelegramUpdate(front, 5161, "Open them");
+		await expect.poll(async () => (await telegramSent(5161)).map((m) => m.text), { timeout: 30_000 }).toContain("Both open.");
+		expect((await telegramSent(5161)).map((m) => m.text)).toEqual(["Opening the two pages", "Both open."]);
 	}, 60_000);
 
 	it("moves a linked Telegram chat to another bot when a new code is sent", async () => {

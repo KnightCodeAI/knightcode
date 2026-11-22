@@ -81,13 +81,15 @@ const LOCK_WAIT_MS = 2 * 60_000;
 
 /**
  * Holds the computer for a bot run, the owner's control or an open viewer, starting it first when it sleeps. Refused
- * while maintenance runs, or when the next block of computer time cannot be reserved (the spending limit).
+ * while maintenance runs, or when the next block of computer time cannot be reserved (the spending limit). `ttlMs`:
+ * how long the hold lasts without a heartbeat (a takeover request's lasts until the owner can come to it).
  */
 export async function acquireComputer(
 	config: BotComputersConfig,
 	computer: string,
 	botId: string,
 	kind: HoldKind,
+	ttlMs?: number,
 ): Promise<{ holdId: string } | HoldRefused> {
 	const { accountId, botId: privateBot } = parseComputerName(computer);
 	// Every use of the computer starts with a hold, so this is where a bot's own computer turns others away.
@@ -96,7 +98,7 @@ export async function acquireComputer(
 		return { refused: "maintenance" };
 	if (!(await locked(config, computer, () => ensureRunning(config, computer)))) return { refused: "spending_limit" };
 	const holdId = await inAccount(config, accountId, (sql) =>
-		addHold(sql, accountId, computer, botId, kind, clock(config)),
+		addHold(sql, accountId, computer, botId, kind, clock(config), ttlMs),
 	);
 	await armComputer(config, computer);
 	return { holdId };

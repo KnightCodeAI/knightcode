@@ -167,7 +167,14 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	});
 	runnerRef = runner;
 	const groupsConfig = { pool, database, models: composition.models, kek: composition.kek };
-	const work: BotWork = { pool, database, runner, files, models: composition.models };
+	const work: BotWork = {
+		pool,
+		database,
+		runner,
+		files,
+		models: composition.models,
+		cards: { database, inbox: { pool, database, jobs: composition.jobs, ...push }, computers, tellBot },
+	};
 
 	const app = createApp({
 		pool,

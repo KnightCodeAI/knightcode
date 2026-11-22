@@ -19,10 +19,12 @@ import {
 	accountModels,
 	noteActivity,
 	setBotStatus,
+	setMeta,
 	SettingsStore,
 	updateBotTool,
 } from "@knightcode/bots-core/bots";
 import { readAccount } from "@knightcode/bots-core/account";
+import { progressLine } from "@knightcode/bots-core/channels";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { publicOnlyFetch } from "../network/public-fetch.ts";
 import { updateOwnSettings } from "./self-settings.ts";
@@ -32,7 +34,7 @@ import { desktopExec } from "../desktop/desktop.ts";
 import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
 import { botKnowledge } from "@knightcode/bots-core/files";
-import { accountCredentials } from "@knightcode/bots-core/vault";
+import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
@@ -75,7 +77,8 @@ import {
 	returnResults,
 	sendBotMessage,
 } from "./messages.ts";
-import { type BotChannelsConfig, channelInputAdmitted, deliverReplies } from "./channels.ts";
+import { type BotChannelsConfig, channelInputAdmitted, deliverReplies, sendProgress } from "./channels.ts";
+import { ownerCards } from "./owner-cards.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
@@ -85,6 +88,8 @@ import type { BotComputersConfig } from "./computers.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
+/** At most one progress line every 20 seconds, so long work says where it is without flooding the chat. */
+const PROGRESS_GAP_MS = 20_000;
 
 /** The runner hooks of the bot host; pass them to `createBotRunner` (with the inputs' hooks after `onOpen`). */
 export interface BotHost {
@@ -197,6 +202,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	const modelRefresh = new Map<string, () => void>();
 	// Each bot's choosable tools as last built, for its settings screen.
 	const choices = new Map<string, { name: string; description: string }[]>();
+	// When each bot last sent a progress line to its waiting chats.
+	const progressAt = new Map<string, number>();
 	// Each bot's computer, while this process holds the bot.
 	const computers = new Map<string, BotComputer>();
 	const computerOf = async (botId: string, accountId: string) => {
@@ -361,6 +368,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					},
 				}),
 				helper,
+				...ownerCards(actions, settings.computerAccess ? config.computers : undefined, accountId, botId),
 				// A Chief of Staff's management tools, offered in the owner's own runs (offerFleet).
 				...(settings.manager ? (fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]) : []),
 				...money,
@@ -371,7 +379,17 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				const entry = hosted.get(botId);
 				if (entry) entry.lastReply = text;
 			},
-			onResponse: (message) => void hosted.get(botId)?.responses.push(message),
+			onResponse: (message) => {
+				hosted.get(botId)?.responses.push(message);
+				// Words said before more tool calls are progress: a chat app waiting for the answer hears them too.
+				const line = progressLine(message);
+				const channels = config.channels;
+				if (!line || !channels || Date.now() - (progressAt.get(botId) ?? 0) < PROGRESS_GAP_MS) return;
+				progressAt.set(botId, Date.now());
+				void sendProgress(database, channels, accountId, botId, line).catch((error: unknown) =>
+					console.error(`bot ${botId}: progress`, error),
+				);
+			},
 		};
 		choices.set(
 			botId,
@@ -536,6 +554,15 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			if (wake.active) return;
 			// Work done: the computer may sleep once nothing else holds it.
 			void computers.get(botId)?.release();
+			// Credentials the owner gave for this task only are deleted now its work has ended.
+			await database
+				.account(accountId, async (sql) => {
+					const ids = JSON.parse((await meta(sql, botId, "once_secrets")) || "[]") as string[];
+					if (ids.length === 0) return;
+					await setMeta(sql, accountId, botId, "once_secrets", "");
+					for (const id of ids) await vaultDelete(sql, accountId, id);
+				})
+				.catch((error: unknown) => console.error(`bot ${botId}: one-task secrets`, error));
 			// What the run spent, per model, for the usage page; a routine's run counts for its routine.
 			const deltas = usageByModel(entry?.responses.splice(0) ?? []);
 			if (deltas.length > 0)

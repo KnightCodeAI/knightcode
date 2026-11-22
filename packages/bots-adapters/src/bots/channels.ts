@@ -147,6 +147,20 @@ export async function tellWaitingChats(
 			.catch((error: unknown) => console.error(`bot ${botId}: waiting notice`, error));
 }
 
+/** A progress line to the chat apps (never email, where every send is a whole message) waiting on this bot's answer. */
+export async function sendProgress(
+	database: Database,
+	config: BotChannelsConfig,
+	accountId: string,
+	botId: string,
+	line: string,
+): Promise<void> {
+	for (const link of await database.account(accountId, (sql) => waitingChats(sql, botId)))
+		await config.senders[link.channel]
+			.send(link, { text: line })
+			.catch((error: unknown) => console.error(`bot ${botId}: progress`, error));
+}
+
 /** send_email's delivery: a "neither" adapter (a sent mail cannot be checked or deduplicated, so it is never resent). */
 export function emailWriteAdapter(senders: ChannelSenders, accountId: string, botId: string): WriteAdapter {
 	return {

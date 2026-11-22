@@ -20,7 +20,7 @@ import { vaultEnvironment } from "@knightcode/bots-core/vault";
 import type { ToolRegistration } from "@knightcode/durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@knightcode/durable/tools";
 import { Connection, RemoteExecutionEnv } from "@knightcode/env";
-import type { ObjectStorage } from "@knightcode/bots-ports";
+import type { Database, ObjectStorage } from "@knightcode/bots-ports";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY } from "./actions.ts";
 import {
 	acquireComputer,
@@ -58,6 +58,12 @@ export interface BotComputer {
 	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
 }
 
+/** The name of the computer `botId` uses: its own, or the account's shared one. */
+export async function botComputerName(database: Database, accountId: string, botId: string): Promise<string> {
+	const settings = await database.account(accountId, (sql) => new SettingsStore(sql, accountId, botId).read());
+	return computerName(accountId, settings.privateComputer ? botId : undefined);
+}
+
 /** The computer of `botId`, for the process holding the bot. */
 export async function botComputer(
 	computers: BotComputersConfig,
@@ -67,10 +73,7 @@ export async function botComputer(
 	botId: string,
 ): Promise<BotComputer> {
 	const { database } = actions;
-	const name = async () => {
-		const settings = await database.account(accountId, (sql) => new SettingsStore(sql, accountId, botId).read());
-		return computerName(accountId, settings.privateComputer ? botId : undefined);
-	};
+	const name = () => botComputerName(database, accountId, botId);
 	let held: { computer: string; hold: Promise<string> } | undefined;
 	const hold = async (): Promise<string> => {
 		const computer = await name();

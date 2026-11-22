@@ -2,8 +2,8 @@
 // BOTS_TEST_DATABASE_URL) and the fake model server: reactions in a bot's chat and in a group, clearing the chat (cards
 // and their inbox items close, nothing older shows, the next answer stands alone), a skill draft saved or discarded, a
 // requested secret added (sealed in the vault, never shown to the bot) or declined, the bot's own settings change
-// undone from its card, and link previews and site icons. From the Worker's clear-chat.test.ts (with a card the test
-// adds in place of ask_owner's question) and link-preview.test.ts, and the bot object's answerCard cases.
+// undone from its card, and link previews and site icons. From the Worker's clear-chat.test.ts and link-preview.test.ts,
+// and the bot object's answerCard cases.
 import { addCard, decodeEntities, hostEntries } from "@knightcode/bots-core/threads";
 import { vaultList } from "@knightcode/bots-core/vault";
 import { scopedDatabase } from "@knightcode/bots-db";
@@ -74,17 +74,24 @@ describe.skipIf(!testServerUrl)("threads", () => {
 		expect((await client.post(`/api/groups/${group.id}/entries/nowhere/reactions`, { emoji: "🎉" })).status).toBe(404);
 	}, 60_000);
 
-	it("starts the chat again: nothing older shows, the old card is closed, and the next answer stands alone", async () => {
-		const { client, accountId, bot } = await accountWithBot(front, "Clearer");
-		await model("/__script", { forBot: { Clearer: ["Coffee, I think.", "A fresh hello."] } });
-		(await run(client, bot.id, "what should I drink", "r-1")).ws.close();
-		const takeover = await card(accountId, bot.id, { type: "takeover", reason: "Sign in for me", state: "requested" });
-		await harness.database.query("INSERT INTO inbox_items (id, account_id, kind, bot_id, title, entry_id, created_at) VALUES ($1, $2, 'takeover', $3, 'Sign in', $4, $5)", [`inbox-${crypto.randomUUID()}`, accountId, bot.id, takeover, Date.now()]).catch(() => undefined);
+	it("starts the chat again: nothing older shows, the old question is closed, and the next answer stands alone", async () => {
+		const { client, bot } = await accountWithBot(front, "Clearer");
+		await model("/__script", {
+			forBot: { Clearer: [{ tool: "ask_owner", args: { question: "Tea or coffee?", choices: ["Tea", "Coffee"] } }, "Asked you.", "A fresh hello."] },
+		});
+		const first = await run(client, bot.id, "what should I drink", "r-1");
+		// The words after the card only repeated it, so they are not shown.
+		expect(first.view(bot.id)!.entries.map((entry) => (entry.kind === "message" ? entry.text : `card:${entry.kind === "card" ? entry.card.type : ""}`))).toEqual([
+			"what should I drink",
+			"card:question",
+		]);
+		first.ws.close();
+		const waiting = async () => (await json<{ items: InboxItem[] }>(await client.get("/api/inbox"))).items.some((item) => item.kind === "question" && !item.done);
+		expect(await waiting()).toBe(true);
 		await json(await client.post(`/api/bots/${bot.id}/clear`, {}));
 		const history = await json<ConversationView>(await client.get(`/api/bots/${bot.id}/history`));
 		expect(history.entries).toEqual([]);
-		const inbox = await json<{ items: InboxItem[] }>(await client.get("/api/inbox"));
-		expect(inbox.items.some((item) => item.entryId === takeover && !item.done)).toBe(false);
+		expect(await waiting()).toBe(false);
 		const socket = await run(client, bot.id, "hello again", "r-2");
 		expect(socket.view(bot.id)!.entries.flatMap((entry) => (entry.kind === "message" ? [entry.text] : []))).toEqual(["hello again", "A fresh hello."]);
 		// The model starts from the new context: the old exchange is not in what it reads.

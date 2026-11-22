@@ -26,6 +26,7 @@ export {
 	channelInputText,
 	channelRequestId,
 	pendingReplies,
+	progressLine,
 	recordChannelReply,
 	replyAdmitted,
 	replyAfterCard,

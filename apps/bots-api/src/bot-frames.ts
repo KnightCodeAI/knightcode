@@ -1,17 +1,24 @@
 // What a client's frame for a bot does, from either socket: a message (with its reply context and the files the owner
-// attached) goes to the bot's run, steering it while it works; Stop ends the run; a card's answer arrives with cards
-// in phase 3b. Each is committed first and the bot woken where this process is, or told on its work topic
-// (`wakeRun`). Copied from the Worker's BotObject.submit and stop, the parts that have landed; recall, cards and
-// provenance arrive with their topics.
-import { type BotRunner, ownerSpoke, wakeRun } from "@knightcode/bots-adapters";
+// attached) goes to the bot's run, steering it while it works; Stop ends the run; an answer to a question or takeover
+// card goes to the bot as a note. Each is committed first and the bot woken where this process is, or told on its work
+// topic (`wakeRun`). Copied from the Worker's BotObject.submit, stop and answerOwnerCard.
+import {
+	answerOwnerCard,
+	type BotRunner,
+	cardsChanged,
+	type OwnerAnswerConfig,
+	ownerSpoke,
+	resolveInboxItem,
+	wakeRun,
+} from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { accountModels, botModel, type ModelsConfig, ownedBot } from "@knightcode/bots-core/bots";
 import { type FileStore, withAttachedFiles } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
-import { viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
+import { hostEntries, patchCard, viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
 import type { Database } from "@knightcode/bots-ports";
-import type { Bot, ClientFrame } from "@knightcode/bots-protocol";
+import type { Bot, Card, ClientFrame } from "@knightcode/bots-protocol";
 import type pg from "pg";
 
 /** What a bot's frames need. */
@@ -21,6 +28,8 @@ export interface BotWork {
 	runner: BotRunner;
 	files: FileStore;
 	models: ModelsConfig;
+	/** What answering a question or takeover card runs on. */
+	cards: OwnerAnswerConfig;
 }
 
 /** Handles one frame for `botId` from the account `principal` acts for. Throws `BotError` for a bot it does not own. */
@@ -34,6 +43,20 @@ export async function botFrame(
 	await work.database.account(accountId, (sql) => ownedBot(sql, botId));
 	if (frame.type === "submit") {
 		await ownerSpoke(work.database, accountId, botId, frame.text);
+		// A typed reply answers a question still open (one without choices can only be answered so): its card shows the
+		// answer and it leaves the inbox.
+		const answer = frame.text.trim().slice(0, 500);
+		const answered = !answer
+			? []
+			: await work.database.account(accountId, async (sql) => {
+					const ids: string[] = [];
+					const open = (card: Card) => (card.type === "question" && card.answer === undefined ? { ...card, answer } : undefined);
+					for (const entry of await hostEntries(sql, botId))
+						if (entry.kind === "card" && open(entry.card) && (await patchCard(sql, botId, entry.id, open))) ids.push(entry.id);
+					return ids;
+				});
+		for (const entryId of answered) await resolveInboxItem(work.cards.inbox, accountId, { entryId });
+		if (answered.length) await cardsChanged(work.pool, botId);
 		// What the person answered travels with the message, so the model reads it and the transcript shows it.
 		const replied = frame.replyTo
 			? viewOfFrames(await framesSince(work.pool, accountId, botId, undefined)).entries.find((entry) => entry.id === frame.replyTo)
@@ -47,7 +70,7 @@ export async function botFrame(
 		const content = attachments.length ? await withAttachedFiles(work.files, accountId, typed, attachments, await seesImages(work, accountId, botId)) : typed;
 		await wakeRun(work.pool, work.runner, accountId, botId, { requestId: frame.requestId, content, recall: frame.text });
 	} else if (frame.type === "stop") await wakeRun(work.pool, work.runner, accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
-	else if (frame.type === "answer") throw new Error("cards arrive with their topic in phase 3b");
+	else if (frame.type === "answer") await answerOwnerCard(work.cards, accountId, botId, frame.entryId, frame.value);
 }
 
 /** Whether the bot's model takes images, so an attached picture goes in as an image rather than a note. */

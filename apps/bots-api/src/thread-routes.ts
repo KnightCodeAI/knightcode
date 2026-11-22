@@ -3,7 +3,7 @@
 // a link's preview. Copied from the Worker's api/threads.ts and the bot object's react, clearConversation, answerCard
 // and saveSkillDraft; their edges changed to the account's Postgres scope, the bot's queued input (a clear reaches the
 // process holding the bot) and the fanout.
-import { publicOnlyFetch, queueInput, resolveInboxItem, undoOwnSettings } from "@knightcode/bots-adapters";
+import { publicOnlyFetch, queueInput, releaseTakeover, resolveInboxItem, undoOwnSettings } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { botEntity, meta, ownedBot, setMeta } from "@knightcode/bots-core/bots";
 import { guardedFetch } from "@knightcode/bots-core/connectors";
@@ -56,6 +56,8 @@ export const THREAD_HANDLERS: Handlers = {
 		// Their inbox items go with them, and so do those of the old chat's question and takeover cards.
 		for (const approvalId of approvals) await resolveInboxItem(deps.inbox, principal.accountId, { approvalId });
 		for (const entryId of cards) await resolveInboxItem(deps.inbox, principal.accountId, { entryId });
+		// A takeover request from the old chat no longer keeps the computer awake.
+		await releaseTakeover(deps.computerRoutes.config, deps.database, principal.accountId, botId);
 		await publish(deps.pool, { topic: topics.botWork(botId) });
 		await deps.cardsChanged(botId);
 		await botChanged(deps, principal, botId);
