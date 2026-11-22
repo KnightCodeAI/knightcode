@@ -1879,7 +1879,10 @@ files against this plan. Each line is crossed out in the commit that does it.
   computer hold), deleting one-task secrets when the work ends~~ (cards
   commit; bots-api `cards.test.ts`, and cases in `channels.test.ts`,
   `computers.test.ts` and `threads.test.ts`).
-- Bot tools: `generate_image`, `share_file`.
+- ~~Bot tools: `generate_image`, `share_file`~~ (outputs commit; bots-core
+  `output-tools.test.ts`, bots-api `bot-tools.test.ts`; share_file's read
+  on a real computer is left to the image's tests, the fake computer has
+  no file protocol).
 - ~~Run pieces: the repeat guard~~ (bot-tools commit).
 - ~~Run pieces: failure text (`failureDetail`), the backup model a failed
   run falls back to (`#fallBack`)~~ (settings commit).
@@ -1934,8 +1937,8 @@ files against this plan. Each line is crossed out in the commit that does it.
 - Packaging (phase 5): a host firewall rule for the computers' networks
   (decision 97) in the install script. Computers 14d: teaching's recording
   of the owner's input on a control screen (the Worker's `InputRecorder`
-  steps), `share_file` and image
-  outputs into the file store, the `loginField` half of
+  steps), ~~`share_file` and image
+  outputs into the file store~~ (outputs commit), the `loginField` half of
   `vault-depth.test.ts`, coding runs' start and stop, fill_card, files in a
   bot message, skill files on the computer, teaching.
 - Coding runs (computers, decision 84): `#startCoding` (the hold, the

@@ -33,7 +33,7 @@ import { accountModelsWithLocal } from "../desktop/local-models.ts";
 import { desktopExec } from "../desktop/desktop.ts";
 import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
-import { botKnowledge } from "@knightcode/bots-core/files";
+import { availableImageModels, botKnowledge, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
@@ -83,7 +83,7 @@ import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } fr
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
-import { type BotComputer, botComputer } from "./bot-computer.ts";
+import { type BotComputer, botComputer, botOutput, postFiles } from "./bot-computer.ts";
 import type { BotComputersConfig } from "./computers.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
@@ -245,6 +245,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			changed: () => cardsChanged(pool, botId),
 		});
 		const settings = await settingsOf(botId, accountId);
+		// Images, when one of the account's own providers has an image model.
+		const cloudModels = accountModels(config.models, accountCredentials(database, config.kek, accountId));
+		const images = await availableImageModels(cloudModels);
 		// Buying and bank data only where they are offered (the account's country).
 		const country = await database.account(accountId, async (sql) => (await billingState(sql, accountId)).country);
 		const payments = config.payments;
@@ -372,6 +375,16 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				// A Chief of Staff's management tools, offered in the owner's own runs (offerFleet).
 				...(settings.manager ? (fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]) : []),
 				...money,
+				...(images.length > 0
+					? [
+							imageTool({
+								models: cloudModels,
+								available: images,
+								save: botOutput(files, accountId, botId),
+								post: postFiles(actions, accountId, botId),
+							}),
+						]
+					: []),
 				// Its computer: shell and files as its own OS user, its browser and desktop (when the owner gave it access).
 				...(settings.computerAccess ? ((await computerOf(botId, accountId))?.tools() ?? []) : []),
 			],

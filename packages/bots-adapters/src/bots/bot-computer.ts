@@ -14,9 +14,10 @@ import {
 	computerName,
 	computerTools,
 } from "@knightcode/bots-core/computers";
-import { putFile } from "@knightcode/bots-core/files";
+import { type FileStore, type PostFiles, putFile, type SaveOutput, shareFileTool } from "@knightcode/bots-core/files";
 import { addHostEntry, ASKED_OWNER, COMPUTER_ALLOWED_NOTE } from "@knightcode/bots-core/threads";
 import { vaultEnvironment } from "@knightcode/bots-core/vault";
+import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { ToolRegistration } from "@knightcode/durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@knightcode/durable/tools";
 import { Connection, RemoteExecutionEnv } from "@knightcode/env";
@@ -56,6 +57,33 @@ export interface BotComputer {
 	tools(): ToolRegistration[];
 	/** Types an approved purchase's card field into the bot's page, masked (fill_card). */
 	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
+}
+
+/** Saves a file as the bot's output, in the owner's files. */
+export function botOutput(store: FileStore, accountId: string, botId: string): SaveOutput {
+	return ({ name, mime, bytes }) =>
+		putFile(store, accountId, { name, ...(mime ? { mime } : {}), kind: "bot-output", botId }, bytes);
+}
+
+/** Posts files in the bot's chat as its own message, with `text` beside them. */
+export function postFiles(
+	actions: Pick<BotActionsConfig, "pool" | "database">,
+	accountId: string,
+	botId: string,
+): PostFiles {
+	return async (text, attachments) => {
+		await actions.database.account(accountId, (sql) =>
+			addHostEntry(sql, accountId, botId, {
+				kind: "message",
+				id: `files-${crypto.randomUUID()}`,
+				role: "assistant",
+				text,
+				createdAt: Date.now(),
+				attachments,
+			}),
+		);
+		await cardsChanged(actions.pool, botId);
+	};
 }
 
 /** The name of the computer `botId` uses: its own, or the account's shared one. */
@@ -123,6 +151,8 @@ export async function botComputer(
 		id: `computer:${accountId}:${botId}`,
 		cwd: `/home/${await botUserFor(botId)}`,
 	});
+	const save = botOutput({ database, storage: files.storage, kek: actions.kek }, accountId, botId);
+	const post = postFiles(actions, accountId, botId);
 	const access: ComputerAccess = {
 		browser: async (request) => {
 			await hold();
@@ -152,24 +182,9 @@ export async function botComputer(
 					.trim()
 					.slice(0, 120) || "Screen"
 			}.png`;
-			const file = await putFile(
-				{ database, storage: files.storage, kek: actions.kek },
-				accountId,
-				{ name: fileName, mime: shot.image.mimeType, kind: "bot-output", botId },
-				bytes,
-			);
+			const file = await save({ name: fileName, mime: shot.image.mimeType, bytes });
 			// Its own message in the chat, as a person would send a screenshot: the caption with the image.
-			await database.account(accountId, (sql) =>
-				addHostEntry(sql, accountId, botId, {
-					kind: "message",
-					id: `screen-${crypto.randomUUID()}`,
-					role: "assistant",
-					text: caption.slice(0, 500),
-					createdAt: Date.now(),
-					attachments: [file],
-				}),
-			);
-			await cardsChanged(actions.pool, botId);
+			await post(caption.slice(0, 500), [file]);
 			return fileName;
 		},
 	};
@@ -203,6 +218,16 @@ export async function botComputer(
 				// The largest definition; bots that edit code load it through tool_search.
 				{ ...createEditTool(), deferred: true as const },
 				...computerTools(access),
+				shareFileTool({
+					read: async (path) => {
+						const full = path.trim().replace(/^~(?=\/|$)/, env.cwd);
+						const read = await env.readBinaryFile(full, BACKGROUND_CONTEXT);
+						if (!read.ok) return { error: `${path}: ${read.error.message}` };
+						return { name: full.split("/").filter(Boolean).pop() ?? "file", bytes: read.value };
+					},
+					save,
+					post,
+				}),
 			].map((tool) => guardComputerTool(tool as ToolRegistration, allowed));
 		},
 	};

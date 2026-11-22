@@ -74,6 +74,10 @@ describe.skipIf(!testServerUrl)("bot tools", () => {
 		const before = await listed();
 		expect(before.map((tool) => tool.name)).toEqual(expect.arrayContaining(["set_status", "web_fetch", "web_search", "help"]));
 		expect(before.some((tool) => tool.name === "update_bot")).toBe(false);
+		// The cards that wait for the owner, and share_file with the computer the bot has by default; no image tool
+		// without an image model.
+		expect(before.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ask_owner", "request_takeover", "share_file"]));
+		expect(before.some((tool) => tool.name === "generate_image")).toBe(false);
 		expect(before.every((tool) => tool.enabled)).toBe(true);
 		await client.patch(`/api/bots/${bot.id}`, { disabledTools: ["web_fetch", "update_bot"] });
 		expect((await listed()).find((tool) => tool.name === "web_fetch")!.enabled).toBe(false);
