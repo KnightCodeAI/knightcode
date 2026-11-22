@@ -10,7 +10,7 @@
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { passInGroups: string[] }           bots that pass on their group turns
 //   { memory: string[] }                 the next answers of the notes-after-a-run helper
-// A Reply is text, { tool, args, say? } for a tool call (with words said before it), or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request; an argument "{{last.<field>}}" takes that field of the previous tool
+// A Reply is text, { tool, args, say? } for a tool call (with words said before it), or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request, or { text, delayMs } for a slow answer; an argument "{{last.<field>}}" takes that field of the previous tool
 // result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
 // GET /__echo answers with the request's own headers (a service that reflects what it was sent).
@@ -23,7 +23,7 @@ export const FAKE_MODELS = ["fake-model", "fake-fast"];
 const WORD_MS = 40;
 
 type ToolReply = { tool: string; args: Record<string, unknown>; say?: string };
-export type Reply = string | ToolReply | { calls: ToolReply[] } | { error: string; status?: number };
+export type Reply = string | ToolReply | { calls: ToolReply[] } | { error: string; status?: number } | { text: string; delayMs: number };
 
 const read = (request: IncomingMessage) =>
 	new Promise<string>((resolve) => {
@@ -108,6 +108,12 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
 		// A provider that refuses the request (a bad key, say): its error as an HTTP answer.
 		if (typeof reply !== "string" && "error" in reply) return json(reply.status ?? 401, { error: { message: reply.error } });
+		// A model that takes its time: the text after the delay (a client that gives up first closes the request).
+		if (typeof reply !== "string" && "delayMs" in reply) {
+			const { text, delayMs } = reply;
+			await new Promise((resolve) => setTimeout(resolve, delayMs));
+			reply = text;
+		}
 		if (typeof reply !== "string") {
 			const previous = [...body.messages].reverse().find((message) => message.role === "tool");
 			// Words said before the calls (progress), when the script gives them.

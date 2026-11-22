@@ -14,7 +14,8 @@ import {
 	isOutside,
 } from "@knightcode/bots-core/approvals";
 import { accountModels, botModel, meta, type ModelsConfig, noteOwnerRequest } from "@knightcode/bots-core/bots";
-import { cardAnswerNote, hostEntries, type ViewExtras } from "@knightcode/bots-core/threads";
+import type { PostFiles } from "@knightcode/bots-core/files";
+import { addHostEntry, cardAnswerNote, hostEntries, type ViewExtras } from "@knightcode/bots-core/threads";
 import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
@@ -207,6 +208,27 @@ export async function ownerSpoke(database: Database, accountId: string, botId: s
 /** Tells the process holding the bot (any process) that its cards changed, so its view shows them. */
 export function cardsChanged(pool: pg.Pool, botId: string): Promise<void> {
 	return publish(pool, { topic: topics.botCards(botId) });
+}
+
+/** Posts files in the bot's chat as its own message, with `text` beside them. */
+export function postFiles(
+	config: Pick<BotActionsConfig, "pool" | "database">,
+	accountId: string,
+	botId: string,
+): PostFiles {
+	return async (text, attachments) => {
+		await config.database.account(accountId, (sql) =>
+			addHostEntry(sql, accountId, botId, {
+				kind: "message",
+				id: `files-${crypto.randomUUID()}`,
+				role: "assistant",
+				text,
+				createdAt: Date.now(),
+				attachments,
+			}),
+		);
+		await cardsChanged(config.pool, botId);
+	};
 }
 
 /** What the bot's view shows beside the transcript: its host entries and its approvals as cards. */

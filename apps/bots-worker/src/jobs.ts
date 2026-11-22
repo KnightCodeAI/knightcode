@@ -1,6 +1,6 @@
-// The job handlers. The bot alarm fires the bot's due routines and retries, wakes the bot (which resumes due work) and
-// arms the alarm again for what comes next. The
-// backup delivery delivers an approved action whose direct delivery was lost, and comes back while it may still be sent.
+// The job handlers. The bot alarm fires the bot's due routines and retries, stops a run that sits still, wakes the bot
+// (which resumes due work) and arms the alarm again for what comes next. The backup delivery delivers an approved
+// action whose direct delivery was lost, and comes back while it may still be sent.
 // The plugin index reads the official marketplaces once a day; a connector revoke the provider did not answer is tried
 // again until it goes through, and so are app events the provider did not register or remove. The bank renewal pays
 // the account's bank links that are due and arms itself for the next; a computer's alarm settles its time, sleeps it
@@ -10,6 +10,7 @@ import {
 	type BotRoutinesConfig,
 	type BotRunner,
 	armBankRenewal,
+	checkStuck,
 	type BotComputersConfig,
 	computerAlarm,
 	DELIVERY_BACKUP_MS,
@@ -64,6 +65,8 @@ export function jobHandlers(
 			// was resumed when it opened. Either way the holder re-arms the alarm from its wake.
 			// Due routines first: their inputs are committed, then taken by whichever process opens the bot.
 			if (routines) await fireDue(routines, accountId, botId);
+			// A working bot whose model has not answered for a while: the owner is told, then the run is stopped.
+			if (actions) await checkStuck(actions, accountId, botId).catch((error: unknown) => console.error(`bot ${botId}: stuck check`, error));
 			await runner.wake(botId, accountId, async (bot) => bot.harness.resume());
 			// The next deadline, whether or not the bot's wake changed (it may run elsewhere).
 			if (routines) await rearmBot(routines, accountId, botId);

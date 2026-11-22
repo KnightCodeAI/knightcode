@@ -3,22 +3,21 @@
 // card goes to the bot as a note. Each is committed first and the bot woken where this process is, or told on its work
 // topic (`wakeRun`). Copied from the Worker's BotObject.submit, stop and answerOwnerCard.
 import {
+	answerOpenQuestions,
 	answerOwnerCard,
 	type BotRunner,
-	cardsChanged,
 	type OwnerAnswerConfig,
 	ownerSpoke,
-	resolveInboxItem,
 	wakeRun,
 } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { accountModels, botModel, type ModelsConfig, ownedBot } from "@knightcode/bots-core/bots";
 import { type FileStore, withAttachedFiles } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
-import { hostEntries, patchCard, viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
+import { viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
 import type { Database } from "@knightcode/bots-ports";
-import type { Bot, Card, ClientFrame } from "@knightcode/bots-protocol";
+import type { Bot, ClientFrame } from "@knightcode/bots-protocol";
 import type pg from "pg";
 
 /** What a bot's frames need. */
@@ -43,20 +42,8 @@ export async function botFrame(
 	await work.database.account(accountId, (sql) => ownedBot(sql, botId));
 	if (frame.type === "submit") {
 		await ownerSpoke(work.database, accountId, botId, frame.text);
-		// A typed reply answers a question still open (one without choices can only be answered so): its card shows the
-		// answer and it leaves the inbox.
-		const answer = frame.text.trim().slice(0, 500);
-		const answered = !answer
-			? []
-			: await work.database.account(accountId, async (sql) => {
-					const ids: string[] = [];
-					const open = (card: Card) => (card.type === "question" && card.answer === undefined ? { ...card, answer } : undefined);
-					for (const entry of await hostEntries(sql, botId))
-						if (entry.kind === "card" && open(entry.card) && (await patchCard(sql, botId, entry.id, open))) ids.push(entry.id);
-					return ids;
-				});
-		for (const entryId of answered) await resolveInboxItem(work.cards.inbox, accountId, { entryId });
-		if (answered.length) await cardsChanged(work.pool, botId);
+		// A typed reply answers a question still open (one without choices can only be answered so).
+		await answerOpenQuestions(work.cards, accountId, botId, frame.text);
 		// What the person answered travels with the message, so the model reads it and the transcript shows it.
 		const replied = frame.replyTo
 			? viewOfFrames(await framesSince(work.pool, accountId, botId, undefined)).entries.find((entry) => entry.id === frame.replyTo)

@@ -7,11 +7,18 @@ import type { ImageApi, ImageModel as AnyImageModel, Models } from "@knightcode/
 import type { FileRef } from "@knightcode/bots-protocol";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { arr, obj, opt, str } from "@knightcode/schema";
+import { type FileStore, putFile } from "./files.ts";
 
 type ImageModel = AnyImageModel<ImageApi>;
 
 /** Saves one file as the bot's output. */
 export type SaveOutput = (file: { name: string; mime?: string; bytes: Uint8Array }) => Promise<FileRef>;
+
+/** Saves files as `botId`'s output, in the owner's files. */
+export function botOutput(store: FileStore, accountId: string, botId: string): SaveOutput {
+	return ({ name, mime, bytes }) =>
+		putFile(store, accountId, { name, ...(mime ? { mime } : {}), kind: "bot-output", botId }, bytes);
+}
 
 /** Puts saved files in the chat, as the bot's message with them attached. */
 export type PostFiles = (text: string, files: FileRef[]) => Promise<void>;

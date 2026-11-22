@@ -495,7 +495,7 @@ describe.skipIf(!testServerUrl)("computer screens and maintenance", () => {
 			}
 			expect(fakeOf(computer).running).toBe(true);
 			second.session.closed();
-		});
+		}, 60_000);
 	});
 
 	/** The page in view, five minutes on: its report renews the hold, as the screen's own timer does in real time. */

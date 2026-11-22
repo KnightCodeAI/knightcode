@@ -35,4 +35,4 @@ export {
 	vapidHeader,
 } from "./web-push.ts";
 export { type SuggestToolContext, suggestTool } from "./tools.ts";
-export { type OwnerCardsContext, ownerCardAnswer, ownerCardTools } from "./owner-cards.ts";
+export { answeredCard, answerNote, type OwnerCard, type OwnerCardsContext, ownerCardTools } from "./owner-cards.ts";

@@ -14,7 +14,7 @@ import {
 	computerName,
 	computerTools,
 } from "@knightcode/bots-core/computers";
-import { type FileStore, type PostFiles, putFile, type SaveOutput, shareFileTool } from "@knightcode/bots-core/files";
+import { botOutput, shareFileTool } from "@knightcode/bots-core/files";
 import { addHostEntry, ASKED_OWNER, COMPUTER_ALLOWED_NOTE } from "@knightcode/bots-core/threads";
 import { vaultEnvironment } from "@knightcode/bots-core/vault";
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
@@ -22,7 +22,7 @@ import type { ToolRegistration } from "@knightcode/durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@knightcode/durable/tools";
 import { Connection, RemoteExecutionEnv } from "@knightcode/env";
 import type { Database, ObjectStorage } from "@knightcode/bots-ports";
-import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY } from "./actions.ts";
+import { type BotActionsConfig, cardsChanged, gateContext, postFiles, RUN_KEY } from "./actions.ts";
 import {
 	acquireComputer,
 	type BotComputersConfig,
@@ -57,33 +57,6 @@ export interface BotComputer {
 	tools(): ToolRegistration[];
 	/** Types an approved purchase's card field into the bot's page, masked (fill_card). */
 	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
-}
-
-/** Saves a file as the bot's output, in the owner's files. */
-export function botOutput(store: FileStore, accountId: string, botId: string): SaveOutput {
-	return ({ name, mime, bytes }) =>
-		putFile(store, accountId, { name, ...(mime ? { mime } : {}), kind: "bot-output", botId }, bytes);
-}
-
-/** Posts files in the bot's chat as its own message, with `text` beside them. */
-export function postFiles(
-	actions: Pick<BotActionsConfig, "pool" | "database">,
-	accountId: string,
-	botId: string,
-): PostFiles {
-	return async (text, attachments) => {
-		await actions.database.account(accountId, (sql) =>
-			addHostEntry(sql, accountId, botId, {
-				kind: "message",
-				id: `files-${crypto.randomUUID()}`,
-				role: "assistant",
-				text,
-				createdAt: Date.now(),
-				attachments,
-			}),
-		);
-		await cardsChanged(actions.pool, botId);
-	};
 }
 
 /** The name of the computer `botId` uses: its own, or the account's shared one. */

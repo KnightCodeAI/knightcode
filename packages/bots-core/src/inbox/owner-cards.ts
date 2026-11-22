@@ -21,7 +21,7 @@ export interface OwnerCardsContext {
 	 */
 	waiting(title: string, typed: boolean): Promise<void>;
 	/** A takeover was requested: the computer is kept awake while the owner comes to it. */
-	takeoverRequested(entryId: string): Promise<void>;
+	takeoverRequested(): Promise<void>;
 }
 
 /** ask_owner and request_takeover for one bot. */
@@ -34,7 +34,20 @@ export function ownerCardTools(context: OwnerCardsContext): ToolRegistration[] {
 				"Ask the owner one short question as a card with up to 6 choices to tap (they can also type their own answer unless allowOther is false). Use it when you need their decision to go on; end your turn after asking. `content`: the draft or list they decide on (Markdown).",
 			parameters: obj({ question: str(), choices: arr(str()), allowOther: opt(bool()), content: opt(str()) }),
 			execute: async (args) => {
-				await askOwner(context, args);
+				const question = args.question.slice(0, 300);
+				await cardWithItem(
+					context,
+					{
+						type: "question",
+						question,
+						choices: args.choices.slice(0, 6).map((choice) => choice.slice(0, 80)),
+						allowOther: args.allowOther ?? true,
+						...(args.content?.trim() ? { content: args.content.trim().slice(0, 4000) } : {}),
+					},
+					"question",
+					args.question.slice(0, 200),
+				);
+				await context.waiting(question, true);
 				return asked;
 			},
 		}) as ToolRegistration,
@@ -45,13 +58,8 @@ export function ownerCardTools(context: OwnerCardsContext): ToolRegistration[] {
 			parameters: obj({ reason: str() }),
 			execute: async (args) => {
 				const title = args.reason.slice(0, 200);
-				const entryId = await cardWithItem(
-					context,
-					{ type: "takeover", reason: title, state: "requested" },
-					"takeover",
-					title,
-				);
-				await context.takeoverRequested(entryId);
+				await cardWithItem(context, { type: "takeover", reason: title, state: "requested" }, "takeover", title);
+				await context.takeoverRequested();
 				await context.waiting(title, false);
 				return asked;
 			},
@@ -59,58 +67,39 @@ export function ownerCardTools(context: OwnerCardsContext): ToolRegistration[] {
 	];
 }
 
-async function askOwner(
-	context: OwnerCardsContext,
-	args: { question: string; choices: string[]; allowOther?: boolean; content?: string },
-): Promise<void> {
-	const question = args.question.slice(0, 300);
-	await cardWithItem(
-		context,
-		{
-			type: "question",
-			question,
-			choices: args.choices.slice(0, 6).map((choice) => choice.slice(0, 80)),
-			allowOther: args.allowOther ?? true,
-			...(args.content?.trim() ? { content: args.content.trim().slice(0, 4000) } : {}),
-		},
-		"question",
-		args.question.slice(0, 200),
-	);
-	await context.waiting(question, true);
-}
-
 async function cardWithItem(
 	context: OwnerCardsContext,
 	card: Card,
 	kind: "question" | "takeover",
 	title: string,
-): Promise<string> {
+): Promise<void> {
 	const { database, accountId, botId } = context;
-	return database.account(accountId, async (sql) => {
+	await database.account(accountId, async (sql) => {
 		const entry = await addCard(sql, accountId, botId, card);
 		await new Inbox(sql, accountId).add({ kind, botId, title, entryId: entry.id });
-		return entry.id;
 	});
 }
 
+/** A question or takeover card. */
+export type OwnerCard = Extract<Card, { type: "question" | "takeover" }>;
+
 /**
- * The owner's answer to a question or a takeover request: the card after it and the note the bot hears, or undefined
- * when the card takes no such answer (answered already, or not one of these). A takeover takes "done" or "skip".
+ * The card after the owner's answer, or undefined when it takes no such answer (answered already, or not a question or
+ * takeover). A takeover takes "done" or "skip".
  */
-export function ownerCardAnswer(card: Card, value: string): { card: Card; note: string } | undefined {
+export function answeredCard(card: Card, value: string): OwnerCard | undefined {
 	const answer = value.trim().slice(0, 500);
-	if (card.type === "question" && card.answer === undefined && answer)
-		return { card: { ...card, answer }, note: `The owner answered your question "${card.question}": ${answer}` };
+	if (card.type === "question") return card.answer === undefined && answer ? { ...card, answer } : undefined;
 	if (card.type !== "takeover" || (card.state !== "requested" && card.state !== "active")) return undefined;
-	if (answer === "done")
-		return {
-			card: { ...card, state: "released" },
-			note: `The owner finished with your screen ("${card.reason}") and handed control back. Look at the screen again and go on.`,
-		};
-	if (answer === "skip")
-		return {
-			card: { ...card, state: "skipped" },
-			note: `The owner skipped taking control ("${card.reason}"). Go on without it, or tell them what you could not do.`,
-		};
+	if (answer === "done") return { ...card, state: "released" };
+	if (answer === "skip") return { ...card, state: "skipped" };
 	return undefined;
+}
+
+/** What the bot hears about an answered card. */
+export function answerNote(card: OwnerCard): string {
+	if (card.type === "question") return `The owner answered your question "${card.question}": ${card.answer}`;
+	return card.state === "released"
+		? `The owner finished with your screen ("${card.reason}") and handed control back. Look at the screen again and go on.`
+		: `The owner skipped taking control ("${card.reason}"). Go on without it, or tell them what you could not do.`;
 }

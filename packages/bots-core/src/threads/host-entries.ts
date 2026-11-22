@@ -50,12 +50,12 @@ export function addCard(
  * Changes one card in place; nothing when it is not a card. Returns the changed card. The row is locked while the
  * change is made, so two answers to one card, in any processes, apply one after the other. Runs in the account's scope.
  */
-export async function patchCard(
+export async function patchCard<C extends Card>(
 	sql: Sql,
 	botId: string,
 	id: string,
-	change: (card: Card) => Card | undefined,
-): Promise<Card | undefined> {
+	change: (card: Card) => C | undefined,
+): Promise<C | undefined> {
 	const { rows } = await sql.query<{ entry: Entry }>(
 		"SELECT entry FROM host_entries WHERE bot_id = $1 AND id = $2 FOR UPDATE",
 		[botId, id],

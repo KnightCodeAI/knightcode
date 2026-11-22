@@ -28,12 +28,12 @@ import { progressLine } from "@knightcode/bots-core/channels";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { publicOnlyFetch } from "../network/public-fetch.ts";
 import { updateOwnSettings } from "./self-settings.ts";
-import { fallBack } from "./backup-models.ts";
+import { fallBack, returnToOwnModel } from "./backup-models.ts";
 import { accountModelsWithLocal } from "../desktop/local-models.ts";
 import { desktopExec } from "../desktop/desktop.ts";
 import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
-import { availableImageModels, botKnowledge, imageTool } from "@knightcode/bots-core/files";
+import { availableImageModels, botKnowledge, botOutput, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
@@ -67,7 +67,7 @@ import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotHarnessOptions, BotRunner, RunningBot } from "../runs/runner.ts";
 import type { InputHooks } from "../runs/wake.ts";
-import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY, viewExtras } from "./actions.ts";
+import { type BotActionsConfig, cardsChanged, gateContext, postFiles, RUN_KEY, viewExtras } from "./actions.ts";
 import { needsYouChanged, notifyOwner, type PushKeys } from "./inbox.ts";
 import {
 	botRequestAdmitted,
@@ -83,7 +83,7 @@ import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } fr
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
-import { type BotComputer, botComputer, botOutput, postFiles } from "./bot-computer.ts";
+import { type BotComputer, botComputer } from "./bot-computer.ts";
 import type { BotComputersConfig } from "./computers.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
@@ -188,6 +188,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	};
 	const memoryConfig: BotMemoryConfig = { database, models: config.models, kek: config.kek };
 	const messages: BotMessagesConfig = { pool, database, runner: config.runner };
+	const fallBackConfig = {
+		pool,
+		database,
+		models: config.models,
+		kek: config.kek,
+		...(config.desktop ? { relay: config.desktop } : {}),
+	};
 	const hosted = new Map<string, Hosted>();
 	const delivering = new Map<string, Promise<void>>();
 	// The extensions and registry a bot's harness opened with, until onOpen takes them into the bot's entry.
@@ -204,6 +211,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	const choices = new Map<string, { name: string; description: string }[]>();
 	// When each bot last sent a progress line to its waiting chats.
 	const progressAt = new Map<string, number>();
+	// When each bot last stored that its model answered.
+	const aliveAt = new Map<string, number>();
 	// Each bot's computer, while this process holds the bot.
 	const computers = new Map<string, BotComputer>();
 	const computerOf = async (botId: string, accountId: string) => {
@@ -394,6 +403,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			},
 			onResponse: (message) => {
 				hosted.get(botId)?.responses.push(message);
+				// The model answered: the run is alive, for the stuck guard (stored at most once a minute).
+				if (Date.now() - (aliveAt.get(botId) ?? 0) >= 60_000) {
+					aliveAt.set(botId, Date.now());
+					void database
+						.account(accountId, (sql) => setMeta(sql, accountId, botId, "progress_at", String(Date.now())))
+						.catch((error: unknown) => console.error(`bot ${botId}: stuck guard`, error));
+				}
 				// Words said before more tool calls are progress: a chat app waiting for the answer hears them too.
 				const line = progressLine(message);
 				const channels = config.channels;
@@ -423,6 +439,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		},
 		inputHooks: {
 			beforeSubmit: async (bot, input) => {
+				// A run starting on an idle bot starts on its own model, not a backup an earlier run fell back to.
+				if (!bot.harness.wake().active) await returnToOwnModel(fallBackConfig, bot);
 				await offerFleet(actions, bot, input);
 				await recallBeforeInput(memoryConfig, bot, input);
 			},
@@ -567,15 +585,20 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			if (wake.active) return;
 			// Work done: the computer may sleep once nothing else holds it.
 			void computers.get(botId)?.release();
-			// Credentials the owner gave for this task only are deleted now its work has ended.
+			// The next run starts its own count of quiet time, and credentials the owner gave for this task only are
+			// deleted now its work has ended.
+			aliveAt.delete(botId);
 			await database
 				.account(accountId, async (sql) => {
+					await sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key IN ('progress_at', 'stuck_reminded')", [
+						botId,
+					]);
 					const ids = JSON.parse((await meta(sql, botId, "once_secrets")) || "[]") as string[];
 					if (ids.length === 0) return;
 					await setMeta(sql, accountId, botId, "once_secrets", "");
 					for (const id of ids) await vaultDelete(sql, accountId, id);
 				})
-				.catch((error: unknown) => console.error(`bot ${botId}: one-task secrets`, error));
+				.catch((error: unknown) => console.error(`bot ${botId}: end of work`, error));
 			// What the run spent, per model, for the usage page; a routine's run counts for its routine.
 			const deltas = usageByModel(entry?.responses.splice(0) ?? []);
 			if (deltas.length > 0)
@@ -602,18 +625,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.then(() => (channels ? deliverReplies(database, channels, bot) : undefined))
 				.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error))
 				// A run the model did not answer goes to the account's next backup model before anything else.
-				.then(() =>
-					fallBack(
-						{
-							pool,
-							database,
-							models: config.models,
-							kek: config.kek,
-							...(config.desktop ? { relay: config.desktop } : {}),
-						},
-						bot,
-					),
-				)
+				.then(() => fallBack(fallBackConfig, bot))
 				.catch((error: unknown) => {
 					console.error(`bot ${botId}: backup model`, error);
 					return false;
@@ -648,6 +660,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		async onClose(bot) {
 			modelRefresh.get(bot.botId)?.();
 			modelRefresh.delete(bot.botId);
+			progressAt.delete(bot.botId);
+			aliveAt.delete(bot.botId);
 			await computers.get(bot.botId)?.release();
 			computers.delete(bot.botId);
 			const entry = hosted.get(bot.botId);

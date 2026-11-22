@@ -16,6 +16,7 @@ export {
 } from "./files.ts";
 export {
 	availableImageModels,
+	botOutput,
 	imageTool,
 	type PostFiles,
 	type SaveOutput,

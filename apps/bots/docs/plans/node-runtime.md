@@ -1222,6 +1222,9 @@ owner can overturn it.
 | 121 | Tailscale's single-use key and join script are copied but not called: joining at a computer's start is owed with the computers' network settings (packaging) | The Worker never called them either |
 | 122 | A takeover request holds the computer with one hold that lasts 30 minutes (`acquireComputer`'s `ttlMs`), released when the owner answers or the chat is cleared | The Worker renewed a short lease on the bot's alarm; a hold's expiry already makes the computer's alarm let it go |
 | 123 | A progress line's 20-second gap is kept per process (the host's memory), as the Worker kept it per object | A bot runs in one process at a time; a move between processes may send one line early |
+| 124 | The Worker's `withinLimit` (with the concurrent-run, helper fan-out and stored-bytes limits), `offeredSkills` and `connectorPromptLines` are not ported | Nothing on the Worker called them; the one limit it enforces (a routine's triggers per minute) is on Node already |
+| 125 | The stuck guard runs in the bot's alarm job, from any process: the holder stores `progress_at` when the model answers (at most once a minute), and the job adds the notice or queues a stop input | The Worker's object checked on its own alarm; on Node the alarm job may run where the bot is not held |
+| 126 | A run starting on an idle bot first returns a conversation still on a backup model to the bot's own model (`returnToOwnModel`, the input hook), as well as when a run ends well | The end-of-work return comes after the chat replies are sent; a message sent meanwhile started on the backup (found by `settings.test.ts` under load) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1886,9 +1889,10 @@ files against this plan. Each line is crossed out in the commit that does it.
 - ~~Run pieces: the repeat guard~~ (bot-tools commit).
 - ~~Run pieces: failure text (`failureDetail`), the backup model a failed
   run falls back to (`#fallBack`)~~ (settings commit).
-- Run pieces: the account limits (`withinLimit`), connector skills in the
-  prompt (`offeredSkills`, `connectorPromptLines`), the stuck guard's
-  notice.
+- ~~Run pieces: the stuck guard's notice and stop~~ (stuck commit; bots-api
+  `stuck-run.test.ts`). The account limits (`withinLimit`) and connector
+  skills in the prompt (`offeredSkills`, `connectorPromptLines`) are not
+  ported: the Worker never called them (decision 124).
 - ~~`exportAccount`, `duplicateBot`, `restoreInstructions`, `exportBot`,
   `importRecipe` (recipes)~~ (recipes commit).
 - ~~Account routes: passkeys (`beginPasskey`, `addPasskey`, `deletePasskey`,
@@ -1950,7 +1954,7 @@ files against this plan. Each line is crossed out in the commit that does it.
   reserved, both as on the Worker.
 - Routines: the watch trigger stays unbuilt, as on the Worker.
 - Inbox: clearing a chat's
-  cards' items, and the stuck guard's notice (rest of bots); a computer
+  cards' items, ~~and the stuck guard's notice~~ (stuck commit) (rest of bots); a computer
   approval asked again expiring the stale one's item (computers). The
   desktop badge count (`badgeCount`) is not built: the Worker never called
   it.

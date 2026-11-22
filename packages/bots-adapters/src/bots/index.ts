@@ -105,7 +105,8 @@ export {
 } from "./payments.ts";
 export { type BotMessagesConfig, chainHop, receiveBotMessage, returnResults, sendBotMessage } from "./messages.ts";
 export { beginPasskey, finishPasskey } from "./passkeys.ts";
-export { answerOwnerCard, type OwnerAnswerConfig, releaseTakeover } from "./owner-cards.ts";
+export { checkStuck, STUCK_REMIND_MS, STUCK_STOP_MS } from "./stuck.ts";
+export { answerOpenQuestions, answerOwnerCard, type OwnerAnswerConfig, releaseTakeover } from "./owner-cards.ts";
 export {
 	BACKUP_MODELS,
 	backupModels,

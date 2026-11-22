@@ -73,38 +73,28 @@ export interface FallBackConfig {
 }
 
 /**
+ * A run is about to start on an idle bot: a conversation still on a backup returns to the bot's own model first, unless
+ * the last run's failure is still to be handled (`fallBack`). The return also happens when a run ends well, but that
+ * comes after its replies are delivered, and a message sent meanwhile would otherwise start on the backup.
+ */
+export async function returnToOwnModel(config: FallBackConfig, bot: RunningBot): Promise<void> {
+	const run = await lastRun(config, bot);
+	if (!run.fresh) await run.backToOwn();
+}
+
+/**
  * After a run ended: carries on with the next backup model when the bot's model failed. True when the run goes on, so
  * the caller leaves the run's other endings (a routine's outcome) to its next end.
  */
 export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise<boolean> {
-	const { accountId, botId, harness } = bot;
+	const { accountId, botId } = bot;
 	const { database } = config;
-	const root = await harness.root(context);
-	const failure = (await harness.snapshot(LiveDoc, root.id, context))?.runFailure;
-	const state = await database.account(accountId, async (sql) => {
-		const settings = await new SettingsStore(sql, accountId, botId).read();
-		return {
-			settings,
-			seen: await meta(sql, botId, "failure_seen"),
-			tried: JSON.parse((await meta(sql, botId, "backup_tried")) || "[]") as string[],
-			backups: await backupModels(sql, accountId),
-		};
-	});
-	const primary = state.settings.model;
-	// The bot's own thinking level, which a backup's own level replaces only while the backup answers.
-	const ownThinking = (state.settings.thinking ?? "off") as never;
-	const fresh =
-		failure !== undefined &&
-		String(failure.taskId) !== state.seen &&
-		(failure.reason === "model_error" || failure.reason === "no_model");
+	const { root, failure, fresh, state, primary, ownThinking, backToOwn } = await lastRun(config, bot);
 	const setBotMeta = (key: string, value: string) =>
 		database.account(accountId, (sql) => setMeta(sql, accountId, botId, key, value));
-	if (!fresh) {
+	if (!fresh || !failure) {
 		// The run ended some other way: a conversation still on a backup returns to the bot's own model.
-		if (state.tried.length > 0 && primary) {
-			await root.configure({ model: primary, thinkingLevel: ownThinking }, context);
-			await setBotMeta("backup_tried", "");
-		}
+		await backToOwn();
 		return false;
 	}
 	await setBotMeta("failure_seen", String(failure.taskId));
@@ -135,8 +125,7 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 		await say(
 			`${failedName} ${why}${detail}. ${state.backups.length === 0 ? "Add backup models in Settings, AI providers, so your bots can carry on when this happens." : "The backup models were tried too."}`,
 		);
-		if (primary) await root.configure({ model: primary, thinkingLevel: ownThinking }, context);
-		await setBotMeta("backup_tried", "");
+		await backToOwn();
 		await cardsChanged(config.pool, botId);
 		return false;
 	}
@@ -153,6 +142,36 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 	await cardsChanged(config.pool, botId);
 	await root.submit({ type: "continue", requestId: `backup:${String(failure.taskId)}` }, context);
 	return true;
+}
+
+/** How the bot's last run ended, its backup state, and the return to its own model. */
+async function lastRun(config: FallBackConfig, bot: RunningBot) {
+	const { accountId, botId, harness } = bot;
+	const { database } = config;
+	const root = await harness.root(context);
+	const failure = (await harness.snapshot(LiveDoc, root.id, context))?.runFailure;
+	const state = await database.account(accountId, async (sql) => {
+		const settings = await new SettingsStore(sql, accountId, botId).read();
+		return {
+			settings,
+			seen: await meta(sql, botId, "failure_seen"),
+			tried: JSON.parse((await meta(sql, botId, "backup_tried")) || "[]") as string[],
+			backups: await backupModels(sql, accountId),
+		};
+	});
+	const primary = state.settings.model;
+	// The bot's own thinking level, which a backup's own level replaces only while the backup answers.
+	const ownThinking = (state.settings.thinking ?? "off") as never;
+	const fresh =
+		failure !== undefined &&
+		String(failure.taskId) !== state.seen &&
+		(failure.reason === "model_error" || failure.reason === "no_model");
+	const backToOwn = async () => {
+		if (state.tried.length === 0 || !primary) return;
+		await root.configure({ model: primary, thinkingLevel: ownThinking }, context);
+		await database.account(accountId, (sql) => setMeta(sql, accountId, botId, "backup_tried", ""));
+	};
+	return { root, failure, fresh, state, primary, ownThinking, backToOwn };
 }
 
 /**

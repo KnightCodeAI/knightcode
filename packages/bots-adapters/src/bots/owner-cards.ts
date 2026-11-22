@@ -1,11 +1,13 @@
 // Cards that wait for the owner, from any process (spec section 20): ask_owner and request_takeover's edges (the chat
 // shows the card, the owner's devices and waiting chat apps hear of it, a takeover keeps the computer awake) and the
-// owner's answer from either socket, which clears the inbox item, lets the computer go and tells the bot. Copied from
-// the Worker's BotObject (#cardTools, #waitForOwner, #holdForTakeover, #releaseTakeover, answerOwnerCard); the hold
-// renewed on the object's alarm became one hold that lasts as long as the request does.
+// owner's answer from either socket (or a typed reply to an open question), which clears the inbox item, lets the
+// computer go and tells the bot. Copied from the Worker's BotObject (#cardTools, #waitForOwner, #holdForTakeover,
+// #releaseTakeover, answerOwnerCard); the hold renewed on the object's alarm became one hold that lasts as long as the
+// request does.
 import { meta, setMeta } from "@knightcode/bots-core/bots";
-import { ownerCardAnswer, ownerCardTools } from "@knightcode/bots-core/inbox";
-import { cardAnswerNote, patchCard } from "@knightcode/bots-core/threads";
+import { answeredCard, answerNote, ownerCardTools } from "@knightcode/bots-core/inbox";
+import { cardAnswerNote, hostEntries, patchCard } from "@knightcode/bots-core/threads";
+import type { Card } from "@knightcode/bots-protocol";
 import type { Database } from "@knightcode/bots-ports";
 import type { ToolRegistration } from "@knightcode/durable";
 import { type BotActionsConfig, cardsChanged } from "./actions.ts";
@@ -95,15 +97,32 @@ export async function answerOwnerCard(
 	value: string,
 ): Promise<void> {
 	// Decided under the card's row lock, so a second answer from another device finds it answered.
-	const decided: { answer?: ReturnType<typeof ownerCardAnswer> } = {};
-	await config.database.account(accountId, (sql) =>
-		patchCard(sql, botId, entryId, (card) => (decided.answer = ownerCardAnswer(card, value))?.card),
+	const answered = await config.database.account(accountId, (sql) =>
+		patchCard(sql, botId, entryId, (card) => answeredCard(card, value)),
 	);
-	const answered = decided.answer;
 	if (!answered) return;
-	if (answered.card.type === "takeover" && config.computers)
+	if (answered.type === "takeover" && config.computers)
 		await releaseTakeover(config.computers, config.database, accountId, botId);
 	await resolveInboxItem(config.inbox, accountId, { entryId });
 	await cardsChanged(config.inbox.pool, botId);
-	await config.tellBot(accountId, botId, cardAnswerNote(answered.note), `card:${crypto.randomUUID()}`);
+	await config.tellBot(accountId, botId, cardAnswerNote(answerNote(answered)), `card:${crypto.randomUUID()}`);
+}
+
+/** The owner typed a reply: it answers the bot's open questions, whose cards show it and leave the inbox. */
+export async function answerOpenQuestions(
+	config: OwnerAnswerConfig,
+	accountId: string,
+	botId: string,
+	text: string,
+): Promise<void> {
+	const answer = (card: Card) => (card.type === "question" ? answeredCard(card, text) : undefined);
+	const answered = await config.database.account(accountId, async (sql) => {
+		const ids: string[] = [];
+		for (const entry of await hostEntries(sql, botId))
+			if (entry.kind === "card" && answer(entry.card) && (await patchCard(sql, botId, entry.id, answer)))
+				ids.push(entry.id);
+		return ids;
+	});
+	for (const entryId of answered) await resolveInboxItem(config.inbox, accountId, { entryId });
+	if (answered.length > 0) await cardsChanged(config.inbox.pool, botId);
 }
