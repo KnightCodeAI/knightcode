@@ -1,8 +1,8 @@
 // Bots and the sidebar: a protocol Bot is the bot's own settings and status, the account's sidebar flags (pin,
 // archive, section, unread, needs-you) and the bot's email address. Copied from the Worker's api/bots.ts (createBot,
 // botEntity, the handlers' logic) and BotObject (claim, create, entity, fromClient, register, instructionVersions);
-// their edges changed from object stubs and D1 to `Sql` in the account's transaction. Claiming addresses, groups,
-// routines, templates' routines and the manager flag arrive with their topics in phase 3b.
+// their edges changed from object stubs and D1 to `Sql` in the account's transaction. A bot another bot manages
+// (claimManaged, managerUpdate, createManagedRoutine's check) is the Worker's BotObject's too.
 import type { Bot, Section } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { markOnboarding, readAccount } from "../account/account.ts";
@@ -169,11 +169,15 @@ async function register(sql: Sql, accountId: string, botId: string): Promise<voi
 	);
 }
 
-/** Creates a bot: a fresh id from its name, owned by the account, with its first settings. */
+/**
+ * Creates a bot: a fresh id from its name, owned by the account, with its first settings. `managedBy`: another of the
+ * account's bots made it and manages it (fleet create_bot); its first instructions are that bot's.
+ */
 export async function createBot(
 	sql: Sql,
 	accountId: string,
 	fields: Partial<Bot> & { name: string; model?: Bot["model"] },
+	managedBy?: string,
 ): Promise<Bot> {
 	if (await nameTaken(sql, fields.name))
 		throw new BotError(
@@ -186,18 +190,19 @@ export async function createBot(
 	if (!model) throw new BotError(400, "model_required", "choose a model for this bot");
 	const botId = `${slug(fields.name)}-${crypto.randomUUID().slice(0, 6)}`;
 	// The row first: every per-bot table refers to it.
-	await sql.query("INSERT INTO bots (id, account_id, name, purpose, created_at) VALUES ($1, $2, $3, $4, $5)", [
-		botId,
-		accountId,
-		fields.name,
-		fields.purpose ?? "",
-		Date.now(),
-	]);
+	await sql.query(
+		"INSERT INTO bots (id, account_id, name, purpose, managed_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+		[botId, accountId, fields.name, fields.purpose ?? "", managedBy ?? null, Date.now()],
+	);
 	await setMeta(sql, accountId, botId, "owner", accountId);
 	await setMeta(sql, accountId, botId, "model", JSON.stringify({ provider: model.provider, modelId: model.modelId }));
 	await setMeta(sql, accountId, botId, "created_at", String(Date.now()));
 	const store = new SettingsStore(sql, accountId, botId);
-	await store.write({ ...(await store.read()), ...fromClient({ ...fields, model }) });
+	await store.write({
+		...(await store.read()),
+		...fromClient({ ...fields, model }),
+		...(managedBy ? { updatedBy: managedBy } : {}),
+	});
 	await register(sql, accountId, botId);
 	await markOnboarding(sql, accountId, "bot");
 	const state = new AccountState(sql, accountId);
@@ -233,6 +238,90 @@ export async function updateBot(sql: Sql, accountId: string, botId: string, patc
 	const flags = defined({ pinned, archived, sectionId, unread, needsYou });
 	if (Object.keys(flags).length > 0) await new AccountState(sql, accountId).setBotFlags(botId, flags);
 	return botEntity(sql, accountId, botId);
+}
+
+/** The bot `managerId` manages it, or an error the manager's model reads. */
+export async function checkManaged(sql: Sql, managerId: string, botId: string): Promise<void> {
+	const { rows } = await sql.query<{ managed_by: string | null }>("SELECT managed_by FROM bots WHERE id = $1", [botId]);
+	if (rows[0]?.managed_by !== managerId)
+		throw new Error("You manage only bots you created or the owner assigned to you.");
+}
+
+/**
+ * A change from the bot that manages this one, after the owner approved it where that is required. Instructions
+ * change only from the version the manager read. Recorded as the manager's ("Updated by <bot>"). Returns the settings
+ * before and after.
+ */
+export async function managerUpdate(
+	sql: Sql,
+	accountId: string,
+	managerId: string,
+	botId: string,
+	patch: { name?: string; purpose?: string; instructions?: string; readVersion?: number; model?: Bot["model"] },
+): Promise<{ before: BotSettings; next: BotSettings }> {
+	await checkManaged(sql, managerId, botId);
+	const store = new SettingsStore(sql, accountId, botId);
+	const before = await store.read();
+	if (patch.instructions !== undefined && patch.readVersion !== before.instructionsVersion)
+		throw new Error("The instructions changed since they were read; read them again.");
+	const next: BotSettings = { ...before, updatedBy: managerId };
+	if (patch.name !== undefined) next.name = patch.name.trim().slice(0, 60) || before.name;
+	if (patch.purpose !== undefined) next.purpose = patch.purpose.trim().slice(0, 200);
+	if (patch.instructions !== undefined) {
+		next.instructions = patch.instructions.slice(0, 20_000);
+		next.instructionsVersion = before.instructionsVersion + 1;
+	}
+	if (patch.model !== undefined) next.model = { provider: patch.model.provider, modelId: patch.model.modelId };
+	await store.write(next);
+	await register(sql, accountId, botId);
+	return { before, next };
+}
+
+/** The bots `managerId` manages, in sidebar order. */
+export async function managedBotIds(sql: Sql, managerId: string): Promise<string[]> {
+	const { rows } = await sql.query<{ id: string }>(
+		"SELECT id FROM bots WHERE managed_by = $1 ORDER BY sort_order, created_at",
+		[managerId],
+	);
+	return rows.map((row) => row.id);
+}
+
+/** The owner assigns exactly `botIds` (the account's own) to `managerId`. */
+export async function setManagedBots(sql: Sql, managerId: string, botIds: readonly string[]): Promise<void> {
+	await ownedBot(sql, managerId);
+	for (const id of botIds) await ownedBot(sql, id);
+	await sql.query("UPDATE bots SET managed_by = NULL WHERE managed_by = $1", [managerId]);
+	for (const id of botIds) await sql.query("UPDATE bots SET managed_by = $1 WHERE id = $2", [managerId, id]);
+}
+
+type Author = { kind: "user" } | { kind: "bot"; botId: string };
+
+/** The bot's instructions, version by version, each with who wrote it. */
+export async function instructionVersions(
+	sql: Sql,
+	accountId: string,
+	botId: string,
+): Promise<{ version: number; text: string; createdAt: number; author: Author }[]> {
+	const authorOf = (settings: BotSettings): Author =>
+		settings.updatedBy ? { kind: "bot", botId: settings.updatedBy } : { kind: "user" };
+	const versions: { version: number; text: string; createdAt: number; author: Author }[] = [];
+	for (const entry of await new SettingsStore(sql, accountId, botId).history()) {
+		const last = versions.at(-1);
+		if (last?.version === entry.settings.instructionsVersion) {
+			// The same version again: the bot's first settings replace the empty defaults the history began with (a bot
+			// made from a template has instructions at version 1). Later rows of a version only repeat it.
+			if (last.text !== entry.settings.instructions) last.author = authorOf(entry.settings);
+			last.text = entry.settings.instructions;
+			continue;
+		}
+		versions.push({
+			version: entry.settings.instructionsVersion,
+			text: entry.settings.instructions,
+			createdAt: entry.at,
+			author: authorOf(entry.settings),
+		});
+	}
+	return versions;
 }
 
 /** Sets the account's flags for a bot (archive, restore, unread). */

@@ -25,6 +25,7 @@ import type pg from "pg";
 import { type BotChannelsConfig, emailWriteAdapter, tellWaitingChats } from "./channels.ts";
 import { commentAsApp, type GithubAppConfig } from "../providers/source-control/github/index.ts";
 import { connectorAdapter } from "./connectors.ts";
+import { FLEET_ACTIONS, fleetAdapter } from "./fleet.ts";
 import { runGrant } from "./routines.ts";
 import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
@@ -82,6 +83,8 @@ export function adapterFor(
 	if (tool === "email.send" && config.channels) return emailWriteAdapter(config.channels.senders, accountId, botId);
 	if (tool === "github.comment" && config.githubApp)
 		return githubCommentAdapter(config.database, config.githubApp, accountId);
+	// A manager's change to a bot it manages, which the owner approved.
+	if ((FLEET_ACTIONS as readonly string[]).includes(tool)) return fleetAdapter(config, accountId, botId, tool);
 	const reason = NOT_SET_UP[tool];
 	if (reason) return { id: tool, kind: "neither", send: async () => ({ ok: false, error: reason, retryable: false }) };
 	return config.connectors ? connectorAdapter(config.connectors, config, accountId, botId, tool) : undefined;

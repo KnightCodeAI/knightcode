@@ -20,8 +20,9 @@ import {
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
-import { messageBotTool } from "@knightcode/bots-core/groups";
+import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
+import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { skillTools } from "@knightcode/bots-core/skills";
@@ -53,6 +54,7 @@ import {
 import { type BotChannelsConfig, channelInputAdmitted, deliverReplies } from "./channels.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
+import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -183,6 +185,26 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			presets: async () => (connectors ? accountConnectors(connectors, config.kek, accountId).helperPresets() : []),
 			changed: () => cardsChanged(pool, botId),
 		});
+		const settings = await settingsOf(botId, accountId);
+		// The bot's own tools, which a helper gets less the excluded ones (start_helper reads them when called).
+		let ownTools: readonly ToolRegistration[] = [];
+		const helper = {
+			...startHelperTool({
+				tools: () => ownTools,
+				// The helper runs in this bot's harness, under the same run's outside mark.
+				inherit: async () => {},
+				presets: async () => (connectors ? accountConnectors(connectors, config.kek, accountId).helperPresets() : []),
+				card: async (helperId, card) => {
+					const id = `helper-${helperId}`;
+					await database.account(accountId, async (sql) => {
+						if (!(await patchCard(sql, botId, id, () => ({ type: "helper", ...card }))))
+							await addCard(sql, accountId, botId, { type: "helper", ...card }, Date.now(), id);
+					});
+					await cardsChanged(pool, botId);
+				},
+			}),
+			deferred: true as const,
+		} as ToolRegistration;
 		const { core, toolSearch } = botExtensions({
 			...(apps ? { apps } : {}),
 			settings: () => settingsOf(botId, accountId),
@@ -236,18 +258,25 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 						if (appEvents) await routines.appEventsChanged?.(accountId);
 					},
 				}),
+				helper,
+				// A Chief of Staff's management tools, offered in the owner's own runs (offerFleet).
+				...(settings.manager ? (fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]) : []),
 			],
 			onReply: (text) => {
 				const entry = hosted.get(botId);
 				if (entry) entry.lastReply = text;
 			},
 		});
+		ownTools = core.tools ?? [];
 		return [core, toolSearch];
 	};
 
 	return {
 		inputHooks: {
-			beforeSubmit: (bot, input) => recallBeforeInput(memoryConfig, bot, input),
+			beforeSubmit: async (bot, input) => {
+				await offerFleet(actions, bot, input);
+				await recallBeforeInput(memoryConfig, bot, input);
+			},
 			onAdmitted: async (bot, input, id) => {
 				await channelInputAdmitted(database, bot, input, id);
 				await routineInputAdmitted(database, bot, input, id);

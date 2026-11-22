@@ -17,7 +17,7 @@ import { createEmulator, type Emulator } from "emulate";
 import pg from "pg";
 import { expect } from "vitest";
 import { WebSocket } from "ws";
-import { type ChannelSettings, type ConnectorSettings, connectorSettingsFrom, type EventSettings } from "@knightcode/bots-adapters";
+import { type ChannelSettings, type ConnectorSettings, connectorSettingsFrom, type EventSettings, type PushKeys } from "@knightcode/bots-adapters";
 import type { ApiComposition } from "../../src/composition.ts";
 import { type ApiServer, startApi } from "../../src/server.ts";
 import { FAKE_MODELS, type Reply, startFakeModelServer } from "./fake-model-server.ts";
@@ -54,6 +54,8 @@ export interface ApiHarness {
 		channels?: Partial<ChannelSettings>;
 		/** Routine events: the GitHub App and the integration provider's event secret. */
 		events?: EventSettings;
+		/** Web Push's keys: the bots push to the owner's devices. */
+		push?: PushKeys;
 	}): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
@@ -123,6 +125,7 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				connectors: { ...connectorSettingsFrom({ SANDBOX_ORIGIN: "http://sandbox.test" }, origin), ...options.connectors },
 				channels: { mailDomain: "bots.knightcode.dev", slack: {}, ...options.channels },
 				events: options.events ?? {},
+				...(options.push ? { push: options.push } : {}),
 				async close() {
 					await jobs.close();
 					await fanout.close();

@@ -27,3 +27,20 @@ export {
 	type TurnOutcome,
 	type TurnRequest,
 } from "./turns.ts";
+export {
+	BOTS_PER_PAGE,
+	botsPage,
+	FLEET_TOOL_NAMES,
+	type FleetDeps,
+	fleetTools,
+	INSTRUCTIONS_MAX,
+	type ManagedBot,
+} from "./fleet.ts";
+export {
+	HELPER_EXCLUDED,
+	type HelperCardUpdate,
+	type HelperRole,
+	helperTask,
+	helperTools,
+	startHelperTool,
+} from "./helpers.ts";

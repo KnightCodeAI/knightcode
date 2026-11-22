@@ -1167,6 +1167,10 @@ owner can overturn it.
 | 66 | A member's group turn is one model call (the bot's own model, as the memory helper calls it), outside any transaction | The Worker's `groupTurn` |
 | 67 | A bot message's request is recorded under its input's request id and gets its submission when admitted; the result goes back when the receiving bot's work ends | The Worker recorded it after its submit returned; on Node the input is admitted later by the holder |
 | 68 | message_bot refuses files until the computers topic: it says so and sends nothing | The files are read from the sender's computer |
+| 69 | The management tools are offered through the conversation's tool filter, which the holder sets before each input it submits (a manager bot, not a routine's run, no outside mark on the run); each tool also refuses once the run's outside mark is set | The Worker changed the filter in the object the moment outside text entered; on Node the mark is written by whichever process took the text, and the holder only sees it at its next input |
+| 70 | manage_group takes `rules` and does not store them | The Worker stored them in a column nothing read |
+| 71 | An approved model change reaches the managed bot as a queued `configure` input, taken by its holder or when it next opens | The approval may be answered on a process that runs no bots |
+| 72 | start_helper's card is the host entry `helper-<child id>`, changed in place; a helper gets the bot's extension's tools at the call, less the excluded ones | The Worker's card and `this.tools()` |
 
 ### 11.1 Files and storage (as built)
 
@@ -1648,6 +1652,30 @@ the owner's question was answered by Echo, whose handoff showed as a line
 and gave Scholar the next turn; the sidebar row shows the group with the
 latest message (`97`).
 
+### 11.11 Helpers and the fleet tools (as built)
+
+- No migration: `bots` already had `managed_by` and `sort_order`.
+- bots-core `groups/`: `fleet.ts` and `helpers.ts`, copied (only imports
+  changed); `bots/bots.ts`: `createBot` takes the managing bot,
+  `checkManaged`, `managerUpdate`, `managedBotIds`, `setManagedBots`,
+  `instructionVersions`.
+- bots-adapters `bots/fleet.ts`: `fleetDeps` (the tools' work, each change
+  announced as an account event), `fleetAdapter` (the two approved changes,
+  through `adapterFor`), `offerFleet` (the holder's `beforeSubmit`),
+  `offeredToolNames`. The host gives every bot start_helper (deferred, its
+  presets from the connectors) and a manager the management tools.
+- Routes: `createBot` makes a Chief of Staff a manager;
+  `listInstructionVersions`, `listManagedBots`, `setManagedBots`.
+
+Tests (11.11): `packages/bots-core/test/fleet.test.ts` carries
+`team.test.ts`'s paging case, the helper half of its offering case and its
+profile-pointer case, and `plugin-parts.test.ts`'s helper preset case;
+`apps/bots-api/test/fleet.test.ts` `helpers-card.test.ts`, `team.test.ts`'s
+offering, instructions and announcing cases (the model change added),
+`work-tools.test.ts`'s archive case (the owner's assignment added) and
+`push.test.ts`'s fourth case. The push decryption moved to
+`test/support/push-subscriber.ts`, shared with `inbox.test.ts`.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1669,8 +1697,7 @@ latest message (`97`).
   merged or closed pull request closing a coding run's card (coding runs);
   the plan check (billing, decision 39); the watch trigger stays unbuilt, as on
   the Worker; the backup model a failed run moves to before it counts as
-  failed (`#fallBack`, rest of bots); a manager bot's routines for its
-  helpers (fleet tools).
+  failed (`#fallBack`, rest of bots).
 - Inbox: clearing a chat's
   cards' items, and the stuck guard's notice (rest of bots); a computer
   approval asked again expiring the stale one's item (computers). The
@@ -1678,14 +1705,11 @@ latest message (`97`).
   it.
 - Groups and bot messages: reactions in a group (`reactInGroup`, with
   `react`, rest of bots/threads); files sent with a bot message, to and
-  from the computer (computers, decision 68); the fleet tools' groups
-  (`manage_group`) and `team.test.ts`'s fleet cases (fleet tools);
-  `push.test.ts`'s fourth case (no push for a bot-started run) is built
-  but not yet ported as a test (fleet tools, with its bot-message setup).
+  from the computer (computers, decision 68).
 - Skills: saving a chat answer as a skill draft (`saveSkillDraft`,
   `discardSkillDraft`, rest of bots); teaching on the computer and a
   skill's files copied to the bot's computer (computers); recipes' skills
-  (rest of bots); start_helper's preset (helpers).
+  (rest of bots).
 - Memory: a memory model and embedding setting (rest of account); recipes'
   memory (rest of bots); importing notes (`importNotes`) has no route yet,
   as on the Worker.
@@ -1693,8 +1717,10 @@ latest message (`97`).
   typed reply answering it (with `ask_owner`); the progress lines to a
   waiting chat (`#sendProgress`, with `set_status`) and their two tests;
   email routines and Slack's routine triggers on the hooks, with
-  `slackUserName` (routines); a bot renaming itself claiming its address
-  (fleet tools); the coding run's `KC_GIT_EMAIL` from the address (coding
+  `slackUserName` (routines); a bot renamed by itself (update_bot) or by
+  its manager (edit_bot_profile) claiming its new name's address (rest of
+  bots, with update_bot; the actions config needs the mail domain); the
+  coding run's `KC_GIT_EMAIL` from the address (coding
   runs); deploying `email-ingress` and the catch-all (phase 6, owner).
 
 ## Required tests

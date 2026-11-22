@@ -44,4 +44,5 @@ export {
 	resolveInboxItem,
 } from "./inbox.ts";
 export { type BotGroupsConfig, groupChanged, groupRunning, groupTurn, groupView, runGroup } from "./groups.ts";
+export { FLEET_ACTIONS, fleetAdapter, fleetDeps, offeredToolNames, offerFleet } from "./fleet.ts";
 export { type BotMessagesConfig, chainHop, receiveBotMessage, returnResults, sendBotMessage } from "./messages.ts";

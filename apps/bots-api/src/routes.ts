@@ -10,7 +10,11 @@ import {
 	BotError,
 	botEntity,
 	createBot,
+	instructionVersions,
 	listBots,
+	managedBotIds,
+	setManagedBots,
+	SettingsStore,
 	listModels,
 	listProviders,
 	type ModelsConfig,
@@ -266,6 +270,11 @@ export const HANDLERS: Handlers = {
 				});
 				// Its address from its name, when that makes a free one.
 				await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, created.id, principal.accountId, fields.name);
+				// A Chief of Staff (spec section 11) is the template that uses the management tools.
+				if (template?.manager) {
+					const store = new SettingsStore(sql, principal.accountId, created.id);
+					await store.write({ ...(await store.read()), manager: true });
+				}
 				// A template's routines arrive paused, with no trigger until the user adds one.
 				for (const routine of template?.routines ?? [])
 					await new RoutineStore(sql, principal.accountId, created.id).create({ name: routine.name, prompt: routine.prompt, triggers: [], grant: { actions: [], targets: [], limits: {} }, active: false });
@@ -273,6 +282,29 @@ export const HANDLERS: Handlers = {
 			}),
 		);
 		return changed(deps, principal, bot);
+	},
+	listInstructionVersions: async (deps, principal, { botId }) => ({
+		versions: await botCall(() =>
+			inAccount(deps, principal, async (sql) => instructionVersions(sql, principal.accountId, await ownedBot(sql, botId))),
+		),
+	}),
+	listManagedBots: async (deps, principal, { botId }) => ({
+		bots: await botCall(() =>
+			inAccount(deps, principal, async (sql) => {
+				const ids = await managedBotIds(sql, await ownedBot(sql, botId));
+				return Promise.all(ids.map((id) => botEntity(sql, principal.accountId, id)));
+			}),
+		),
+	}),
+	setManagedBots: async (deps, principal, { botId, botIds }) => {
+		const bots = await botCall(() =>
+			inAccount(deps, principal, async (sql) => {
+				await setManagedBots(sql, botId, botIds);
+				return Promise.all(botIds.map((id) => botEntity(sql, principal.accountId, id)));
+			}),
+		);
+		for (const bot of bots) await changed(deps, principal, bot);
+		return { bots };
 	},
 	getBot: async (deps, principal, { botId }) =>
 		botCall(() => inAccount(deps, principal, async (sql) => botEntity(sql, principal.accountId, await ownedBot(sql, botId)))),
