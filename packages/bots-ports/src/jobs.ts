@@ -40,6 +40,12 @@ export interface JobPayloads {
 	 * the next link is (job key `bank-renewal:<accountId>`).
 	 */
 	"bank-renewal": { accountId: string };
+	/**
+	 * A computer's one timer: the end of its block of time, each hold's expiry, the end of its idle time; it settles and
+	 * reserves blocks, drops lapsed holds, sleeps an idle or overtime computer and moves the provider's own deadline
+	 * (job key `computer-alarm:<computer>`).
+	 */
+	"computer-alarm": { computer: string };
 }
 
 export type JobName = keyof JobPayloads;
@@ -54,6 +60,7 @@ export const JOB_NAMES = Object.keys({
 	"app-triggers": true,
 	"push-flush": true,
 	"bank-renewal": true,
+	"computer-alarm": true,
 } satisfies Record<JobName, true>) as JobName[];
 
 /** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
@@ -64,4 +71,5 @@ export const jobKeys = {
 	appTriggers: (accountId: string) => `app-triggers:${accountId}`,
 	pushFlush: (accountId: string) => `push-flush:${accountId}`,
 	bankRenewal: (accountId: string) => `bank-renewal:${accountId}`,
+	computerAlarm: (computer: string) => `computer-alarm:${computer}`,
 };

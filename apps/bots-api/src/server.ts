@@ -6,7 +6,9 @@ import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import {
 	type BotActionsConfig,
+	type BotComputersConfig,
 	type BotPaymentsConfig,
+	computerProviders,
 	type BotRoutinesConfig,
 	dispatchEvent,
 	type BotRunner,
@@ -87,6 +89,18 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const connectors: ConnectorsConfig = { ...connectorConfig, database, storage: composition.storage };
 	// Purchases' credentials stay in this process (fill_card reads them); bank data is the account's.
 	const payments: BotPaymentsConfig = { ...composition.payments, appOrigin: composition.appOrigin, credentials: new Map() };
+	const computers: BotComputersConfig = {
+		pool,
+		database,
+		jobs: composition.jobs,
+		storage: composition.storage,
+		kek: composition.kek,
+		// Screens arrive with 14c.
+		provider: composition.computerProvider ?? computerProviders(composition.computers, database, async () => {
+			throw new Error("Screens are not available yet.");
+		}),
+		...(composition.computers.idleMs ? { idleMs: composition.computers.idleMs } : {}),
+	};
 	const finance = composition.payments.bank ? { database, kek: composition.kek, bank: composition.payments.bank } : undefined;
 	const actions: BotActionsConfig = {
 		pool,
@@ -117,6 +131,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 		...push,
 		payments,
+		computers,
 	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
@@ -183,6 +198,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			signedIn: (accountId, text) =>
 				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
 			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
+			computerRoutes: { config: computers },
 			codingRoutes: {
 				config: {
 					pool,

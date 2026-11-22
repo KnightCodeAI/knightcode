@@ -9,6 +9,7 @@ import {
 	type TaskList,
 	type WorkerUtils,
 } from "graphile-worker";
+import pg from "pg";
 import type { JobName, JobPayloads } from "@knightcode/bots-ports";
 
 /** A handler per job name, given the job's payload. */
@@ -32,7 +33,8 @@ export interface JobAdder {
 
 /** Opens an adder over its own small pool. */
 export async function openJobAdder(connectionString: string): Promise<JobAdder> {
-	const utils: WorkerUtils = await makeWorkerUtils({ connectionString, maxPoolSize: 2 });
+	const pool = ownedPool(connectionString, 2);
+	const utils: WorkerUtils = await makeWorkerUtils({ pgPool: pool });
 	return {
 		add: (name, payload, options) => addJob(utils.addJob, name, payload, options),
 		remove: async (jobKey) => {
@@ -40,6 +42,7 @@ export async function openJobAdder(connectionString: string): Promise<JobAdder> 
 		},
 		close: async () => {
 			await utils.release();
+			await pool.end();
 		},
 	};
 }
@@ -53,21 +56,40 @@ export interface WorkerOptions {
 	crontab?: string;
 }
 
-/** Starts the worker. It stops on `runner.stop()`; the caller owns the process's signals. */
-export function startWorker(options: WorkerOptions): Promise<Runner> {
+/**
+ * A pool graphile-worker is given rather than one it makes: on release it drops its own pool's error listener before an
+ * unawaited `end()`, so a connection the server closes meanwhile (a restart, a dropped database) crashed the process.
+ * This one keeps its listener, and its owner awaits `end()`.
+ */
+function ownedPool(connectionString: string, max: number): pg.Pool {
+	const pool = new pg.Pool({ connectionString, max });
+	pool.on("error", (error) => console.error("job queue pool", error.message));
+	return pool;
+}
+
+/** Starts the worker. It stops on `runner.stop()`, which also ends its pool; the caller owns the process's signals. */
+export async function startWorker(options: WorkerOptions): Promise<Runner> {
 	const taskList: TaskList = {};
 	for (const [name, handler] of Object.entries(options.handlers) as [JobName, (payload: never) => Promise<void>][]) {
 		const task: Task = (payload) => handler(payload as never);
 		taskList[name] = task;
 	}
-	return run({
-		connectionString: options.connectionString,
+	// graphile's own default size.
+	const pool = ownedPool(options.connectionString, 10);
+	const runner = await run({
+		pgPool: pool,
 		concurrency: options.concurrency ?? 4,
 		taskList,
 		...(options.crontab ? { crontab: options.crontab } : {}),
 		// The worker's main handles SIGTERM and SIGINT itself, so it can drain before the runner stops.
 		noHandleSignals: true,
 	});
+	const stop = runner.stop.bind(runner);
+	runner.stop = async (...args) => {
+		await stop(...args);
+		await pool.end();
+	};
+	return runner;
 }
 
 async function addJob<N extends JobName>(

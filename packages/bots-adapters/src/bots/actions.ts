@@ -27,6 +27,7 @@ import { commentAsApp, type GithubAppConfig } from "../providers/source-control/
 import { connectorAdapter } from "./connectors.ts";
 import { FLEET_ACTIONS, fleetAdapter } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseAdapter, verifySpend } from "./payments.ts";
+import { COMPUTER_ALLOWED_KEY, computerUseAdapter } from "./bot-computer.ts";
 import { runGrant } from "./routines.ts";
 import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
@@ -86,6 +87,7 @@ export function adapterFor(
 	if (tool === "email.send" && config.channels) return emailWriteAdapter(config.channels.senders, accountId, botId);
 	if (tool === "github.comment" && config.githubApp)
 		return githubCommentAdapter(config.database, config.githubApp, accountId);
+	if (tool === "computer.use") return computerUseAdapter(config, accountId, botId);
 	if (tool === "payments.purchase" && config.payments)
 		return purchaseAdapter(config.payments, config, accountId, botId);
 	// A manager's change to a bot it manages, which the owner approved.
@@ -198,7 +200,7 @@ export async function ownerSpoke(database: Database, accountId: string, botId: s
 			"SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'status'",
 			[botId],
 		);
-		if (rows[0]?.value !== "working") await clearOutside(sql, botId, [RUN_KEY]);
+		if (rows[0]?.value !== "working") await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
 	});
 }
 

@@ -58,8 +58,13 @@ x-bots: &bots
     PAYMENTS_COUNTRIES: ${PAYMENTS_COUNTRIES:-}
     PLAID_CLIENT_ID: ${PLAID_CLIENT_ID:-}
     PLAID_SECRET: ${PLAID_SECRET:-}
+    # The computers (spec section 7): E2B by default, or Docker on the host.
+    BOTS_COMPUTER_PROVIDER: ${BOTS_COMPUTER_PROVIDER:-}
+    E2B_API_KEY: ${E2B_API_KEY:-}
+    E2B_TEMPLATE: ${E2B_TEMPLATE:-}
     # Development only: never set these in a deployment.
     BOTS_DEV_SEED: ${BOTS_DEV_SEED:-}
+    BOTS_DEV_COMPUTER_IDLE_MS: ${BOTS_DEV_COMPUTER_IDLE_MS:-}
     BOTS_DEV_PAYMENTS: ${BOTS_DEV_PAYMENTS:-}
     BOTS_DEV_MODEL_URL: ${BOTS_DEV_MODEL_URL:-}
     BOTS_DEV_MODEL_IDS: ${BOTS_DEV_MODEL_IDS:-}

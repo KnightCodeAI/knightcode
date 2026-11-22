@@ -18,6 +18,8 @@ import type { BankData } from "@knightcode/bots-core/payments";
 import {
 	type ChannelSettings,
 	channelSettingsFrom,
+	type ComputerSettings,
+	computerSettingsFrom,
 	type ConnectorSettings,
 	connectorSettingsFrom,
 	type EventSettings,
@@ -31,6 +33,7 @@ import { type ModelsConfig, modelsConfigFrom } from "@knightcode/bots-core/bots"
 import { devVaultOrigins, importKek } from "@knightcode/bots-core/vault";
 import type { ObjectStorage } from "@knightcode/bots-ports";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
+import type { ComputerProvider } from "@knightcode/bots-core/computers";
 
 /** What the API server runs on. */
 export interface ApiComposition {
@@ -59,6 +62,10 @@ export interface ApiComposition {
 	events: EventSettings;
 	/** Web Push's VAPID keys (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT); undefined when it is not set up. */
 	push?: PushKeys;
+	/** The computers (BOTS_COMPUTER_PROVIDER, E2B_*). */
+	computers: ComputerSettings;
+	/** Tests only: the computers' provider in place of the one the settings pick. */
+	computerProvider?: (computer: string) => ComputerProvider;
 	/** Billing and payments (STRIPE_*, PAYMENTS_COUNTRIES) and bank data (PLAID_*, absent when not set up). */
 	payments: { stripe: StripeSettings; bank?: BankData };
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
@@ -98,6 +105,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		channels: channelSettingsFrom(env),
 		events: eventSettingsFrom(env),
 		...(pushKeysFrom(env) ? { push: pushKeysFrom(env)! } : {}),
+		computers: computerSettingsFrom(env),
 		payments: { stripe: stripeSettingsFrom(env), ...(plaidFrom(env) ? { bank: plaidFrom(env)! } : {}) },
 		models: modelsConfigFrom(env),
 		storage,

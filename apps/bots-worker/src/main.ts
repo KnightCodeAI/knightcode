@@ -37,7 +37,7 @@ const runner = await startWorker({
 	connectionString: composition.connectionString,
 	concurrency: composition.concurrency,
 	crontab: CRONTAB,
-	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots, composition.actions, { connectors: composition.connectors }, composition.routines, composition.finance),
+	handlers: jobHandlers({ ran: (name) => void (counts[name] = (counts[name] ?? 0) + 1) }, bots, composition.actions, { connectors: composition.connectors }, composition.routines, composition.finance, composition.computers),
 });
 running = true;
 void runner.promise.then(

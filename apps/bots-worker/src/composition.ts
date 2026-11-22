@@ -4,7 +4,10 @@ import {
 	accountConnectors,
 	type BotActionsConfig,
 	type BotHost,
+	type BotComputersConfig,
 	type BotPaymentsConfig,
+	computerProviders,
+	computerSettingsFrom,
 	type BotRunner,
 	type BotRoutinesConfig,
 	channelSettingsFrom,
@@ -50,6 +53,8 @@ export interface WorkerComposition {
 	routines: BotRoutinesConfig;
 	/** Bank data, for the bank links' renewal; undefined when it is not set up. */
 	finance?: FinanceConfig;
+	/** The computers, for their alarms. */
+	computers: BotComputersConfig;
 	close(): Promise<void>;
 }
 
@@ -87,8 +92,21 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	const push = pushKeysFrom(env);
 	const connectors: ConnectorsConfig = { ...connectorConfig, database: scoped, storage };
 	const bank = plaidFrom(env);
+	const computerSettings = computerSettingsFrom(env);
+	const computers: BotComputersConfig = {
+		pool: database.pool,
+		database: scoped,
+		jobs,
+		storage,
+		kek,
+		// Screens are served by bots-api; the worker never issues one.
+		provider: computerProviders(computerSettings, scoped, async () => {
+			throw new Error("screens are served by bots-api");
+		}),
+		...(computerSettings.idleMs ? { idleMs: computerSettings.idleMs } : {}),
+	};
 	const payments: BotPaymentsConfig = { stripe: stripeSettingsFrom(env), ...(bank ? { bank } : {}), appOrigin, credentials: new Map() };
-	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments });
+	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers });
 	return {
 		host,
 		connectionString: urls.url,
@@ -101,6 +119,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		routines: { pool: database.pool, database: scoped, runner: () => runner.current!, jobs, ...(push ? { push } : {}) },
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		...(bank ? { finance: { database: scoped, kek, bank } } : {}),
+		computers,
 		useRunner: (bots) => void (runner.current = bots),
 		inputs: inputHooks(database.pool, fanout, host.inputHooks),
 		async close() {

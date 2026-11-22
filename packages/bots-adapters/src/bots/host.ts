@@ -67,6 +67,8 @@ import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } fr
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
 import type { BotPaymentsConfig } from "./payments.ts";
+import { type BotComputer, botComputer } from "./bot-computer.ts";
+import type { BotComputersConfig } from "./computers.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -119,6 +121,8 @@ export interface BotHostConfig {
 	push?: PushKeys;
 	/** Payments and bank data: buy and bank_accounts where they are offered, and a purchase's delivery. */
 	payments?: BotPaymentsConfig;
+	/** The computers: a bot with computer access gets its shell, files, browser and desktop. Without it, none. */
+	computers?: BotComputersConfig;
 }
 
 /** The host over `pool`. */
@@ -172,6 +176,16 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 	 * The bot's extensions with its apps as they are now. An app that cannot be listed now (a server down, the provider
 	 * not answering) leaves the bot its other tools.
 	 */
+	// Each bot's computer, while this process holds the bot.
+	const computers = new Map<string, BotComputer>();
+	const computerOf = async (botId: string, accountId: string) => {
+		if (!config.computers) return undefined;
+		const existing = computers.get(botId);
+		if (existing) return existing;
+		const made = await botComputer(config.computers, actions, { storage: config.storage }, accountId, botId);
+		computers.set(botId, made);
+		return made;
+	};
 	const extensionsOf = async (botId: string, accountId: string) => {
 		const apps = connectors
 			? await botApps(connectors, actions, accountId, botId).catch((error: unknown) => {
@@ -290,6 +304,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				// A Chief of Staff's management tools, offered in the owner's own runs (offerFleet).
 				...(settings.manager ? (fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]) : []),
 				...money,
+				// Its computer: shell and files as its own OS user, its browser and desktop (when the owner gave it access).
+				...(settings.computerAccess ? ((await computerOf(botId, accountId))?.tools() ?? []) : []),
 			],
 			onReply: (text) => {
 				const entry = hosted.get(botId);
@@ -319,7 +335,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			for (const extension of extensions) registry.install(extension);
 			opening.set(botId, { extensions, registry });
 			// The account's own provider credentials: a connected provider answers, an OAuth sign-in refreshes as needed.
-			return { models: accountModels(config.models, accountCredentials(database, config.kek, accountId)), registry };
+			return {
+				models: accountModels(config.models, accountCredentials(database, config.kek, accountId)),
+				registry,
+				// Shell and file tools run on the bot's computer, as its own OS user, when it has access.
+				env: async () =>
+					(await settingsOf(botId, accountId)).computerAccess ? (await computerOf(botId, accountId))?.env : undefined,
+			};
 		},
 
 		async onOpen(bot) {
@@ -417,6 +439,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			await storeWake(database, accountId, botId, wake);
 			await rearmBot(routines, accountId, botId);
 			if (wake.active) return;
+			// Work done: the computer may sleep once nothing else holds it.
+			void computers.get(botId)?.release();
 			// What the run spent, per model, for the usage page; a routine's run counts for its routine.
 			const deltas = usageByModel(entry?.responses.splice(0) ?? []);
 			if (deltas.length > 0)
@@ -470,6 +494,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		},
 
 		async onClose(bot) {
+			await computers.get(bot.botId)?.release();
+			computers.delete(bot.botId);
 			const entry = hosted.get(bot.botId);
 			hosted.delete(bot.botId);
 			if (!entry) return;

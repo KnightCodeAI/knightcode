@@ -3,12 +3,15 @@
 // backup delivery delivers an approved action whose direct delivery was lost, and comes back while it may still be sent.
 // The plugin index reads the official marketplaces once a day; a connector revoke the provider did not answer is tried
 // again until it goes through, and so are app events the provider did not register or remove. The bank renewal pays
-// the account's bank links that are due and arms itself for the next.
+// the account's bank links that are due and arms itself for the next; a computer's alarm settles its time, sleeps it
+// when idle and arms the next.
 import {
 	type BotActionsConfig,
 	type BotRoutinesConfig,
 	type BotRunner,
 	armBankRenewal,
+	type BotComputersConfig,
+	computerAlarm,
 	DELIVERY_BACKUP_MS,
 	fireDue,
 	flushPushes,
@@ -40,7 +43,7 @@ export interface ConnectorJobs {
 
 /**
  * One handler per job name. `actions` is what the backup delivery runs on, `connectors` the connector jobs, `routines`
- * the bot alarm's due routines, `finance` the bank links' renewal.
+ * the bot alarm's due routines, `finance` the bank links' renewal, `computers` the computers' alarms.
  */
 export function jobHandlers(
 	record: JobRecord,
@@ -49,6 +52,7 @@ export function jobHandlers(
 	connectors?: ConnectorJobs,
 	routines?: BotRoutinesConfig,
 	finance?: FinanceConfig,
+	computers?: BotComputersConfig,
 ): JobHandlers {
 	return {
 		"no-op": async ({ note }) => {
@@ -109,6 +113,11 @@ export function jobHandlers(
 			if (await actions.database.system("bank renewal: deleted?", (sql) => isDeleted(sql, accountId))) return record.ran("bank-renewal");
 			await armBankRenewal(finance, actions.jobs, accountId, await renewBankLinks(finance, accountId));
 			record.ran("bank-renewal");
+		},
+		"computer-alarm": async ({ computer }) => {
+			if (!computers) throw new Error("computer-alarm needs the computers");
+			await computerAlarm(computers, computer);
+			record.ran("computer-alarm");
 		},
 	};
 }

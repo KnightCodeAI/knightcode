@@ -15,6 +15,7 @@
 		"./billing": "./src/billing/index.ts",
 		"./bots": "./src/bots/index.ts",
 		"./channels": "./src/channels/index.ts",
+		"./computers": "./src/computers/index.ts",
 		"./connectors": "./src/connectors/index.ts",
 		"./files": "./src/files/index.ts",
 		"./groups": "./src/groups/index.ts",

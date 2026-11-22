@@ -1184,8 +1184,15 @@ owner can overturn it.
 | 83 | The run's two routes (`/api/coding/credential`, `/api/coding/status`) are mounted before the session routes and accept only a genuine, unexpired run token for a live run of the token's bot | As the Worker; on Node the live check is a row read, so any process answers |
 | 84 | Building and testing coding runs comes before the computers topic: starting a run on the computer (its hold, the detached script), stopping its process, renewing its hold and the two-hour limit arrive with computers, and so does offering start_coding_task (built in bots-core); Stop ends the run here and nothing more is pushed | The script runs on the bot's computer; a tool that always failed would only mislead the model |
 | 85 | GitHub's pull-request close reaches a coding card through `githubDelivery`'s `codingPull`, parsed from the hidden marker, and only for an installation of the bot's own account | The Worker's closeCodingCard |
-| 86 | A suggestion's inbox item is written in the transaction that writes its card; the host then only signals needs-you and the cards | They were two transactions (topic 9), so the inbox could lag the card; `inbox.test.ts` caught it under load |
+| 86 | A suggestion's inbox item is written in the transaction that writes its card, and a routine paused after its failures in the one that pauses it; afterwards only needs-you, the cards and the push are signalled | They were two transactions (topics 6 and 9), so the inbox could lag the card or the pause; `inbox.test.ts` and `routines.test.ts` caught it under load |
 | 87 | Raw routes (the hooks, the coding run's two routes) live in `app.ts`; only `routes.ts` imports the route modules | A route module imported ahead of `routes.ts` is still loading when `routes.ts` spreads its handlers, so in the bundled image they vanished (`getCodingSettings` answered 501; found in the browser) |
+| 88 | A computer's start, sleep, budget check and alarm each run under the lease `computer:<name>`, waiting up to two minutes for another process's step; steps in one process chain | The Worker's object ran one at a time and shared one start between acquisitions (`#starting`); two bots waking it together must start it once, with one reservation |
+| 89 | A computer's timer is the `computer-alarm` job (key `computer-alarm:<name>`), armed for its next due time and removed while it sleeps | The object's alarm |
+| 90 | The provider is made for each step by a factory; E2B's sandbox, the bridge token and the boot environment are the computer's stored values (`computer_meta`), read once per step | The object read them from its own SQLite, synchronously |
+| 91 | The bridged base is bots-adapters' shared code; each provider opens the bridge's WebSocket itself (`ws`, which sends the bridge and E2B traffic tokens as headers) | Workers' fetch upgrade carried headers, Node's built-in WebSocket cannot; a vendor library belongs in a provider |
+| 92 | While a bot's command channel is open the holder renews its hold every five minutes, and only a hold it still has; once its work ended and it let go, an idle channel never takes the computer again | The object renewed open channels' leases at its alarm; on Node the channel lives in the process holding the bot. Re-taking a released hold kept an idle E2B computer awake for good |
+| 93 | Once outside text is in a run, each computer tool asks first (`computer.use`, one card for calls side by side, an old card retired); allowed, the run keeps the computer until the owner's next new run; a no tells the bot | As the Worker; the denial note is sent by `answerApproval`'s route |
+| 94 | graphile-worker gets a pool the jobs provider owns: it keeps an error listener and is ended, awaited, after graphile releases | graphile removes its own pool's error listener before an unawaited `end()`, so a connection Postgres closed during shutdown crashed the process (seen as the API suite's unhandled 57P01) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1753,6 +1760,34 @@ last two (the security log and Stop added) and Settings > Coding's routes.
 email, as the Worker's did (its wait for an idle status could pass before
 the run began).
 
+### 11.14 Computers, 14a: the computer and E2B (as built)
+
+- Migration `0017_computers`: `computer_meta`, `computer_holds`,
+  `computer_screens`, `computer_saves`, `computer_snapshots`, with
+  row-level security.
+- bots-core `computers/`: `identity.ts`, `maintenance.ts`, `abuse.ts`,
+  `browser-tools.ts`, `screens.ts` (copied), `provider.ts` (the interface,
+  `keepsMemory` and `resume` in place of the Worker's `instanceof`),
+  `save-coordinator.ts` and `computer-state.ts` (over Postgres),
+  `workspace.ts` (sealed saves under `computers/<account>/`).
+- bots-adapters: `computers/bridged.ts`, the `computer/e2b` provider,
+  `bots/computers.ts` (holds, start, sleep, blocks, the alarm, saves, the
+  browser, logins, the desktop, the client's state, control),
+  `bots/computer-providers.ts`, `bots/bot-computer.ts` (the bot's hold, its
+  remote env, its tools and the `computer.use` guard and adapter); the host
+  gives a bot with computer access its shell, files, browser and desktop;
+  the spending limit route tells the computers; the worker runs
+  `computer-alarm`.
+- Routes: `getComputer`, `setControl`, `getSetupScript`, `putSetupScript`,
+  `protectedInput`.
+
+Tests (11.14): `apps/bots-api/test/computers.test.ts` carries
+`computer.test.ts`'s lifecycle, isolation, budget, review 3.16 and 3.17,
+keep-alive, the bot-run two-hour case and its four `computer.use` cases (the
+fake model now scripts calls side by side). Checked in the browser on the
+owner's E2B account: a bot's bash ran on the sandbox as its own OS user, and
+`show_screen` posted the sandbox's desktop into the chat.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1762,9 +1797,14 @@ the run began).
   the write path of `call_with_secret`. Also question and takeover cards
   (with their inbox items, needs-you and push notice), and grants from
   routines (decision 19).
-- Computers and tools: screenshots, image outputs and `share_file` into the
-  file store; workspace saves under `computers/<account>/`; the
-  `loginField` half of `vault-depth.test.ts`.
+- Computers 14b: the Docker provider (from phase 4) and the image's own
+  tests (`computer.test.ts`'s Chrome flags and guard config). 14c: screens
+  (their tokens, the VNC proxy and page, holds while in view), takeover,
+  maintenance (Stop, Update, Recover, Reset) and `computer.test.ts`'s
+  screen, maintenance and two-hour screen cases. 14d: `share_file` and image
+  outputs into the file store, the `loginField` half of
+  `vault-depth.test.ts`, coding runs' start and stop, fill_card, files in a
+  bot message, skill files on the computer, teaching.
 - Coding runs (computers, decision 84): `#startCoding` (the hold, the
   run token and the detached script, with `KC_GIT_EMAIL` from the bot's
   address), `#killCoding` on Stop, `#checkCoding` (the hold renewed, the

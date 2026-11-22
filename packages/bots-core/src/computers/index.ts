@@ -1,2 +1,61 @@
-// The computers topic. Its code arrives in phase 3 (apps/bots/docs/plans/node-runtime.md).
-export {};
+// The computers topic (spec section 7): each account's shared computer and each bot's own, their holds and blocks of
+// time, saves, screens, maintenance, the provider layer and the bot's browser and desktop tools.
+export { BLOCKED_HOSTS, BLOCKED_PORTS, CONNECTIONS_PER_SECOND, hostsBlock, netguardConfig } from "./abuse.ts";
+export {
+	browserOutput,
+	type BrowserRequest,
+	type BrowserResult,
+	type ComputerAccess,
+	computerTools,
+	type DesktopRequest,
+	type DesktopResult,
+	loginField,
+	originMatches,
+} from "./browser-tools.ts";
+export {
+	addHold,
+	BLOCK_MS,
+	computerMeta,
+	type ComputerState,
+	computerState,
+	dropHold,
+	type Hold,
+	HOLD_TTL_MS,
+	type HoldKind,
+	holdsComputer,
+	holdsOf,
+	IDLE_MS,
+	MAX_AWAKE_MS,
+	nextDue,
+	renewHold,
+	setComputerMeta,
+	type SleepReason,
+} from "./computer-state.ts";
+export { computerName, parseComputerName } from "./identity.ts";
+export { type MaintenanceKind, type MaintenanceSteps, runMaintenance } from "./maintenance.ts";
+export {
+	botUserFor,
+	type CapabilityUrl,
+	chromeProfileDir,
+	type ComputerProvider,
+	SHARED_DIR,
+	type SnapshotHandle,
+} from "./provider.ts";
+export {
+	Fenced,
+	type Lease,
+	type RestorePlan,
+	type SaveRecord,
+	SaveCoordinator,
+	SNAPSHOT_TTL_MS,
+} from "./save-coordinator.ts";
+export {
+	InputRecorder,
+	issueScreenToken,
+	SCREEN_TTL_MS,
+	type ScreenGrant,
+	type ScreenMode,
+	verifyScreenToken,
+	ViewOnlyFilter,
+} from "./screens.ts";
+export { openWorkspace, saveWorkspace, type WorkspaceStore } from "./workspace.ts";

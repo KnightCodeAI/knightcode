@@ -42,7 +42,7 @@ import {
 import { listGroups } from "@knightcode/bots-core/groups";
 import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { RoutineStore } from "@knightcode/bots-core/routines";
-import { historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
+import { COMPUTER_DENIED_NOTE, historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
 import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, updateApprovalSettings } from "@knightcode/bots-core/approvals";
 import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
 import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
@@ -54,6 +54,7 @@ import { GROUP_HANDLERS } from "./group-routes.ts";
 import { INBOX_HANDLERS } from "./inbox-routes.ts";
 import { BILLING_HANDLERS, type BillingRoutes } from "./billing-routes.ts";
 import { CODING_HANDLERS, type CodingRoutes } from "./coding-routes.ts";
+import { COMPUTER_HANDLERS, type ComputerRoutes } from "./computer-routes.ts";
 import { MEMORY_HANDLERS } from "./memory-routes.ts";
 import { PAGE_HANDLERS } from "./page-routes.ts";
 import { SKILL_HANDLERS } from "./skill-routes.ts";
@@ -94,6 +95,8 @@ export interface RouteDependencies {
 	billingRoutes: BillingRoutes;
 	/** The coding runs' routes: the runs' config, with the GitHub App when this server has one. */
 	codingRoutes: CodingRoutes;
+	/** The computer's routes: the computers. */
+	computerRoutes: ComputerRoutes;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -235,6 +238,9 @@ export const HANDLERS: Handlers = {
 		if (!approval) throw notFound(`approval ${id}`);
 		// A purchase is allowed only with the owner's passkey for this approval.
 		const answered = await answerClientApproval(deps.gateContext(principal, approval.botId), id, decision, passkey);
+		// The computer card told the bot it would hear the answer: a no is an answer too, or it waits for ever.
+		if (decision === "deny" && approval.action.tool === "computer.use")
+			await deps.tellBot(principal.accountId, approval.botId, COMPUTER_DENIED_NOTE, `computer-denied:${id}`);
 		// Answered anywhere, its inbox item is done.
 		await resolveInboxItem(deps.inbox, principal.accountId, { approvalId: id });
 		await deps.cardsChanged(approval.botId);
@@ -388,4 +394,5 @@ export const HANDLERS: Handlers = {
 	...GROUP_HANDLERS,
 	...BILLING_HANDLERS,
 	...CODING_HANDLERS,
+	...COMPUTER_HANDLERS,
 };

@@ -55,5 +55,25 @@ export {
 	runModel,
 	stopCodingRun,
 } from "./coding.ts";
+export {
+	acquireComputer,
+	armComputer,
+	type BotComputersConfig,
+	budgetChanged,
+	computerAlarm,
+	computerBrowser,
+	computerClientState,
+	computerDesktop,
+	computerFillLogin,
+	computerStatus,
+	heartbeatHold,
+	type HoldRefused,
+	openComputerTransport,
+	releaseHold,
+	saveComputer,
+	setComputerControl,
+} from "./computers.ts";
+export { type ComputerSettings, computerProviders, computerSettingsFrom } from "./computer-providers.ts";
+export { type BotComputer, botComputer, COMPUTER_ALLOWED_KEY, computerAllowed } from "./bot-computer.ts";
 export { armBankRenewal, type BotPaymentsConfig, purchaseAdapter, revokeBilling, verifySpend } from "./payments.ts";
 export { type BotMessagesConfig, chainHop, receiveBotMessage, returnResults, sendBotMessage } from "./messages.ts";

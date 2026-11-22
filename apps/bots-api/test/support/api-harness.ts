@@ -58,6 +58,8 @@ export interface ApiHarness {
 		push?: PushKeys;
 		/** Stripe (the emulator) and bank data (the Plaid emulator). */
 		payments?: ApiComposition["payments"];
+		/** The computers' provider (an in-memory fake); without it, the settings' E2B with no key. */
+		computerProvider?: ApiComposition["computerProvider"];
 	}): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
@@ -129,6 +131,8 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				events: options.events ?? {},
 				...(options.push ? { push: options.push } : {}),
 				payments: options.payments ?? { stripe: {} },
+				computers: { provider: "e2b", e2b: { template: "knightcode-computer" } },
+				...(options.computerProvider ? { computerProvider: options.computerProvider } : {}),
 				async close() {
 					await jobs.close();
 					await fanout.close();

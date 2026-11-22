@@ -10,7 +10,7 @@
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { passInGroups: string[] }           bots that pass on their group turns
 //   { memory: string[] }                 the next answers of the memory helper
-// A Reply is text, or { tool, args } for a tool call; an argument "{{last.<field>}}" takes that field of the previous tool
+// A Reply is text, { tool, args } for a tool call, or { calls: [{ tool, args }, ...] } for calls side by side; an argument "{{last.<field>}}" takes that field of the previous tool
 // result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
 // GET /__echo answers with the request's own headers (a service that reflects what it was sent).
@@ -22,7 +22,8 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 export const FAKE_MODELS = ["fake-model", "fake-fast"];
 const WORD_MS = 40;
 
-export type Reply = string | { tool: string; args: Record<string, unknown> };
+type ToolReply = { tool: string; args: Record<string, unknown> };
+export type Reply = string | ToolReply | { calls: ToolReply[] };
 
 const read = (request: IncomingMessage) =>
 	new Promise<string>((resolve) => {
@@ -105,12 +106,12 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
 		if (typeof reply !== "string") {
 			const previous = [...body.messages].reverse().find((message) => message.role === "tool");
-			const call = { id: `call_${Math.random().toString(36).slice(2, 10)}`, type: "function", function: { name: reply.tool, arguments: JSON.stringify(fill(reply.args, previous)) } };
+			const calls = ("calls" in reply ? reply.calls : [reply]).map((one) => ({ id: `call_${Math.random().toString(36).slice(2, 10)}`, type: "function", function: { name: one.tool, arguments: JSON.stringify(fill(one.args, previous)) } }));
 			if (!body.stream)
-				return json(200, { id, object: "chat.completion", model: body.model, choices: [{ index: 0, finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: [call] } }], usage });
+				return json(200, { id, object: "chat.completion", model: body.model, choices: [{ index: 0, finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: calls } }], usage });
 			response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
 			const send = (chunk: unknown) => response.write(`data: ${JSON.stringify(chunk)}\n\n`);
-			send({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, ...call }] }, finish_reason: null }] });
+			send({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta: { role: "assistant", tool_calls: calls.map((call, index) => ({ index, ...call })) }, finish_reason: null }] });
 			send({ id, object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }], usage });
 			return response.end("data: [DONE]\n\n");
 		}

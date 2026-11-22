@@ -1,0 +1,419 @@
+// Computers on Node (node-runtime.md section 11.14), against a real Postgres (skipped without BOTS_TEST_DATABASE_URL)
+// and the in-memory fake provider: idle sleep and 5-minute blocks, tabs and sign-ins restored from the save, a run's
+// hold, the spending limit (and chat still working), one bot's shell kept out of another's Chrome profile, a lowered
+// limit stopping a running computer, two bots waking it together, an open command channel, the provider's own deadline,
+// two hours awake, and the computer.use card once outside text is in the run. From the Worker's computer.test.ts: its
+// lifecycle, isolation, budget, review 3.16/3.17, keep-alive, the bot-run two-hour case and the four computer.use cases;
+// the computer object's calls became bots-adapters' computers over the account's Postgres scope and the
+// `computer-alarm` job's work, run here on a test clock. The screens' cases (and the two-hour cases a screen holds)
+// arrive with 14c, the image's own (Chrome's flags, the guard's config) with 14b.
+import {
+	acquireComputer,
+	type BotComputersConfig,
+	budgetChanged,
+	computerAlarm,
+	computerBrowser,
+	computerFillLogin,
+	computerStatus,
+	heartbeatHold,
+	openComputerTransport,
+	releaseHold,
+} from "@knightcode/bots-adapters";
+import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
+import { balance, grantCredits, setSpendingLimit, unitCost } from "@knightcode/bots-core/billing";
+import { botUserFor, type BrowserRequest, chromeProfileDir, SHARED_DIR } from "@knightcode/bots-core/computers";
+import { vaultPut } from "@knightcode/bots-core/vault";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { Approval, Entry } from "@knightcode/bots-protocol";
+import type { Sql } from "@knightcode/bots-ports";
+import type { Transport } from "@knightcode/env";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+
+const MINUTE = 60_000;
+
+describe.skipIf(!testServerUrl)("computers", () => {
+	let harness: ApiHarness;
+	let front = "";
+	let pool: pg.Pool;
+	let config: BotComputersConfig;
+	let now = Date.now();
+	/** One fake machine per computer, shared by the server and the test's own computers. */
+	const fakes = new Map<string, FakeComputerProvider>();
+	const fakeOf = (computer: string) => {
+		const fake = fakes.get(computer) ?? new FakeComputerProvider();
+		fakes.set(computer, fake);
+		return fake;
+	};
+	/** The jobs the test's computers asked for, by key. */
+	const jobs = new Map<string, Date | undefined>();
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		const started = await harness.start({ idleMs: 30_000, computerProvider: fakeOf });
+		front = started.base;
+		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 6 });
+		config = {
+			pool,
+			database: scopedDatabase(pool),
+			jobs: {
+				add: async (_name, _payload, options) => void jobs.set(options?.jobKey ?? "", options?.runAt),
+				remove: async (key) => void jobs.delete(key),
+			},
+			// The server's file store: a save the server's computers make is restored by the test's, and the other way.
+			storage: started.composition.storage,
+			kek: started.composition.kek,
+			provider: fakeOf,
+			now: () => now,
+		};
+	}, 180_000);
+
+	beforeEach(() => {
+		now = Date.now();
+	});
+
+	afterAll(async () => {
+		await pool?.end();
+		await harness?.close();
+	});
+
+	const inAccount = <T>(accountId: string, work: (sql: Sql) => Promise<T>) => scopedDatabase(pool).account(accountId, work);
+	/** A fresh account (its id names its shared computer) with `cents` of credit. */
+	const account = async (name: string, cents: number) => {
+		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ byBot: { [name]: "ok" } }) });
+		const made = await accountWithBot(front, name);
+		if (cents > 0) await inAccount(made.accountId, (sql) => grantCredits(sql, made.accountId, cents, `grant-${crypto.randomUUID()}`));
+		return made;
+	};
+	const acquire = async (computer: string, botId: string) => {
+		const result = await acquireComputer(config, computer, botId, "run");
+		if (!("holdId" in result)) throw new Error(`refused: ${result.refused}`);
+		return result.holdId;
+	};
+	const alarm = (computer: string) => computerAlarm(config, computer);
+	const credits = (accountId: string) => inAccount(accountId, (sql) => balance(sql, accountId));
+
+	it("sleeps after 10 idle minutes and reserves computer time in 5-minute blocks", async () => {
+		const { accountId: computer } = await account("Idler", 100);
+		const hold = await acquire(computer, "b1");
+		expect(fakeOf(computer).running).toBe(true);
+		expect((await credits(computer)).reserved).toBe(unitCost("computer"));
+		await releaseHold(config, computer, hold);
+		// Five minutes on: the first block is spent and the next reserved; still awake.
+		now += 5 * MINUTE;
+		await alarm(computer);
+		expect(fakeOf(computer).running).toBe(true);
+		expect((await credits(computer)).spent).toBe(unitCost("computer"));
+		// Ten idle minutes: saved, then asleep, and the second block settled.
+		now += 5 * MINUTE;
+		await alarm(computer);
+		expect(fakeOf(computer).running).toBe(false);
+		expect(await computerStatus(config, computer)).toMatchObject({ state: "stopped", stoppedReason: "idle", savedGeneration: 1 });
+		expect((await credits(computer)).spent).toBe(2 * unitCost("computer"));
+		expect((await credits(computer)).reserved).toBe(0);
+		// Asleep, nothing is armed for it.
+		expect(jobs.has(`computer-alarm:${computer}`)).toBe(false);
+	}, 60_000);
+
+	it("after an idle sleep the bot's tabs are open again and still signed in, restored from the save", async () => {
+		const { accountId: computer } = await account("Tabber", 1_000);
+		const hold = await acquire(computer, "b1");
+		const browse = (request: BrowserRequest) => computerBrowser(config, computer, "b1", request);
+		const login = await inAccount(computer, (sql) =>
+			vaultPut(sql, config.kek, computer, { kind: "login", name: "News", origin: "https://news.example", value: JSON.stringify({ username: "ada", password: "hunter2" }) }),
+		);
+		await browse({ action: "navigate", url: "https://news.example/login" });
+		await computerFillLogin(config, computer, "b1", { ref: "password", itemId: login.id, field: "password" });
+		await browse({ action: "navigate", url: "https://docs.example/start" });
+		await releaseHold(config, computer, hold);
+		now += 11 * MINUTE;
+		await alarm(computer);
+		expect(await computerStatus(config, computer)).toMatchObject({ state: "stopped", stoppedReason: "idle" });
+		// The machine's disk is gone while it sleeps.
+		expect(fakeOf(computer).files.size).toBe(0);
+		await acquire(computer, "b1");
+		const page = await browse({ action: "snapshot" });
+		expect(page.snapshot).toContain("Tabs: https://news.example/login, https://docs.example/start");
+		expect(page.snapshot).toContain("Signed in to: https://news.example");
+		expect(JSON.stringify(page)).not.toContain("hunter2");
+	}, 60_000);
+
+	it("stays awake while a bot run holds it", async () => {
+		const { accountId: computer } = await account("Busy", 100);
+		const hold = await acquire(computer, "b1");
+		now += 11 * MINUTE;
+		await heartbeatHold(config, computer, hold);
+		await alarm(computer);
+		expect(fakeOf(computer).running).toBe(true);
+	}, 60_000);
+
+	it("stops the computer at the spending limit and keeps chat working", async () => {
+		// Exactly one block of computer time.
+		const { client, accountId: computer, bot } = await account("Limited", unitCost("computer"));
+		await acquire(computer, "b1");
+		now += 5 * MINUTE;
+		await alarm(computer);
+		expect(fakeOf(computer).running).toBe(false);
+		expect(await computerStatus(config, computer)).toMatchObject({ state: "stopped", stoppedReason: "spending_limit" });
+		expect(await acquireComputer(config, computer, "b1", "run")).toEqual({ refused: "spending_limit" });
+		// Chat runs on the owner's own provider, not the computer: it still answers.
+		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { Limited: ["still here"] } }) });
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "hello", requestId: "r-limit" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: still here");
+		socket.ws.close();
+	}, 60_000);
+
+	it("keeps one bot's shell out of another bot's Chrome profile", async () => {
+		const { accountId: computer } = await account("Users", 100);
+		await acquire(computer, "b1");
+		await acquire(computer, "b2");
+		const [user1, user2] = [await botUserFor("b1"), await botUserFor("b2")];
+		expect(user1).not.toBe(user2);
+		const shell1 = await openComputerTransport(config, computer, "b1");
+		const shell2 = await openComputerTransport(config, computer, "b2");
+		expect(await ask(shell1, { read: `${chromeProfileDir(user2)}/Default/Cookies` })).toEqual({ ok: false, error: "EACCES: permission denied" });
+		expect(await ask(shell1, { read: `${chromeProfileDir(user1)}/Default/Cookies` })).toMatchObject({ ok: true });
+		expect(await ask(shell1, { write: `/home/${user2}/note.txt`, data: "hi" })).toMatchObject({ ok: false });
+		await ask(shell1, { write: `${SHARED_DIR}/report.txt`, data: "shared" });
+		expect(await ask(shell2, { read: `${SHARED_DIR}/report.txt` })).toEqual({ ok: true, data: "shared" });
+		await expect(openComputerTransport(config, computer, "b3")).rejects.toThrow(/does not hold/);
+		// Each shell ran as its own bot's OS user.
+		expect(fakeOf(computer).calls).toEqual(expect.arrayContaining([`transport:${computer}:${user1}`, `transport:${computer}:${user2}`]));
+	}, 60_000);
+
+	it("stops a running computer as soon as the owner lowers the spending limit to what is already spent", async () => {
+		const { client, accountId: computer } = await account("Lowered", 10_000);
+		// The server's computers (the same fake machines): the route tells them the budget changed.
+		expect((await acquireComputer(config, computer, "b1", "run"))).toMatchObject({ holdId: expect.any(String) });
+		expect(fakeOf(computer).running).toBe(true);
+		expect((await client.put("/api/billing/limit", { limit: 0 })).status).toBe(200);
+		expect(fakeOf(computer).running).toBe(false);
+		expect(await computerStatus(config, computer)).toMatchObject({ state: "stopped", stoppedReason: "spending_limit" });
+		// Raised again, the computer starts on the next use.
+		await inAccount(computer, (sql) => setSpendingLimit(sql, computer, null));
+		await acquire(computer, "b1");
+		expect(fakeOf(computer).running).toBe(true);
+		await budgetChanged(config, computer);
+		expect(fakeOf(computer).running).toBe(true);
+	}, 60_000);
+
+	it("two bots waking a sleeping computer together start it once, with one reservation", async () => {
+		const { accountId: computer } = await account("Together", 100);
+		const [first, second] = await Promise.all([acquire(computer, "b1"), acquire(computer, "b2")]);
+		expect(first).not.toBe(second);
+		expect(fakeOf(computer).running).toBe(true);
+		expect(fakeOf(computer).calls.filter((call) => call.startsWith("provision:"))).toHaveLength(1);
+		expect((await credits(computer)).reserved).toBe(unitCost("computer"));
+	}, 60_000);
+
+	it("an open command channel keeps the bot's hold past the hold's time, and the computer sleeps once it closes", async () => {
+		const { accountId: computer } = await account("LongCommand", 1_000);
+		const hold = await acquire(computer, "b-long");
+		// Twenty minutes of one long command: the holder renews the hold while the channel is open (bot-computer.ts).
+		for (let minute = 0; minute < 20; minute += 5) {
+			now += 5 * MINUTE;
+			expect(await heartbeatHold(config, computer, hold)).toBe(true);
+			await alarm(computer);
+		}
+		expect(fakeOf(computer).running).toBe(true);
+		// Closed: no more renewals, and the hold lapses, then the idle time runs out.
+		for (let minute = 0; minute < 30; minute += 5) {
+			now += 5 * MINUTE;
+			await alarm(computer);
+		}
+		expect(fakeOf(computer).running).toBe(false);
+	}, 60_000);
+
+	it("every alarm while awake moves the provider's own deadline", async () => {
+		const { accountId: computer } = await account("KeepAlive", 1_000);
+		await acquire(computer, "b1");
+		fakeOf(computer).calls.length = 0;
+		now += 5 * MINUTE;
+		await alarm(computer);
+		expect(fakeOf(computer).calls).toContain(`keep-alive:${computer}`);
+	}, 60_000);
+
+	it("a computer its provider stopped on its own is caught up at the next alarm, and the bot's next use wakes it", async () => {
+		const { accountId: computer } = await account("Paused", 1_000);
+		const hold = await acquire(computer, "b1");
+		// E2B paused the sandbox at its deadline (or at its plan's lifetime) while a run still held it.
+		fakeOf(computer).running = false;
+		now += 5 * MINUTE;
+		await alarm(computer);
+		expect(await computerStatus(config, computer)).toMatchObject({ state: "stopped", holds: 0 });
+		expect((await credits(computer)).reserved).toBe(0);
+		// The bot's next step finds its hold gone and takes the computer again, which wakes it.
+		expect(await heartbeatHold(config, computer, hold)).toBe(false);
+		await acquire(computer, "b1");
+		expect(fakeOf(computer).running).toBe(true);
+		expect(await computerStatus(config, computer)).toMatchObject({ state: "running", holds: 1 });
+	}, 60_000);
+
+	it("a refresh that fails leaves the computer awake, and the next alarm tries again", async () => {
+		const { accountId: computer } = await account("KeepFails", 1_000);
+		await acquire(computer, "b1");
+		const fake = fakeOf(computer);
+		const keepAlive = fake.keepAlive;
+		fake.keepAlive = async () => {
+			throw new Error("E2B is unavailable");
+		};
+		try {
+			now += 5 * MINUTE;
+			await alarm(computer);
+			expect(await computerStatus(config, computer)).toMatchObject({ state: "running", holds: 1 });
+			expect(jobs.get(`computer-alarm:${computer}`)).toBeDefined();
+		} finally {
+			fake.keepAlive = keepAlive;
+		}
+	}, 60_000);
+
+	it("a bot at work keeps the computer past two hours; once it finishes, the computer sleeps at the next alarm", async () => {
+		const { accountId: computer } = await account("Worker", 1_000);
+		const hold = await acquire(computer, "b1");
+		for (let minute = 5; minute <= 125; minute += 5) {
+			now += 5 * MINUTE;
+			await heartbeatHold(config, computer, hold);
+			await alarm(computer);
+		}
+		expect(fakeOf(computer).running).toBe(true);
+		await releaseHold(config, computer, hold);
+		now += 5 * MINUTE;
+		await alarm(computer);
+		expect(await computerStatus(config, computer)).toMatchObject({ state: "stopped", stoppedReason: "uptime" });
+	}, 60_000);
+
+	// ─── The computer.use card ────────────────────────────────────────────────
+
+	const script = (name: string, replies: unknown[]) =>
+		fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { [name]: replies } }) });
+	const pending = async (client: Browser, botId: string) =>
+		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
+	const answer = async (client: Browser, approvalId: string, decision: "allow" | "deny") =>
+		((await (await client.post(`/api/approvals/${approvalId}`, { decision })).json()) as { result: string }).result;
+	const fills = (computer: string) => fakeOf(computer).browserRequests.filter((request) => request.action === "fill");
+	/** An owner's bot with computer access in "never ask" mode, opened on a socket and sent `text`. */
+	const asking = async (name: string, replies: unknown[], text: string) => {
+		const made = await account(name, 1_000);
+		await made.client.patch(`/api/bots/${made.bot.id}`, { computerAccess: true, approvals: "never" });
+		await script(name, replies);
+		const socket = await uiSocket(front, await socketTicket(made.client));
+		socket.send({ type: "subscribe", botId: made.bot.id });
+		await expect.poll(() => socket.view(made.bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: made.bot.id, text, requestId: `r-${name}` });
+		return { ...made, socket };
+	};
+	const said = (socket: Awaited<ReturnType<typeof asking>>["socket"], botId: string) =>
+		(socket.view(botId)?.entries ?? []).flatMap((entry: Entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
+
+	it("after the bot reads a page, its next computer step asks the owner once; allowed, the run goes on", async () => {
+		const login = { id: "" };
+		const { client, accountId, bot, socket } = await (async () => {
+			const made = await account("Asker", 1_000);
+			login.id = (
+				await inAccount(made.accountId, (sql) => vaultPut(sql, config.kek, made.accountId, { kind: "login", name: "News", origin: "https://news.example", value: "pw-ask" }))
+			).id;
+			await made.client.patch(`/api/bots/${made.bot.id}`, { computerAccess: true, approvals: "never" });
+			await script("Asker", [
+				{ tool: "tool_search", args: { query: "browser navigate act" } },
+				{ tool: "browser_navigate", args: { url: "https://news.example/login" } },
+				{ tool: "browser_act", args: { ref: "password", do: "type", vaultItem: login.id, field: "password" } },
+				"I asked to keep going.",
+				{ tool: "browser_act", args: { ref: "password", do: "type", vaultItem: login.id, field: "password" } },
+				"Signed in.",
+			]);
+			const opened = await uiSocket(front, await socketTicket(made.client));
+			opened.send({ type: "subscribe", botId: made.bot.id });
+			await expect.poll(() => opened.view(made.bot.id), { timeout: 10_000 }).toBeDefined();
+			opened.send({ type: "submit", botId: made.bot.id, text: "Sign in to the news site", requestId: "r-ask" });
+			return { ...made, socket: opened };
+		})();
+		// One card asks, even in the most permissive mode; nothing was filled.
+		await expect.poll(async () => (await pending(client, bot.id)).map((approval) => approval.action.tool), { timeout: 30_000 }).toEqual(["computer.use"]);
+		expect(fills(accountId)).toHaveLength(0);
+		// The card is the message: the words the model added beside it are dropped.
+		await expect.poll(() => said(socket, bot.id), { timeout: 10_000 }).not.toContain("I asked to keep going.");
+		const [card] = await pending(client, bot.id);
+		expect(await answer(client, card!.id, "allow")).toBe("ok");
+		await expect.poll(() => fills(accountId).length, { timeout: 30_000 }).toBe(1);
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Signed in.");
+		socket.ws.close();
+	}, 90_000);
+
+	it("after the bot reads a page, a no to the computer card reaches the bot, which finishes without the computer", async () => {
+		const { client, bot, socket } = await asking(
+			"Denied",
+			[
+				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
+				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
+				{ tool: "browser_snapshot", args: {} },
+				"Waiting for the owner.",
+				"Understood, I stopped without the computer.",
+			],
+			"Read the news site",
+		);
+		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
+		const [card] = await pending(client, bot.id);
+		expect(await answer(client, card!.id, "deny")).toBe("revoked");
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Understood, I stopped without the computer.");
+		// The note is for the model only: the owner's chat shows the card's answer, not the note.
+		expect(said(socket, bot.id).some((text) => text.includes("said no to using the computer"))).toBe(false);
+		socket.ws.close();
+	}, 90_000);
+
+	it("after the bot reads a page, computer steps it takes side by side ask the owner with one card", async () => {
+		const { client, bot, socket } = await asking(
+			"Twice",
+			[
+				{ tool: "tool_search", args: { query: "browser navigate snapshot computer screenshot" } },
+				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
+				{ calls: [{ tool: "browser_snapshot", args: {} }, { tool: "computer_screenshot", args: {} }] },
+				"Waiting for the owner.",
+			],
+			"Read the news site",
+		);
+		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect((await pending(client, bot.id)).map((approval) => approval.action.tool)).toEqual(["computer.use"]);
+		socket.ws.close();
+	}, 90_000);
+
+	it("a computer card left from earlier work is retired when the bot asks again, so the new card is the one shown", async () => {
+		const { client, bot, socket } = await asking(
+			"Later",
+			[
+				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
+				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
+				{ tool: "browser_snapshot", args: {} },
+				"Asked.",
+				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
+				{ tool: "browser_snapshot", args: {} },
+				"Asked again.",
+			],
+			"Read the news site",
+		);
+		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
+		const [first] = await pending(client, bot.id);
+		// The first card was asked for an hour ago.
+		await harness.database.query("UPDATE approvals SET expires_at = expires_at - $1 WHERE id = $2", [60 * MINUTE, first!.id]);
+		// The first work ended (its words beside the card were dropped).
+		await expect.poll(async () => ((await (await client.get(`/api/bots/${bot.id}`)).json()) as { status: string }).status, { timeout: 30_000 }).toBe("idle");
+		socket.send({ type: "submit", botId: bot.id, text: "Read it again", requestId: "r-later-2" });
+		await expect.poll(async () => (await pending(client, bot.id)).filter((approval) => approval.id !== first!.id).length, { timeout: 30_000 }).toBe(1);
+		const latest = await pending(client, bot.id);
+		expect(latest.map((approval) => approval.action.tool)).toEqual(["computer.use"]);
+		expect(latest[0]!.id).not.toBe(first!.id);
+		socket.ws.close();
+	}, 90_000);
+});
+
+function ask(transport: Transport, command: Record<string, string>): Promise<unknown> {
+	return new Promise((resolve) => {
+		transport.onFrame((frame) => resolve(JSON.parse(new TextDecoder().decode(frame))));
+		transport.send(new TextEncoder().encode(JSON.stringify(command)));
+	});
+}

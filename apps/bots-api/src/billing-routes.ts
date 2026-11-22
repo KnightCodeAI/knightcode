@@ -22,7 +22,8 @@ import {
 	setWallet,
 	unlinkBank,
 } from "@knightcode/bots-core/payments";
-import { armBankRenewal, type BotPaymentsConfig } from "@knightcode/bots-adapters";
+import { armBankRenewal, type BotPaymentsConfig, budgetChanged } from "@knightcode/bots-adapters";
+import { computerName } from "@knightcode/bots-core/computers";
 import type { JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import {
 	paymentsProviderFor,
@@ -86,10 +87,13 @@ export const BILLING_HANDLERS: Handlers = {
 		}
 	},
 	setSpendingLimit: async (deps, principal, { limit }) => {
-		// The computers' budget follows it once they land (computers topic).
-		await inAccount(deps, principal, (sql) =>
-			setSpendingLimit(sql, principal.accountId, limit === null ? null : Math.round(limit * 100)),
-		);
+		const names = await inAccount(deps, principal, async (sql) => {
+			await setSpendingLimit(sql, principal.accountId, limit === null ? null : Math.round(limit * 100));
+			// The shared computer, and each bot's own: a running one stops now when the next block cannot be had.
+			const { rows } = await sql.query<{ bot_id: string }>("SELECT bot_id FROM bot_settings WHERE value->>'privateComputer' = 'true'");
+			return [computerName(principal.accountId), ...rows.map((row) => computerName(principal.accountId, row.bot_id))];
+		});
+		for (const name of names) await budgetChanged(deps.computerRoutes.config, name);
 		return billingOf(deps, principal);
 	},
 	setAutoTopUp: async (deps, principal, { enabled, threshold, amount }) => {

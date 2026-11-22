@@ -26,6 +26,7 @@ import {
 	type TriggerEvent,
 	TRIGGERS_PER_MINUTE,
 } from "@knightcode/bots-core/routines";
+import { Inbox } from "@knightcode/bots-core/inbox";
 import { addHostEntry } from "@knightcode/bots-core/threads";
 import type { Grant, Routine } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
@@ -36,7 +37,8 @@ import { armBotAlarm } from "../runs/alarm.ts";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, queueInput, wakeBot } from "../runs/wake.ts";
 import { cardsChanged, RUN_KEY } from "./actions.ts";
-import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
+import { COMPUTER_ALLOWED_KEY } from "./bot-computer.ts";
+import { needsYouChanged, notifyOwner, type PushKeys } from "./inbox.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -87,7 +89,7 @@ async function fireIn(
 	if (!(await store.underRate(routine.id, routineNow(), TRIGGERS_PER_MINUTE))) return false;
 	const input = await routineInput(routine, run, attempt);
 	// A run that starts while the bot is idle starts clean; an event's run carries the outside mark.
-	if ((await meta(sql, botId, "status")) !== "working") await clearOutside(sql, botId, [RUN_KEY]);
+	if ((await meta(sql, botId, "status")) !== "working") await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
 	if (run.event) await markOutside(sql, accountId, botId, RUN_KEY, outsideSourceOf(run.event));
 	await setMeta(sql, accountId, botId, "owner_request", input.ownerRequest);
 	// Which input is this routine's, so its outcome (done, or failed and retried) is known when the work ends.
@@ -348,6 +350,13 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 				`Routine "${routine.name}" failed ${failures} times in a row${why} and is paused. Turn it on again in its settings once the cause is fixed.`,
 			);
 			paused = { name: routine.name, failures, detail: failure!.detail?.slice(0, 300) ?? failure!.reason };
+			// The owner's inbox item commits with the pause, so nothing shows the routine paused without it.
+			await new Inbox(sql, accountId).add({
+				kind: "question",
+				botId,
+				title: `Routine "${paused.name}" is paused after ${paused.failures} failures`,
+				detail: paused.detail,
+			});
 			return undefined;
 		}
 		const wait = ROUTINE_RETRY_MS[failures - 1]!;
@@ -363,9 +372,14 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 	if (!failed) return pending.routineId;
 	await cardsChanged(config.pool, botId);
 	if (paused) {
-		const title = `Routine "${paused.name}" is paused after ${paused.failures} failures`;
-		await addInboxItem(config, accountId, { kind: "question", botId, title, detail: paused.detail });
-		await notifyOwner(config, accountId, botId, "input", `${title}.`);
+		await needsYouChanged(config, accountId, [botId]);
+		await notifyOwner(
+			config,
+			accountId,
+			botId,
+			"input",
+			`Routine "${paused.name}" is paused after ${paused.failures} failures.`,
+		);
 	}
 	if (appEvents) await config.appEventsChanged?.(accountId);
 	if (retryAt !== undefined) await rearmBot(config, accountId, botId);
