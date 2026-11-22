@@ -64,17 +64,15 @@ export const INSTRUCTIONS_MAX = 20_000;
 /** One page of the owner's bots, saying plainly when there are more and how to get them. */
 export function botsPage(bots: ManagedBot[], offset = 0) {
 	const start = Math.max(0, Math.floor(offset));
-	const page = bots
-		.slice(start, start + BOTS_PER_PAGE)
-		.map((bot) =>
-			bot.instructions !== undefined && bot.instructions.length > PREVIEW_CHARS
-				? {
-						...bot,
-						instructions: `${bot.instructions.slice(0, PREVIEW_CHARS)}…`,
-						instructionsLength: bot.instructions.length,
-					}
-				: bot,
-		);
+	const page = bots.slice(start, start + BOTS_PER_PAGE).map((bot) =>
+		bot.instructions !== undefined && bot.instructions.length > PREVIEW_CHARS
+			? {
+					...bot,
+					instructions: `${bot.instructions.slice(0, PREVIEW_CHARS)}…`,
+					instructionsLength: bot.instructions.length,
+				}
+			: bot,
+	);
 	const end = start + page.length;
 	return {
 		bots: page,
