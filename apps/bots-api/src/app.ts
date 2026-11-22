@@ -8,7 +8,15 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted, recordSecurityEvent, revokeIntegrations } from "@knightcode/bots-core/account";
-import { addInboxItem, codingPullRequestClosed, codingRunLive, codingStatus, revokeBilling } from "@knightcode/bots-adapters";
+import {
+	addInboxItem,
+	beginPasskey,
+	codingPullRequestClosed,
+	codingRunLive,
+	codingStatus,
+	finishPasskey,
+	revokeBilling,
+} from "@knightcode/bots-adapters";
 import { bearer, codingCredential, verifyRunToken } from "@knightcode/bots-core/runs";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { stripeBillingFor } from "@knightcode/bots-adapters/providers/payment-wallet/stripe";
@@ -23,6 +31,7 @@ import {
 	CLEAR_SESSION_COOKIE,
 	completeOAuth,
 	createAccount,
+	handleOf,
 	issueSession,
 	type OAuthConfig,
 	type Principal,
@@ -135,6 +144,17 @@ export function createApp(dependencies: AppDependencies): Hono {
 		if (routes.devRoutes) mountDev(app, routes);
 		mountHooks(app, routes);
 		mountCodingRuns(app, routes, routes.sessionSecret);
+		// Deleting the account: the owner types their handle to confirm.
+		app.post("/api/account/delete", async (c) => {
+			const principal = await readSession(routes.database, credentials(c));
+			if (!principal) return c.json({ error: "unauthorized" }, 401);
+			const { confirm } = (await c.req.json().catch(() => ({}))) as { confirm?: unknown };
+			const handle = await routes.database.system("delete: handle", (sql) => handleOf(sql, principal.accountId));
+			if (!handle || confirm !== handle) return c.json({ error: "confirm_mismatch", message: "type your handle to confirm" }, 400);
+			await deleteEverything(routes, principal.accountId);
+			c.header("set-cookie", CLEAR_SESSION_COOKIE);
+			return c.json({ ok: true });
+		});
 		// A computer screen: the token in the URL is the capability (its socket is served with the others).
 		app.get("/api/computer/screen/:token", (c) => routes.computerRoutes.screens.page(c.req.param("token"), new URL(c.req.url)));
 		app.get("/api/computer/screen/:token/assets/*", (c) => {
@@ -199,6 +219,19 @@ function mountAuth(app: Hono, routes: Routes): void {
 			if (error instanceof TooManyCodes) return c.json({ error: "too_many_codes" }, 429);
 			return c.json({ error: "email_unavailable" }, 400);
 		}
+		return c.json({ ok: true });
+	});
+	// Passkeys: options for a ceremony (a registration when signed in, else a sign-in), and its answer.
+	app.post("/auth/passkey/options", async (c) => {
+		const principal = await readSession(routes.database, credentials(c));
+		return c.json(await beginPasskey(routes.database, routes.appOrigin, principal?.accountId));
+	});
+	app.post("/auth/passkey", async (c) => {
+		const accountId = await finishPasskey(routes.database, routes.appOrigin, await c.req.json().catch(() => undefined));
+		if (!accountId) return c.json({ error: "invalid_passkey" }, 401);
+		const token = await issueSession(routes.database, accountId, "web");
+		await routes.signedIn(accountId, "Signed in on the web with a passkey");
+		c.header("set-cookie", sessionCookie(token));
 		return c.json({ ok: true });
 	});
 	app.post("/auth/email/verify", async (c) => {
@@ -351,19 +384,31 @@ function mountDev(app: Hono, routes: Routes): void {
 		const { accountId } = (await c.req.json().catch(() => ({}))) as { accountId?: string };
 		if (!accountId) return c.json({ error: "bad_request" }, 400);
 		try {
-			await routes.database.system("dev delete: tombstone", (sql) => markDeleted(sql, accountId));
-			await routes.stopBots(accountId);
-			// Connections at the provider first, while their credentials exist; then stored objects, which once the rows are
-			// gone nothing names.
-			const composio = await revokeIntegrations(routes.database, routes.integration, accountId);
-			const billing = await revokeBilling(routes.database, routes.billingRoutes.payments, routes.billingRoutes.finance, accountId);
-			const objects = await deleteAccountObjects(routes.files.storage, accountId);
-			const report = await routes.database.system("dev delete: rows", (sql) => deleteAccountRows(sql, accountId));
-			return c.json({ ...report, r2Objects: objects, revoked: { ...report.revoked, composio, ...billing } });
+			return c.json(await deleteEverything(routes, accountId));
 		} catch (error) {
 			return c.json({ error: "delete_failed", message: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error) }, 500);
 		}
 	});
+}
+
+/**
+ * Deletes an account (spec section 15): a tombstone first, so recovery jobs cannot recreate it; its bots stopped; then
+ * its connections revoked (the integration provider, bank links, Stripe) and its computers destroyed, while their
+ * credentials exist; then its stored objects; then its rows. A failure stops before anything is lost, and running the
+ * deletion again finishes it.
+ */
+async function deleteEverything(routes: Routes, accountId: string) {
+	await routes.database.system("delete: tombstone", (sql) => markDeleted(sql, accountId));
+	await routes.stopBots(accountId);
+	const composio = await revokeIntegrations(routes.database, routes.integration, accountId);
+	const billing = await revokeBilling(routes.database, routes.billingRoutes.payments, routes.billingRoutes.finance, accountId);
+	const computers = await routes.database.account(accountId, async (sql) =>
+		(await sql.query<{ computer: string }>("SELECT DISTINCT computer FROM computer_meta")).rows.map((row) => row.computer),
+	);
+	for (const computer of computers) await routes.computerRoutes.config.provider(computer).destroy(computer);
+	const objects = await deleteAccountObjects(routes.files.storage, accountId);
+	const report = await routes.database.system("delete: rows", (sql) => deleteAccountRows(sql, accountId));
+	return { ...report, r2Objects: objects, revoked: { ...report.revoked, composio, ...billing } };
 }
 
 /**

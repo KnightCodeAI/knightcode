@@ -95,3 +95,4 @@ export {
 	verifySpend,
 } from "./payments.ts";
 export { type BotMessagesConfig, chainHop, receiveBotMessage, returnResults, sendBotMessage } from "./messages.ts";
+export { beginPasskey, finishPasskey } from "./passkeys.ts";

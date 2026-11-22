@@ -61,12 +61,15 @@ import { SKILL_HANDLERS } from "./skill-routes.ts";
 import { ROUTINE_HANDLERS, type RoutineRoutes } from "./routine-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
 import { RECIPE_HANDLERS } from "./recipe-routes.ts";
+import { ACCOUNT_HANDLERS } from "./account-routes.ts";
 
 /** What the handlers run on. */
 export interface RouteDependencies {
 	pool: pg.Pool;
 	database: Database;
 	sessionSecret: string;
+	/** The site's own origin (APP_ORIGIN): passkeys are bound to its host. */
+	appOrigin: string;
 	models: ModelsConfig;
 	/** File bodies and the key that seals them. */
 	files: FileStore;
@@ -212,12 +215,14 @@ export const HANDLERS: Handlers = {
 			sql.query<{ provider: string; email: string | null }>("SELECT provider, email FROM identities WHERE account_id = $1", [principal.accountId]),
 		);
 		const label = { github: "GitHub", google: "Google", email: "Email code" } as Record<string, string>;
+		const passkeys = await inAccount(deps, principal, (sql) =>
+			sql.query<{ id: string; name: string | null; created_at: string }>("SELECT id, name, created_at FROM passkeys ORDER BY created_at"),
+		);
 		return {
 			methods: rows
 				.filter((row) => row.provider in label)
 				.map((row) => ({ kind: row.provider as "github" | "google" | "email", label: row.email ? `${label[row.provider]} (${row.email})` : label[row.provider]! })),
-			// Passkeys arrive with their topic in phase 3b.
-			passkeys: [],
+			passkeys: passkeys.rows.map((row) => ({ id: row.id, name: row.name ?? "Passkey", createdAt: Number(row.created_at) })),
 		};
 	},
 	issueTicket: async (deps, principal, { scope }) => ({
@@ -409,4 +414,5 @@ export const HANDLERS: Handlers = {
 	...CODING_HANDLERS,
 	...COMPUTER_HANDLERS,
 	...RECIPE_HANDLERS,
+	...ACCOUNT_HANDLERS,
 };

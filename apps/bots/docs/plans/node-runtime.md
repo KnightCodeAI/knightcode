@@ -1209,6 +1209,8 @@ owner can overturn it.
 | 108 | The repeat guard is one per build of the bot's extension | The Worker reset it at each run; on Node the extension is built when the bot opens and again when its tools change |
 | 109 | A bot's export reads its chat from its stored view (the frames), not the conversation's model entries | The API process may not hold the bot; the view carries every message with its role and text |
 | 110 | A recipe's setup skill, when the importer asks to run it, reaches the new bot as a note that starts it (`tellBot`) | The Worker submitted it as the owner's message from inside the bot object |
+| 111 | Passkey challenges are a system-scope table (`0019_passkey_challenges`); the ceremonies' WebAuthn calls are the passkey provider's | As the Worker's D1 table; a sign-in's challenge has no account yet |
+| 112 | Deleting an account (its route and the development one share it) also destroys every computer the account ran | The Worker destroyed its computer object's machine; on Node a computer is rows plus a machine at the provider, which outlive the rows otherwise |
 
 ### 11.1 Files and storage (as built)
 
@@ -1870,8 +1872,9 @@ files against this plan. Each line is crossed out in the commit that does it.
   (`#fallBack`), the stuck guard's notice.
 - ~~`exportAccount`, `duplicateBot`, `restoreInstructions`, `exportBot`,
   `importRecipe` (recipes)~~ (recipes commit).
-- Account routes: passkeys (`beginPasskey`, `addPasskey`, `deletePasskey`,
-  and passkey sign-in at `/auth/passkey`), `deleteAccount`, `search`.
+- ~~Account routes: passkeys (`beginPasskey`, `addPasskey`, `deletePasskey`,
+  and passkey sign-in at `/auth/passkey`), `deleteAccount`, `search`~~
+  (account commit; bots-api `account.test.ts`).
 - Bot and thread routes: `clearConversation`, `react`, `reactInGroup`, `undoSettingsChange`, `saveSkillDraft`,
   `discardSkillDraft`, `answerSecretRequest`, `linkPreview`,
   `startTeaching`, `stopTeaching`, `discardTeaching`.
@@ -1914,10 +1917,8 @@ files against this plan. Each line is crossed out in the commit that does it.
   address), `#killCoding` on Stop, `#checkCoding` (the hold renewed, the
   two-hour limit), releasing the hold when a run ends, and offering
   start_coding_task (its `coding.run` adapter).
-- Rest of account: the account export (files included), passkeys (their
-  registration; the table is in `0015_billing`), the desktop link and code
-  exchange (the `Signed in on the desktop app` log line with it); the
-  production `deleteAccount` route, with `revokeBilling`.
+- Rest of account: the desktop link and code exchange (the `Signed in on
+  the desktop app` log line with it).
 - Payments: auto top-up is stored and shown, and Composio overage is never
   reserved, both as on the Worker.
 - Routines: the watch trigger stays unbuilt, as on

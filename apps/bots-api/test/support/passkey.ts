@@ -2,7 +2,7 @@
 // registers it), and assertions signed with it the way an authenticator signs them (WebAuthn level 2: the authenticator
 // data, then a signature over it and the client data's hash). The server verifies them with the real library, so a
 // purchase is confirmed in a test exactly as in the browser.
-import { base64url } from "@knightcode/bots-core/auth";
+import { base64url, fromBase64url } from "@knightcode/bots-core/auth";
 
 export interface TestPasskey {
 	id: string;
@@ -10,6 +10,8 @@ export interface TestPasskey {
 	publicKey: Uint8Array;
 	/** An assertion for `challenge` (base64url) made on `origin`. */
 	assert(challenge: string, origin: string): Promise<unknown>;
+	/** A registration answer for `challenge` made on `origin`: the public key, attested with format "none". */
+	register(challenge: string, origin: string): Promise<unknown>;
 }
 
 /** A new passkey. */
@@ -18,9 +20,44 @@ export async function testPasskey(): Promise<TestPasskey> {
 	const raw = new Uint8Array((await crypto.subtle.exportKey("raw", keys.publicKey)) as ArrayBuffer);
 	const id = base64url(crypto.getRandomValues(new Uint8Array(16)));
 	let counter = 0;
+	const publicKey = coseKey(raw.slice(1, 33), raw.slice(33, 65));
 	return {
 		id,
-		publicKey: coseKey(raw.slice(1, 33), raw.slice(33, 65)),
+		publicKey,
+		async register(challenge, origin) {
+			const clientData = new TextEncoder().encode(JSON.stringify({ type: "webauthn.create", challenge, origin, crossOrigin: false }));
+			const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(new URL(origin).hostname)));
+			const credentialId = fromBase64url(id);
+			// User present, user verified, attested credential data; counter 0; an all-zero AAGUID.
+			const authData = concat(
+				rpIdHash,
+				Uint8Array.of(0x45),
+				Uint8Array.of(0, 0, 0, 0),
+				new Uint8Array(16),
+				Uint8Array.of(credentialId.length >>> 8, credentialId.length & 0xff),
+				credentialId,
+				publicKey,
+			);
+			// CBOR: { "fmt": "none", "attStmt": {}, "authData": bytes }.
+			const text = (value: string) => concat(Uint8Array.of(0x60 + value.length), new TextEncoder().encode(value));
+			const attestationObject = concat(
+				Uint8Array.of(0xa3),
+				text("fmt"),
+				text("none"),
+				text("attStmt"),
+				Uint8Array.of(0xa0),
+				text("authData"),
+				Uint8Array.of(0x58, authData.length),
+				authData,
+			);
+			return {
+				id,
+				rawId: id,
+				type: "public-key",
+				response: { clientDataJSON: base64url(clientData), attestationObject: base64url(attestationObject), transports: ["internal"] },
+				clientExtensionResults: {},
+			};
+		},
 		async assert(challenge, origin) {
 			const clientData = new TextEncoder().encode(JSON.stringify({ type: "webauthn.get", challenge, origin, crossOrigin: false }));
 			const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(new URL(origin).hostname)));
