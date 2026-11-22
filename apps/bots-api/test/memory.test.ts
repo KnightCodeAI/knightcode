@@ -60,7 +60,7 @@ describe.skipIf(!testServerUrl)("memory", () => {
 		await harness.script(["Noted, Zed it is."], undefined, true);
 		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, {
 			method: "POST",
-			body: JSON.stringify({ memory: ['[{"name": "editor", "description": "preferred editor", "body": "Uses Zed", "type": "preference"}]'] }),
+			body: JSON.stringify({ memoryFor: { "I write code in Zed.": '[{"name": "editor", "description": "preferred editor", "body": "Uses Zed", "type": "preference"}]' } }),
 		});
 		const socket = await say(client, bot.id, "I write code in Zed.", "r-learn");
 		await expect.poll(() => notesOf(accountId, bot.id)((notes) => notes.get("editor")), { timeout: 75_000 }).toMatchObject({ body: "Uses Zed", type: "preference" });

@@ -1,6 +1,6 @@
 // Copied from apps/bots/test/fake-model-server.ts (phase 8 deletes the original); one addition: the bots' memory
-// helper (notes after a run, the daily tidy, recall's pick) answers from its own queue, `memory`, and "[]" when it is
-// empty, so the call a bot makes after each run never takes a reply a test scripted for its chat.
+// helper (notes after a run, the daily tidy, recall's pick) answers from its own scripts, `memoryFor`, and "[]" when
+// none matches, so the call a bot makes after each run never takes a reply a test scripted for its chat.
 // An OpenAI-compatible chat-completions server with scripted replies, for running the real Worker in the browser tests
 // without billing a provider. Replies stream as server-sent events; words stream WORD_MS apart.
 //
@@ -9,7 +9,8 @@
 //   { replies: Reply[] }                 the next replies of any request
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { passInGroups: string[] }           bots that pass on their group turns
-//   { memory: string[] }                 the next answers of the notes-after-a-run helper
+//   { memoryFor: { [text]: string } }   the notes-after-a-run helper's answer for the run whose transcript has <text>,
+//                                        once (another bot's late helper call never takes it)
 // A Reply is text, { tool, args, say? } for a tool call (with words said before it), or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request, or { text, delayMs } for a slow answer; an argument "{{last.<field>}}" takes that field of the previous tool
 // result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
@@ -54,7 +55,14 @@ function fill(args: Record<string, unknown>, previous: Message | undefined): Rec
 export async function startFakeModelServer(port = 0): Promise<{ url: string; server: Server; close(): Promise<void> }> {
 	const scripted: Reply[] = [];
 	const forBot = new Map<string, Reply[]>();
-	const memory: string[] = [];
+	const memoryFor = new Map<string, string>();
+	const takeMemory = (body: string) => {
+		const text = [...memoryFor.keys()].find((key) => body.includes(key));
+		if (text === undefined) return undefined;
+		const reply = memoryFor.get(text);
+		memoryFor.delete(text);
+		return reply;
+	};
 	const byBot = new Map<string, string>();
 	const passing = new Set<string>();
 	/** Every chat request's body, as sent. */
@@ -64,15 +72,15 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const url = new URL(request.url ?? "/", "http://fake");
 		const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 		if (request.method === "POST" && url.pathname === "/__script") {
-			const script = JSON.parse(await read(request)) as { replies?: Reply[]; forBot?: Record<string, Reply[]>; byBot?: Record<string, string>; passInGroups?: string[]; memory?: string[]; reset?: boolean };
+			const script = JSON.parse(await read(request)) as { replies?: Reply[]; forBot?: Record<string, Reply[]>; byBot?: Record<string, string>; passInGroups?: string[]; memoryFor?: Record<string, string>; reset?: boolean };
 			if (script.reset) {
 				scripted.length = 0;
 				forBot.clear();
-				memory.length = 0;
+				memoryFor.clear();
 				requests.length = 0;
 			}
 			scripted.push(...(script.replies ?? []));
-			memory.push(...(script.memory ?? []));
+			for (const [text, reply] of Object.entries(script.memoryFor ?? {})) memoryFor.set(text, reply);
 			for (const [name, replies] of Object.entries(script.forBot ?? {})) forBot.set(name, [...(forBot.get(name) ?? []), ...replies]);
 			for (const [name, reply] of Object.entries(script.byBot ?? {})) byBot.set(name, reply);
 			for (const name of script.passInGroups ?? []) passing.add(name);
@@ -98,9 +106,9 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const inGroup = system.includes("You are in the group chat");
 		let reply: Reply;
 		const helper = /^(You keep a bot's long-term notes|You tidy a bot's notes|Pick the notes)/.test(system);
-		// Scripted memory replies are the after-run extraction's: a recall or tidy call running late (another test's) never
-		// takes one.
-		if (helper) reply = (system.startsWith("You keep a bot's long-term notes") ? memory.shift() : undefined) ?? "[]";
+		// Scripted memory replies are the after-run extraction's, for the run whose transcript has their text: a recall or
+		// tidy call, or another bot's extraction running late, never takes one.
+		if (helper) reply = system.startsWith("You keep a bot's long-term notes") ? (takeMemory(raw) ?? "[]") : "[]";
 		else if (inGroup && bot && passing.has(bot)) reply = "PASS";
 		else if (bot && forBot.get(bot)?.length) reply = forBot.get(bot)!.shift()!;
 		else reply = scripted.shift() ?? (bot && byBot.has(bot) ? byBot.get(bot)! : `You said: ${textOf(lastUser).slice(0, 300)}`);
