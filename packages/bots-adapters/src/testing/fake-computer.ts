@@ -1,16 +1,16 @@
 // Tests only. A computer provider that keeps the computer's state in memory and models what the image guarantees: one OS
 // user per bot, homes readable only by their owner, a group-writable shared folder. Its transports are simple shells
 // over that model (`read`/`write` commands), enough to test the computer's life and isolation rules. Copied from the
-// Worker's computer/provider.ts (FakeComputerProvider); its VNC server arrives with screens.
+// Worker's computer/provider.ts (FakeComputerProvider); its VNC server is a channel, and screen URLs are the screens'.
 import type { Transport } from "@knightcode/env";
 import {
 	type BrowserRequest,
 	type BrowserResult,
-	type CapabilityUrl,
 	chromeProfileDir,
 	type ComputerProvider,
 	SHARED_DIR,
 	type SnapshotHandle,
+	type VncChannel,
 } from "@knightcode/bots-core/computers";
 
 type FakeFile = { owner: string; mode: number; data: string };
@@ -30,14 +30,8 @@ export class FakeComputerProvider implements ComputerProvider {
 	readonly users = new Set<string>();
 	workspace: Uint8Array = new Uint8Array();
 	readonly snapshots: SnapshotHandle[] = [];
-	screens: (id: string, botId: string, mode: "view" | "control") => Promise<CapabilityUrl> = async (
-		_id,
-		botId,
-		mode,
-	) => ({
-		url: `https://fake/${botId}/${mode}`,
-		expiresAt: Date.now() + 60_000,
-	});
+	/** The bytes each open screen sent the display, after the screen's filter. */
+	readonly vncReceived: Uint8Array[] = [];
 
 	async provision(id: string) {
 		this.calls.push(`provision:${id}`);
@@ -126,8 +120,40 @@ export class FakeComputerProvider implements ComputerProvider {
 		};
 	}
 
-	screen(id: string, botId: string, mode: "view" | "control") {
-		return this.screens(id, botId, mode);
+	/** A VNC server that completes the handshake (no security, a 1280x800 desktop) and records input after it. */
+	async vnc(id: string, botUser: string): Promise<VncChannel> {
+		this.calls.push(`vnc:${id}:${botUser}`);
+		let toViewer: ((data: Uint8Array) => void) | undefined;
+		const early: Uint8Array[] = [];
+		const closers = new Set<() => void>();
+		let stage = 0;
+		const say = (data: Uint8Array) => (toViewer ? toViewer(data) : early.push(data));
+		say(new TextEncoder().encode("RFB 003.008\n"));
+		return {
+			send: (data) => {
+				this.vncReceived.push(data);
+				if (stage === 0) say(new Uint8Array([1, 1]));
+				else if (stage === 1) say(new Uint8Array([0, 0, 0, 0]));
+				else if (stage === 2) {
+					const name = new TextEncoder().encode("fake");
+					const init = new Uint8Array(24 + name.length);
+					const view = new DataView(init.buffer);
+					view.setUint16(0, 1280);
+					view.setUint16(2, 800);
+					init.set([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0], 4);
+					view.setUint32(20, name.length);
+					init.set(name, 24);
+					say(init);
+				}
+				stage++;
+			},
+			close: () => closers.forEach((listener) => listener()),
+			onMessage: (listener) => {
+				toViewer = listener;
+				for (const data of early.splice(0)) listener(data);
+			},
+			onClose: (listener) => void closers.add(listener),
+		};
 	}
 
 	/** The disk as a save carries it: every file with its owner and mode. */

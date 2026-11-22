@@ -135,6 +135,12 @@ export function createApp(dependencies: AppDependencies): Hono {
 		if (routes.devRoutes) mountDev(app, routes);
 		mountHooks(app, routes);
 		mountCodingRuns(app, routes, routes.sessionSecret);
+		// A computer screen: the token in the URL is the capability (its socket is served with the others).
+		app.get("/api/computer/screen/:token", (c) => routes.computerRoutes.screens.page(c.req.param("token"), new URL(c.req.url)));
+		app.get("/api/computer/screen/:token/assets/*", (c) => {
+			const prefix = `/api/computer/screen/${c.req.param("token")}/assets/`;
+			return routes.computerRoutes.screens.asset(c.req.param("token"), new URL(c.req.url).pathname.slice(prefix.length));
+		});
 		app.get("/api/files/:id/content", (c) => fileContent(c, routes));
 		app.get("/api/mcp/callback", (c) => serverSignedIn(c, routes));
 		app.all("/api/*", (c) => api(c, routes));

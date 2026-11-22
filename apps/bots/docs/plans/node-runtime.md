@@ -1198,6 +1198,13 @@ owner can overturn it.
 | 97 | A computer container: 2 CPUs, 6 GiB, 4,096 processes, 1 GiB shared memory, an init, `NET_RAW` and `MKNOD` dropped, `no-new-privileges`; egress rules stay the image's own (netguard) | The hosted size. Raw sockets would go around netguard, which sees only `connect()`. Netguard is preloaded, so a static binary is not covered, as on the other providers; a host firewall rule for computer networks is carry-over to packaging (phase 5) |
 | 98 | Stopping removes the container; no snapshots, so a wake restores the save's archive | The Worker's Containers provider was disk only too; a commit per save would fill the host's disk with images |
 | 99 | The Containers provider is not ported | Node never had it; the Worker's copy goes with the Worker in phase 8 |
+| 100 | Screen URLs are issued by the computers' screens (bots-adapters `computer-screens.ts`), not the provider; the provider gives the VNC stream (`vnc`, a small channel) and noVNC's modules (`screenModule`) | The Worker's providers only called back into the computer object for the URL; on Node the API process issues and serves screens |
+| 101 | Revoking, sleeping, Stop and a control change publish on the fanout topic `computer:<name>`; each open screen re-reads its grant's revocation, the computer's state and who holds control, and closes when revoked or asleep | Screens are served by whichever API process the browser reached; the Worker's object held them all in memory |
+| 102 | An open screen outlives its URL's five minutes: it closes on revocation or sleep, not expiry | As the Worker (its expiry was checked only on open) |
+| 103 | A visible screen renews its own hold every five minutes; a viewer's hold goes when its page is hidden, the owner in control keeps theirs until it lapses | The Worker renewed live screens at its alarm; on Node the alarm runs in the worker, which cannot see the API's screens |
+| 104 | VNC bytes that arrive before the screen listens are kept for it | x11vnc greets as soon as it is reached; a channel that dropped them left the viewer waiting forever |
+| 105 | Maintenance is the stored job (`maintenance_job`) the `computer-alarm` job runs under the computer's lease at once; a stored job is always due now, so nothing postpones it, and a rerun after its save does not save again | The Worker's alarm ran it the same way |
+| 106 | A job's rebuilt machine is filled from the save without the start's resume or snapshot paths; a computer that slept when Update, Recover or Reset began is stopped again afterwards | The Worker's `#start(true)`. The Worker left that machine running while its state said stopped; on Docker nothing would ever stop it |
 
 ### 11.1 Files and storage (as built)
 
@@ -1816,6 +1823,30 @@ a file the bot wrote came back after an idle sleep (saved, container
 removed) and a wake on a fresh container. The live container had its limits,
 dropped capabilities and a network holding only it and the supervisor.
 
+### 11.16 Computers, 14c: screens, takeover and maintenance (as built)
+
+- bots-core `computers/`: `screen-page.ts` and `screen-assets.ts` (copied);
+  the provider's `vnc` and `screenModule` in place of `screen`.
+- bots-adapters: `bots/computer-screens.ts` (issue, check, the viewer page,
+  its modules, the screen socket's session); in `bots/computers.ts`
+  `startMaintenance`, the job run by the alarm, `revokeScreens` and the
+  screens' fanout signal; the bridged base's `vnc` and `screenModule`.
+- bots-api: `getScreen` and `runMaintenance`; the screen's page and modules
+  are raw routes in `app.ts`, its socket is served with the others.
+
+Tests (11.16): `apps/bots-api/test/computer-screens.test.ts` carries
+`computer.test.ts`'s screen URL, filter, viewer page, lost machine, failed
+start, unfunded, revoked and module cases, its maintenance cases (review
+3.19, the watchdog, a job's step, a rerun after its save, Update) and its
+screen hold cases (out of and back in view, the owner in control, Stop, the
+two-hour cases), plus a sleeping computer's Update, the route, a view that
+passes input once the owner takes control, and one screen opened through the
+server (route, page, socket handshake, a revoked socket refused). Checked in
+the browser on the owner's E2B account: the Computer tab woke the paused
+sandbox and showed its desktop live, the owner took control and typed into
+the bot's Chrome, Update saved, replaced the sandbox and put the workspace
+back, and Stop saved, paused the sandbox and closed the screen.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1826,10 +1857,9 @@ dropped capabilities and a network holding only it and the supervisor.
   (with their inbox items, needs-you and push notice), and grants from
   routines (decision 19).
 - Packaging (phase 5): a host firewall rule for the computers' networks
-  (decision 97) in the install script. Computers 14c: screens
-  (their tokens, the VNC proxy and page, holds while in view), takeover,
-  maintenance (Stop, Update, Recover, Reset) and `computer.test.ts`'s
-  screen, maintenance and two-hour screen cases. 14d: `share_file` and image
+  (decision 97) in the install script. Computers 14d: teaching's recording
+  of the owner's input on a control screen (the Worker's `InputRecorder`
+  steps), `share_file` and image
   outputs into the file store, the `loginField` half of
   `vault-depth.test.ts`, coding runs' start and stop, fill_card, files in a
   bot message, skill files on the computer, teaching.

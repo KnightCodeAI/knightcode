@@ -70,9 +70,19 @@ export {
 	type HoldRefused,
 	openComputerTransport,
 	releaseHold,
+	revokeScreens,
 	saveComputer,
 	setComputerControl,
+	startMaintenance,
 } from "./computers.ts";
+export {
+	createScreens,
+	type ScreenClient,
+	type ScreenOpening,
+	type Screens,
+	type ScreensConfig,
+	type ScreenSession,
+} from "./computer-screens.ts";
 export { type ComputerSettings, computerProviders, computerSettingsFrom } from "./computer-providers.ts";
 export { type BotComputer, botComputer, COMPUTER_ALLOWED_KEY, computerAllowed } from "./bot-computer.ts";
 export { armBankRenewal, type BotPaymentsConfig, purchaseAdapter, revokeBilling, verifySpend } from "./payments.ts";

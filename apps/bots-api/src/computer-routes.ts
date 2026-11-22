@@ -1,11 +1,13 @@
 // The computer's routes (spec section 7): its state as the client shows it, the owner taking a bot's screen or handing
 // it back, the setup script run on every fresh start, and a value typed into the bot's focused field that the bot never
 // reads. Copied from the Worker's api/workspace.ts (computerFor and the computer's handlers); their edges changed to
-// bots-adapters' computers. Screens and maintenance arrive with 14c.
+// bots-adapters' computers and screens. The screen's page, modules and socket are raw routes (app.ts, sockets/).
 import {
 	type BotComputersConfig,
 	computerClientState,
+	type Screens,
 	setComputerControl,
+	startMaintenance,
 } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { ownedBot, SettingsStore } from "@knightcode/bots-core/bots";
@@ -24,6 +26,7 @@ import { HttpError } from "./routes.ts";
 /** What the computer's routes run on. */
 export interface ComputerRoutes {
 	config: BotComputersConfig;
+	screens: Screens;
 }
 
 /** The computer `botId` runs on: its own when the owner gave it one, else the shared one. Checks the bot is theirs. */
@@ -39,6 +42,11 @@ async function computerFor(deps: RouteDependencies, principal: Principal, botId:
 export const COMPUTER_HANDLERS: Handlers = {
 	getComputer: async (deps, principal, { botId }) =>
 		computerClientState(deps.computerRoutes.config, await computerFor(deps, principal, botId)),
+	getScreen: async (deps, principal, { botId, mode }) =>
+		deps.computerRoutes.screens.issue(await computerFor(deps, principal, botId), botId, mode),
+	// Its steps and its end reach the owner's open apps as the computer's state.
+	runMaintenance: async (deps, principal, { action, botId }) =>
+		startMaintenance(deps.computerRoutes.config, await computerFor(deps, principal, botId), action),
 	setControl: async (deps, principal, { botId, take }) => {
 		const computer = await computerFor(deps, principal, botId);
 		const state = await setComputerControl(deps.computerRoutes.config, computer, botId, take);

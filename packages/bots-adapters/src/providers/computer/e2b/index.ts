@@ -7,7 +7,7 @@
 // step), and the bridge's WebSocket is `ws`'s, which can send the tokens as headers.
 import { WebSocket } from "ws";
 import { BRIDGE_PORT, type BridgeSocket, BridgedComputerProvider } from "../../../computers/bridged.ts";
-import type { CapabilityUrl, SnapshotHandle } from "@knightcode/bots-core/computers";
+import type { SnapshotHandle } from "@knightcode/bots-core/computers";
 
 /**
  * E2B pauses a sandbox at a fixed deadline, which work inside it does not move. The computer object's alarm moves it at
@@ -34,7 +34,6 @@ export interface E2BOptions {
 	apiUrl?: string;
 	/** The token the bridge accepts, stored with the computer. */
 	bridgeToken(): Promise<string>;
-	screenUrl(botId: string, mode: "view" | "control"): Promise<CapabilityUrl>;
 	/** Environment for the bridge, read at each start: the owner's time zone, language, proxy settings. */
 	env?(): Promise<Record<string, string>>;
 	/** The stored handle (the computer's `e2b_sandbox` value). */
@@ -52,7 +51,7 @@ export class E2BComputerProvider extends BridgedComputerProvider {
 	#cached: { handle: E2BHandle | undefined } | undefined;
 
 	constructor(options: E2BOptions) {
-		super(options.screenUrl);
+		super();
 		this.#options = options;
 	}
 

@@ -1,8 +1,10 @@
 // The WebSocket endpoints of bots-api on the node HTTP server: an upgrade to a path that names a socket is handed to
-// `ws` and served; any other upgrade is refused. The UI's socket (`/api/socket`) and a bot's own socket
-// (`/api/bots/<id>/socket`) are served here; the desktop link joins with the desktop sign-in in phase 3b.
+// `ws` and served; any other upgrade is refused. The UI's socket (`/api/socket`), a bot's own socket
+// (`/api/bots/<id>/socket`) and a computer screen (`/api/computer/screen/<token>`, binary VNC frames) are served here;
+// the desktop link joins with the desktop sign-in in phase 3b.
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
+import type { Screens } from "@knightcode/bots-adapters";
 import { WebSocketServer, type WebSocket } from "ws";
 import { type BotSocketDependencies, botSocket, type ServerSocket } from "./bot-socket.ts";
 import { type UiSocketDependencies, uiSocket } from "./ui-socket.ts";
@@ -13,6 +15,7 @@ const MAX_FRAME_BYTES = 1024 * 1024;
 export interface SocketDependencies {
 	bot: BotSocketDependencies;
 	ui: UiSocketDependencies;
+	screens: Screens;
 }
 
 type Served = { message(text: string): Promise<void>; closed(): void };
@@ -22,6 +25,8 @@ export function serveSockets(server: Server, dependencies: SocketDependencies): 
 	const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 	server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
 		const path = (request.url ?? "").split("?")[0]!;
+		const screen = /^\/api\/computer\/screen\/([^/]+)$/.exec(path);
+		if (screen) return void serveScreen(wss, dependencies.screens, screen[1]!, request, socket, head);
 		const bot = /^\/api\/bots\/([^/]+)\/socket$/.exec(path);
 		let serve: ((socket: ServerSocket) => Served) | undefined;
 		if (path === "/api/socket") serve = (client) => uiSocket(client, dependencies.ui);
@@ -51,4 +56,38 @@ export function serveSockets(server: Server, dependencies: SocketDependencies): 
 		for (const client of wss.clients) client.close(1001, "server stopping");
 		wss.close();
 	};
+}
+
+/** A computer screen: its token is checked and its hold taken before the upgrade, so a refusal is a plain status. */
+function serveScreen(
+	wss: WebSocketServer,
+	screens: Screens,
+	token: string,
+	request: IncomingMessage,
+	socket: Duplex,
+	head: Buffer,
+): void {
+	screens
+		.open(token)
+		.then((opening) => {
+			if ("status" in opening) {
+				socket.end(`HTTP/1.1 ${opening.status} ${opening.reason}\r\nConnection: close\r\n\r\n`);
+				return;
+			}
+			wss.handleUpgrade(request, socket, head, (ws: WebSocket) => {
+				const session = opening.attach({
+					send: (data) => ws.send(data),
+					close: (code, reason) => ws.close(code, reason),
+				});
+				ws.on("message", (data, isBinary) =>
+					session.message(isBinary ? new Uint8Array(data as Buffer) : data.toString()),
+				);
+				ws.on("close", () => session.closed());
+				ws.on("error", () => session.closed());
+			});
+		})
+		.catch((error: unknown) => {
+			console.error("computer screen", error);
+			socket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
+		});
 }

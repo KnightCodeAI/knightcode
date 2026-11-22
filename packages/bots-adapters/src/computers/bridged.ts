@@ -3,16 +3,16 @@
 // desktop, exports and imports the workspace, and runs the setup script. A provider only says how the machine starts,
 // sleeps and stops, how to reach that port, and how to open a WebSocket to it (with the headers the machine needs).
 // Copied from the Worker's computer/bridged.ts; its edge changed from Workers' `fetch` upgrade to a socket the provider
-// opens, and screens' VNC socket arrives with screens.
+// opens, screen URLs are issued by the computers' screens, and VNC is a channel over the bridge's socket.
 import { type Transport, webSocketTransport } from "@knightcode/env";
 import type {
 	BrowserRequest,
 	BrowserResult,
-	CapabilityUrl,
 	ComputerProvider,
 	DesktopRequest,
 	DesktopResult,
 	SnapshotHandle,
+	VncChannel,
 } from "@knightcode/bots-core/computers";
 
 export const BRIDGE_PORT = 8080;
@@ -21,13 +21,6 @@ export const BRIDGE_PORT = 8080;
 export type BridgeSocket = Parameters<typeof webSocketTransport>[0];
 
 export abstract class BridgedComputerProvider implements ComputerProvider {
-	/** Issues the screen URL for a bot (the computer's capability check). */
-	readonly #screenUrl: (botId: string, mode: "view" | "control") => Promise<CapabilityUrl>;
-
-	constructor(screenUrl: (botId: string, mode: "view" | "control") => Promise<CapabilityUrl>) {
-		this.#screenUrl = screenUrl;
-	}
-
 	/** A request to the bridge; `path` includes any query. Implementations add the bridge token. */
 	abstract bridge(path: string, init?: RequestInit): Promise<Response>;
 	/** A WebSocket to the bridge at `path`, with the same headers as `bridge`. */
@@ -43,8 +36,47 @@ export abstract class BridgedComputerProvider implements ComputerProvider {
 		return webSocketTransport(await this.bridgeSocket(`/env?user=${encodeURIComponent(botUser)}`));
 	}
 
-	screen(_id: string, botId: string, mode: "view" | "control"): Promise<CapabilityUrl> {
-		return this.#screenUrl(botId, mode);
+	/** The bridge relays the socket to the bot's x11vnc; resolves once it is open, undefined when it was refused. */
+	async vnc(_id: string, botUser: string): Promise<VncChannel | undefined> {
+		const socket = await this.bridgeSocket(`/vnc?user=${encodeURIComponent(botUser)}`);
+		socket.binaryType = "arraybuffer";
+		const opened = await new Promise<boolean>((resolve) => {
+			socket.addEventListener("open", () => resolve(true));
+			socket.addEventListener("error", () => resolve(false));
+			socket.addEventListener("close", () => resolve(false));
+		});
+		if (!opened) return undefined;
+		// The display greets as soon as it is reached, before the screen listens: those bytes wait for it.
+		let listener: ((data: Uint8Array) => void) | undefined;
+		const early: Uint8Array[] = [];
+		socket.addEventListener("message", (event) => {
+			const data = event.data;
+			const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data instanceof Uint8Array ? data : undefined;
+			if (!bytes) return;
+			if (listener) listener(bytes);
+			else early.push(bytes);
+		});
+		return {
+			send: (data) => socket.send(data),
+			close: () => socket.close(1000, "viewer left"),
+			onMessage: (next) => {
+				listener = next;
+				for (const bytes of early.splice(0)) next(bytes);
+			},
+			onClose: (listener) => {
+				socket.addEventListener("close", () => listener());
+				socket.addEventListener("error", () => listener());
+			},
+		};
+	}
+
+	async screenModule(_id: string, path: string): Promise<{ body: ArrayBuffer; type: string } | undefined> {
+		const response = await this.bridge(`/screen/${path}`);
+		if (!response.ok) return undefined;
+		return {
+			body: await response.arrayBuffer(),
+			type: response.headers.get("content-type") ?? "text/javascript; charset=utf-8",
+		};
 	}
 
 	async *exportWorkspace(_id: string): AsyncIterable<Uint8Array> {

@@ -5,7 +5,7 @@
 // Chosen with BOTS_COMPUTER_PROVIDER=docker.
 import { WebSocket } from "ws";
 import { type BridgeSocket, BridgedComputerProvider } from "../../../computers/bridged.ts";
-import type { CapabilityUrl, SnapshotHandle } from "@knightcode/bots-core/computers";
+import type { SnapshotHandle } from "@knightcode/bots-core/computers";
 
 /** The image pulls nothing at start, but its desktop and Chrome take a while on a small machine. */
 const READY_TIMEOUT_MS = 120_000;
@@ -18,7 +18,6 @@ export interface DockerOptions {
 	computer: string;
 	/** The token the bridge accepts, stored with the computer and handed to the container at start. */
 	bridgeToken(): Promise<string>;
-	screenUrl(botId: string, mode: "view" | "control"): Promise<CapabilityUrl>;
 	/** Environment for the bridge, read at each start: the owner's time zone, language, proxy settings. */
 	env?(): Promise<Record<string, string>>;
 }
@@ -27,7 +26,7 @@ export class DockerComputerProvider extends BridgedComputerProvider {
 	readonly #options: DockerOptions;
 
 	constructor(options: DockerOptions) {
-		super(options.screenUrl);
+		super();
 		this.#options = options;
 	}
 

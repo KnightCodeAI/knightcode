@@ -31,6 +31,9 @@ import {
 	parseComputerName,
 	renewHold,
 	type Lease,
+	type MaintenanceKind,
+	type RestorePlan,
+	runMaintenance,
 	SaveCoordinator,
 	saveWorkspace,
 	setComputerMeta,
@@ -40,7 +43,7 @@ import {
 import { billingView, reserveFor, settle } from "@knightcode/bots-core/billing";
 import { vaultList, vaultReveal } from "@knightcode/bots-core/vault";
 import type { ComputerState as ClientComputerState } from "@knightcode/bots-protocol";
-import { appendAccountEvent, LeaseHeldError, withLease } from "@knightcode/bots-db";
+import { appendAccountEvent, LeaseHeldError, publish, withLease } from "@knightcode/bots-db";
 import { type Database, jobKeys, type ObjectStorage, type Sql } from "@knightcode/bots-ports";
 import type { Transport } from "@knightcode/env";
 import type pg from "pg";
@@ -62,7 +65,8 @@ export interface BotComputersConfig {
 }
 
 /** The computers' clock: the configured one, else the real one. */
-const clock = (config: Pick<BotComputersConfig, "now">) => config.now?.() ?? Date.now();
+export const computerClock = (config: Pick<BotComputersConfig, "now">) => config.now?.() ?? Date.now();
+const clock = computerClock;
 
 /** Why a hold was refused. */
 export type HoldRefused = { refused: "spending_limit" | "maintenance" };
@@ -132,6 +136,8 @@ export async function computerAlarm(config: BotComputersConfig, computer: string
 	const { accountId } = parseComputerName(computer);
 	const idleMs = config.idleMs ?? IDLE_MS;
 	await locked(config, computer, async () => {
+		const job = await inAccount(config, accountId, (sql) => computerMeta(sql, computer, "maintenance_job"));
+		if (job) return runJob(config, computer, JSON.parse(job) as MaintenanceJob);
 		const now = clock(config);
 		const decision = await inAccount(config, accountId, async (sql) => {
 			await sql.query("DELETE FROM computer_holds WHERE computer = $1 AND expires_at <= $2", [computer, now]);
@@ -160,8 +166,11 @@ export async function computerAlarm(config: BotComputersConfig, computer: string
 /** Arms the computer's timer for its next due time, or removes it when the computer does not run. */
 export async function armComputer(config: BotComputersConfig, computer: string): Promise<void> {
 	const { accountId } = parseComputerName(computer);
-	const due = await inAccount(config, accountId, (sql) =>
-		nextDue(sql, computer, config.idleMs ?? IDLE_MS, clock(config)),
+	// A stored job is due now: nothing (a heartbeat, an open screen) may postpone it.
+	const due = await inAccount(config, accountId, async (sql) =>
+		(await computerMeta(sql, computer, "maintenance_job"))
+			? clock(config)
+			: nextDue(sql, computer, config.idleMs ?? IDLE_MS, clock(config)),
 	);
 	if (due === undefined) return config.jobs.remove(jobKeys.computerAlarm(computer));
 	await config.jobs.add(
@@ -347,6 +356,7 @@ export async function setComputerControl(
 		controllers[botId] = take ? "user" : "bot";
 		await setComputerMeta(sql, accountId, computer, "controllers", JSON.stringify(controllers));
 	});
+	await screensRecheck(config, computer);
 	return computerClientState(config, computer);
 }
 
@@ -434,10 +444,9 @@ async function ensureRunning(config: BotComputersConfig, computer: string): Prom
 
 /**
  * Wakes the paused machine with its memory when the provider keeps one; otherwise starts from the newest completed
- * save: its snapshot when it matches, else its archive, else a fresh computer. Then the owner's setup script.
+ * save: its snapshot when it matches, else a fresh machine filled from its archive (or empty).
  */
 async function start(config: BotComputersConfig, computer: string, provider: ComputerProvider): Promise<void> {
-	const { accountId, botId } = parseComputerName(computer);
 	if (provider.resume && (await provider.resume(computer))) return awake(config, computer);
 	const plan = await coordinatorOf(config, computer).restorePlan();
 	if (plan.kind === "snapshot") {
@@ -449,6 +458,18 @@ async function start(config: BotComputersConfig, computer: string, provider: Com
 		}
 	}
 	await provider.provision(computer);
+	await fill(config, computer, provider, plan);
+	await awake(config, computer);
+}
+
+/** Puts the newest save's workspace back on a fresh machine, then runs the owner's setup script. */
+async function fill(
+	config: BotComputersConfig,
+	computer: string,
+	provider: ComputerProvider,
+	plan: RestorePlan,
+): Promise<void> {
+	const { accountId, botId } = parseComputerName(computer);
 	const generation =
 		plan.kind === "snapshot" ? plan.handle.generation : plan.kind === "archive" ? plan.generation : undefined;
 	if (generation !== undefined)
@@ -466,7 +487,6 @@ async function start(config: BotComputersConfig, computer: string, provider: Com
 			),
 		);
 	}
-	await awake(config, computer);
 }
 
 /** The computer is up; its two hours count from here. Open apps hear it, whoever woke it (a bot's run, say). */
@@ -580,9 +600,10 @@ async function pointed(
 	}).catch(() => undefined);
 }
 
-/** The owner's open apps hear the computer's new state. */
+/** The owner's open apps hear the computer's new state, and its open screens re-check it (asleep, they close). */
 async function changed(config: BotComputersConfig, computer: string): Promise<void> {
 	const { accountId, botId } = parseComputerName(computer);
+	await screensRecheck(config, computer);
 	try {
 		await appendAccountEvent(config.pool, accountId, {
 			kind: "computer",
@@ -591,5 +612,123 @@ async function changed(config: BotComputersConfig, computer: string): Promise<vo
 		});
 	} catch (error) {
 		console.error(`computer ${computer}: state event`, error);
+	}
+}
+
+/** The fanout topic a computer's open screens listen on, in whichever process serves them. */
+export const computerTopic = (computer: string) => `computer:${computer}`;
+
+/** Tells the computer's open screens to re-check their grant, the computer's state and who holds control. */
+export async function screensRecheck(config: Pick<BotComputersConfig, "pool">, computer: string): Promise<void> {
+	await publish(config.pool, { topic: computerTopic(computer) }).catch((error: unknown) =>
+		console.error(`computer ${computer}: screens signal`, error),
+	);
+}
+
+/** Revokes every screen URL issued for `botId` on the computer (all bots when omitted); open screens close. */
+export async function revokeScreens(config: BotComputersConfig, computer: string, botId?: string): Promise<void> {
+	const { accountId } = parseComputerName(computer);
+	await inAccount(config, accountId, (sql) =>
+		botId
+			? sql.query("UPDATE computer_screens SET revoked = true WHERE computer = $1 AND bot_id = $2", [computer, botId])
+			: sql.query("UPDATE computer_screens SET revoked = true WHERE computer = $1", [computer]),
+	);
+	await screensRecheck(config, computer);
+}
+
+/** A maintenance job as stored: `running` whether the computer ran when it began, `saved` once its save is done. */
+type MaintenanceJob = { kind: MaintenanceKind; running: boolean; saved?: boolean };
+
+/**
+ * Starts Stop, Update, Recover or Reset as a stored job the computer's timer runs at once, holding off new runs while
+ * it works; one job at a time. A job a lost process left part-way is run again by the timer, and a rerun after its
+ * save does not save again.
+ */
+export async function startMaintenance(
+	config: BotComputersConfig,
+	computer: string,
+	kind: MaintenanceKind,
+): Promise<ClientComputerState> {
+	const { accountId } = parseComputerName(computer);
+	const started = await inAccount(config, accountId, async (sql) => {
+		const running = (await computerState(sql, computer)) === "running";
+		const job: MaintenanceJob = { kind, running };
+		const { rowCount } = await sql.query(
+			"INSERT INTO computer_meta (account_id, computer, key, value) VALUES ($1, $2, 'maintenance_job', $3) ON CONFLICT (computer, key) DO NOTHING",
+			[accountId, computer, JSON.stringify(job)],
+		);
+		if (!rowCount) return false;
+		await setComputerMeta(sql, accountId, computer, "state", "maintenance");
+		return true;
+	});
+	if (started) {
+		await armComputer(config, computer);
+		await changed(config, computer);
+	}
+	return computerClientState(config, computer);
+}
+
+/** Runs the stored job under the computer's lease, then leaves the computer as the job says. */
+async function runJob(config: BotComputersConfig, computer: string, { kind, running, saved }: MaintenanceJob) {
+	const { accountId } = parseComputerName(computer);
+	const provider = config.provider(computer);
+	const setMeta = (key: string, value: string | undefined) =>
+		inAccount(config, accountId, (sql) => setComputerMeta(sql, accountId, computer, key, value));
+	const markSaved = () =>
+		setMeta("maintenance_job", JSON.stringify({ kind, running, saved: true } satisfies MaintenanceJob));
+	// Steps are shown in order, each once stored.
+	let steps = Promise.resolve();
+	try {
+		await setMeta("state", "maintenance");
+		await runMaintenance(kind, {
+			provider,
+			id: computer,
+			running: running && !saved,
+			...(kind === "update" && !running && !saved && provider.resume
+				? {
+						wake: async () => {
+							const woke = await provider.resume!(computer);
+							// Nothing asleep to save: marked as past the save, so a rerun never takes the machine this job
+							// builds next for one that holds unsaved work.
+							if (!woke) await markSaved();
+							return woke;
+						},
+					}
+				: {}),
+			save: async () => {
+				await saveComputer(config, computer, `maintenance:${kind}`);
+				await markSaved();
+			},
+			// Still in maintenance while the workspace goes back, so no viewer or run wakes the half-restored machine.
+			restore: async () => fill(config, computer, provider, await coordinatorOf(config, computer).restorePlan()),
+			progress: (step) => {
+				steps = steps
+					.then(() => setMeta("step", step))
+					.then(() => changed(config, computer))
+					.catch((error: unknown) => console.error(`computer ${computer}: job step`, error));
+			},
+		});
+	} finally {
+		await steps;
+		// A computer that slept when the job began sleeps again once rebuilt: nothing else would stop the new machine.
+		if (kind !== "stop" && !running)
+			await provider
+				.stop(computer)
+				.catch((error: unknown) => console.error(`computer ${computer}: stop after job`, error));
+		if (kind === "stop") await settleBlock(config, computer);
+		await inAccount(config, accountId, async (sql) => {
+			await setComputerMeta(sql, accountId, computer, "step", undefined);
+			await setComputerMeta(sql, accountId, computer, "maintenance_job", undefined);
+			await setComputerMeta(sql, accountId, computer, "state", kind !== "stop" && running ? "running" : "stopped");
+			if (kind === "stop") {
+				await sql.query("DELETE FROM computer_holds WHERE computer = $1", [computer]);
+				await setComputerMeta(sql, accountId, computer, "stopped_reason", "stopped");
+				await setComputerMeta(sql, accountId, computer, "awake_since", undefined);
+			}
+		});
+		// A screen left open would wake the stopped computer the next time its page is shown.
+		if (kind === "stop") await revokeScreens(config, computer);
+		if (kind !== "stop" && running) await awake(config, computer);
+		else await changed(config, computer);
 	}
 }

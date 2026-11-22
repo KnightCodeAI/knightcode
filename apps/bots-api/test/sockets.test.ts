@@ -8,6 +8,7 @@ import { encodeFrame } from "@knightcode/bots-protocol";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
+import type { Screens } from "@knightcode/bots-adapters";
 import { SocketHub } from "../src/sockets/hub.ts";
 import { serveSockets } from "../src/sockets/serve.ts";
 
@@ -27,6 +28,8 @@ describe.skipIf(!testServerUrl)("socket endpoints", () => {
 		hub = new SocketHub(fanout);
 		server = createServer((_request, response) => response.end("http"));
 		closeSockets = serveSockets(server, {
+			// Screens have their own tests (computers.test.ts); here every screen is refused.
+			screens: noScreens,
 			bot: {
 				pool,
 				hub,
@@ -103,3 +106,12 @@ describe.skipIf(!testServerUrl)("socket endpoints", () => {
 		expect(outcome).toBe("refused");
 	});
 });
+
+const noScreen = () => Promise.reject(new Error("no screens here"));
+const noScreens: Screens = {
+	issue: noScreen,
+	check: async () => undefined,
+	page: noScreen,
+	asset: noScreen,
+	open: async () => ({ status: 403, reason: "expired" }),
+};

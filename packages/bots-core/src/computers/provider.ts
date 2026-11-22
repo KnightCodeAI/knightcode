@@ -1,7 +1,8 @@
 // The provider layer (spec section 7): everything the computer needs from whatever runs the machine (E2B, or Docker on
-// the host). Copied from the Worker's computer/provider.ts; two changes: what the computer object asked with
-// `instanceof E2BComputerProvider` (a machine that pauses with its memory, and waking it) are members here, and the
-// screen's VNC socket arrives with screens. The in-memory fake is bots-adapters' (testing).
+// the host). Copied from the Worker's computer/provider.ts; three changes: what the computer object asked with
+// `instanceof E2BComputerProvider` (a machine that pauses with its memory, and waking it, the screen's modules) are
+// members here, a screen's VNC stream is a small channel rather than a Workers socket, and screen URLs are issued by
+// the computers' screens, not the provider. The in-memory fake is bots-adapters' (testing).
 import type { Transport } from "@knightcode/env";
 import type { BrowserRequest, BrowserResult, DesktopRequest, DesktopResult } from "./browser-tools.ts";
 
@@ -9,6 +10,14 @@ import type { BrowserRequest, BrowserResult, DesktopRequest, DesktopResult } fro
 export interface CapabilityUrl {
 	url: string;
 	expiresAt: number;
+}
+
+/** A byte stream to one bot's VNC display: the screen's frames, both ways. */
+export interface VncChannel {
+	send(data: Uint8Array): void;
+	close(): void;
+	onMessage(listener: (data: Uint8Array) => void): void;
+	onClose(listener: () => void): void;
 }
 
 /** A container snapshot, tagged with the save generation it was taken after. */
@@ -35,7 +44,10 @@ export interface ComputerProvider {
 	destroy(id: string): Promise<void>;
 	/** A knightcode-env connection running as `botUser`. */
 	transport(id: string, botUser: string): Promise<Transport>;
-	screen(id: string, botId: string, mode: "view" | "control"): Promise<CapabilityUrl>;
+	/** A stream to `botUser`'s VNC display; undefined when it cannot be opened. */
+	vnc?(id: string, botUser: string): Promise<VncChannel | undefined>;
+	/** One of noVNC's modules as the machine serves it (`path` already checked with `isScreenModule`). */
+	screenModule?(id: string, path: string): Promise<{ body: ArrayBuffer; type: string } | undefined>;
 	/** The workspace (home directories, saves excluded) as a tar stream, after browsers are quiesced. */
 	exportWorkspace(id: string): AsyncIterable<Uint8Array>;
 	importWorkspace(id: string, data: AsyncIterable<Uint8Array>): Promise<void>;

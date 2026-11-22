@@ -100,9 +100,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		storage,
 		kek,
 		// Screens are served by bots-api; the worker never issues one.
-		provider: computerProviders(computerSettings, scoped, async () => {
-			throw new Error("screens are served by bots-api");
-		}),
+		provider: computerProviders(computerSettings, scoped),
 		...(computerSettings.idleMs ? { idleMs: computerSettings.idleMs } : {}),
 	};
 	const payments: BotPaymentsConfig = { stripe: stripeSettingsFrom(env), ...(bank ? { bank } : {}), appOrigin, credentials: new Map() };

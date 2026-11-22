@@ -67,7 +67,6 @@ const provider = (token = TOKEN) =>
 		supervisorToken: token,
 		computer: COMPUTER,
 		bridgeToken: async () => BRIDGE_TOKEN,
-		screenUrl: async () => ({ url: "", expiresAt: 0 }),
 		env: async () => ({ TZ: "Europe/Berlin" }),
 	});
 

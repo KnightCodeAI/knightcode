@@ -9,6 +9,7 @@ import {
 	type BotComputersConfig,
 	type BotPaymentsConfig,
 	computerProviders,
+	createScreens,
 	type BotRoutinesConfig,
 	dispatchEvent,
 	type BotRunner,
@@ -95,12 +96,16 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		jobs: composition.jobs,
 		storage: composition.storage,
 		kek: composition.kek,
-		// Screens arrive with 14c.
-		provider: composition.computerProvider ?? computerProviders(composition.computers, database, async () => {
-			throw new Error("Screens are not available yet.");
-		}),
+		provider: composition.computerProvider ?? computerProviders(composition.computers, database),
 		...(composition.computers.idleMs ? { idleMs: composition.computers.idleMs } : {}),
 	};
+	// A bot's screen in the owner's browser: its URLs are signed like sessions and point at this site.
+	const screens = createScreens({
+		computers,
+		secret: composition.sessionSecret,
+		origin: composition.appOrigin,
+		fanout: composition.fanout,
+	});
 	const finance = composition.payments.bank ? { database, kek: composition.kek, bank: composition.payments.bank } : undefined;
 	const actions: BotActionsConfig = {
 		pool,
@@ -198,7 +203,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			signedIn: (accountId, text) =>
 				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
 			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
-			computerRoutes: { config: computers },
+			computerRoutes: { config: computers, screens },
 			codingRoutes: {
 				config: {
 					pool,
@@ -280,6 +285,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		if (rows.length > 0) await runner.wake(botId, accountId);
 	};
 	const closeSockets = serveSockets(server, {
+		screens,
 		bot: {
 			pool,
 			hub,

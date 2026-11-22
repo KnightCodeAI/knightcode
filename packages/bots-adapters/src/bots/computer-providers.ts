@@ -5,7 +5,6 @@
 import { readAccount } from "@knightcode/bots-core/account";
 import { randomToken } from "@knightcode/bots-core/auth";
 import {
-	type CapabilityUrl,
 	type ComputerProvider,
 	computerMeta,
 	parseComputerName,
@@ -50,7 +49,6 @@ export function computerSettingsFrom(env: Readonly<Record<string, string | undef
 export function computerProviders(
 	settings: ComputerSettings,
 	database: Database,
-	screenUrl: (computer: string, botId: string, mode: "view" | "control") => Promise<CapabilityUrl>,
 ): (computer: string) => ComputerProvider {
 	return (computer) => {
 		const { accountId } = parseComputerName(computer);
@@ -77,7 +75,6 @@ export function computerProviders(
 				supervisorToken: settings.supervisor.token,
 				computer,
 				bridgeToken,
-				screenUrl: (botId, mode) => screenUrl(computer, botId, mode),
 				env: bootEnv,
 			});
 		}
@@ -86,7 +83,6 @@ export function computerProviders(
 			template: settings.e2b.template,
 			...(settings.e2b.apiUrl ? { apiUrl: settings.e2b.apiUrl } : {}),
 			bridgeToken,
-			screenUrl: (botId, mode) => screenUrl(computer, botId, mode),
 			env: bootEnv,
 			load: () =>
 				database.account(accountId, async (sql) => {

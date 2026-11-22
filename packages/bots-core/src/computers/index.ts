@@ -40,6 +40,7 @@ export {
 	type ComputerProvider,
 	SHARED_DIR,
 	type SnapshotHandle,
+	type VncChannel,
 } from "./provider.ts";
 export {
 	Fenced,
@@ -58,4 +59,6 @@ export {
 	verifyScreenToken,
 	ViewOnlyFilter,
 } from "./screens.ts";
+export { isScreenModule } from "./screen-assets.ts";
+export { keyChanges, screenFailure, screenPage } from "./screen-page.ts";
 export { openWorkspace, saveWorkspace, type WorkspaceStore } from "./workspace.ts";
