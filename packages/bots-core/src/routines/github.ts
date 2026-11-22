@@ -3,10 +3,12 @@
 // installation is bound to the account whose GitHub sign-in installed it; its events reach only that account's
 // routines. Copied from the Worker's routines/github-app.ts (eventName, describe, recordInstallation, the adapter's
 // verify and matches); its edges changed from `env` and D1 to arguments and `Sql`. Posting as the app is the
-// source-control provider's (bots-adapters); a coding run's pull request closing its card arrives with coding runs.
+// source-control provider's (bots-adapters). A pull request a coding run opened, merged or closed, names the bot whose
+// card says so (`codingPull`).
 import type { Trigger } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { hmacHex, sameSignature } from "../channels/slack-events.ts";
+import { markedBot } from "../runs/coding-runs.ts";
 import { asOutsideText, type TriggerEvent, type TriggerMatch } from "./triggers.ts";
 
 // GitHub's payloads, read field by field below (trust boundary: the signed webhook).
@@ -74,7 +76,12 @@ function describe(name: string, payload: Payload): { title: string; text: string
 /** What a genuine GitHub delivery is: an installation change, a routine event, or nothing for routines. */
 export type GithubDelivery =
 	| { kind: "installation"; action: string; installation: string; senderId?: string }
-	| { kind: "event"; event: TriggerEvent }
+	| {
+			kind: "event";
+			event: TriggerEvent;
+			/** A pull request a bot's coding run opened was merged or closed. */
+			codingPull?: { botId: string; installation: string; repo: string; number: number; merged: boolean };
+	  }
 	| { kind: "none" };
 
 /**
@@ -103,8 +110,22 @@ export async function githubDelivery(
 	if (!name || !repo) return { kind: "none" };
 	if (app.appId && String(payload.comment?.performed_via_github_app?.id ?? "") === app.appId) return { kind: "none" };
 	const { title, text, branch, user } = describe(name, payload);
+	const botId =
+		name === "pr.merged" || name === "pr.closed" ? markedBot(String(payload.pull_request?.body ?? "")) : undefined;
+	const number = Number(payload.pull_request?.number);
 	return {
 		kind: "event",
+		...(botId && Number.isInteger(number)
+			? {
+					codingPull: {
+						botId,
+						installation: String(payload.installation?.id ?? ""),
+						repo,
+						number,
+						merged: name === "pr.merged",
+					},
+				}
+			: {}),
 		event: {
 			kind: "github",
 			routeKey: repo.toLowerCase(),

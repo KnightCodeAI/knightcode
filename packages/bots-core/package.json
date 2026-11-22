@@ -26,6 +26,7 @@
 		"./pages": "./src/pages/index.ts",
 		"./payments": "./src/payments/index.ts",
 		"./routines": "./src/routines/index.ts",
+		"./runs": "./src/runs/index.ts",
 		"./skills": "./src/skills/index.ts",
 		"./threads": "./src/threads/index.ts",
 		"./vault": "./src/vault/index.ts"

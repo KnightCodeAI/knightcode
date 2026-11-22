@@ -1180,6 +1180,12 @@ owner can overturn it.
 | 79 | Deleting an account deletes its plan's Stripe customer and the wallet the owner linked | The Worker deleted the plan's and each bot's own wallet customer but missed the account's wallet; Node has no per-bot wallets |
 | 80 | A lapsed plan stops routines (decision 39 closed): a firing is dropped, and a test run answers 402 | The Worker dropped the firing; its test run would have answered "ran too often" |
 | 81 | An account's country is set only by `setCountry`, so payments and bank data stay off until one is set | As the Worker, where only the development seed set it (owner, see carry-over) |
+| 82 | Coding runs are `coding_runs` rows with their bot; a run moves on in one conditional update, so a finished run never moves again whichever process a late report reaches | The Worker's bot object ran one change at a time |
+| 83 | The run's two routes (`/api/coding/credential`, `/api/coding/status`) are mounted before the session routes and accept only a genuine, unexpired run token for a live run of the token's bot | As the Worker; on Node the live check is a row read, so any process answers |
+| 84 | Building and testing coding runs comes before the computers topic: starting a run on the computer (its hold, the detached script), stopping its process, renewing its hold and the two-hour limit arrive with computers, and so does offering start_coding_task (built in bots-core); Stop ends the run here and nothing more is pushed | The script runs on the bot's computer; a tool that always failed would only mislead the model |
+| 85 | GitHub's pull-request close reaches a coding card through `githubDelivery`'s `codingPull`, parsed from the hidden marker, and only for an installation of the bot's own account | The Worker's closeCodingCard |
+| 86 | A suggestion's inbox item is written in the transaction that writes its card; the host then only signals needs-you and the cards | They were two transactions (topic 9), so the inbox could lag the card; `inbox.test.ts` caught it under load |
+| 87 | Raw routes (the hooks, the coding run's two routes) live in `app.ts`; only `routes.ts` imports the route modules | A route module imported ahead of `routes.ts` is still loading when `routes.ts` spreads its handlers, so in the bundled image they vanished (`getCodingSettings` answered 501; found in the browser) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1721,6 +1727,32 @@ the Worker stubbed the verifier, a replay and another site's assertion
 refused, and deletion removing a bank link); `apps/bots-worker/test/
 jobs.test.ts` the bank-renewal job.
 
+### 11.13 Coding runs (as built)
+
+- Migration `0016_coding`: `coding_runs`, with row-level security; account
+  deletion removes it.
+- bots-core `runs/`: `run-script.ts` and `run-token.ts` (copied),
+  `coding-runs.ts` (the store, `parseRepo`, the pull request's marker,
+  Activity's rows), `coding.ts` (the coding model, the signed-in providers,
+  the run's sign-in hand-off), `coding-tool.ts` (start_coding_task, offered
+  with computers). `routines/github.ts`'s delivery carries `codingPull`.
+- The `source-control/github` provider gains the coding runs' calls
+  (installation, a repository's token, its default branch, the pull request,
+  installation details, the app's page).
+- bots-adapters `bots/coding.ts`: `runModel`, `codingProblem`,
+  `codingRunLive`, `codingStatus` (opening the pull request), `stopCodingRun`,
+  `codingPullRequestClosed`; a run's end tells the bot as outside text.
+- Routes: `getCodingSettings`, `setCodingModel`, `stopCodingRun`; `listRuns`
+  and `stopRun` include coding tasks; `/api/coding/credential`,
+  `/api/coding/status`; `/hooks/github` closes coding cards.
+
+Tests (11.13): `packages/bots-core/test/runs.test.ts` carries
+`coding.test.ts`'s first two cases; `apps/bots-api/test/coding.test.ts` its
+last two (the security log and Stop added) and Settings > Coding's routes.
+`fleet.test.ts`'s offering case now waits for the owner's answer before the
+email, as the Worker's did (its wait for an idle status could pass before
+the run began).
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1733,8 +1765,11 @@ jobs.test.ts` the bank-renewal job.
 - Computers and tools: screenshots, image outputs and `share_file` into the
   file store; workspace saves under `computers/<account>/`; the
   `loginField` half of `vault-depth.test.ts`.
-- Coding runs: `codingSignIn`, `codingCredential` over
-  `accountCredentials`.
+- Coding runs (computers, decision 84): `#startCoding` (the hold, the
+  run token and the detached script, with `KC_GIT_EMAIL` from the bot's
+  address), `#killCoding` on Stop, `#checkCoding` (the hold renewed, the
+  two-hour limit), releasing the hold when a run ends, and offering
+  start_coding_task (its `coding.run` adapter).
 - Rest of account: the account export (files included), passkeys (their
   registration; the table is in `0015_billing`), the desktop link and code
   exchange (the `Signed in on the desktop app` log line with it); the
@@ -1748,9 +1783,7 @@ jobs.test.ts` the bank-renewal job.
   (decision 81) is the owner's call: until then payments and bank data are
   off for everyone, as on the Worker. Auto top-up is stored and shown, and
   Composio overage is never reserved, both as on the Worker.
-- Routines: a
-  merged or closed pull request closing a coding run's card (coding runs);
-  the watch trigger stays unbuilt, as on
+- Routines: the watch trigger stays unbuilt, as on
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots).
 - Inbox: clearing a chat's
@@ -1774,9 +1807,8 @@ jobs.test.ts` the bank-renewal job.
   email routines and Slack's routine triggers on the hooks, with
   `slackUserName` (routines); a bot renamed by itself (update_bot) or by
   its manager (edit_bot_profile) claiming its new name's address (rest of
-  bots, with update_bot; the actions config needs the mail domain); the
-  coding run's `KC_GIT_EMAIL` from the address (coding
-  runs); deploying `email-ingress` and the catch-all (phase 6, owner).
+  bots, with update_bot; the actions config needs the mail domain);
+  deploying `email-ingress` and the catch-all (phase 6, owner).
 
 ## Required tests
 

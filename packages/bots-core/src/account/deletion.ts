@@ -49,6 +49,7 @@ const ACCOUNT_TABLES = [
 	"suggestions_dismissed",
 	"push_subscriptions",
 	"held_pushes",
+	"coding_runs",
 	"usage",
 	"purchases",
 	"spend_limits",

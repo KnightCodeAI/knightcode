@@ -183,6 +183,15 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			signedIn: (accountId, text) =>
 				database.account(accountId, (sql) => recordSecurityEvent(sql, accountId, { kind: "sign-in", text })).catch((error: unknown) => console.error("security log", error)),
 			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
+			codingRoutes: {
+				config: {
+					pool,
+					database,
+					kek: composition.kek,
+					runner: () => runnerRef!,
+					...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
+				},
+			},
 			billingRoutes: { payments, ...(finance ? { finance } : {}), appOrigin: composition.appOrigin, jobs: composition.jobs },
 			routines: {
 				dispatch: (event, perAccount) => dispatchEvent(routines, event, perAccount),

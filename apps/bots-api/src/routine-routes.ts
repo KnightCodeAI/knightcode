@@ -2,7 +2,8 @@
 // and the cost of a watch. Copied from the Worker's api/work.ts (listRoutines to stopRun) and the BotObject methods
 // behind them; their edges changed from the bot object to bots-core's routines in the account's scope and the
 // routines' firing on Node. Each change re-indexes the routine's events and re-arms its bot's alarm.
-import { type BotRoutinesConfig, fireRoutine, rearmBot, wakeRun } from "@knightcode/bots-adapters";
+import { type BotRoutinesConfig, fireRoutine, rearmBot, stopCodingRun, wakeRun } from "@knightcode/bots-adapters";
+import { codingClientRuns, codingRun } from "@knightcode/bots-core/runs";
 import { accountAllows } from "@knightcode/bots-core/billing";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { accountBotIds, BotError, meta, ownedBot } from "@knightcode/bots-core/bots";
@@ -131,11 +132,15 @@ export const ROUTINE_HANDLERS: Handlers = {
 		computerHoursPerMonth: trigger.kind === "watch" && trigger.target !== "connector" ? Math.round(computerHoursPerDay(trigger.everyMinutes) * 30 * 10) / 10 : 0,
 	}),
 
-	// Coding runs join Activity with their topic.
+	// A bot's routine runs, and its coding tasks (long work it did for the owner) unless one routine's runs are asked for.
 	listRuns: async (deps, principal, filter) =>
 		inAccount(deps, principal, async (sql) => {
 			const ids = filter.botId ? [await ownedBot(sql, filter.botId)] : await accountBotIds(sql);
-			const runs = (await Promise.all(ids.map((id) => botRuns(sql, principal.accountId, id, filter.routineId)))).flat();
+			const runs = [];
+			for (const id of ids) {
+				runs.push(...(await botRuns(sql, principal.accountId, id, filter.routineId)));
+				if (!filter.routineId) runs.push(...(await codingClientRuns(sql, id)));
+			}
 			return {
 				runs: runs
 					.filter((run) => (filter.status === undefined || run.status === filter.status) && (filter.from === undefined || run.startedAt >= filter.from) && (filter.to === undefined || run.startedAt <= filter.to))
@@ -143,6 +148,15 @@ export const ROUTINE_HANDLERS: Handlers = {
 			};
 		}),
 	stopRun: async (deps, principal, { id }) => {
+		// A coding task: its run ends and nothing more is pushed.
+		const coding = await inAccount(deps, principal, async (sql) => {
+			const found = await codingRun(sql, id);
+			return found && (await codingClientRuns(sql, found.botId)).find((candidate) => candidate.id === id);
+		});
+		if (coding) {
+			if (coding.status === "running") await stopCodingRun(deps.codingRoutes.config, principal.accountId, id);
+			return { ...coding, status: "stopped" as const, endedAt: Date.now() };
+		}
 		const run = await inAccount(deps, principal, async (sql) => {
 			const { rows } = await sql.query<{ bot_id: string; routine_id: string }>("SELECT bot_id, routine_id FROM routine_runs WHERE id = $1", [id]);
 			if (!rows[0]) throw notFound(`run ${id}`);

@@ -53,6 +53,7 @@ import { CHANNEL_HANDLERS, type ChannelRoutes } from "./channel-routes.ts";
 import { GROUP_HANDLERS } from "./group-routes.ts";
 import { INBOX_HANDLERS } from "./inbox-routes.ts";
 import { BILLING_HANDLERS, type BillingRoutes } from "./billing-routes.ts";
+import { CODING_HANDLERS, type CodingRoutes } from "./coding-routes.ts";
 import { MEMORY_HANDLERS } from "./memory-routes.ts";
 import { PAGE_HANDLERS } from "./page-routes.ts";
 import { SKILL_HANDLERS } from "./skill-routes.ts";
@@ -91,6 +92,8 @@ export interface RouteDependencies {
 	routineRoutes: RoutineRoutes;
 	/** The billing, payments and finance routes: Stripe, bank data, the site's origin. */
 	billingRoutes: BillingRoutes;
+	/** The coding runs' routes: the runs' config, with the GitHub App when this server has one. */
+	codingRoutes: CodingRoutes;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -384,4 +387,5 @@ export const HANDLERS: Handlers = {
 	...INBOX_HANDLERS,
 	...GROUP_HANDLERS,
 	...BILLING_HANDLERS,
+	...CODING_HANDLERS,
 };
