@@ -233,6 +233,11 @@ export class InputRecorder {
 	}
 
 	/** Text typed since the last step. */
+	/** Text typed since the last step, not yet a step. */
+	get typing(): string {
+		return this.#text;
+	}
+
 	flush(): RecordedEvent[] {
 		if (!this.#text) return [];
 		const text = this.#text;

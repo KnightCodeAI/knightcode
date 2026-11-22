@@ -7,7 +7,7 @@ import { publicOnlyFetch, queueInput, releaseTakeover, resolveInboxItem, undoOwn
 import type { Principal } from "@knightcode/bots-core/auth";
 import { botEntity, meta, ownedBot, setMeta } from "@knightcode/bots-core/bots";
 import { guardedFetch } from "@knightcode/bots-core/connectors";
-import { SkillLibrary } from "@knightcode/bots-core/skills";
+import { SkillLibrary, Teaching } from "@knightcode/bots-core/skills";
 import {
 	cardAnswerNote,
 	decodeEntities,
@@ -67,6 +67,8 @@ export const THREAD_HANDLERS: Handlers = {
 		await answerCard(deps, principal, botId, entryId, (card) =>
 			card.type === "skill-draft" ? { ...card, state: "discarded" } : undefined,
 		);
+		// The demonstration a draft came from goes with its answer.
+		await inBot(deps, principal, botId, (sql) => new Teaching(sql, principal.accountId, botId).forgetDrafted());
 		return { ok: true };
 	},
 	saveSkillDraft: async (deps, principal, { botId, entryId, ...draft }) => {
@@ -75,6 +77,7 @@ export const THREAD_HANDLERS: Handlers = {
 			if (card.type !== "skill-draft") throw new HttpError(400, "invalid", "that card is not a skill draft");
 			const saved = await new SkillLibrary(sql, principal.accountId).add({ ...draft, scope: "bot", botId });
 			await patchCard(sql, botId, entryId, () => ({ ...card, state: "saved" }));
+			await new Teaching(sql, principal.accountId, botId).forgetDrafted();
 			return saved;
 		});
 		await deps.cardsChanged(botId);

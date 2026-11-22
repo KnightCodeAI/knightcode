@@ -1225,6 +1225,9 @@ owner can overturn it.
 | 124 | The Worker's `withinLimit` (with the concurrent-run, helper fan-out and stored-bytes limits), `offeredSkills` and `connectorPromptLines` are not ported | Nothing on the Worker called them; the one limit it enforces (a routine's triggers per minute) is on Node already |
 | 125 | The stuck guard runs in the bot's alarm job, from any process: the holder stores `progress_at` when the model answers (at most once a minute), and the job adds the notice or queues a stop input | The Worker's object checked on its own alarm; on Node the alarm job may run where the bot is not held |
 | 126 | A run starting on an idle bot first returns a conversation still on a backup model to the bot's own model (`returnToOwnModel`, the input hook), as well as when a run ends well | The end-of-work return comes after the chat replies are sent; a message sent meanwhile started on the backup (found by `settings.test.ts` under load) |
+| 127 | Text the owner has typed on the control screen since the last teaching step is kept in the session's row (`typing`), and stopping records it as the last step | The Worker flushed the screen's recorder in the computer object on stop; on Node the screen and the stop route may be in different processes |
+| 128 | A bot's stopped teaching recordings are deleted when any of its skill-draft cards is saved or discarded | The card carries no session id (protocol unchanged); the Worker's own save path (`saveTeachingDraft`) was never routed, so its recordings were never deleted |
+| 129 | save-as-skill's `draftFromRun` is not ported | Nothing on the Worker called it |
 
 ### 11.1 Files and storage (as built)
 
@@ -1903,7 +1906,9 @@ files against this plan. Each line is crossed out in the commit that does it.
   `saveSkillDraft`, `discardSkillDraft`, `answerSecretRequest`,
   `linkPreview`, and `/api/favicon`~~ (threads commit; bots-api
   `threads.test.ts`).
-- Bot routes: `startTeaching`, `stopTeaching`, `discardTeaching`.
+- ~~Bot routes: `startTeaching`, `stopTeaching`, `discardTeaching`, with the
+  control screen's recording~~ (teaching commit; bots-api
+  `computer-screens.test.ts`).
 - ~~Settings routes: backup models, home routing (stored), Tailscale,
   1Password (not available, as on the Worker)~~ (settings commit; bots-api
   `settings.test.ts`).
@@ -1939,12 +1944,13 @@ files against this plan. Each line is crossed out in the commit that does it.
   (with their inbox items, needs-you and push notice)~~ (cards commit), and
   grants from routines (decision 19).
 - Packaging (phase 5): a host firewall rule for the computers' networks
-  (decision 97) in the install script. Computers 14d: teaching's recording
+  (decision 97) in the install script. Computers 14d: ~~teaching's recording
   of the owner's input on a control screen (the Worker's `InputRecorder`
-  steps), ~~`share_file` and image
+  steps)~~ (teaching commit), ~~`share_file` and image
   outputs into the file store~~ (outputs commit), the `loginField` half of
-  `vault-depth.test.ts`, coding runs' start and stop, fill_card, files in a
-  bot message, skill files on the computer, teaching.
+  `vault-depth.test.ts`, coding runs' start and stop, ~~fill_card~~
+  (adcdbef6e), files in a bot message, skill files on the computer,
+  ~~teaching~~ (teaching commit).
 - Coding runs (computers, decision 84): `#startCoding` (the hold, the
   run token and the detached script, with `KC_GIT_EMAIL` from the bot's
   address), `#killCoding` on Stop, `#checkCoding` (the hold renewed, the
@@ -1953,15 +1959,16 @@ files against this plan. Each line is crossed out in the commit that does it.
 - Payments: auto top-up is stored and shown, and Composio overage is never
   reserved, both as on the Worker.
 - Routines: the watch trigger stays unbuilt, as on the Worker.
-- Inbox: clearing a chat's
-  cards' items, ~~and the stuck guard's notice~~ (stuck commit) (rest of bots); a computer
+- Inbox: ~~clearing a chat's
+  cards' items~~ (threads commit), ~~and the stuck guard's notice~~ (stuck commit) (rest of bots); a computer
   approval asked again expiring the stale one's item (computers). The
   desktop badge count (`badgeCount`) is not built: the Worker never called
   it.
 - Groups and bot messages: files sent with a bot message, to and from the
   computer (computers, decision 68).
 - Skills: drafting a skill from a chat answer (save-as-skill's
-  `draftFromRun`; the draft's save and discard routes are built); teaching on the computer and a
+  `draftFromRun`) is not ported: the Worker never called it (decision 129);
+  ~~teaching on the computer~~ (teaching commit) and a
   skill's files copied to the bot's computer (computers); recipes' skills
   (rest of bots).
 - Memory: a memory model and embedding setting (rest of account); recipes'

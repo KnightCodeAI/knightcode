@@ -1,5 +1,5 @@
 // The skills topic (spec section 18): the account's skills library with each skill's files, the bot's own skills and
-// what it can do, and skills imported from GitHub.
+// what it can do, skills imported from GitHub, and teaching a skill by showing it.
 export {
 	SKILL_BYTES_MAX,
 	SKILL_FILE_MAX,
@@ -20,4 +20,5 @@ export {
 	previewDrafts,
 } from "./github-import.ts";
 export { checkUploads, SkillError, type SkillInput, SkillLibrary } from "./library.ts";
+export { draftFromDemonstration, type TeachEvent, Teaching } from "./teach.ts";
 export { type AbilitiesContext, skillTools } from "./tools.ts";

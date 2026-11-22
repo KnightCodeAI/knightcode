@@ -23,6 +23,7 @@ import {
 import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
 import { balance, grantCredits, unitCost } from "@knightcode/bots-core/billing";
 import { setComputerMeta, ViewOnlyFilter } from "@knightcode/bots-core/computers";
+import { Teaching } from "@knightcode/bots-core/skills";
 import { type Fanout, openFanout, scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Sql } from "@knightcode/bots-ports";
@@ -495,6 +496,58 @@ describe.skipIf(!testServerUrl)("computer screens and maintenance", () => {
 			}
 			expect(fakeOf(computer).running).toBe(true);
 			second.session.closed();
+		}, 60_000);
+	});
+
+	describe("teaching by showing", () => {
+		it("records the owner's demonstration on the control screen, drafts a skill from it, and forgets it once saved", async () => {
+			const { client, accountId: computer, bot } = await account("Teacher", 1_000);
+			const screen = await openScreen(computer, bot.id, "control");
+			const started = await client.post(`/api/bots/${bot.id}/teach`, { goal: "open this week's report" });
+			const { sessionId } = (await started.json()) as { sessionId: string };
+			// As noVNC sends them: the handshake, a click (press and release), then "Q3" typed with no step after it.
+			const send = (bytes: number[]) => screen.session.message(new Uint8Array(bytes));
+			send([...rfb("RFB 003.008\n")]);
+			send([1]);
+			send([1]);
+			send([5, 1, 0, 20, 0, 30, 5, 0, 0, 20, 0, 30]);
+			for (const char of "Q3") send([4, 1, 0, 0, 0, 0, 0, char.charCodeAt(0)]);
+			const recorded = async () =>
+				(
+					await harness.database.query<{ steps: number; typing: string }>(
+						"SELECT (SELECT COUNT(*)::int FROM teach_steps WHERE session_id = $1) AS steps, typing FROM teach_sessions WHERE id = $1",
+						[sessionId],
+					)
+				).rows[0];
+			await expect.poll(recorded, { timeout: 10_000 }).toEqual({ steps: 1, typing: "Q3" });
+
+			await harness.script(['{"name": "Open the report", "description": "weekly", "content": "1. Click Reports"}']);
+			const stopped = await client.post(`/api/bots/${bot.id}/teach/${sessionId}/stop`, {});
+			expect(await stopped.json()).toEqual({ name: "Open the report", description: "weekly", content: "1. Click Reports" });
+			// The steps the model drafted from: the click, then the typed text the screen kept until the stop.
+			const { requests } = (await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { user: string }[] };
+			const asked = requests.findLast((request) => request.user.includes("open this week's report"))!.user;
+			expect(asked).toContain("click at 20,30");
+			expect(asked).toContain('type "Q3"');
+			screen.session.closed();
+
+			// The draft is a card in the chat; saving it deletes the recording.
+			const card = (await harness.database.query<{ id: string }>("SELECT id FROM host_entries WHERE bot_id = $1 AND entry->'card'->>'type' = 'skill-draft'", [bot.id])).rows[0]!;
+			expect((await client.post(`/api/bots/${bot.id}/entries/${card.id}/save-skill`, { name: "Open the report", description: "weekly", content: "1. Click Reports" })).status).toBe(200);
+			expect((await harness.database.query("SELECT 1 FROM teach_sessions WHERE bot_id = $1", [bot.id])).rowCount).toBe(0);
+		}, 60_000);
+
+		it("never stores protected input, and a discarded recording is gone without a draft", async () => {
+			const { client, accountId, bot } = await account("Shower", 0);
+			const { sessionId } = (await (await client.post(`/api/bots/${bot.id}/teach`, { goal: "sign in" })).json()) as { sessionId: string };
+			const kept = await inAccount(accountId, (sql) =>
+				new Teaching(sql, accountId, bot.id).recordStep(sessionId, { kind: "protected-input", target: "Password", value: "hunter2" } as never),
+			);
+			expect(kept).toBe(false);
+			expect((await harness.database.query("SELECT 1 FROM teach_steps WHERE session_id = $1", [sessionId])).rowCount).toBe(0);
+			expect((await client.post(`/api/bots/${bot.id}/teach/${sessionId}/discard`, {})).status).toBe(200);
+			expect((await harness.database.query("SELECT 1 FROM teach_sessions WHERE id = $1", [sessionId])).rowCount).toBe(0);
+			expect((await client.post(`/api/bots/${bot.id}/teach/${sessionId}/stop`, {})).status).toBe(404);
 		}, 60_000);
 	});
 

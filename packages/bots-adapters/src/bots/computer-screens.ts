@@ -5,13 +5,15 @@
 // serves it. Copied from the Worker's ComputerObject (#issueScreen, checkScreen, revokeScreens, #screenPage,
 // #screenSocket and the screen modules); its edges changed: a grant's nonce is a `computer_screens` row, holds are the
 // computers' (bots-adapters' computers.ts), and a visible screen renews its own hold (the Worker's alarm did; on Node
-// the alarm runs in another process). Teaching's recording of the owner's input arrives with 14d.
+// the alarm runs in another process). While the bot is being taught, the owner's input is recorded as teaching
+// steps (teaching.ts).
 import {
 	botUserFor,
 	type CapabilityUrl,
 	computerMeta,
 	computerName,
 	computerState,
+	InputRecorder,
 	isScreenModule,
 	issueScreenToken,
 	parseComputerName,
@@ -32,6 +34,7 @@ import {
 	heartbeatHold,
 	releaseHold,
 } from "./computers.ts";
+import { recordTeaching } from "./teaching.ts";
 
 /** What the screens run on: the computers, the signing secret and site for their URLs, and the process's fanout. */
 export interface ScreensConfig {
@@ -208,6 +211,10 @@ function attachScreen(
 	let holdId: string | undefined = firstHold;
 	let visible = true;
 	let closed = false;
+	// The owner's input as teaching steps (what reaches the computer, read from its start), recorded in order.
+	const recorder = new InputRecorder();
+	let typed = "";
+	let teaching = Promise.resolve();
 	// Reports and re-checks run one at a time, in order.
 	let reports = Promise.resolve();
 	const report = (work: () => Promise<void> | void) => {
@@ -280,7 +287,16 @@ function attachScreen(
 			// A view grant's input is dropped unless the owner holds control; a message no viewer sends closes it.
 			const allowed = filter ? filter.feed(data, controlled) : data;
 			if (allowed === undefined) return close();
-			if (allowed.length > 0) vnc.send(allowed);
+			if (allowed.length === 0) return;
+			const events = recorder.feed(allowed);
+			if (events.length > 0 || recorder.typing !== typed) {
+				const typing = (typed = recorder.typing);
+				// ponytail: a control screen's keystroke looks up the bot's session; cache it if screens get busy.
+				teaching = teaching
+					.then(() => recordTeaching(computers, computer, grant.botId, events, typing))
+					.catch((error: unknown) => console.error("teaching step", error));
+			}
+			vnc.send(allowed);
 		},
 		closed: close,
 	};

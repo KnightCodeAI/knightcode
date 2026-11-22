@@ -81,8 +81,8 @@ export function memoryAgent(
 	};
 }
 
-/** The bot's own model as the memory helper; undefined when it has none. */
-async function helperOf(config: BotMemoryConfig, accountId: string, botId: string): Promise<Helper | undefined> {
+/** The bot's own model as a helper (memory, drafting a taught skill); undefined when it has none. */
+export async function helperOf(config: BotMemoryConfig, accountId: string, botId: string): Promise<Helper | undefined> {
 	const model = await config.database.account(accountId, (sql) => botModel(sql, botId));
 	return model
 		? modelHelper(accountModels(config.models, accountCredentials(config.database, config.kek, accountId)), model)
