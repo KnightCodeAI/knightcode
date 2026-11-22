@@ -105,3 +105,11 @@ export {
 } from "./payments.ts";
 export { type BotMessagesConfig, chainHop, receiveBotMessage, returnResults, sendBotMessage } from "./messages.ts";
 export { beginPasskey, finishPasskey } from "./passkeys.ts";
+export {
+	BACKUP_MODELS,
+	backupModels,
+	fallBack,
+	type FallBackConfig,
+	failureDetail,
+	setBackupModels,
+} from "./backup-models.ts";

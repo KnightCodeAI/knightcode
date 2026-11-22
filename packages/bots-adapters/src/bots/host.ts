@@ -26,6 +26,7 @@ import { readAccount } from "@knightcode/bots-core/account";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { publicOnlyFetch } from "../network/public-fetch.ts";
 import { updateOwnSettings } from "./self-settings.ts";
+import { fallBack } from "./backup-models.ts";
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
@@ -524,7 +525,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const next = (delivering.get(botId) ?? Promise.resolve())
 				.then(() => (channels ? deliverReplies(database, channels, bot) : undefined))
 				.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error))
-				.then(() => routineOutcome(routines, bot))
+				// A run the model did not answer goes to the account's next backup model before anything else.
+				.then(() => fallBack({ pool, database, models: config.models, kek: config.kek }, bot))
+				.catch((error: unknown) => {
+					console.error(`bot ${botId}: backup model`, error);
+					return false;
+				})
+				.then((continued) => (continued ? undefined : routineOutcome(routines, bot)))
 				// A routine's answer is its latest output, which the owner's page widgets read (no model call).
 				.then(async (routineId) => {
 					if (!routineId || !reply) return;

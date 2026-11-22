@@ -1,0 +1,93 @@
+// The account's model and network settings on Node (node-runtime.md section 11.17), against a real Postgres (skipped
+// without BOTS_TEST_DATABASE_URL) and the fake model server: backup models (only the account's own, each once) and a run
+// that carries on with the backup when the bot's model fails, or says what failed when there is none; home routing,
+// Tailscale and 1Password's settings. From the Worker's backup-models.test.ts (its first two cases; the thinking-level
+// case's rule is the first case's), with the run driven through the fake model server, which now refuses on request.
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { HomeRouting, Tailscale } from "@knightcode/bots-protocol";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+
+describe.skipIf(!testServerUrl)("settings", () => {
+	let harness: ApiHarness;
+	let front = "";
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		front = (await harness.start({ idleMs: 30_000 })).base;
+	}, 180_000);
+
+	afterAll(async () => {
+		await harness?.close();
+	});
+
+	const json = async <T>(response: Response) => {
+		if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+		return (await response.json()) as T;
+	};
+	const model = (path: string, body?: unknown) =>
+		fetch(`${harness.models.url.replace(/\/v1$/, "")}${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+	const requests = async (bot: string) =>
+		((await (await model("/__requests")).json()) as { requests: { bot?: string; model: string }[] }).requests.filter((request) => request.bot === bot);
+	/** The rows the owner sees for `text`'s run, once it ends with `last` shown. */
+	const run = async (client: Parameters<typeof socketTicket>[0], botId: string, text: string, last: string) => {
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId });
+		await expect.poll(() => socket.view(botId), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId, text, requestId: `r-${crypto.randomUUID()}` });
+		const rows = () =>
+			(socket.view(botId)?.entries ?? []).flatMap((entry) => (entry.kind === "message" || entry.kind === "event" ? [`${entry.kind}:${entry.text}`] : []));
+		await expect.poll(() => rows().some((row) => row.includes(last)), { timeout: 30_000 }).toBe(true);
+		socket.ws.close();
+		return rows();
+	};
+
+	it("keeps only the account's own models as backups, each once, with a thinking level only where the model has one", async () => {
+		const { client } = await accountWithBot(front, "Keeper");
+		const kept = await json<{ models: unknown[] }>(
+			await client.put("/api/settings/backup-models", {
+				models: [
+					{ provider: "fake", modelId: "fake-fast", thinking: "low" },
+					{ provider: "fake", modelId: "fake-fast" },
+					{ provider: "elsewhere", modelId: "not-mine" },
+				],
+			}),
+		);
+		// The fake models do not reason, so the level is dropped.
+		expect(kept.models).toEqual([{ provider: "fake", modelId: "fake-fast" }]);
+		expect((await json<{ models: unknown[] }>(await client.get("/api/settings/backup-models"))).models).toEqual(kept.models);
+	});
+
+	it("says what failed when there is no backup, and carries on with the backup when there is one", async () => {
+		const { client, bot } = await accountWithBot(front, "Faller");
+		await model("/__script", { forBot: { Faller: [{ error: "401 Unauthorized: invalid api key" }] } });
+		const alone = await run(client, bot.id, "hello", "did not answer");
+		expect(alone.at(-1)).toMatch(/^event:.* did not answer \(401 Unauthorized: invalid api key\)\. Add backup models in Settings/);
+
+		await client.put("/api/settings/backup-models", { models: [{ provider: "fake", modelId: "fake-fast" }] });
+		await model("/__script", { forBot: { Faller: [{ error: "401 Unauthorized: invalid api key" }, "From the backup."] } });
+		const rows = await run(client, bot.id, "hello again", "From the backup.");
+		expect(rows.some((row) => /^event:.* did not answer\. Carrying on with /.test(row))).toBe(true);
+		// The backup answered; the bot's own model is still its setting, and its next run goes back to it.
+		expect((await requests("Faller")).at(-1)!.model).toBe("fake-fast");
+		expect((await json<{ model?: { modelId: string } }>(await client.get(`/api/bots/${bot.id}`))).model?.modelId).toBe("fake-model");
+		await model("/__script", { forBot: { Faller: ["Home again."] } });
+		await run(client, bot.id, "and once more", "Home again.");
+		expect((await requests("Faller")).at(-1)!.model).toBe("fake-model");
+	}, 120_000);
+
+	it("stores home routing, Tailscale and 1Password's state", async () => {
+		const { client } = await accountWithBot(front, "Router");
+		expect(await json<HomeRouting>(await client.get("/api/settings/home-routing"))).toEqual({ enabled: false, route: "desktop", failClosed: true, allowedPrivateHosts: [] });
+		expect(await json<HomeRouting>(await client.patch("/api/settings/home-routing", { enabled: true, allowedPrivateHosts: ["192.168.1.5:8080"] }))).toMatchObject({
+			enabled: true,
+			route: "desktop",
+			allowedPrivateHosts: ["192.168.1.5:8080"],
+		});
+		expect(await json<Tailscale>(await client.post("/api/settings/tailscale", { authKey: "tskey-auth-test", exitNode: "home" }))).toEqual({ joined: true, hasKey: true, exitNode: "home" });
+		expect(await json<Tailscale>(await client.get("/api/settings/tailscale"))).toEqual({ joined: true, hasKey: true, exitNode: "home" });
+		expect(await json<Tailscale>(await client.delete("/api/settings/tailscale"))).toEqual({ joined: false, hasKey: false });
+		expect(await json(await client.get("/api/settings/1password"))).toEqual({ connected: false, available: false });
+		expect((await client.post("/api/settings/1password", { token: "x" })).status).toBe(503);
+	}, 60_000);
+});

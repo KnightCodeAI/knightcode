@@ -40,5 +40,12 @@ export {
 	type UpdateRules,
 	WidensPowers,
 } from "./update-bot.ts";
-export { accountModels, listModels, listProviders, type ModelsConfig, modelsConfigFrom } from "./models.ts";
+export {
+	accountModels,
+	listModels,
+	listProviders,
+	type ModelsConfig,
+	modelsConfigFrom,
+	THINKING_CHOICES,
+} from "./models.ts";
 export { type BotSettings, SettingsStore } from "./settings.ts";

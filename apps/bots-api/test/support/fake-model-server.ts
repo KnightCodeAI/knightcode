@@ -10,7 +10,7 @@
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { passInGroups: string[] }           bots that pass on their group turns
 //   { memory: string[] }                 the next answers of the memory helper
-// A Reply is text, { tool, args } for a tool call, or { calls: [{ tool, args }, ...] } for calls side by side; an argument "{{last.<field>}}" takes that field of the previous tool
+// A Reply is text, { tool, args } for a tool call, or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request; an argument "{{last.<field>}}" takes that field of the previous tool
 // result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
 // GET /__echo answers with the request's own headers (a service that reflects what it was sent).
@@ -23,7 +23,7 @@ export const FAKE_MODELS = ["fake-model", "fake-fast"];
 const WORD_MS = 40;
 
 type ToolReply = { tool: string; args: Record<string, unknown> };
-export type Reply = string | ToolReply | { calls: ToolReply[] };
+export type Reply = string | ToolReply | { calls: ToolReply[] } | { error: string; status?: number };
 
 const read = (request: IncomingMessage) =>
 	new Promise<string>((resolve) => {
@@ -59,7 +59,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 	const passing = new Set<string>();
 	/** Every chat request's body, as sent. */
 	const bodies: string[] = [];
-	const requests: { bot?: string; user: string; recent: string; tool?: string; tools: string[]; start: number; end?: number }[] = [];
+	const requests: { bot?: string; model: string; user: string; recent: string; tool?: string; tools: string[]; start: number; end?: number }[] = [];
 	const server = createServer(async (request, response) => {
 		const url = new URL(request.url ?? "/", "http://fake");
 		const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -92,7 +92,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const system = body.messages.filter((message) => message.role === "system" || message.role === "developer").map(textOf).join("\n");
 		const names = new Set([...forBot.keys(), ...byBot.keys(), ...passing]);
 		const bot = [...names].find((name) => system.includes(`You are ${name}`));
-		const logged: (typeof requests)[number] = { ...(bot ? { bot } : {}), user: textOf(lastUser).slice(0, 2_000), recent: body.messages.slice(-6).map(textOf).join("\n").slice(0, 8_000), ...(last?.role === "tool" ? { tool: textOf(last) } : {}), tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), start: Date.now() };
+		const logged: (typeof requests)[number] = { ...(bot ? { bot } : {}), model: body.model, user: textOf(lastUser).slice(0, 2_000), recent: body.messages.slice(-6).map(textOf).join("\n").slice(0, 8_000), ...(last?.role === "tool" ? { tool: textOf(last) } : {}), tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), start: Date.now() };
 		requests.push(logged);
 		response.on("finish", () => (logged.end = Date.now()));
 		const inGroup = system.includes("You are in the group chat");
@@ -104,6 +104,8 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		else reply = scripted.shift() ?? (bot && byBot.has(bot) ? byBot.get(bot)! : `You said: ${textOf(lastUser).slice(0, 300)}`);
 		const id = `chatcmpl-${Date.now()}`;
 		const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+		// A provider that refuses the request (a bad key, say): its error as an HTTP answer.
+		if (typeof reply !== "string" && "error" in reply) return json(reply.status ?? 401, { error: { message: reply.error } });
 		if (typeof reply !== "string") {
 			const previous = [...body.messages].reverse().find((message) => message.role === "tool");
 			const calls = ("calls" in reply ? reply.calls : [reply]).map((one) => ({ id: `call_${Math.random().toString(36).slice(2, 10)}`, type: "function", function: { name: one.tool, arguments: JSON.stringify(fill(one.args, previous)) } }));

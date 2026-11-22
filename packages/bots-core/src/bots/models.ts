@@ -25,7 +25,7 @@ export function modelsConfigFrom(settings: { BOTS_DEV_MODEL_URL?: string; BOTS_D
 	return url && ids.length > 0 ? { devModel: { url, ids } } : {};
 }
 
-const THINKING_CHOICES: readonly string[] = ["low", "medium", "high"];
+export const THINKING_CHOICES: readonly string[] = ["low", "medium", "high"];
 
 /**
  * The account's models over its credentials. Auth never reads the server's environment or files: on a server those

@@ -63,6 +63,7 @@ import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts"
 import { RECIPE_HANDLERS } from "./recipe-routes.ts";
 import { ACCOUNT_HANDLERS } from "./account-routes.ts";
 import { THREAD_HANDLERS } from "./thread-routes.ts";
+import { SETTINGS_HANDLERS } from "./settings-routes.ts";
 
 /** What the handlers run on. */
 export interface RouteDependencies {
@@ -417,4 +418,5 @@ export const HANDLERS: Handlers = {
 	...RECIPE_HANDLERS,
 	...ACCOUNT_HANDLERS,
 	...THREAD_HANDLERS,
+	...SETTINGS_HANDLERS,
 };

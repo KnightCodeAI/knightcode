@@ -1214,6 +1214,7 @@ owner can overturn it.
 | 113 | Clearing a chat is done in the account's scope (approvals expired, card inbox items closed, `cleared_at`) and a `clear` input the holder applies (the conversation reset); refused while the bot works | The Worker did it all inside the bot object; the conversation lives with whichever process holds the bot |
 | 114 | Reactions are a bot's `reactions` meta (shown through the view extras) and, for groups, the account document `group-reactions` | The Worker kept them in the bot object's meta and the user object's state |
 | 115 | A one-task secret's id is kept in the bot's `once_secrets` meta when its card is answered; deleting it when the task ends comes with the bot's vault tools (approvals carry-over) | The Worker deleted it at the run's end; the card that asks for it comes with those tools |
+| 116 | The fall-back to backup models runs in the holder at the run's end, before a routine's outcome; a run that carried on leaves the outcome to its next end | As the Worker's onWake. Node had shown nothing when a run's model failed; it now says what failed, as the Worker did |
 
 ### 11.1 Files and storage (as built)
 
@@ -1869,10 +1870,11 @@ files against this plan. Each line is crossed out in the commit that does it.
   card, its chat notice and a typed reply), `request_takeover`,
   `generate_image`, `share_file`, `run_on_my_computer`.
 - ~~Run pieces: the repeat guard~~ (bot-tools commit).
-- Run pieces: failure text (`failureDetail`), the account limits
-  (`withinLimit`), connector skills in the prompt (`offeredSkills`,
-  `connectorPromptLines`), the backup model a failed run falls back to
-  (`#fallBack`), the stuck guard's notice.
+- ~~Run pieces: failure text (`failureDetail`), the backup model a failed
+  run falls back to (`#fallBack`)~~ (settings commit).
+- Run pieces: the account limits (`withinLimit`), connector skills in the
+  prompt (`offeredSkills`, `connectorPromptLines`), the stuck guard's
+  notice.
 - ~~`exportAccount`, `duplicateBot`, `restoreInstructions`, `exportBot`,
   `importRecipe` (recipes)~~ (recipes commit).
 - ~~Account routes: passkeys (`beginPasskey`, `addPasskey`, `deletePasskey`,
@@ -1884,17 +1886,17 @@ files against this plan. Each line is crossed out in the commit that does it.
   `linkPreview`, and `/api/favicon`~~ (threads commit; bots-api
   `threads.test.ts`).
 - Bot routes: `startTeaching`, `stopTeaching`, `discardTeaching`.
-- Settings routes: `getBackupModels`, `setBackupModels`, local models
-  (`getLocalModels`, `findLocalModels`, `saveLocalServer`,
-  `removeLocalServer`), home routing (`getHomeRouting`,
-  `updateHomeRouting`), Tailscale (`getTailscale`, `joinTailscale`,
-  `leaveTailscale`), 1Password (`getOnePassword`, `connectOnePassword`,
-  `disconnectOnePassword`, which answer "not available" as on the Worker).
+- ~~Settings routes: backup models, home routing (stored), Tailscale,
+  1Password (not available, as on the Worker)~~ (settings commit; bots-api
+  `settings.test.ts`).
+- Settings routes: local models (`getLocalModels`, `findLocalModels`,
+  `saveLocalServer`, `removeLocalServer`) and home routing's desktop view,
+  with the desktop link.
 - Desktop: the desktop link and code exchange, its HTTP tunnel.
 - Computers 14d and the carry-over in 11.9.
 - Worker tests no section names yet: `group-preview`,
   `socket-close`, `takeover-hold`, `e2b-computer`,
-  `running-activity`, `backup-models`, `http-tunnel`, `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
+  `running-activity`, `http-tunnel`, `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
   meaning: the Containers provider is gone, decision 99), `desktop-link`,
   `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
   `charts`. Carried: `show-tools` (bots-api `bot-tools.test.ts`), `today`,
@@ -1902,7 +1904,8 @@ files against this plan. Each line is crossed out in the commit that does it.
   (bots-core and bots-api `recipes.test.ts`, with `api.test.ts`'s duplicate
   case and export, import and restore through their routes), `link-preview`
   and `clear-chat` (bots-api `threads.test.ts`; clear-chat's question card
-  is one the test adds until ask_owner lands, then its own case).
+  is one the test adds until ask_owner lands, then its own case),
+  `backup-models` (bots-api `settings.test.ts`).
 
 ### 11.9 Carry-over (owed by a later topic)
 
@@ -1929,9 +1932,7 @@ files against this plan. Each line is crossed out in the commit that does it.
   the desktop app` log line with it).
 - Payments: auto top-up is stored and shown, and Composio overage is never
   reserved, both as on the Worker.
-- Routines: the watch trigger stays unbuilt, as on
-  the Worker; the backup model a failed run moves to before it counts as
-  failed (`#fallBack`, rest of bots).
+- Routines: the watch trigger stays unbuilt, as on the Worker.
 - Inbox: clearing a chat's
   cards' items, and the stuck guard's notice (rest of bots); a computer
   approval asked again expiring the stale one's item (computers). The
