@@ -9,7 +9,7 @@
 //   { replies: Reply[] }                 the next replies of any request
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { passInGroups: string[] }           bots that pass on their group turns
-//   { memory: string[] }                 the next answers of the memory helper
+//   { memory: string[] }                 the next answers of the notes-after-a-run helper
 // A Reply is text, { tool, args } for a tool call, or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request; an argument "{{last.<field>}}" takes that field of the previous tool
 // result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
@@ -98,7 +98,9 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const inGroup = system.includes("You are in the group chat");
 		let reply: Reply;
 		const helper = /^(You keep a bot's long-term notes|You tidy a bot's notes|Pick the notes)/.test(system);
-		if (helper) reply = memory.shift() ?? "[]";
+		// Scripted memory replies are the after-run extraction's: a recall or tidy call running late (another test's) never
+		// takes one.
+		if (helper) reply = (system.startsWith("You keep a bot's long-term notes") ? memory.shift() : undefined) ?? "[]";
 		else if (inGroup && bot && passing.has(bot)) reply = "PASS";
 		else if (bot && forBot.get(bot)?.length) reply = forBot.get(bot)!.shift()!;
 		else reply = scripted.shift() ?? (bot && byBot.has(bot) ? byBot.get(bot)! : `You said: ${textOf(lastUser).slice(0, 300)}`);
