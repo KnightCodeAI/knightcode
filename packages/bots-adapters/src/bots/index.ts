@@ -43,3 +43,5 @@ export {
 	pushKeysFrom,
 	resolveInboxItem,
 } from "./inbox.ts";
+export { type BotGroupsConfig, groupChanged, groupRunning, groupTurn, groupView, runGroup } from "./groups.ts";
+export { type BotMessagesConfig, chainHop, receiveBotMessage, returnResults, sendBotMessage } from "./messages.ts";

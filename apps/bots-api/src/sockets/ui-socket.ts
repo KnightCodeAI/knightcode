@@ -2,9 +2,10 @@
 // subscribes to threads by bot. Account events (a bot changed, started or finished work, replied) go to every signed-in
 // client; each subscribed bot's frames come from its stored deliveries (bot_frames), read when the fanout signals the
 // bot, so the socket may be on any process while the bot runs on another. Submits, stops and answers go to the
-// handler, which wakes the bot's run. Copied in behaviour from the Worker's user/hub.ts, which kept one upstream socket
-// per bot object instead; groups arrive with their topic in phase 3b.
-import { type ClientFrame, decodeFrame, encodeFrame, ProtocolError, type ServerEvent, type ServerFrame } from "@knightcode/bots-protocol";
+// handler, which wakes the bot's run. A group chat is sent whole on each change (its `group:<id>` signal), and the
+// owner's message in it starts the group's run. Copied in behaviour from the Worker's user/hub.ts, which kept one
+// upstream socket per bot object instead.
+import { type ClientFrame, type ConversationView, decodeFrame, encodeFrame, ProtocolError, type ServerEvent, type ServerFrame } from "@knightcode/bots-protocol";
 import { accountEventsSince, framesSince, latestAccountEvent, topics } from "@knightcode/bots-db";
 import type pg from "pg";
 import type { ServerSocket, SocketPrincipal } from "./bot-socket.ts";
@@ -24,6 +25,11 @@ export interface UiSocketDependencies {
 	open(principal: SocketPrincipal, botId: string): Promise<void>;
 	/** The owner did something in the app: pushes wait while they are here. */
 	presence?(principal: SocketPrincipal): Promise<void>;
+	/** Group chats: a group's whole thread (undefined when the account has no such group), and the owner's message in it. */
+	groups?: {
+		view(principal: SocketPrincipal, groupId: string): Promise<ConversationView | undefined>;
+		submit(principal: SocketPrincipal, groupId: string, text: string): Promise<void>;
+	};
 }
 
 /** Presence is recorded at most this often per socket. */
@@ -43,6 +49,48 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 	let eventsSent = 0;
 	let events = Promise.resolve();
 	let presenceAt = 0;
+	// The groups this client watches, each read again (whole) when its signal comes, one read at a time.
+	const groups = new Map<string, { member: HubSocket; reading: Promise<void> }>();
+	let groupVersion = 0;
+	const sendGroup = (groupId: string) => {
+		const watch = groups.get(groupId);
+		if (!watch || !principal || !dependencies.groups) return;
+		const reader = principal;
+		watch.reading = watch.reading
+			.then(async () => {
+				const view = await dependencies.groups!.view(reader, groupId);
+				if (!view || groups.get(groupId) !== watch) return;
+				groupVersion = Math.max(groupVersion + 1, Date.now());
+				send({ type: "view", groupId, version: groupVersion, view });
+			})
+			.catch((error: unknown) => console.error(`ui socket: group ${groupId} failed`, error));
+	};
+	const unwatchGroup = (groupId: string) => {
+		const watch = groups.get(groupId);
+		if (!watch) return;
+		groups.delete(groupId);
+		dependencies.hub.leave(watch.member, topics.group(groupId));
+	};
+	const groupFrame = async (frame: Extract<ClientFrame, { groupId: string }>) => {
+		const groupId = frame.groupId;
+		if (frame.type === "unsubscribe") return unwatchGroup(groupId);
+		// The account's own group only: another's is no such group.
+		if (!dependencies.groups || !principal || !(await dependencies.groups.view(principal, groupId))) {
+			send({ type: "error", code: "not_found", message: "no such group" });
+			return;
+		}
+		if (frame.type === "subscribe") {
+			if (!groups.has(groupId)) {
+				const member: HubSocket = { signal: () => sendGroup(groupId), resync: () => sendGroup(groupId) };
+				groups.set(groupId, { member, reading: Promise.resolve() });
+				dependencies.hub.join(member, topics.group(groupId));
+			}
+			sendGroup(groupId);
+			return;
+		}
+		// The run takes as long as the members take: the socket goes on serving frames meanwhile.
+		if (frame.type === "submit") void dependencies.groups.submit(principal, groupId, frame.text).catch((error: unknown) => console.error(`ui socket: group ${groupId} run failed`, error));
+	};
 	const send = (frame: ServerFrame) => {
 		try {
 			socket.send(encodeFrame(frame));
@@ -117,11 +165,7 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 				presenceAt = Date.now();
 				void dependencies.presence(principal).catch((error: unknown) => console.error("ui socket: presence failed", error));
 			}
-			// Groups arrive with their topic: until then the client is told there is no such group.
-			if (!("botId" in frame)) {
-				send({ type: "error", code: "not_found", message: "no such group" });
-				return;
-			}
+			if (!("botId" in frame)) return groupFrame(frame);
 			const botId = frame.botId;
 			if (frame.type === "unsubscribe") return unwatch(botId);
 			if (frame.type === "subscribe") {
@@ -151,6 +195,7 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 		},
 		closed(): void {
 			for (const botId of [...watched.keys()]) unwatch(botId);
+			for (const groupId of [...groups.keys()]) unwatchGroup(groupId);
 			dependencies.hub.drop(accountMember);
 		},
 	};

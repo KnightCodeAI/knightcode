@@ -35,6 +35,7 @@ import {
 	vaultList,
 	vaultPut,
 } from "@knightcode/bots-core/vault";
+import { listGroups } from "@knightcode/bots-core/groups";
 import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { RoutineStore } from "@knightcode/bots-core/routines";
 import { historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
@@ -45,6 +46,7 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import type pg from "pg";
 import { CHANNEL_HANDLERS, type ChannelRoutes } from "./channel-routes.ts";
+import { GROUP_HANDLERS } from "./group-routes.ts";
 import { INBOX_HANDLERS } from "./inbox-routes.ts";
 import { MEMORY_HANDLERS } from "./memory-routes.ts";
 import { PAGE_HANDLERS } from "./page-routes.ts";
@@ -245,8 +247,7 @@ export const HANDLERS: Handlers = {
 
 	listBots: async (deps, principal, { archived }) => ({
 		...(await inAccount(deps, principal, (sql) => listBots(sql, principal.accountId, archived ?? false))),
-		// Groups arrive with their topic in phase 3b.
-		groups: [],
+		groups: await inAccount(deps, principal, (sql) => listGroups(sql, principal.accountId)),
 	}),
 	createBot: async (deps, principal, { templateId, ...fields }) => {
 		const template = templateId ? TEMPLATES.find((candidate) => candidate.id === templateId) : undefined;
@@ -345,4 +346,5 @@ export const HANDLERS: Handlers = {
 	...SKILL_HANDLERS,
 	...PAGE_HANDLERS,
 	...INBOX_HANDLERS,
+	...GROUP_HANDLERS,
 };

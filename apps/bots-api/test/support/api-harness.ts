@@ -207,6 +207,8 @@ export async function signInWithGitHub(client: Browser): Promise<string> {
 export async function uiSocket(base: string, ticket: string) {
 	const ws = new WebSocket(`${base.replace("http", "ws")}/api/socket`);
 	const views = new Map<string, { version: number; view: ConversationView }>();
+	// A group chat is sent whole on every change.
+	const groupViews = new Map<string, ConversationView>();
 	const events: { kind: string }[] = [];
 	const errors: string[] = [];
 	const streamed = new Map<string, string[]>();
@@ -214,6 +216,7 @@ export async function uiSocket(base: string, ticket: string) {
 		const frame = JSON.parse(data.toString()) as {
 			type: string;
 			botId?: string;
+			groupId?: string;
 			version?: number;
 			view?: ConversationView;
 			ops?: Op[];
@@ -222,6 +225,7 @@ export async function uiSocket(base: string, ticket: string) {
 		};
 		if (frame.type === "event") events.push(frame.event!);
 		if (frame.type === "error") errors.push(frame.code!);
+		if (frame.groupId && frame.type === "view") groupViews.set(frame.groupId, frame.view!);
 		if (!frame.botId) return;
 		const held = views.get(frame.botId);
 		if (frame.type === "view") views.set(frame.botId, { version: frame.version!, view: frame.view! });
@@ -241,6 +245,7 @@ export async function uiSocket(base: string, ticket: string) {
 		errors,
 		streamed,
 		view: (botId: string) => views.get(botId)?.view,
+		groupView: (groupId: string) => groupViews.get(groupId),
 		messages: (botId: string) =>
 			(views.get(botId)?.view.entries ?? []).flatMap((entry) => (entry.kind === "message" && !entry.streaming ? [`${entry.role}: ${entry.text}`] : [])),
 		send: (frame: unknown) => ws.send(JSON.stringify(frame)),

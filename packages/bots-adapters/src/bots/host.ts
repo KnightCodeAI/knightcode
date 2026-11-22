@@ -20,6 +20,7 @@ import {
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
+import { messageBotTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
@@ -34,13 +35,21 @@ import {
 	topics,
 } from "@knightcode/bots-db";
 import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
-import { createRegistry, type Extension, type Registry, type Wake } from "@knightcode/durable";
+import { createRegistry, type Extension, type Registry, type ToolRegistration, type Wake } from "@knightcode/durable";
 import type { ObjectStorage } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotHarnessOptions, BotRunner, RunningBot } from "../runs/runner.ts";
 import type { InputHooks } from "../runs/wake.ts";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY, viewExtras } from "./actions.ts";
 import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
+import {
+	botRequestAdmitted,
+	type BotMessagesConfig,
+	chainHop,
+	otherBots,
+	returnResults,
+	sendBotMessage,
+} from "./messages.ts";
 import { type BotChannelsConfig, channelInputAdmitted, deliverReplies } from "./channels.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
@@ -133,6 +142,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			: {}),
 	};
 	const memoryConfig: BotMemoryConfig = { database, models: config.models, kek: config.kek };
+	const messages: BotMessagesConfig = { pool, database, runner: config.runner };
 	const hosted = new Map<string, Hosted>();
 	const delivering = new Map<string, Promise<void>>();
 	// The extensions and registry a bot's harness opened with, until onOpen takes them into the bot's entry.
@@ -183,6 +193,11 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			tools: [
 				...memory.tools,
 				...skills.tools,
+				messageBotTool({
+					directory: { bots: () => otherBots(database, accountId, botId) },
+					hop: () => chainHop(database, accountId, botId),
+					send: (message) => sendBotMessage(messages, accountId, botId, message),
+				}) as ToolRegistration,
 				suggestTool({
 					database,
 					accountId,
@@ -236,6 +251,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			onAdmitted: async (bot, input, id) => {
 				await channelInputAdmitted(database, bot, input, id);
 				await routineInputAdmitted(database, bot, input, id);
+				await botRequestAdmitted(database, bot, input, id);
 			},
 		},
 		async harnessOptions(botId, accountId) {
@@ -327,7 +343,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			if (changed) await appendAccountEvent(pool, accountId, { kind: "bot-status", botId, status });
 			const entry = hosted.get(botId);
 			const reply = wake.active ? undefined : entry?.lastReply;
-			const preview = reply ? previewLine(reply) : undefined;
+			// A run another bot's message started is bots talking: the owner is not pinged for it, and the sidebar keeps the
+			// "Message from" line.
+			const bySomeBot = reply !== undefined && (await chainHop(database, accountId, botId)) > 0;
+			const preview = reply && !bySomeBot ? previewLine(reply) : undefined;
 			if (entry && !wake.active) entry.lastReply = undefined;
 			if (preview) {
 				const at = Date.now();
@@ -356,8 +375,11 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				})
 				.catch((error: unknown) => console.error(`bot ${botId}: routine outcome`, error))
 				// The run answered: the owner's devices hear it (held while they are active).
-				.then(() => (reply ? notifyOwner(actions, accountId, botId, "finish", reply) : undefined))
+				.then(() => (reply && !bySomeBot ? notifyOwner(actions, accountId, botId, "finish", reply) : undefined))
 				.catch((error: unknown) => console.error(`bot ${botId}: notify`, error))
+				// Requests from other bots that this run answered: their results go back.
+				.then(() => returnResults(messages, bot))
+				.catch((error: unknown) => console.error(`bot ${botId}: bot results`, error))
 				// Memory learns from the run (once per run, however many wakes end it).
 				.then(async () =>
 					learnFromRun(memoryConfig, bot, await database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY))),

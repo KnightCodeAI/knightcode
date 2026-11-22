@@ -57,6 +57,11 @@ export class AccountState {
 				}
 		});
 	}
+	async setGroupFlags(groupId: string, flags: GroupFlags): Promise<void> {
+		await updateDoc(this.#sql, this.#accountId, "sidebar", SIDEBAR, (sidebar) => {
+			sidebar.groups[groupId] = { ...sidebar.groups[groupId], ...flags };
+		});
+	}
 	async setSections(sections: Section[]): Promise<Section[]> {
 		await updateDoc(this.#sql, this.#accountId, "sidebar", SIDEBAR, (sidebar) => {
 			sidebar.sections = sections;

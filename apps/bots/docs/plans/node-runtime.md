@@ -1162,6 +1162,11 @@ owner can overturn it.
 | 61 | The UI socket records the owner's presence at most every 15 seconds, for frames the owner sent (not a resuming subscribe or an unsubscribe) | The Worker's bot object did this on its socket |
 | 62 | A note waiting for the owner adds its inbox item in the transaction that writes it, once while it waits; keeping or deleting it settles the item | The Worker added an item on every write of a waiting note (its `onPending`), so a rewrite made a second one |
 | 63 | A suggestion's answer finds its bot from `suggestions_made`, then its card | The Worker's route was a method of the bot object |
+| 64 | A group's run holds the lease `group:<id>` for as long as its turns take; a message sent while one runs is not taken, as on the Worker (which kept one run per group in its user object); whether a run goes on is read from the lease | Section 3's plan; a second process cannot start a second run of the same group |
+| 65 | A group chat is sent whole (a `view` frame) on each `group:<id>` signal, as the Worker's hub sent it; the owner's message in it starts the run without holding the socket | The Worker's group frames were whole views too; a run takes minutes and the socket keeps serving |
+| 66 | A member's group turn is one model call (the bot's own model, as the memory helper calls it), outside any transaction | The Worker's `groupTurn` |
+| 67 | A bot message's request is recorded under its input's request id and gets its submission when admitted; the result goes back when the receiving bot's work ends | The Worker recorded it after its submit returned; on Node the input is admitted later by the holder |
+| 68 | message_bot refuses files until the computers topic: it says so and sends nothing | The files are read from the sender's computer |
 
 ### 11.1 Files and storage (as built)
 
@@ -1613,6 +1618,36 @@ item and started Echo on it, with the note to the bot hidden from the chat
 (`95`, `96`). Pushes are not checked in the browser (no push service
 reaches a local stack); the tests decrypt them.
 
+### 11.10 Groups and bot messages (as built)
+
+- Migration `0014_groups`: `bot_groups`, `group_messages`, `group_turns`,
+  `bot_messages_seen`, `bot_requests`, with row-level security; account
+  deletion removes them.
+- bots-core `groups/`: `turns.ts` (the turns, addressing and handoffs,
+  over `Database`), `groups.ts` (the store and the thread view),
+  `message-bot.ts` (copied; its hop is read asynchronously).
+- bots-adapters `bots/groups.ts` (`runGroup` under its lease, `groupTurn`,
+  `groupView`, `groupChanged`) and `bots/messages.ts` (`sendBotMessage`,
+  `receiveBotMessage`, `returnResults`, the rows and sidebar line). The host
+  gives the bot message_bot; a run another bot started neither pings the
+  owner nor replaces the sidebar line; the owner's message starts a new
+  chain (`ownerSpoke`).
+- Routes: `createGroup`, `getGroup`, `updateGroup`, `deleteGroup`,
+  `getGroupHistory`, `getExchange`; `listBots` lists the groups. The UI
+  socket serves group frames (decision 65).
+
+Tests (10.2): `packages/bots-core/test/groups.test.ts` carries
+`group-handoff.test.ts` and the addressing half of `team.test.ts`'s group
+case; `apps/bots-api/test/groups.test.ts` `team.test.ts`'s first four cases
+and "only what came after", a group chat run over the socket (a handoff, a
+pass, another account refused, deletion), and a request's result going
+back.
+
+Browser check (compose, 2026-11-22): a group of Echo (lead) and Scholar;
+the owner's question was answered by Echo, whose handoff showed as a line
+and gave Scholar the next turn; the sidebar row shows the group with the
+latest message (`97`).
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1636,12 +1671,17 @@ reaches a local stack); the tests decrypt them.
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots); a manager bot's routines for its
   helpers (fleet tools).
-- Inbox: no finish push for a run another bot started, and
-  `push.test.ts`'s fourth case (groups and bot messages); clearing a chat's
+- Inbox: clearing a chat's
   cards' items, and the stuck guard's notice (rest of bots); a computer
   approval asked again expiring the stale one's item (computers). The
   desktop badge count (`badgeCount`) is not built: the Worker never called
   it.
+- Groups and bot messages: reactions in a group (`reactInGroup`, with
+  `react`, rest of bots/threads); files sent with a bot message, to and
+  from the computer (computers, decision 68); the fleet tools' groups
+  (`manage_group`) and `team.test.ts`'s fleet cases (fleet tools);
+  `push.test.ts`'s fourth case (no push for a bot-started run) is built
+  but not yet ported as a test (fleet tools, with its bot-message setup).
 - Skills: saving a chat answer as a skill draft (`saveSkillDraft`,
   `discardSkillDraft`, rest of bots); teaching on the computer and a
   skill's files copied to the bot's computer (computers); recipes' skills

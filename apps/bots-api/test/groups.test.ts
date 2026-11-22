@@ -1,0 +1,209 @@
+// Group chats and messages between bots on Node (node-runtime.md section 11.10), against a real Postgres (skipped
+// without BOTS_TEST_DATABASE_URL): the group's turns (a pass, a cancelled turn's late answer, a member given only what
+// came after its own last message), a group chat run end to end over the socket, and bot messages (the hop limit, a
+// duplicate, another account's bot, the rows and the exchange, a request's result going back). From the Worker's
+// team.test.ts (its first four cases and "only what came after"); the bot objects' calls became the routes, the
+// socket, the turns store and the bots' message edges.
+import { type BotMessagesConfig, receiveBotMessage, sendBotMessage } from "@knightcode/bots-adapters";
+import { type BotMessage, GroupTurns, messageBotTool, type TurnAnswer } from "@knightcode/bots-core/groups";
+import { hostEntries } from "@knightcode/bots-core/threads";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { Entry, Group } from "@knightcode/bots-protocol";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+
+describe.skipIf(!testServerUrl)("groups", () => {
+	let harness: ApiHarness;
+	let front = "";
+	let pool: pg.Pool;
+	let messages: BotMessagesConfig;
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		const started = await harness.start({ idleMs: 30_000 });
+		front = started.base;
+		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 4 });
+		messages = { pool, database: scopedDatabase(pool), runner: () => started.api.runner };
+	}, 180_000);
+
+	afterAll(async () => {
+		await pool?.end();
+		await harness?.close();
+	});
+
+	const models = () => harness.models.url.replace(/\/v1$/, "");
+	const script = (body: unknown) => fetch(`${models()}/__script`, { method: "POST", body: JSON.stringify(body) });
+	/** An account with bots the fake model knows by name (the first from accountWithBot). */
+	const team = async (names: string[]) => {
+		await script({ byBot: Object.fromEntries(names.map((name) => [name, "ok"])) });
+		const made = await accountWithBot(front, names[0]!);
+		const bots = [made.bot];
+		for (const name of names.slice(1)) bots.push((await (await made.client.post("/api/bots", { name })).json()) as { id: string; name: string });
+		return { ...made, bots };
+	};
+	const groupOf = async (client: Browser, name: string, memberIds: string[]) =>
+		(await (await client.post("/api/groups", { name, memberIds, leadId: memberIds[0] })).json()) as Group;
+	const entries = async (accountId: string, botId: string) => scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, botId));
+
+	it("in a group of three, a bot that passes posts nothing and a cancelled turn's late result is rejected", async () => {
+		const { client, accountId, bots } = await team(["Ada", "Bea", "Cyd"]);
+		const group = await groupOf(client, "Plan", bots.map((bot) => bot.id));
+		const turns = new GroupTurns(scopedDatabase(pool), accountId);
+		const [ada, bea, cyd] = bots.map((bot) => bot.id);
+		await turns.post(group.id, "user", "@everyone what's the plan?");
+		const peers = [ada!, bea!, cyd!];
+		const deadline = Date.now() + 2_000;
+		const answers: Record<string, () => Promise<TurnAnswer>> = { [ada!]: async () => ({ reply: "Ship on Friday." }), [bea!]: async () => ({ pass: true }) };
+		expect((await turns.requestTurn(group.id, ada!, { since: 0, peers, deadline, windingDown: false }, (m) => answers[m]!())).outcome).toBe("sent");
+		expect((await turns.requestTurn(group.id, bea!, { since: 0, peers, deadline, windingDown: false }, (m) => answers[m]!())).outcome).toBe("pass");
+		// cyd's turn is cancelled while it is still thinking; its answer arrives after.
+		const late = turns.requestTurn(group.id, cyd!, { since: 0, peers, deadline, windingDown: false }, async (_member, _request, turnId) => {
+			await turns.cancel(turnId);
+			return { reply: "Late thoughts." };
+		});
+		expect((await late).outcome).toBe("cancelled");
+		expect((await turns.messages(group.id)).map((m) => `${m.author}: ${m.text}`)).toEqual(["user: @everyone what's the plan?", `${ada}: Ship on Friday.`]);
+		// Nothing new since its last turn: skipped.
+		expect((await turns.requestTurn(group.id, ada!, { since: 2, peers, deadline, windingDown: false }, (m) => answers[m]!())).outcome).toBe("skipped");
+		// A member that does not answer in time: its turn times out.
+		expect((await turns.requestTurn(group.id, bea!, { since: 0, peers, deadline: Date.now() + 50, windingDown: false }, () => new Promise<TurnAnswer>(() => undefined))).outcome).toBe("timeout");
+		// The thread shows the pass and the timeout as turn rows.
+		const history = (await (await client.get(`/api/groups/${group.id}/history`)).json()) as { entries: Entry[] };
+		expect(history.entries.flatMap((entry) => (entry.kind === "turn" ? [`${entry.botId}:${entry.outcome}`] : []))).toEqual([`${bea}:pass`, `${bea}:timeout`]);
+	}, 60_000);
+
+	it("gives a member only what came after its own last message, never an old question again", async () => {
+		const { client, accountId, bots } = await team(["Ida", "Jo"]);
+		const group = await groupOf(client, "Pair", bots.map((bot) => bot.id));
+		const turns = new GroupTurns(scopedDatabase(pool), accountId);
+		const member = bots[0]!.id;
+		const peers = bots.map((bot) => bot.id);
+		const deadline = Date.now() + 2_000;
+		const seen: string[][] = [];
+		const ask = async (_member: string, request: { since: { text: string }[] }) => (seen.push(request.since.map((m) => m.text)), { reply: "ok" });
+		await turns.post(group.id, "user", "first question");
+		await turns.requestTurn(group.id, member, { since: 0, peers, deadline, windingDown: false }, ask);
+		await turns.post(group.id, "user", "second question");
+		await turns.requestTurn(group.id, member, { since: 0, peers, deadline, windingDown: false }, ask);
+		expect(seen).toEqual([["first question"], ["second question"]]);
+	}, 60_000);
+
+	it("runs a group chat over the socket: those addressed answer, a pass is a row, and a handoff gives the next turn", async () => {
+		const { client, bots } = await team(["Nova", "Finley"]);
+		const [nova, finley] = bots;
+		const group = await groupOf(client, "Launch", [nova!.id, finley!.id]);
+		await script({ forBot: { Nova: ["Draft is ready.\nHANDOFF: Finley"], Finley: ["Reviewed: looks good."] } });
+		const socket = await uiSocket(front, await socketTicket(client));
+		const latest = () => socket.groupView(group.id);
+		socket.send({ type: "subscribe", groupId: group.id });
+		await expect.poll(latest, { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", groupId: group.id, text: "Draft the launch post", requestId: "r-group" });
+		const said = () => (latest()?.entries ?? []).flatMap((entry) => (entry.kind === "message" ? [`${entry.botId ?? "user"}: ${entry.text}`] : entry.kind === "event" ? [`event: ${entry.text}`] : []));
+		await expect
+			.poll(said, { timeout: 30_000 })
+			.toEqual(["user: Draft the launch post", `${nova!.id}: Draft is ready.`, "event: Nova handed the next step to Finley", `${finley!.id}: Reviewed: looks good.`]);
+		await expect.poll(() => latest()?.running, { timeout: 10_000 }).toBe(false);
+		// The sidebar row has the latest message, and the account's groups are listed with the bots.
+		expect(((await (await client.get("/api/bots")).json()) as { groups: Group[] }).groups).toEqual([expect.objectContaining({ id: group.id, preview: "Reviewed: looks good." })]);
+		// A member set to pass: a turn row, no message.
+		await script({ passInGroups: ["Nova"] });
+		socket.send({ type: "submit", groupId: group.id, text: "anything else?", requestId: "r-group-2" });
+		await expect.poll(() => (latest()?.entries ?? []).some((entry) => entry.kind === "turn" && entry.botId === nova!.id && entry.outcome === "pass"), { timeout: 30_000 }).toBe(true);
+		// Another account's socket cannot see the group.
+		const stranger = await accountWithBot(front, "Stranger");
+		const theirs = await uiSocket(front, await socketTicket(stranger.client));
+		theirs.send({ type: "subscribe", groupId: group.id });
+		await expect.poll(() => theirs.errors, { timeout: 10_000 }).toContain("not_found");
+		expect((await stranger.client.get(`/api/groups/${group.id}`)).status).toBe(404);
+		theirs.ws.close();
+		socket.ws.close();
+		// Deleting a group takes its thread with it.
+		expect((await client.delete(`/api/groups/${group.id}`)).status).toBe(200);
+		expect((await harness.database.query("SELECT 1 FROM group_messages WHERE group_id = $1", [group.id])).rowCount).toBe(0);
+	}, 90_000);
+
+	const message = (from: string, fromName: string, to: string, hop: number, id = `msg_${crypto.randomUUID()}`): BotMessage => ({
+		id,
+		fromBot: from,
+		fromName,
+		toBot: to,
+		text: "Can you check the build?",
+		intent: "request",
+		hop,
+	});
+	/** The bot's message_bot tool, as its extension holds it. */
+	const messageBot = (accountId: string, botId: string) => {
+		const db = scopedDatabase(pool);
+		const tool = messageBotTool({
+			directory: {
+				bots: async () =>
+					(await db.account(accountId, (sql) => sql.query<{ id: string; name: string }>("SELECT b.id, s.value->>'name' AS name FROM bots b JOIN bot_settings s ON s.bot_id = b.id WHERE b.id <> $1", [botId]))).rows.map(
+						(row) => ({ id: row.id, name: row.name, purpose: "" }),
+					),
+			},
+			hop: async () => Number((await db.account(accountId, (sql) => sql.query<{ value: string }>("SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'chain_hop'", [botId]))).rows[0]?.value || 0),
+			send: (sent) => sendBotMessage(messages, accountId, botId, sent),
+		});
+		return async (args: Record<string, unknown>) => {
+			const result = (await tool.execute(args as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+			return { text: result.output.map((block) => block.text).join(""), isError: result.isError ?? false };
+		};
+	};
+
+	it("refuses a seventh hop and has the bot report to the owner; a message from the owner starts a new chain", async () => {
+		const { client, accountId, bots } = await team(["HopA", "HopB"]);
+		const [a, b] = bots;
+		// HopA received a message at hop 6: its own messages would be the seventh.
+		expect(await receiveBotMessage(messages, accountId, message(b!.id, "HopB", a!.id, 6))).toBe(true);
+		const sent = await messageBot(accountId, a!.id)({ to: "HopB", text: "and you?", intent: "question" });
+		expect(sent.isError).toBe(true);
+		expect(sent.text).toMatch(/6 hops.*tell the owner/s);
+		// A message from a person starts a new chain.
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: a!.id });
+		await expect.poll(() => socket.view(a!.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: a!.id, text: "ask HopB about the build", requestId: "r-new-chain" });
+		await expect.poll(async () => (await messageBot(accountId, a!.id)({ to: "HopB", text: "build status?", intent: "question" })).isError, { timeout: 20_000 }).toBe(false);
+		socket.ws.close();
+	}, 60_000);
+
+	it("drops a duplicate message id and refuses another account's bot", async () => {
+		const { accountId, bots } = await team(["DupA", "DupB"]);
+		const [a, b] = bots;
+		const once = message(b!.id, "DupB", a!.id, 1, `msg_${crypto.randomUUID()}`);
+		expect(await receiveBotMessage(messages, accountId, once)).toBe(true);
+		expect(await receiveBotMessage(messages, accountId, once)).toBe(false);
+		expect((await harness.database.query("SELECT 1 FROM bot_messages_seen WHERE id = $1", [once.id])).rowCount).toBe(1);
+		expect((await entries(accountId, a!.id)).filter((entry) => entry.kind === "bot-message")).toHaveLength(1);
+		const stranger = await team(["DupC"]);
+		expect(await receiveBotMessage(messages, accountId, message(stranger.bots[0]!.id, "DupC", a!.id, 1))).toBe(false);
+		expect(await receiveBotMessage(messages, stranger.accountId, message(stranger.bots[0]!.id, "DupC", a!.id, 1))).toBe(false);
+	}, 60_000);
+
+	it("shows bot messages as rows, not bubbles, opens the whole exchange, and sends a request's answer back as a result", async () => {
+		const { client, accountId, bots } = await team(["RowA", "RowB"]);
+		const [a, b] = bots;
+		// RowB asks RowA; RowA's run answers it, and the answer goes back to RowB as a result.
+		await script({ forBot: { RowA: ["The build is green."], RowB: ["Thanks, noted."] } });
+		const asked = await messageBot(accountId, b!.id)({ to: "RowA", text: "Can you check the build?", intent: "request" });
+		expect(asked).toEqual({ text: "Sent to RowA. Its reply will come as a message.", isError: false });
+		const rows = async (botId: string) => (await entries(accountId, botId)).flatMap((entry) => (entry.kind === "bot-message" ? [`${entry.direction}:${entry.peerBotId}:${entry.intent}`] : []));
+		await expect.poll(() => rows(a!.id), { timeout: 30_000 }).toEqual([`from:${b!.id}:request`, `to:${b!.id}:result`]);
+		await expect.poll(() => rows(b!.id), { timeout: 30_000 }).toEqual([`to:${a!.id}:request`, `from:${a!.id}:result`]);
+		// Neither the raw message nor the bot's answer to that bot shows as a bubble in RowA's chat.
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: a!.id });
+		await expect.poll(() => socket.view(a!.id), { timeout: 10_000 }).toBeDefined();
+		expect(socket.view(a!.id)!.entries.some((entry) => entry.kind === "message")).toBe(false);
+		socket.ws.close();
+		const row = (await entries(accountId, a!.id)).find((entry) => entry.kind === "bot-message")!;
+		const exchange = (await (await client.get(`/api/bots/${a!.id}/exchanges/${row.id}`)).json()) as { peerBotId: string; messages: { from: string; text: string }[] };
+		expect(exchange.peerBotId).toBe(b!.id);
+		expect(exchange.messages.map((m) => `${m.from}:${m.text}`)).toEqual([`${b!.id}:Can you check the build?`, `${a!.id}:The build is green.`]);
+		// The sidebar says who messaged whom.
+		const bot = (await (await client.get(`/api/bots/${a!.id}`)).json()) as { preview?: string };
+		expect(bot.preview).toBe("Messaged RowB: The build is green.");
+	}, 90_000);
+});

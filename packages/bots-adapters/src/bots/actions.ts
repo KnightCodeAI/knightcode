@@ -178,6 +178,8 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 export async function ownerSpoke(database: Database, accountId: string, botId: string, text: string): Promise<void> {
 	await database.account(accountId, async (sql) => {
 		await noteOwnerRequest(sql, accountId, botId, text);
+		// A person's message starts a new chain of bot messages, even when it steers a run a bot started.
+		await sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key = 'chain_hop'", [botId]);
 		const { rows } = await sql.query<{ value: string }>(
 			"SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'status'",
 			[botId],

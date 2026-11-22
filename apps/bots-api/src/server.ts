@@ -12,7 +12,9 @@ import {
 	cardsChanged,
 	channelToBot,
 	createBotHost,
+	groupView,
 	ownerPresence,
+	runGroup,
 	createBotRunner,
 	accountConnectors,
 	gateContext,
@@ -23,6 +25,7 @@ import {
 	webSignIns,
 } from "@knightcode/bots-adapters";
 import { recordSecurityEvent } from "@knightcode/bots-core/account";
+import { groupOf } from "@knightcode/bots-core/groups";
 import { mailEvent } from "@knightcode/bots-core/routines";
 import { verifyTicket } from "@knightcode/bots-core/auth";
 import { accountModels, BotError } from "@knightcode/bots-core/bots";
@@ -133,6 +136,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		...(options.leaseTtlMs !== undefined ? { leaseTtlMs: options.leaseTtlMs } : {}),
 	});
 	runnerRef = runner;
+	const groupsConfig = { pool, database, models: composition.models, kek: composition.kek };
 	const work: BotWork = { pool, database, runner, files, models: composition.models };
 
 	const app = createApp({
@@ -265,6 +269,13 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			open,
 			isNotFound: (error) => error instanceof BotError && error.status === 404,
 			presence: (principal) => ownerPresence({ pool, database, jobs: composition.jobs, ...push }, principal.accountId, true),
+			groups: {
+				view: async (principal, groupId) => {
+					const group = await database.account(principal.accountId, (sql) => groupOf(sql, principal.accountId, groupId));
+					return group && groupView(groupsConfig, principal.accountId, groupId, undefined, Number.MAX_SAFE_INTEGER);
+				},
+				submit: async (principal, groupId, text) => void (await runGroup(groupsConfig, principal.accountId, groupId, text)),
+			},
 		},
 	});
 

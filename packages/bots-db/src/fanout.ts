@@ -130,6 +130,8 @@ export const topics = {
 	botTools: (botId: string) => `bot-tools:${botId}`,
 	/** Work for a bot arrived (a message, an answer): the process running it picks it up. */
 	botWork: (botId: string) => `bot-work:${botId}`,
+	/** A group's thread changed (a message, a turn, its run started or ended): its open chats read it again. */
+	group: (groupId: string) => `group:${groupId}`,
 	desktop: (accountId: string) => `desktop:${accountId}`,
 	desktopReply: (requestId: string) => `desktop-reply:${requestId}`,
 	/** A website sign-in got an answer or a cancel: the process running it takes it. */

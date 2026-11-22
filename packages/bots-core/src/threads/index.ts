@@ -3,6 +3,7 @@
 export { historyPage, type FrameText, viewOfFrames } from "./history.ts";
 export { addCard, addHostEntry, findCard, hostEntries, hostEntry, patchCard } from "./host-entries.ts";
 export {
+	botMessageInput,
 	cardAnswerNote,
 	COMPUTER_ALLOWED_NOTE,
 	COMPUTER_DENIED_NOTE,
