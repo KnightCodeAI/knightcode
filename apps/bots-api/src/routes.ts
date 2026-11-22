@@ -60,6 +60,7 @@ import { PAGE_HANDLERS } from "./page-routes.ts";
 import { SKILL_HANDLERS } from "./skill-routes.ts";
 import { ROUTINE_HANDLERS, type RoutineRoutes } from "./routine-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
+import { RECIPE_HANDLERS } from "./recipe-routes.ts";
 
 /** What the handlers run on. */
 export interface RouteDependencies {
@@ -170,6 +171,38 @@ const providerAccess = (deps: RouteDependencies, principal: Principal): Provider
 
 const TICKET_TTL_MS = 60_000;
 
+/** Creates a bot (from a template or not), with its address and the template's routines; the bot as the client sees it. */
+export async function newBot(deps: RouteDependencies, principal: Principal, { templateId, ...fields }: RouteRequest<"createBot">): Promise<Bot> {
+	const template = templateId ? TEMPLATES.find((candidate) => candidate.id === templateId) : undefined;
+	if (templateId && !template) throw notFound(`template ${templateId}`);
+	if (await inAccount(deps, principal, (sql) => nameTaken(sql, fields.name)))
+		throw new HttpError(409, "name_taken", `You already have a bot called ${fields.name.trim()}. Give this one another name.`);
+	// Without an account default, the first connected provider with a listed default model gives one.
+	const model = fields.model ?? (await fillDefaultModel(providerAccess(deps, principal)));
+	const bot = await botCall(() =>
+		inAccount(deps, principal, async (sql) => {
+			const created = await createBot(sql, principal.accountId, {
+				...(template ? { purpose: template.description, instructions: template.instructions, avatar: template.avatar, appIds: template.connectors } : {}),
+				...defined(fields),
+				...(model ? { model } : {}),
+				name: fields.name,
+			});
+			// Its address from its name, when that makes a free one.
+			await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, created.id, principal.accountId, fields.name);
+			// A Chief of Staff (spec section 11) is the template that uses the management tools.
+			if (template?.manager) {
+				const store = new SettingsStore(sql, principal.accountId, created.id);
+				await store.write({ ...(await store.read()), manager: true });
+			}
+			// A template's routines arrive paused, with no trigger until the user adds one.
+			for (const routine of template?.routines ?? [])
+				await new RoutineStore(sql, principal.accountId, created.id).create({ name: routine.name, prompt: routine.prompt, triggers: [], grant: { actions: [], targets: [], limits: {} }, active: false });
+			return botEntity(sql, principal.accountId, created.id);
+		}),
+	);
+	return changed(deps, principal, bot);
+}
+
 export const HANDLERS: Handlers = {
 	getAccount: async (deps, principal) => inAccount(deps, principal, (sql) => readAccount(sql, principal.accountId)),
 	updateAccount: async (deps, principal, patch) => inAccount(deps, principal, (sql) => updateAccount(sql, principal.accountId, defined(patch))),
@@ -268,36 +301,7 @@ export const HANDLERS: Handlers = {
 		...(await inAccount(deps, principal, (sql) => listBots(sql, principal.accountId, archived ?? false))),
 		groups: await inAccount(deps, principal, (sql) => listGroups(sql, principal.accountId)),
 	}),
-	createBot: async (deps, principal, { templateId, ...fields }) => {
-		const template = templateId ? TEMPLATES.find((candidate) => candidate.id === templateId) : undefined;
-		if (templateId && !template) throw notFound(`template ${templateId}`);
-		if (await inAccount(deps, principal, (sql) => nameTaken(sql, fields.name)))
-			throw new HttpError(409, "name_taken", `You already have a bot called ${fields.name.trim()}. Give this one another name.`);
-		// Without an account default, the first connected provider with a listed default model gives one.
-		const model = fields.model ?? (await fillDefaultModel(providerAccess(deps, principal)));
-		const bot = await botCall(() =>
-			inAccount(deps, principal, async (sql) => {
-				const created = await createBot(sql, principal.accountId, {
-					...(template ? { purpose: template.description, instructions: template.instructions, avatar: template.avatar, appIds: template.connectors } : {}),
-					...defined(fields),
-					...(model ? { model } : {}),
-					name: fields.name,
-				});
-				// Its address from its name, when that makes a free one.
-				await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, created.id, principal.accountId, fields.name);
-				// A Chief of Staff (spec section 11) is the template that uses the management tools.
-				if (template?.manager) {
-					const store = new SettingsStore(sql, principal.accountId, created.id);
-					await store.write({ ...(await store.read()), manager: true });
-				}
-				// A template's routines arrive paused, with no trigger until the user adds one.
-				for (const routine of template?.routines ?? [])
-					await new RoutineStore(sql, principal.accountId, created.id).create({ name: routine.name, prompt: routine.prompt, triggers: [], grant: { actions: [], targets: [], limits: {} }, active: false });
-				return botEntity(sql, principal.accountId, created.id);
-			}),
-		);
-		return changed(deps, principal, bot);
-	},
+	createBot: (deps, principal, request) => newBot(deps, principal, request),
 	listInstructionVersions: async (deps, principal, { botId }) => ({
 		versions: await botCall(() =>
 			inAccount(deps, principal, async (sql) => instructionVersions(sql, principal.accountId, await ownedBot(sql, botId))),
@@ -404,4 +408,5 @@ export const HANDLERS: Handlers = {
 	...BILLING_HANDLERS,
 	...CODING_HANDLERS,
 	...COMPUTER_HANDLERS,
+	...RECIPE_HANDLERS,
 };

@@ -1,0 +1,107 @@
+// Recipes and exports on Node (node-runtime.md section 11.17), against a real Postgres (skipped without
+// BOTS_TEST_DATABASE_URL): a bot exported as a recipe and imported again with the ticked parts, duplicated under a free
+// name, an earlier version of its instructions restored, the template gallery, and the whole account exported into the
+// file store. From the Worker's recipes.test.ts (its gallery case) and api.test.ts (its duplicate case), with export,
+// import and restore driven through their routes.
+import { NotesStore } from "@knightcode/bots-core/memory";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { Bot, Recipe, Routine, Skill } from "@knightcode/bots-protocol";
+import { TEMPLATES } from "@knightcode/bots-ui/templates";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, openApiHarness } from "./support/api-harness.ts";
+
+describe.skipIf(!testServerUrl)("recipes and exports", () => {
+	let harness: ApiHarness;
+	let front = "";
+	let pool: pg.Pool;
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		front = (await harness.start({ idleMs: 30_000 })).base;
+		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 2 });
+	}, 180_000);
+
+	afterAll(async () => {
+		await pool?.end();
+		await harness?.close();
+	});
+
+	const json = async <T>(response: Response) => {
+		if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+		return (await response.json()) as T;
+	};
+
+	it("exports a bot as a recipe and imports it into a new bot with only the ticked parts", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Researcher");
+		await client.patch(`/api/bots/${bot.id}`, { instructions: "Find and summarize sources." });
+		await scopedDatabase(pool).account(accountId, (sql) =>
+			new NotesStore(sql, accountId, bot.id).write({ name: "job", description: "job", body: "The owner is a nurse in Leeds.", type: "fact" }),
+		);
+		await json(await client.post("/api/skills", { botId: bot.id, name: "Cite sources", description: "Always cite", content: "1. Link every claim." }));
+		await json(await client.post("/api/routines", { botId: bot.id, name: "Weekly digest", prompt: "Summarize the week.", triggers: [], grant: { actions: [], targets: [], limits: {} }, active: false }));
+		const recipe = await json<Recipe>(await client.get(`/api/bots/${bot.id}/recipe`));
+		expect(recipe.profile).toMatchObject({ name: "Researcher", description: "Find and summarize sources." });
+		expect(recipe.memory.map((item) => item.content)).toEqual(["The owner is a nurse in Leeds."]);
+		expect(recipe.skills.map((skill) => skill.name)).toEqual(["Cite sources"]);
+		expect(recipe.routines.map((routine) => routine.content)).toEqual(["Summarize the week."]);
+
+		const imported = await json<{ bot: Bot; unmatchedPlugins: string[] }>(
+			await client.post("/api/import", {
+				recipe: { ...recipe, profile: { ...recipe.profile, name: "Researcher Two" }, plugins: [{ name: "Nowhere App", pluginId: "nowhere" }] },
+				origin: "other",
+				memory: [0],
+				sharedMemory: [],
+				skills: [0],
+				routines: [],
+				plugins: [0],
+				runSetup: false,
+			}),
+		);
+		expect(imported.bot).toMatchObject({ name: "Researcher Two", instructions: "Find and summarize sources." });
+		expect(imported.unmatchedPlugins).toEqual(["Nowhere App"]);
+		// Another person's memory arrives marked as outside text; the routine left unticked does not arrive.
+		const notes = await scopedDatabase(pool).account(accountId, (sql) => new NotesStore(sql, accountId, imported.bot.id).list());
+		expect(notes.map((note) => [note.body, note.outside])).toEqual([["The owner is a nurse in Leeds.", true]]);
+		const routines = await json<{ routines: Routine[] }>(await client.get(`/api/routines?botId=${imported.bot.id}`));
+		expect(routines.routines).toEqual([]);
+		const skills = await json<{ skills: Skill[] }>(await client.get("/api/skills?scope=user"));
+		expect(skills.skills.map((skill) => skill.name)).toContain("Cite sources");
+	}, 60_000);
+
+	it("duplicates a bot under the next free name, and restores an earlier version of its instructions", async () => {
+		const { client, bot } = await accountWithBot(front, "scout");
+		expect((await json<Bot>(await client.post(`/api/bots/${bot.id}/duplicate`, {}))).name).toBe("scout copy");
+		expect((await json<Bot>(await client.post(`/api/bots/${bot.id}/duplicate`, {}))).name).toBe("scout copy 2");
+		await client.patch(`/api/bots/${bot.id}`, { instructions: "First." });
+		await client.patch(`/api/bots/${bot.id}`, { instructions: "Second." });
+		const versions = await json<{ versions: { version: number; text: string }[] }>(await client.get(`/api/bots/${bot.id}/instructions`));
+		const first = versions.versions.find((version) => version.text === "First.")!;
+		const restored = await json<Bot>(await client.post(`/api/bots/${bot.id}/instructions/restore`, { version: first.version }));
+		expect(restored.instructions).toBe("First.");
+		expect((await client.post(`/api/bots/${bot.id}/instructions/restore`, { version: 999 })).status).toBe(404);
+	}, 60_000);
+
+	it("serves the interface's own template gallery", async () => {
+		const { client } = await accountWithBot(front, "Galler");
+		const templates = (await json<{ templates: unknown[] }>(await client.get("/api/templates"))).templates;
+		expect(templates).toEqual(TEMPLATES);
+		expect(templates.length).toBeGreaterThanOrEqual(42);
+		// Templates carry no files, credentials or memory.
+		expect(JSON.stringify(templates)).not.toMatch(/"memory"|"credentials"|"files"/);
+	});
+
+	it("exports the whole account into a file: chats, notes, recipes, files and skills", async () => {
+		const { client, bot } = await accountWithBot(front, "Exporter");
+		await json(await client.post("/api/skills", { name: "Owner skill", description: "Mine", content: "Do it." }));
+		const { fileId } = await json<{ fileId: string }>(await client.post("/api/account/export", {}));
+		const body = await (await client.get(`/api/files/${fileId}/content`)).text();
+		const data = JSON.parse(body) as { recipes: Recipe[]; notes: { botId: string }[]; skills: { name: string }[]; chats: { botId: string }[]; files: unknown[] };
+		expect(data.recipes.map((recipe) => recipe.profile.name)).toContain("Exporter");
+		expect(data.notes.map((entry) => entry.botId)).toContain(bot.id);
+		expect(data.chats.map((entry) => entry.botId)).toContain(bot.id);
+		expect(data.skills.map((skill) => skill.name)).toContain("Owner skill");
+		expect(Array.isArray(data.files)).toBe(true);
+	}, 60_000);
+});

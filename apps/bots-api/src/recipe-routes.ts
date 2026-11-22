@@ -1,0 +1,264 @@
+// Recipes and exports (spec sections 5 and 15): a bot as a recipe (its profile, notes, own skills with their files and
+// routines' prompts), a recipe imported into a new bot with the parts the owner ticked, a bot duplicated, an earlier
+// version of its instructions restored, and the whole account exported into the file store. Copied from the Worker's
+// api/bots.ts (duplicateBot, restoreInstructions, exportBot), api/settings.ts (importRecipe), account/export.ts and the
+// bot and user objects' exportData, importRecipeParts and #ownSkillsForExport; their edges changed to the account's
+// Postgres scope and the bot's stored view.
+import type { Principal } from "@knightcode/bots-core/auth";
+import {
+	botEntity,
+	exportRecipe,
+	instructionVersions,
+	nameTaken,
+	ownedBot,
+	SettingsStore,
+	updateBot,
+} from "@knightcode/bots-core/bots";
+import { getFile, listFiles } from "@knightcode/bots-core/files";
+import { NotesStore } from "@knightcode/bots-core/memory";
+import { PageStore } from "@knightcode/bots-core/pages";
+import { RoutineStore } from "@knightcode/bots-core/routines";
+import { asUpload, SkillLibrary } from "@knightcode/bots-core/skills";
+import { addCard, viewOfFrames } from "@knightcode/bots-core/threads";
+import { framesSince } from "@knightcode/bots-db";
+import type { Bot, Recipe } from "@knightcode/bots-protocol";
+import type { Sql } from "@knightcode/bots-ports";
+import { putFile } from "@knightcode/bots-core/files";
+import { type Handlers, HttpError, newBot, type RouteDependencies } from "./routes.ts";
+import { updateDoc } from "@knightcode/bots-core/account";
+import { emptyShared, SHARED_MEMORY, type SharedMemory } from "@knightcode/bots-adapters";
+
+export const RECIPE_HANDLERS: Handlers = {
+	exportBot: async (deps, principal, { botId }) => (await botExport(deps, principal, botId)).recipe as never,
+	duplicateBot: async (deps, principal, { botId }) => {
+		const source = await deps.database.account(principal.accountId, async (sql) =>
+			botEntity(sql, principal.accountId, await ownedBot(sql, botId)),
+		);
+		let name = `${source.name} copy`;
+		for (let n = 2; await deps.database.account(principal.accountId, (sql) => nameTaken(sql, name)); n++)
+			name = `${source.name} copy ${n}`;
+		// A copy starts on the shared computer: a second computer is the owner's choice each time.
+		return newBot(deps, principal, {
+			name,
+			...(source.model ? { model: source.model } : {}),
+			purpose: source.purpose,
+			instructions: source.instructions,
+			avatar: source.avatar,
+			approvals: source.approvals,
+			computerAccess: source.computerAccess,
+			notify: source.notify,
+			suggestions: source.suggestions,
+			showTools: source.showTools,
+			appIds: source.appIds,
+			...(source.disabledTools ? { disabledTools: source.disabledTools } : {}),
+		} as never);
+	},
+	restoreInstructions: async (deps, principal, { botId, version }) => {
+		const bot = await deps.database.account(principal.accountId, async (sql) => {
+			const found = (await instructionVersions(sql, principal.accountId, await ownedBot(sql, botId))).find(
+				(candidate) => candidate.version === version,
+			);
+			if (!found) throw new HttpError(404, "not_found", `no version ${version}`);
+			return updateBot(sql, principal.accountId, botId, { instructions: found.text });
+		});
+		return bot;
+	},
+	importRecipe: async (deps, principal, request) => {
+		const { recipe } = request;
+		const bot = await newBot(deps, principal, {
+			name: recipe.profile.name,
+			...(request.model ? { model: request.model } : {}),
+			instructions: recipe.profile.description,
+		} as never);
+		const unmatchedPlugins = await importParts(deps, principal, bot.id, request);
+		// A recipe's setup skill runs at once when the importer asked; otherwise its card offers it.
+		if (recipe.gettingStarted && request.runSetup)
+			await deps.tellBot(principal.accountId, bot.id, `Run the setup skill "${recipe.gettingStarted.skill}".`, `setup:${bot.id}`);
+		const fresh = await deps.database.account(principal.accountId, (sql) =>
+			botEntity(sql, principal.accountId, bot.id),
+		);
+		return { bot: fresh, unmatchedPlugins };
+	},
+	exportAccount: async (deps, principal) => {
+		const accountId = principal.accountId;
+		const botIds = await deps.database.account(accountId, async (sql) =>
+			(await sql.query<{ id: string }>("SELECT id FROM bots ORDER BY created_at")).rows.map((row) => row.id),
+		);
+		const bots = [];
+		for (const botId of botIds) bots.push(await botExport(deps, principal, botId));
+		const { pages, fileRefs, skills, groups } = await deps.database.account(accountId, async (sql) => {
+			const store = new PageStore(sql, accountId);
+			const pages = [];
+			for (const summary of await store.list("")) pages.push(await store.get(summary.id));
+			const library = new SkillLibrary(sql, accountId);
+			// The owner's skills (a bot's own go with its recipe), each with its files as the recipe format carries them.
+			const skills = [];
+			for (const skill of await library.list({ scope: "user" }))
+				skills.push({
+					name: skill.name,
+					description: skill.description,
+					content: skill.content,
+					files: await skillFiles(library, skill),
+				});
+			const groups = (
+				await sql.query<{ id: string; name: string; author: string | null; text: string | null; at: string | null }>(
+					"SELECT g.id AS id, g.name AS name, m.author AS author, m.text AS text, m.at AS at FROM bot_groups g LEFT JOIN group_messages m ON m.group_id = g.id ORDER BY g.id, m.seq",
+				)
+			).rows.map((row) => ({ ...row, at: row.at === null ? null : Number(row.at) }));
+			return { pages, fileRefs: await listFiles(sql, {}), skills, groups };
+		});
+		const files = [];
+		for (const ref of fileRefs) {
+			const file = await getFile(deps.files, accountId, ref.id);
+			if (file) files.push({ ref, base64: Buffer.from(file.body).toString("base64") });
+		}
+		const data = {
+			exportedAt: new Date().toISOString(),
+			chats: bots.map((bot) => ({ botId: bot.id, name: bot.name, messages: bot.chat })),
+			groupChats: groups,
+			notes: bots.map((bot) => ({ botId: bot.id, notes: bot.notes })),
+			recipes: bots.map((bot) => bot.recipe),
+			pages,
+			files,
+			skills,
+		};
+		const file = await putFile(
+			deps.files,
+			accountId,
+			{ name: `knightcode-bots-export-${data.exportedAt.slice(0, 10)}.json`, kind: "bot-output", mime: "application/json" },
+			JSON.stringify(data),
+		);
+		return { fileId: file.id };
+	},
+};
+
+/** One bot as the export carries it: its chat, its notes, and its recipe. */
+async function botExport(deps: RouteDependencies, principal: Principal, botId: string) {
+	const accountId = principal.accountId;
+	const view = viewOfFrames(await framesSince(deps.pool, accountId, botId, undefined));
+	const chat = view.entries.flatMap((entry) =>
+		entry.kind === "message" && entry.text ? [{ role: entry.role, text: entry.text }] : [],
+	);
+	return deps.database.account(accountId, async (sql) => {
+		await ownedBot(sql, botId);
+		const settings = await new SettingsStore(sql, accountId, botId).read();
+		const notes = (await new NotesStore(sql, accountId, botId).list()).map((note) => ({
+			name: note.name,
+			description: note.description,
+			body: note.body,
+			type: note.type,
+			updatedAt: note.updatedAt,
+		}));
+		const library = new SkillLibrary(sql, accountId);
+		// The bot's own skills, with their files; the owner's skills are the account's, not this bot's.
+		const own = (await library.list({ botId })).filter((skill) => skill.scope === "bot" && skill.botId === botId);
+		const skills: Recipe["skills"] = [];
+		for (const skill of own) {
+			const files = await skillFiles(library, skill);
+			skills.push({
+				name: skill.name,
+				description: skill.description,
+				content: skill.content,
+				...(files.length ? { files } : {}),
+			});
+		}
+		const recipe = exportRecipe({
+			name: settings.name,
+			instructions: settings.instructions,
+			notes: notes.map((note) => ({ body: note.body, type: note.type ?? "fact", updatedAt: note.updatedAt ?? 0 })),
+			skills,
+			routines: (await new RoutineStore(sql, accountId, botId).list()).map((routine) => ({
+				name: routine.name,
+				prompt: routine.prompt,
+			})),
+			appIds: [],
+		});
+		return { id: botId, name: settings.name, chat, notes, recipe };
+	});
+}
+
+async function skillFiles(
+	library: SkillLibrary,
+	skill: { id: string; files?: { path: string }[] },
+): Promise<NonNullable<Recipe["skills"][number]["files"]>> {
+	const files: NonNullable<Recipe["skills"][number]["files"]> = [];
+	for (const file of skill.files ?? []) {
+		const bytes = await library.readFile(skill.id, file.path);
+		if (bytes) files.push(asUpload(file.path, bytes));
+	}
+	return files;
+}
+
+type ImportRequest = Parameters<NonNullable<Handlers["importRecipe"]>>[2];
+
+/** Imports a recipe's ticked parts into the new bot; returns the plugins that matched nothing in the catalog. */
+async function importParts(
+	deps: RouteDependencies,
+	principal: Principal,
+	botId: string,
+	request: ImportRequest,
+): Promise<string[]> {
+	const accountId = principal.accountId;
+	const { recipe } = request;
+	const shared = request.origin === "self" ? request.sharedMemory : [];
+	const catalog = await deps.connectorRoutes.connectors(accountId).catalog({});
+	const plugins = recipe.plugins.filter((_, index) => request.plugins.includes(index));
+	const matched = plugins.map(
+		(plugin) =>
+			catalog.find((entry) => entry.id === plugin.pluginId || entry.name.toLowerCase() === plugin.name.toLowerCase())
+				?.id,
+	);
+	await deps.database.account(accountId, async (sql) => {
+		const notes = new NotesStore(sql, accountId, botId);
+		const sharedNotes: SharedMemory["notes"] = [];
+		for (const [index, item] of recipe.memory.entries()) {
+			if (!request.memory.includes(index) && !shared.includes(index)) continue;
+			const note = { name: `imported-${index + 1}`, description: item.content.slice(0, 60), type: "fact" as const, body: item.content };
+			if (shared.includes(index)) sharedNotes.push({ ...note, updatedAt: Date.now(), shared: true, outside: false });
+			// Another person's memory is outside text.
+			else await notes.write({ ...note, outside: request.origin === "other" });
+		}
+		if (sharedNotes.length > 0)
+			await updateDoc(sql, accountId, SHARED_MEMORY, emptyShared, (doc: SharedMemory) => {
+				const names = new Set(sharedNotes.map((note) => note.name));
+				doc.notes = [...doc.notes.filter((note) => !names.has(note.name)), ...sharedNotes];
+				return doc;
+			});
+		const library = new SkillLibrary(sql, accountId);
+		for (const [index, skill] of recipe.skills.entries()) {
+			if (!request.skills.includes(index)) continue;
+			const fields = { name: skill.name, description: skill.description, content: skill.content, scope: "user" as const };
+			// Files a skill cannot hold (bad paths, too large) are left behind; its steps still arrive.
+			await savepoint(sql, () => library.add({ ...fields, files: skill.files ?? [] })).catch(() => library.add(fields));
+		}
+		const routines = new RoutineStore(sql, accountId, botId);
+		for (const [index, routine] of recipe.routines.entries())
+			if (request.routines.includes(index))
+				await routines.create({
+					name: routine.name,
+					prompt: routine.content,
+					triggers: [],
+					grant: { actions: [], targets: [], limits: {} },
+					active: false,
+				});
+		await updateBot(sql, accountId, botId, {
+			appIds: matched.filter((id): id is string => id !== undefined),
+		} as Partial<Bot>);
+		// A recipe's getting-started skill: a card offers to run it.
+		if (recipe.gettingStarted) await addCard(sql, accountId, botId, { type: "run-setup", skill: recipe.gettingStarted.skill });
+	});
+	return plugins.filter((_, index) => matched[index] === undefined).map((plugin) => plugin.name);
+}
+
+/** `work` inside a savepoint, so its failure leaves the transaction usable for what follows. */
+async function savepoint<T>(sql: Sql, work: () => Promise<T>): Promise<T> {
+	await sql.query("SAVEPOINT recipe_part");
+	try {
+		const result = await work();
+		await sql.query("RELEASE SAVEPOINT recipe_part");
+		return result;
+	} catch (error) {
+		await sql.query("ROLLBACK TO SAVEPOINT recipe_part");
+		throw error;
+	}
+}

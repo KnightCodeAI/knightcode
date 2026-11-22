@@ -1207,6 +1207,8 @@ owner can overturn it.
 | 106 | A job's rebuilt machine is filled from the save without the start's resume or snapshot paths; a computer that slept when Update, Recover or Reset began is stopped again afterwards | The Worker's `#start(true)`. The Worker left that machine running while its state said stopped; on Docker nothing would ever stop it |
 | 107 | The bot's own tools are bots-core's: `set_status`, the web tools (bots-adapters' public-only transport under the guarded fetch), `help` (the help documents as strings, copied from `apps/bots/docs/help`), and `update_bot` (applied in the account's scope; a new model or thinking level is queued as a `configure` input, a power turned off rebuilds the tools, a new name claims its address) | As the Worker's tools/catalog.ts. The route's own settings change now rebuilds the tools too, which Node had missed |
 | 108 | The repeat guard is one per build of the bot's extension | The Worker reset it at each run; on Node the extension is built when the bot opens and again when its tools change |
+| 109 | A bot's export reads its chat from its stored view (the frames), not the conversation's model entries | The API process may not hold the bot; the view carries every message with its role and text |
+| 110 | A recipe's setup skill, when the importer asks to run it, reaches the new bot as a note that starts it (`tellBot`) | The Worker submitted it as the owner's message from inside the bot object |
 
 ### 11.1 Files and storage (as built)
 
@@ -1866,12 +1868,11 @@ files against this plan. Each line is crossed out in the commit that does it.
   (`withinLimit`), connector skills in the prompt (`offeredSkills`,
   `connectorPromptLines`), the backup model a failed run falls back to
   (`#fallBack`), the stuck guard's notice.
+- ~~`exportAccount`, `duplicateBot`, `restoreInstructions`, `exportBot`,
+  `importRecipe` (recipes)~~ (recipes commit).
 - Account routes: passkeys (`beginPasskey`, `addPasskey`, `deletePasskey`,
-  and passkey sign-in at `/auth/passkey`), `exportAccount`, `deleteAccount`,
-  `search`.
-- Bot and thread routes: `duplicateBot`, `clearConversation`,
-  `restoreInstructions`, `exportBot`, `importRecipe` (recipes),
-  `react`, `reactInGroup`, `undoSettingsChange`, `saveSkillDraft`,
+  and passkey sign-in at `/auth/passkey`), `deleteAccount`, `search`.
+- Bot and thread routes: `clearConversation`, `react`, `reactInGroup`, `undoSettingsChange`, `saveSkillDraft`,
   `discardSkillDraft`, `answerSecretRequest`, `linkPreview`,
   `startTeaching`, `stopTeaching`, `discardTeaching`.
 - Settings routes: `getBackupModels`, `setBackupModels`, local models
@@ -1884,12 +1885,13 @@ files against this plan. Each line is crossed out in the commit that does it.
 - Computers 14d and the carry-over in 11.9.
 - Worker tests no section names yet: `clear-chat`, `group-preview`,
   `socket-close`, `takeover-hold`, `e2b-computer`, `link-preview`,
-  `running-activity`, `backup-models`, `http-tunnel`, `recipes`,
-  `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
+  `running-activity`, `backup-models`, `http-tunnel`, `save-coordinator`, `worker`, `cards`, `cloudflare-computer` (no Node
   meaning: the Containers provider is gone, decision 99), `desktop-link`,
   `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
   `charts`. Carried: `show-tools` (bots-api `bot-tools.test.ts`), `today`,
-  `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`).
+  `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`), `recipes`
+  (bots-core and bots-api `recipes.test.ts`, with `api.test.ts`'s duplicate
+  case and export, import and restore through their routes).
 
 ### 11.9 Carry-over (owed by a later topic)
 
