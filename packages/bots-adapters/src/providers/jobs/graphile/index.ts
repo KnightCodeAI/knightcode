@@ -64,6 +64,8 @@ export interface WorkerOptions {
 function ownedPool(connectionString: string, max: number): pg.Pool {
 	const pool = new pg.Pool({ connectionString, max });
 	pool.on("error", (error) => console.error("job queue pool", error.message));
+	// A checked-out connection's error is raised again by its next query; unheard here, it would crash the process.
+	pool.on("connect", (client) => client.on("error", () => undefined));
 	return pool;
 }
 

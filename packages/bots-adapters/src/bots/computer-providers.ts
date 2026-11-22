@@ -1,5 +1,5 @@
 // Which machine a computer runs on (spec section 7): E2B by default (BOTS_COMPUTER_PROVIDER=e2b), or Docker on the host
-// (docker, 14b). Each computer's bridge token and E2B sandbox are its own stored values, and it starts with the owner's
+// through the computer supervisor (docker). Each computer's bridge token and E2B sandbox are its own stored values, and it starts with the owner's
 // time zone, so its clock and apps show their time. Copied from the Worker's ComputerObject constructor (the provider
 // choice, #bridgeToken, #bootEnv, the sandbox's load and save).
 import { readAccount } from "@knightcode/bots-core/account";
@@ -12,12 +12,15 @@ import {
 	setComputerMeta,
 } from "@knightcode/bots-core/computers";
 import type { Database } from "@knightcode/bots-ports";
+import { DockerComputerProvider } from "../providers/computer/docker/index.ts";
 import { type E2BHandle, E2BComputerProvider } from "../providers/computer/e2b/index.ts";
 
 /** The computers' settings. */
 export interface ComputerSettings {
 	provider: "e2b" | "docker";
 	e2b: { apiKey?: string; template: string; apiUrl?: string };
+	/** The computer supervisor, for Docker computers. */
+	supervisor?: { url: string; token: string };
 	/** Development servers only (BOTS_DEV_SEED with BOTS_DEV_COMPUTER_IDLE_MS): a shorter idle time for browser tests. */
 	idleMs?: number;
 }
@@ -27,6 +30,8 @@ export function computerSettingsFrom(env: Readonly<Record<string, string | undef
 	const idle = env.BOTS_DEV_SEED === "1" ? Number(env.BOTS_DEV_COMPUTER_IDLE_MS) : Number.NaN;
 	const apiKey = env.E2B_API_KEY?.trim();
 	const apiUrl = env.E2B_API_URL?.trim();
+	const supervisorUrl = env.BOTS_SUPERVISOR_URL?.trim();
+	const supervisorToken = env.BOTS_SUPERVISOR_TOKEN?.trim();
 	return {
 		provider: env.BOTS_COMPUTER_PROVIDER?.trim() === "docker" ? "docker" : "e2b",
 		e2b: {
@@ -34,6 +39,9 @@ export function computerSettingsFrom(env: Readonly<Record<string, string | undef
 			...(apiKey ? { apiKey } : {}),
 			...(apiUrl ? { apiUrl } : {}),
 		},
+		...(supervisorUrl && supervisorToken
+			? { supervisor: { url: supervisorUrl.replace(/\/$/, ""), token: supervisorToken } }
+			: {}),
 		...(idle > 0 ? { idleMs: idle } : {}),
 	};
 }
@@ -61,7 +69,18 @@ export function computerProviders(
 				.catch(() => undefined);
 			return timeZone ? { TZ: timeZone } : {};
 		};
-		if (settings.provider === "docker") throw new Error("Docker computers are not set up on this server yet.");
+		if (settings.provider === "docker") {
+			if (!settings.supervisor)
+				throw new Error("The computer is not configured (BOTS_SUPERVISOR_URL and BOTS_SUPERVISOR_TOKEN are not set).");
+			return new DockerComputerProvider({
+				supervisorUrl: settings.supervisor.url,
+				supervisorToken: settings.supervisor.token,
+				computer,
+				bridgeToken,
+				screenUrl: (botId, mode) => screenUrl(computer, botId, mode),
+				env: bootEnv,
+			});
+		}
 		return new E2BComputerProvider({
 			apiKey: settings.e2b.apiKey,
 			template: settings.e2b.template,

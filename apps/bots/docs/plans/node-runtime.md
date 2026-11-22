@@ -1193,6 +1193,11 @@ owner can overturn it.
 | 92 | While a bot's command channel is open the holder renews its hold every five minutes, and only a hold it still has; once its work ended and it let go, an idle channel never takes the computer again | The object renewed open channels' leases at its alarm; on Node the channel lives in the process holding the bot. Re-taking a released hold kept an idle E2B computer awake for good |
 | 93 | Once outside text is in a run, each computer tool asks first (`computer.use`, one card for calls side by side, an old card retired); allowed, the run keeps the computer until the owner's next new run; a no tells the bot | As the Worker; the denial note is sent by `answerApproval`'s route |
 | 94 | graphile-worker gets a pool the jobs provider owns: it keeps an error listener and is ended, awaited, after graphile releases | graphile removes its own pool's error listener before an unawaited `end()`, so a connection Postgres closed during shutdown crashed the process (seen as the API suite's unhandled 57P01) |
+| 95 | Docker computers run under a supervisor (`infra/bots/src/supervisor/`, one more entry in the bots image, compose's `docker-computers` profile), the only process with the Docker socket; it calls the Engine API with `node:http` over the socket | The handoff's phase 4, pulled into topic 14b. `dockerode` brings `ssh2` and its native install script for what is six endpoints |
+| 96 | One network per computer, joined only by the supervisor, which proxies the bridge's requests and its env WebSocket (the upgrade replayed, then bytes both ways) behind its own token; the bridge keeps its token check | Computers never reach each other or the server's services. Docker's default address pools allow about 30 networks; a larger server widens them in `daemon.json` |
+| 97 | A computer container: 2 CPUs, 6 GiB, 4,096 processes, 1 GiB shared memory, an init, `NET_RAW` and `MKNOD` dropped, `no-new-privileges`; egress rules stay the image's own (netguard) | The hosted size. Raw sockets would go around netguard, which sees only `connect()`. Netguard is preloaded, so a static binary is not covered, as on the other providers; a host firewall rule for computer networks is carry-over to packaging (phase 5) |
+| 98 | Stopping removes the container; no snapshots, so a wake restores the save's archive | The Worker's Containers provider was disk only too; a commit per save would fill the host's disk with images |
+| 99 | The Containers provider is not ported | Node never had it; the Worker's copy goes with the Worker in phase 8 |
 
 ### 11.1 Files and storage (as built)
 
@@ -1788,6 +1793,29 @@ fake model now scripts calls side by side). Checked in the browser on the
 owner's E2B account: a bot's bash ran on the sandbox as its own OS user, and
 `show_screen` posted the sandbox's desktop into the chat.
 
+### 11.15 Computers, 14b: Docker computers (as built)
+
+- `infra/bots/src/supervisor/`: `engine.ts` (the Engine API calls),
+  `supervisor.ts` (start, check, remove, the bridge proxy), `main.ts` (the
+  entry, `infra/bots/dist/supervisor.js` in the image). Compose's
+  `supervisor` service under the `docker-computers` profile; the computer
+  image is built locally as `knightcode-computer:local`.
+- bots-adapters: the `computer/docker` provider (over the supervisor, from
+  the bridged base); `BOTS_COMPUTER_PROVIDER=docker` with
+  `BOTS_SUPERVISOR_URL` and `BOTS_SUPERVISOR_TOKEN`.
+
+Tests (11.15): `infra/bots/test/supervisor.test.ts` drives the provider
+through the supervisor against a fake engine and a fake bridge (the
+container's settings, one start, running and gone, no snapshots, the proxy
+and WebSocket with the bridge's token and not the supervisor's, refusals);
+`infra/bots/test/computer-image.test.ts` carries `computer.test.ts`'s Chrome
+flags and guard case. Checked in the browser on the compose stack with the
+real image: a bot's bash ran in its container as its own OS user and could
+not reach the supervisor, `show_screen` posted the container's desktop, and
+a file the bot wrote came back after an idle sleep (saved, container
+removed) and a wake on a fresh container. The live container had its limits,
+dropped capabilities and a network holding only it and the supervisor.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1797,8 +1825,8 @@ owner's E2B account: a bot's bash ran on the sandbox as its own OS user, and
   the write path of `call_with_secret`. Also question and takeover cards
   (with their inbox items, needs-you and push notice), and grants from
   routines (decision 19).
-- Computers 14b: the Docker provider (from phase 4) and the image's own
-  tests (`computer.test.ts`'s Chrome flags and guard config). 14c: screens
+- Packaging (phase 5): a host firewall rule for the computers' networks
+  (decision 97) in the install script. Computers 14c: screens
   (their tokens, the VNC proxy and page, holds while in view), takeover,
   maintenance (Stop, Update, Recover, Reset) and `computer.test.ts`'s
   screen, maintenance and two-hour screen cases. 14d: `share_file` and image

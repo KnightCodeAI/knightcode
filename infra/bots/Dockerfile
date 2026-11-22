@@ -1,6 +1,8 @@
-# One image for KnightCode Bots' server: bots-api, bots-worker and the migrate step, picked by the command.
+# One image for KnightCode Bots' server: bots-api, bots-worker, the migrate step and the computer supervisor, picked by
+# the command.
 #   docker build -f infra/bots/Dockerfile -t knightcode-bots .
 #   node apps/bots-api/dist/main.js | node apps/bots-worker/dist/main.js | node infra/bots/dist/migrate.js
+#   | node infra/bots/dist/supervisor.js
 # Built from the repository root. Nothing in it depends on where it runs (Railway, compose, a plain VPS).
 
 FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS build

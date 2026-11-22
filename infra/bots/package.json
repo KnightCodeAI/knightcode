@@ -5,10 +5,16 @@
 	"description": "KnightCode Bots' deployment: the migrate entry point, the image build, compose and the Railway template",
 	"type": "module",
 	"scripts": {
-		"build": "node build.ts"
+		"build": "node build.ts",
+		"test": "vitest --run"
 	},
 	"dependencies": {
 		"@knightcode/bots-adapters": "workspace:*",
-		"@knightcode/bots-db": "workspace:*"
+		"@knightcode/bots-db": "workspace:*",
+		"@knightcode/bots-core": "workspace:*"
+	},
+	"devDependencies": {
+		"ws": "8.21.3",
+		"@types/ws": "8.18.2"
 	}
 }

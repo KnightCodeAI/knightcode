@@ -3,7 +3,10 @@
 #   cp infra/bots/compose/.env.example infra/bots/compose/.env   (then fill it in)
 #   docker compose -f infra/bots/compose/docker-compose.yml --env-file infra/bots/compose/.env up --build
 # To use a bucket elsewhere (R2, a Railway bucket), set S3_ENDPOINT and the other S3_* settings to it; the storage
-# service then sits idle. The computer supervisor and the install script come in later phases.
+# service then sits idle. Docker computers (BOTS_COMPUTER_PROVIDER=docker) need the computer image and the supervisor:
+#   docker build -f apps/bots/computer/Dockerfile -t knightcode-computer:local .
+#   docker compose ... --profile docker-computers up
+# The install script comes in a later phase.
 
 name: knightcode-bots
 
@@ -58,10 +61,12 @@ x-bots: &bots
     PAYMENTS_COUNTRIES: ${PAYMENTS_COUNTRIES:-}
     PLAID_CLIENT_ID: ${PLAID_CLIENT_ID:-}
     PLAID_SECRET: ${PLAID_SECRET:-}
-    # The computers (spec section 7): E2B by default, or Docker on the host.
+    # The computers (spec section 7): E2B by default, or Docker on the host through the supervisor below.
     BOTS_COMPUTER_PROVIDER: ${BOTS_COMPUTER_PROVIDER:-}
     E2B_API_KEY: ${E2B_API_KEY:-}
     E2B_TEMPLATE: ${E2B_TEMPLATE:-}
+    BOTS_SUPERVISOR_URL: ${BOTS_SUPERVISOR_URL:-http://supervisor:8090}
+    BOTS_SUPERVISOR_TOKEN: ${BOTS_SUPERVISOR_TOKEN:-}
     # Development only: never set these in a deployment.
     BOTS_DEV_SEED: ${BOTS_DEV_SEED:-}
     BOTS_DEV_COMPUTER_IDLE_MS: ${BOTS_DEV_COMPUTER_IDLE_MS:-}
@@ -161,6 +166,26 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+
+  # Docker computers (spec section 7): the only service with the Docker socket, so it runs as root and is reached only
+  # on this network, behind its token. It starts each computer from the computer image on a network of its own.
+  supervisor:
+    <<: *bots
+    profiles: [docker-computers]
+    command: ["node", "infra/bots/dist/supervisor.js"]
+    user: root
+    environment:
+      SUPERVISOR_TOKEN: ${BOTS_SUPERVISOR_TOKEN:-}
+      BOTS_COMPUTER_IMAGE: ${BOTS_COMPUTER_IMAGE:-knightcode-computer:local}
+      BOTS_COMPUTER_CPUS: ${BOTS_COMPUTER_CPUS:-}
+      BOTS_COMPUTER_MEMORY_MB: ${BOTS_COMPUTER_MEMORY_MB:-}
+    volumes: [/var/run/docker.sock:/var/run/docker.sock]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
 
 volumes:
   postgres-data:
