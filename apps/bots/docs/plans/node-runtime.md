@@ -1174,12 +1174,12 @@ owner can overturn it.
 | 73 | The plan, its dates, the Stripe customer, refunds already taken back and the country are one account document (`billing`), changed under its row's lock; the balance row is locked for every reserve, settle, grant and refund, and the journal row is written in the same transaction | The Worker's user object ran one change at a time; two processes reserving at once must not spend the same credit |
 | 74 | A bank link's access token is sealed with the account's data key on its own `bank_links` row | The Worker kept it among the model providers' credentials, where it would list as a provider |
 | 75 | Every answer to an approval goes through `answerApproval`, which refuses a purchase unless `verifySpend` confirms the owner's passkey for that approval's digest; the signature check is the `passkey/webauthn` provider; the `passkeys` table is in `0015_billing`, registering passkeys arrives with the account topic | One place for every answering path; a vendor library belongs in a provider |
-| 76 | A purchase's credential stays in the memory of the process that delivered the approved purchase, as it stayed in the Worker's bot object, until fill_card reads it | The provider issues it only when allowed; fill_card arrives with the computers topic, which must decide how the holder gets it (owner, see carry-over) |
+| 76 | A purchase keeps only its credential's id (`purchases.credential_id`, migration `0018_purchase_credentials`); fill_card fetches the credential from the provider by that id when it types it, in whichever process runs the bot | Superseded the first answer (the delivering process's memory), which the bot's holder could not read. As the reference project: the wallet reveals a card at the moment of use, and nothing stores its number |
 | 77 | A bank link's next month is paid by the `bank-renewal` job, one per account (job key `bank-renewal:<accountId>`), armed for the next link due or the grace's end | The Worker renewed them from its user object's alarm |
 | 78 | A run's usage is recorded when its work ends, from the provider responses the holder saw, a routine's run under its routine | As the Worker (in memory: a process dying mid-run loses that run's partial usage) |
 | 79 | Deleting an account deletes its plan's Stripe customer and the wallet the owner linked | The Worker deleted the plan's and each bot's own wallet customer but missed the account's wallet; Node has no per-bot wallets |
 | 80 | A lapsed plan stops routines (decision 39 closed): a firing is dropped, and a test run answers 402 | The Worker dropped the firing; its test run would have answered "ran too often" |
-| 81 | An account's country is set only by `setCountry`, so payments and bank data stay off until one is set | As the Worker, where only the development seed set it (owner, see carry-over) |
+| 81 | An account's country is the billing address's country Stripe reports at any completed checkout (the plan, a top-up, the wallet link); until one completes, payments and bank data stay off | The payment provider's word, as the reference project's wallet takes the card's billing country; a request's IP address would guess. The Worker set it only in the development seed |
 | 82 | Coding runs are `coding_runs` rows with their bot; a run moves on in one conditional update, so a finished run never moves again whichever process a late report reaches | The Worker's bot object ran one change at a time |
 | 83 | The run's two routes (`/api/coding/credential`, `/api/coding/status`) are mounted before the session routes and accept only a genuine, unexpired run token for a live run of the token's bot | As the Worker; on Node the live check is a row read, so any process answers |
 | 84 | Building and testing coding runs comes before the computers topic: starting a run on the computer (its hold, the detached script), stopping its process, renewing its hold and the two-hour limit arrive with computers, and so does offering start_coding_task (built in bots-core); Stop ends the run here and nothing more is pushed | The script runs on the bot's computer; a tool that always failed would only mislead the model |
@@ -1872,15 +1872,8 @@ back, and Stop saved, paused the sandbox and closed the screen.
   registration; the table is in `0015_billing`), the desktop link and code
   exchange (the `Signed in on the desktop app` log line with it); the
   production `deleteAccount` route, with `revokeBilling`.
-- Payments: fill_card and `payments.test.ts`'s card-number case
-  (computers): the purchase's credential is in the memory of the process
-  that delivered it (decision 76), so the computers topic decides, with the
-  owner, between delivering purchases in the bot's holder or a short-lived
-  sealed row. The spending limit telling the computers their budget
-  (`budgetChanged`, computers). Where an account's country comes from
-  (decision 81) is the owner's call: until then payments and bank data are
-  off for everyone, as on the Worker. Auto top-up is stored and shown, and
-  Composio overage is never reserved, both as on the Worker.
+- Payments: auto top-up is stored and shown, and Composio overage is never
+  reserved, both as on the Worker.
 - Routines: the watch trigger stays unbuilt, as on
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots).

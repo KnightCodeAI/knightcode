@@ -80,6 +80,29 @@ export async function spendCommit(
 	return { ok: true, id };
 }
 
+/** Records the id the payments provider gave the purchase's credential. */
+export async function purchaseIssued(sql: Sql, id: string, credentialId: string): Promise<void> {
+	await sql.query("UPDATE purchases SET credential_id = $1 WHERE id = $2", [credentialId, id]);
+}
+
+/** The purchase `approvalId` approved for `botId` and the id of its credential; undefined when there is none. */
+export async function approvedPurchase(
+	sql: Sql,
+	botId: string,
+	approvalId: string,
+): Promise<{ purchase: Purchase; credentialId: string } | undefined> {
+	const { rows } = await sql.query<Purchase & { credential_id: string }>(
+		"SELECT merchant, amount, currency, item, credential_id FROM purchases WHERE bot_id = $1 AND approval_id = $2 AND credential_id IS NOT NULL",
+		[botId, approvalId],
+	);
+	const row = rows[0];
+	if (!row) return undefined;
+	return {
+		purchase: { merchant: row.merchant, amount: row.amount, currency: row.currency, item: row.item },
+		credentialId: row.credential_id,
+	};
+}
+
 /** A held purchase whose credential was refused: the amount is free again. */
 export async function purchaseCancel(sql: Sql, id: string): Promise<void> {
 	await sql.query("DELETE FROM purchases WHERE id = $1", [id]);

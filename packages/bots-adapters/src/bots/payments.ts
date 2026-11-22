@@ -1,10 +1,12 @@
 // Payments and bank data on Node, in whichever process answers or delivers: a purchase's passkey checked against the
-// account's stored passkey, the approved purchase's credential issued within the bot's limits, the bank links' monthly
+// account's stored passkey, the approved purchase's credential issued within the bot's limits (and fetched from the
+// provider again when fill_card types it, in whichever process runs the bot), the bank links' monthly
 // renewal as a job, and the billing step of account deletion. Copied from the Worker's BotObject (the payments.purchase adapter) and
 // payments/spend-approvals.ts (verifySpendAssertion); their edges changed to the account's Postgres scope and the
 // worker's jobs.
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import {
+	approvedPurchase,
 	CardsUnavailable,
 	challengeMatches,
 	type FinanceConfig,
@@ -12,6 +14,7 @@ import {
 	type PaymentCredential,
 	type Purchase,
 	purchaseCancel,
+	purchaseIssued,
 	revokeBanks,
 	spendChallenge,
 	spendCommit,
@@ -34,8 +37,6 @@ export interface BotPaymentsConfig {
 	stripe: StripeSettings;
 	bank?: BankData;
 	appOrigin: string;
-	/** The credentials of purchases approved in this process, until fill_card uses them. */
-	credentials: Map<string, PaymentCredential>;
 }
 
 /**
@@ -101,10 +102,8 @@ export function purchaseAdapter(
 			const held = await database.account(accountId, (sql) => spendCommit(sql, accountId, botId, purchase, approvalId));
 			if (!held.ok) return { ok: false, error: `Not bought: ${held.reason}` };
 			try {
-				config.credentials.set(
-					approvalId,
-					await provider.requestCredential({ ...purchase, acceptsSharedTokens, customerId: wallet }),
-				);
+				const issued = await provider.requestCredential({ ...purchase, acceptsSharedTokens, customerId: wallet });
+				await database.account(accountId, (sql) => purchaseIssued(sql, held.id, issued.id));
 			} catch (error) {
 				await database.account(accountId, (sql) => purchaseCancel(sql, held.id));
 				return {
@@ -121,6 +120,28 @@ export function purchaseAdapter(
 			return { ok: true, confirmed: true };
 		},
 	};
+}
+
+/** The credential of the purchase `approvalId` approved for `botId`, fetched from the provider now; never stored. */
+export async function purchaseCredential(
+	config: BotPaymentsConfig,
+	database: Database,
+	accountId: string,
+	botId: string,
+	approvalId: string,
+): Promise<PaymentCredential | undefined> {
+	const provider = paymentsProviderFor(config.stripe);
+	if (!provider) return undefined;
+	const found = await database.account(accountId, async (sql) => ({
+		approved: await approvedPurchase(sql, botId, approvalId),
+		wallet: await walletCustomer(sql, accountId),
+	}));
+	if (!found.approved || !found.wallet) return undefined;
+	return provider.revealCredential({
+		customerId: found.wallet,
+		id: found.approved.credentialId,
+		limitedTo: found.approved.purchase,
+	});
 }
 
 /** Arms the account's bank-link renewal for when its next link is due (job key `bank-renewal:<accountId>`). */

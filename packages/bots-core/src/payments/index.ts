@@ -24,10 +24,12 @@ export {
 	type Purchase,
 } from "./link.ts";
 export {
+	approvedPurchase,
 	challengeMatches,
 	checkLimits,
 	paymentsView,
 	purchaseCancel,
+	purchaseIssued,
 	setLimit,
 	setSpendLimits,
 	setWallet,
@@ -35,4 +37,4 @@ export {
 	spendCommit,
 	walletCustomer,
 } from "./spend.ts";
-export { bankAccountsTool, buyTool } from "./tools.ts";
+export { bankAccountsTool, buyTool, fillCardTool } from "./tools.ts";

@@ -7,7 +7,13 @@
 import { APPROVAL_TTL_MS, botApprovals, gate, isOutside, markOutside } from "@knightcode/bots-core/approvals";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import { SettingsStore } from "@knightcode/bots-core/bots";
-import { botUserFor, type ComputerAccess, computerName, computerTools } from "@knightcode/bots-core/computers";
+import {
+	botUserFor,
+	type BrowserResult,
+	type ComputerAccess,
+	computerName,
+	computerTools,
+} from "@knightcode/bots-core/computers";
 import { putFile } from "@knightcode/bots-core/files";
 import { addHostEntry, ASKED_OWNER, COMPUTER_ALLOWED_NOTE } from "@knightcode/bots-core/threads";
 import { vaultEnvironment } from "@knightcode/bots-core/vault";
@@ -21,6 +27,7 @@ import {
 	type BotComputersConfig,
 	computerBrowser,
 	computerDesktop,
+	computerFillCard,
 	computerFillLogin,
 	heartbeatHold,
 	openComputerTransport,
@@ -47,6 +54,8 @@ export interface BotComputer {
 	env: RemoteExecutionEnv;
 	/** The computer's tools, guarded by `allowed`. */
 	tools(): ToolRegistration[];
+	/** Types an approved purchase's card field into the bot's page, masked (fill_card). */
+	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
 }
 
 /** The computer of `botId`, for the process holding the bot. */
@@ -167,6 +176,10 @@ export async function botComputer(
 		hold,
 		release,
 		env,
+		fillCard: async (ref, value, label) => {
+			await hold();
+			return computerFillCard(computers, await name(), botId, { ref, value, label });
+		},
 		tools: () => {
 			const bash = createBashTool({
 				// The owner's command variables (vault), exported into every command the bot runs.

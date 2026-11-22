@@ -1,12 +1,13 @@
 // The bot's payment and bank tools (spec section 22): buy asks to buy something, refused above the bot's limits with no
 // card and no approval, else a spending card the owner confirms with their passkey; bank_accounts lists the owner's
 // linked accounts, read-only. Offered only where payments and bank data are. Copied from the Worker's BotObject
-// (#paymentTools' buy, #financeTools); fill_card, which types the card into the checkout page on the bot's computer,
-// arrives with the computers topic.
+// (#paymentTools' buy and fill_card, #financeTools); fill_card types the card into the checkout page on the bot's
+// computer, fetched from the payments provider at that moment.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
-import { bool, num, obj, opt, str } from "@knightcode/schema";
+import { bool, lit, num, obj, opt, str, union } from "@knightcode/schema";
 import { type Gate, gateMessage } from "../actions/action-tools.ts";
 import type { BankAccount } from "./finance.ts";
+import type { PaymentCredential } from "./link.ts";
 
 const text = (value: string, isError = false) => ({
 	output: [{ type: "text" as const, text: value }],
@@ -68,5 +69,34 @@ export function bankAccountsTool(accounts: () => Promise<BankAccount[]>): ToolRe
 		deferred: true,
 		parameters: obj({}),
 		execute: async () => text(JSON.stringify(await accounts())),
+	}) as ToolRegistration;
+}
+
+/** fill_card: types an approved purchase's card into the checkout page on the bot's computer; the bot never sees it. */
+export function fillCardTool(deps: {
+	/** The approved purchase's credential, fetched from the payments provider now; undefined when there is none. */
+	credential(approvalId: string): Promise<PaymentCredential | undefined>;
+	/** Types `value` into the field `ref` of the bot's page, masked; `label` names it in the answer. */
+	fill(ref: string, value: string, label: string): Promise<{ error?: string; snapshot?: string }>;
+}): ToolRegistration {
+	return defineTool({
+		name: "fill_card",
+		description:
+			"Fill an approved purchase's card into the checkout page: number, expiry or cvc, by element ref. You never see it.",
+		deferred: true,
+		parameters: obj({ approvalId: str(), ref: str(), field: union([lit("number"), lit("expiry"), lit("cvc")]) }),
+		execute: async (args) => {
+			const credential = await deps.credential(args.approvalId);
+			if (!credential) return text("No approved purchase with that id here; ask with buy.", true);
+			if (credential.kind !== "card") return text(`This purchase uses a shared payment token: ${credential.token}`);
+			const value =
+				args.field === "number"
+					? credential.number
+					: args.field === "cvc"
+						? credential.cvc
+						: `${String(credential.expMonth).padStart(2, "0")}/${String(credential.expYear).slice(-2)}`;
+			const result = await deps.fill(args.ref, value, `card's ${args.field} for ${credential.limitedTo.merchant}`);
+			return result.error ? text(result.error, true) : text(result.snapshot ?? "Filled.");
+		},
 	}) as ToolRegistration;
 }

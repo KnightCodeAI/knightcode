@@ -88,8 +88,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			composition.jobs.add("app-triggers", { accountId }, { jobKey: jobKeys.appTriggers(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
 	};
 	const connectors: ConnectorsConfig = { ...connectorConfig, database, storage: composition.storage };
-	// Purchases' credentials stay in this process (fill_card reads them); bank data is the account's.
-	const payments: BotPaymentsConfig = { ...composition.payments, appOrigin: composition.appOrigin, credentials: new Map() };
+	const payments: BotPaymentsConfig = { ...composition.payments, appOrigin: composition.appOrigin };
 	const computers: BotComputersConfig = {
 		pool,
 		database,

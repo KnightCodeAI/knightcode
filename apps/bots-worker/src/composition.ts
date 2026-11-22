@@ -103,7 +103,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		provider: computerProviders(computerSettings, scoped),
 		...(computerSettings.idleMs ? { idleMs: computerSettings.idleMs } : {}),
 	};
-	const payments: BotPaymentsConfig = { stripe: stripeSettingsFrom(env), ...(bank ? { bank } : {}), appOrigin, credentials: new Map() };
+	const payments: BotPaymentsConfig = { stripe: stripeSettingsFrom(env), ...(bank ? { bank } : {}), appOrigin };
 	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers });
 	return {
 		host,

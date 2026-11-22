@@ -197,6 +197,8 @@ export class StripeLinkProvider implements PaymentsProvider {
 			mode: "setup",
 			customer: customer.id,
 			currency: "usd",
+			// The completed checkout's billing country becomes the account's (the webhook reads it).
+			"metadata[account]": input.accountId,
 			success_url: input.returnUrl,
 			cancel_url: input.returnUrl,
 		});
@@ -205,9 +207,13 @@ export class StripeLinkProvider implements PaymentsProvider {
 
 	async requestCredential(
 		_input: Purchase & { customerId: string; acceptsSharedTokens: boolean },
-	): Promise<PaymentCredential> {
+	): Promise<{ id: string }> {
 		// A PaymentIntent id is not a credential a merchant can redeem, and its metadata restricts nothing. Shared payment
 		// tokens and single-use cards come from Stripe's agent payments API, which needs access first (a human task).
+		throw new CardsUnavailable();
+	}
+
+	async revealCredential(_input: { customerId: string; id: string; limitedTo: Purchase }): Promise<PaymentCredential> {
 		throw new CardsUnavailable();
 	}
 }
@@ -223,16 +229,19 @@ export class TestModePayments implements PaymentsProvider {
 	}
 
 	async requestCredential(
-		input: Purchase & { customerId: string; acceptsSharedTokens: boolean },
-	): Promise<PaymentCredential> {
-		const { merchant, amount, currency, item } = input;
+		_input: Purchase & { customerId: string; acceptsSharedTokens: boolean },
+	): Promise<{ id: string }> {
+		return { id: `tc_${crypto.randomUUID()}` };
+	}
+
+	async revealCredential(input: { customerId: string; id: string; limitedTo: Purchase }): Promise<PaymentCredential> {
 		return {
 			kind: "card",
 			number: "4242424242424242",
 			expMonth: 12,
 			expYear: new Date().getUTCFullYear() + 2,
 			cvc: "123",
-			limitedTo: { merchant, amount, currency, item },
+			limitedTo: input.limitedTo,
 		};
 	}
 }

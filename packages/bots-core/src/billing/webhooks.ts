@@ -29,7 +29,9 @@ export type BillingChange =
 	| { type: "refund"; chargeId: string; refundedTotal: number }
 	/** `at` is the event's time: an older event never overrides a newer plan state. */
 	| { type: "plan"; status: PlanStatus; at: number; dates?: PlanDates }
-	| { type: "customer"; id: string };
+	| { type: "customer"; id: string }
+	/** The billing address's country (ISO alpha-2) Stripe reported at a checkout: the account's country. */
+	| { type: "country"; country: string };
 
 /** A subscription's dates (ms), shown with the plan: when the trial ends, when it renews, and whether it ends instead. */
 export type PlanDates = { trialEndsAt?: number; renewsAt?: number; cancelAtPeriodEnd: boolean };
@@ -64,15 +66,19 @@ export async function billingChanges(
 	if (!accountId) return undefined;
 	switch (event.type) {
 		case "checkout.session.completed": {
-			if (object.metadata?.kind !== "topup" || object.payment_status !== "paid") return undefined;
-			const intent = String(object.payment_intent);
-			const amount = Number(object.amount_total);
-			const fee = await deps.fee(intent);
-			const cents = creditsForPayment(amount, fee);
-			return {
-				accountId,
-				changes: cents > 0 ? [{ type: "grant", cents, key: `topup:${intent}`, receipt: { amount, fee } }] : [],
-			};
+			// Any checkout (the plan, a top-up, the wallet) tells us where the owner is billed, which decides whether
+			// payments and bank data are offered: the payment provider's word, not a guess from a request's address.
+			const country = (object.customer_details as { address?: { country?: unknown } } | undefined)?.address?.country;
+			const changes: BillingChange[] =
+				typeof country === "string" && /^[A-Za-z]{2}$/.test(country) ? [{ type: "country", country }] : [];
+			if (object.metadata?.kind === "topup" && object.payment_status === "paid") {
+				const intent = String(object.payment_intent);
+				const amount = Number(object.amount_total);
+				const fee = await deps.fee(intent);
+				const cents = creditsForPayment(amount, fee);
+				if (cents > 0) changes.push({ type: "grant", cents, key: `topup:${intent}`, receipt: { amount, fee } });
+			}
+			return changes.length > 0 ? { accountId, changes } : undefined;
 		}
 		case "customer.subscription.created":
 		case "customer.subscription.updated": {

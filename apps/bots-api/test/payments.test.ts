@@ -4,15 +4,36 @@
 // drawing on the wallet they linked, identical purchases with their own challenges and limits holding across
 // approvals waiting together, buy and bank_accounts offered only where payments and bank data are, Stripe's wallet
 // link, bank links refused without balance and listed once linked, their monthly fee, and deletion removing them.
-// From the Worker's payments.test.ts (every case but the card-number one, which needs fill_card: computers topic);
+// From the Worker's payments.test.ts, with its card-number case: the card is fetched from the provider by the id the
+// approving process stored, here in another process than the one that issued it, and only the bridge sees it;
 // the bot objects' calls became the routes, the bot's tools and bots-core's payments, and the stubbed passkey verifier
 // a real passkey (support/passkey.ts) checked by the server.
-import { type BotActionsConfig, gateContext, offeredToolNames, verifySpend } from "@knightcode/bots-adapters";
+import {
+	acquireComputer,
+	type BotActionsConfig,
+	type BotComputersConfig,
+	computerFillCard,
+	gateContext,
+	offeredToolNames,
+	purchaseCredential,
+	verifySpend,
+} from "@knightcode/bots-adapters";
+import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
 import { PlaidClient } from "@knightcode/bots-adapters/providers/finance/plaid";
 import { StripeLinkProvider } from "@knightcode/bots-adapters/providers/payment-wallet/stripe";
 import { gate } from "@knightcode/bots-core/approvals";
 import { balance, grantCredits, setCountry, unitCost } from "@knightcode/bots-core/billing";
-import { bankAccounts, buyTool, CardsUnavailable, checkLimits, linkBank, renewBankLinks, setLimit, spendChallenge } from "@knightcode/bots-core/payments";
+import {
+	bankAccounts,
+	buyTool,
+	CardsUnavailable,
+	checkLimits,
+	fillCardTool,
+	linkBank,
+	renewBankLinks,
+	setLimit,
+	spendChallenge,
+} from "@knightcode/bots-core/payments";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Approval, Finance, InboxItem, Payments } from "@knightcode/bots-protocol";
@@ -34,6 +55,9 @@ describe.skipIf(!testServerUrl)("payments", () => {
 	let stripe: Emulator;
 	let plaid: Awaited<ReturnType<typeof startPlaid>>;
 	let actions: BotActionsConfig;
+	let computers: BotComputersConfig;
+	/** The one fake machine every computer here runs on. */
+	const machine = new FakeComputerProvider();
 
 	beforeAll(async () => {
 		harness = await openApiHarness();
@@ -43,11 +67,13 @@ describe.skipIf(!testServerUrl)("payments", () => {
 		started = await harness.start({
 			idleMs: 30_000,
 			payments: { stripe: { secretKey: STRIPE_KEY, apiUrl: stripe.url, testPayments: true, paymentsCountries: "US" }, bank: new PlaidClient({ ...PLAID_TEST, apiUrl: plaid.url }) },
+			computerProvider: () => machine,
 		});
 		front = started.base;
 		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 4 });
 		const { models, kek, jobs } = started.composition;
 		actions = { pool, database: scopedDatabase(pool), models, kek, jobs };
+		computers = { pool, database: scopedDatabase(pool), jobs, storage: started.composition.storage, kek, provider: () => machine };
 	}, 180_000);
 
 	afterAll(async () => {
@@ -135,6 +161,48 @@ describe.skipIf(!testServerUrl)("payments", () => {
 		expect(await purchases(bot.id)).toEqual([{ item: "Desk lamp" }]);
 		const inbox = ((await (await client.get("/api/inbox")).json()) as { items: InboxItem[] }).items;
 		expect(inbox).toContainEqual(expect.objectContaining({ kind: "review", botId: bot.id, title: "Bought Desk lamp from Shop", detail: "25 USD" }));
+	}, 60_000);
+
+	it("never puts a filled card number in the bot's answers, the logs or the database; only the bridge gets it", async () => {
+		const CARD = "4242424242424242";
+		const { client, accountId, bot, passkey } = await account("Carder");
+		await inAccount(accountId, (sql) => grantCredits(sql, accountId, 1_000, `grant-${crypto.randomUUID()}`));
+		await client.post("/api/settings/payments/link", {});
+		await client.put("/api/settings/payments/limits", { limits: [{ botId: bot.id, perPurchase: 50, perMonth: 200 }] });
+		const logged: string[] = [];
+		const originals = { log: console.log, error: console.error, warn: console.warn, info: console.info };
+		for (const method of ["log", "error", "warn", "info"] as const) console[method] = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+		try {
+			const asked = await buy(accountId, bot.id)({ merchant: "Shop", amount: 2_500, currency: "usd", item: "Desk lamp" });
+			const [card] = await pending(client, bot.id);
+			// Approved through the server: the server's process issues the credential and keeps only its id.
+			expect(await allow(client, card!, passkey)).toBe("ok");
+			// The bot's step runs here, another process: fill_card fetches the card from the provider by that id.
+			const payments = { stripe: { secretKey: STRIPE_KEY, apiUrl: stripe.url, testPayments: true, paymentsCountries: "US" }, appOrigin: front };
+			const held = await acquireComputer(computers, accountId, bot.id, "run");
+			expect(held).toMatchObject({ holdId: expect.any(String) });
+			const fillCard = fillCardTool({
+				credential: (approvalId) => purchaseCredential(payments, scopedDatabase(pool), accountId, bot.id, approvalId),
+				fill: (ref, value, label) => computerFillCard(computers, accountId, bot.id, { ref, value, label }),
+			});
+			const run = async (args: Record<string, unknown>) => {
+				const result = (await fillCard.execute(args as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+				return { text: result.output.map((block) => block.text).join(""), isError: result.isError ?? false };
+			};
+			const filled = await run({ approvalId: card!.id, ref: "17", field: "number" });
+			expect(filled).toEqual({ text: "Filled the card's number for Shop.", isError: false });
+			// Another approval's id, or none: no card.
+			expect((await run({ approvalId: "appr_other", ref: "17", field: "number" })).isError).toBe(true);
+			for (const text of [asked.text, filled.text, ...logged]) expect(text).not.toContain(CARD);
+			const stored = await harness.database.query("SELECT row_to_json(p)::text AS row FROM purchases p WHERE bot_id = $1", [bot.id]);
+			expect(stored.rows).toHaveLength(1);
+			expect(stored.rows[0].row).not.toContain(CARD);
+			expect(stored.rows[0].row).toMatch(/"credential_id":"tc_/);
+			// The number went only to the bridge, as a masked fill.
+			expect(machine.browserRequests.filter((request) => request.action === "fill")).toEqual([{ action: "fill", ref: "17", secret: CARD }]);
+		} finally {
+			Object.assign(console, originals);
+		}
 	}, 60_000);
 
 	it("identical purchases get their own challenges, and limits hold across approvals waiting together", async () => {

@@ -94,6 +94,7 @@ export async function applyBilling(sql: Sql, accountId: string, changes: readonl
 					return next;
 				},
 			);
+		else if (change.type === "country") await setCountry(sql, accountId, change.country);
 		else if (change.type === "customer")
 			await updateDoc<BillingState>(
 				sql,

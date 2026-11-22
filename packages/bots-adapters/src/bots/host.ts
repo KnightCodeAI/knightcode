@@ -30,6 +30,7 @@ import {
 	bankAccountsTool,
 	buyTool,
 	checkLimits,
+	fillCardTool,
 	financeAvailable,
 	paymentsAvailable,
 } from "@knightcode/bots-core/payments";
@@ -66,7 +67,7 @@ import { type BotChannelsConfig, channelInputAdmitted, deliverReplies } from "./
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
-import type { BotPaymentsConfig } from "./payments.ts";
+import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
 import { type BotComputer, botComputer } from "./bot-computer.ts";
 import type { BotComputersConfig } from "./computers.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
@@ -228,6 +229,18 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 							spendCheck: (amount) => database.account(accountId, (sql) => checkLimits(sql, botId, amount)),
 							gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
 						}),
+						...(settings.computerAccess && config.computers
+							? [
+									fillCardTool({
+										credential: (approvalId) => purchaseCredential(payments, database, accountId, botId, approvalId),
+										fill: async (ref, value, label) => {
+											const computer = await computerOf(botId, accountId);
+											if (!computer) return { error: "This bot has no computer." };
+											return computer.fillCard(ref, value, label);
+										},
+									}),
+								]
+							: []),
 					]
 				: []),
 			...(bank && financeAvailable(country)

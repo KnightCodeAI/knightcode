@@ -210,6 +210,28 @@ export async function computerBrowser(
 }
 
 /**
+ * Fills one card field of an approved purchase into the bot's checkout page: masked like a login, and the value never
+ * comes back. Copied from the Worker's ComputerObject.fillCard.
+ */
+export async function computerFillCard(
+	config: BotComputersConfig,
+	computer: string,
+	botId: string,
+	input: { ref: string; value: string; label: string },
+): Promise<BrowserResult> {
+	const provider = config.provider(computer);
+	if (!(await holds(config, computer, botId))) return { error: "The computer is not running for this bot." };
+	if (!provider.browser) return { error: "This computer has no browser." };
+	const result = await provider.browser(computer, await botUserFor(botId), {
+		action: "fill",
+		ref: input.ref,
+		secret: input.value,
+	});
+	if (result.error) return result;
+	return { ...(result.url ? { url: result.url } : {}), snapshot: `Filled the ${input.label}.` };
+}
+
+/**
  * Fills a login field from the vault, on the server: only into a page on the item's own origin, so a look-alike site
  * gets nothing. The value is never returned, and the bridge masks the field.
  */
