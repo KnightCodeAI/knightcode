@@ -8,8 +8,11 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted, revokeIntegrations } from "@knightcode/bots-core/account";
-import { addInboxItem } from "@knightcode/bots-adapters";
+import { addInboxItem, revokeBilling } from "@knightcode/bots-adapters";
+import { stripeBillingFor } from "@knightcode/bots-adapters/providers/payment-wallet/stripe";
+import { applyBilling, billingChanges, type StripeEvent, verifyStripeSignature } from "@knightcode/bots-core/billing";
 import { BotError } from "@knightcode/bots-core/bots";
+import { isDeleted } from "@knightcode/bots-core/auth";
 import { isSandboxRequest, panelKey, panelResponse, readPanelToken } from "@knightcode/bots-core/connectors";
 import type { IntegrationProvider, ObjectStorage } from "@knightcode/bots-ports";
 import { deleteAccountObjects, getFile } from "@knightcode/bots-core/files";
@@ -293,6 +296,21 @@ function mountHooks(app: Hono, routes: Routes): void {
 		if (!event) return c.json({ error: "unauthorized" }, 401);
 		return c.json({ ok: true, fired: await routes.routines.dispatch(event) });
 	});
+	// Stripe's events: the signature first; each event becomes the account's idempotent billing changes.
+	app.post("/hooks/stripe", async (c) => {
+		const body = await c.req.text();
+		const { stripe } = routes.billingRoutes.payments;
+		if (!stripe.webhookSecret || !(await verifyStripeSignature(stripe.webhookSecret, c.req.header("stripe-signature") ?? null, body)))
+			return c.json({ error: "unauthorized" }, 401);
+		const billing = stripeBillingFor(stripe);
+		const result = await billingChanges(JSON.parse(body) as StripeEvent, {
+			fee: (intent) => (billing ? billing.fee(intent) : Promise.reject(new Error("billing is not set up"))),
+		});
+		// A deleted account stays deleted, whatever Stripe sends late.
+		if (result && !(await routes.database.system("stripe: deleted?", (sql) => isDeleted(sql, result.accountId))))
+			await routes.database.account(result.accountId, (sql) => applyBilling(sql, result.accountId, result.changes));
+		return c.json({ ok: true });
+	});
 	app.post("/hooks/email", async (c) => {
 		const mail = await verifyInboundMail(c.req.raw, channels.inboundMailSecret);
 		if (!mail) return c.json({ error: "unauthorized" }, 401);
@@ -326,9 +344,10 @@ function mountDev(app: Hono, routes: Routes): void {
 			// Connections at the provider first, while their credentials exist; then stored objects, which once the rows are
 			// gone nothing names.
 			const composio = await revokeIntegrations(routes.database, routes.integration, accountId);
+			const billing = await revokeBilling(routes.database, routes.billingRoutes.payments, routes.billingRoutes.finance, accountId);
 			const objects = await deleteAccountObjects(routes.files.storage, accountId);
 			const report = await routes.database.system("dev delete: rows", (sql) => deleteAccountRows(sql, accountId));
-			return c.json({ ...report, r2Objects: objects, revoked: { ...report.revoked, composio } });
+			return c.json({ ...report, r2Objects: objects, revoked: { ...report.revoked, composio, ...billing } });
 		} catch (error) {
 			return c.json({ error: "delete_failed", message: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error) }, 500);
 		}

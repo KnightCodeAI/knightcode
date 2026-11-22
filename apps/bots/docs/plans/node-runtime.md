@@ -1171,6 +1171,15 @@ owner can overturn it.
 | 70 | manage_group takes `rules` and does not store them | The Worker stored them in a column nothing read |
 | 71 | An approved model change reaches the managed bot as a queued `configure` input, taken by its holder or when it next opens | The approval may be answered on a process that runs no bots |
 | 72 | start_helper's card is the host entry `helper-<child id>`, changed in place; a helper gets the bot's extension's tools at the call, less the excluded ones | The Worker's card and `this.tools()` |
+| 73 | The plan, its dates, the Stripe customer, refunds already taken back and the country are one account document (`billing`), changed under its row's lock; the balance row is locked for every reserve, settle, grant and refund, and the journal row is written in the same transaction | The Worker's user object ran one change at a time; two processes reserving at once must not spend the same credit |
+| 74 | A bank link's access token is sealed with the account's data key on its own `bank_links` row | The Worker kept it among the model providers' credentials, where it would list as a provider |
+| 75 | Every answer to an approval goes through `answerApproval`, which refuses a purchase unless `verifySpend` confirms the owner's passkey for that approval's digest; the signature check is the `passkey/webauthn` provider; the `passkeys` table is in `0015_billing`, registering passkeys arrives with the account topic | One place for every answering path; a vendor library belongs in a provider |
+| 76 | A purchase's credential stays in the memory of the process that delivered the approved purchase, as it stayed in the Worker's bot object, until fill_card reads it | The provider issues it only when allowed; fill_card arrives with the computers topic, which must decide how the holder gets it (owner, see carry-over) |
+| 77 | A bank link's next month is paid by the `bank-renewal` job, one per account (job key `bank-renewal:<accountId>`), armed for the next link due or the grace's end | The Worker renewed them from its user object's alarm |
+| 78 | A run's usage is recorded when its work ends, from the provider responses the holder saw, a routine's run under its routine | As the Worker (in memory: a process dying mid-run loses that run's partial usage) |
+| 79 | Deleting an account deletes its plan's Stripe customer and the wallet the owner linked | The Worker deleted the plan's and each bot's own wallet customer but missed the account's wallet; Node has no per-bot wallets |
+| 80 | A lapsed plan stops routines (decision 39 closed): a firing is dropped, and a test run answers 402 | The Worker dropped the firing; its test run would have answered "ran too often" |
+| 81 | An account's country is set only by `setCountry`, so payments and bank data stay off until one is set | As the Worker, where only the development seed set it (owner, see carry-over) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1676,6 +1685,42 @@ offering, instructions and announcing cases (the model change added),
 `push.test.ts`'s fourth case. The push decryption moved to
 `test/support/push-subscriber.ts`, shared with `inbox.test.ts`.
 
+### 11.12 Billing and payments (as built)
+
+- Migration `0015_billing`: `balances`, `reservations`, `credit_grants`,
+  `billing_journal`, `usage`, `spend_limits`, `purchases`, `bank_links`,
+  `passkeys`, with row-level security; account deletion removes them.
+- bots-core `billing/`: `balance.ts` (reserve, settle, grant, revoke, the
+  limit, the journal), `plans.ts` and `webhooks.ts` (copied), `usage.ts`,
+  `billing.ts` (the plan from Stripe's events, `reserveFor`, the billing
+  view, auto top-up, receipts, country). bots-core `payments/`: `link.ts`
+  (the provider interface), `spend.ts` (limits, purchases, the wallet, the
+  passkey challenge), `finance.ts` (bank links: link, renew, list, unlink,
+  revoke), `tools.ts` (buy, bank_accounts).
+- Providers: `payment-wallet/stripe` (billing, the Link wallet, test mode),
+  `finance/plaid`, `passkey/webauthn`.
+- bots-adapters `bots/payments.ts`: `verifySpend`, `purchaseAdapter`,
+  `armBankRenewal`, `revokeBilling`; the host gives buy and bank_accounts
+  where offered and records each run's usage; a routine firing checks the
+  plan.
+- Routes: `getBilling`, `subscribe`, `cancelSubscription`, `topUp`,
+  `setSpendingLimit`, `setAutoTopUp`, `listUsage`, `getPayments`,
+  `linkWallet`, `setSpendLimits`, `getFinance`, `linkBank`,
+  `completeBankLink`, `unlinkBank`; `answerApproval` takes the passkey;
+  `/hooks/stripe`. The worker runs `bank-renewal`; the development deletion
+  revokes bank links and Stripe customers.
+
+Tests (11.12): `packages/bots-core/test/billing.test.ts` (the formulas,
+event parsing, plan rules, usage and the challenge of `billing.test.ts` and
+`payments.test.ts`); `packages/bots-adapters/test/stripe.test.ts`
+(`billing.test.ts`'s last two cases); `apps/bots-api/test/billing.test.ts`
+(`billing.test.ts`'s first seven, with a real run's usage on the usage
+page); `apps/bots-api/test/payments.test.ts` (`payments.test.ts` but the
+card-number case, with a real passkey from `test/support/passkey.ts` where
+the Worker stubbed the verifier, a replay and another site's assertion
+refused, and deletion removing a bank link); `apps/bots-worker/test/
+jobs.test.ts` the bank-renewal job.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1690,12 +1735,22 @@ offering, instructions and announcing cases (the model change added),
   `loginField` half of `vault-depth.test.ts`.
 - Coding runs: `codingSignIn`, `codingCredential` over
   `accountCredentials`.
-- Rest of account: the account export (files included), passkeys, the
-  desktop link and code exchange (the `Signed in on the desktop app` log line
-  with it).
+- Rest of account: the account export (files included), passkeys (their
+  registration; the table is in `0015_billing`), the desktop link and code
+  exchange (the `Signed in on the desktop app` log line with it); the
+  production `deleteAccount` route, with `revokeBilling`.
+- Payments: fill_card and `payments.test.ts`'s card-number case
+  (computers): the purchase's credential is in the memory of the process
+  that delivered it (decision 76), so the computers topic decides, with the
+  owner, between delivering purchases in the bot's holder or a short-lived
+  sealed row. The spending limit telling the computers their budget
+  (`budgetChanged`, computers). Where an account's country comes from
+  (decision 81) is the owner's call: until then payments and bank data are
+  off for everyone, as on the Worker. Auto top-up is stored and shown, and
+  Composio overage is never reserved, both as on the Worker.
 - Routines: a
   merged or closed pull request closing a coding run's card (coding runs);
-  the plan check (billing, decision 39); the watch trigger stays unbuilt, as on
+  the watch trigger stays unbuilt, as on
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots).
 - Inbox: clearing a chat's

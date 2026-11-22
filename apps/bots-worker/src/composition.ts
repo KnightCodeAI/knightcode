@@ -4,6 +4,7 @@ import {
 	accountConnectors,
 	type BotActionsConfig,
 	type BotHost,
+	type BotPaymentsConfig,
 	type BotRunner,
 	type BotRoutinesConfig,
 	channelSettingsFrom,
@@ -17,6 +18,9 @@ import {
 	wakeRun,
 } from "@knightcode/bots-adapters";
 import { type JobAdder, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
+import { plaidFrom } from "@knightcode/bots-adapters/providers/finance/plaid";
+import { stripeSettingsFrom } from "@knightcode/bots-adapters/providers/payment-wallet/stripe";
+import type { FinanceConfig } from "@knightcode/bots-core/payments";
 import { modelsConfigFrom } from "@knightcode/bots-core/bots";
 import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
 import { jobKeys } from "@knightcode/bots-ports";
@@ -44,6 +48,8 @@ export interface WorkerComposition {
 	inputs: ReturnType<typeof inputHooks>;
 	/** Firing routines: the alarm job fires the due ones. */
 	routines: BotRoutinesConfig;
+	/** Bank data, for the bank links' renewal; undefined when it is not set up. */
+	finance?: FinanceConfig;
 	close(): Promise<void>;
 }
 
@@ -80,7 +86,9 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	const events = eventSettingsFrom(env);
 	const push = pushKeysFrom(env);
 	const connectors: ConnectorsConfig = { ...connectorConfig, database: scoped, storage };
-	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}) });
+	const bank = plaidFrom(env);
+	const payments: BotPaymentsConfig = { stripe: stripeSettingsFrom(env), ...(bank ? { bank } : {}), appOrigin, credentials: new Map() };
+	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments });
 	return {
 		host,
 		connectionString: urls.url,
@@ -89,9 +97,10 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}) },
+		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments },
 		routines: { pool: database.pool, database: scoped, runner: () => runner.current!, jobs, ...(push ? { push } : {}) },
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
+		...(bank ? { finance: { database: scoped, kek, bank } } : {}),
 		useRunner: (bots) => void (runner.current = bots),
 		inputs: inputHooks(database.pool, fanout, host.inputHooks),
 		async close() {

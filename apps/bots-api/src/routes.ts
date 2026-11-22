@@ -52,6 +52,7 @@ import type pg from "pg";
 import { CHANNEL_HANDLERS, type ChannelRoutes } from "./channel-routes.ts";
 import { GROUP_HANDLERS } from "./group-routes.ts";
 import { INBOX_HANDLERS } from "./inbox-routes.ts";
+import { BILLING_HANDLERS, type BillingRoutes } from "./billing-routes.ts";
 import { MEMORY_HANDLERS } from "./memory-routes.ts";
 import { PAGE_HANDLERS } from "./page-routes.ts";
 import { SKILL_HANDLERS } from "./skill-routes.ts";
@@ -88,6 +89,8 @@ export interface RouteDependencies {
 	channelRoutes: ChannelRoutes;
 	/** The routines' routes: firing them, and the site's origin for webhook URLs. */
 	routineRoutes: RoutineRoutes;
+	/** The billing, payments and finance routes: Stripe, bank data, the site's origin. */
+	billingRoutes: BillingRoutes;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
 	signIns: {
 		begin(principal: Principal, provider: string): Promise<SignInState>;
@@ -223,11 +226,12 @@ export const HANDLERS: Handlers = {
 		});
 		return { approvals };
 	},
-	answerApproval: async (deps, principal, { id, decision }) => {
+	answerApproval: async (deps, principal, { id, decision, passkey }) => {
 		// Row-level security finds it among the account's bots; another account's approval is none at all.
 		const approval = await inAccount(deps, principal, (sql) => getApproval(sql, id));
 		if (!approval) throw notFound(`approval ${id}`);
-		const answered = await answerClientApproval(deps.gateContext(principal, approval.botId), id, decision);
+		// A purchase is allowed only with the owner's passkey for this approval.
+		const answered = await answerClientApproval(deps.gateContext(principal, approval.botId), id, decision, passkey);
 		// Answered anywhere, its inbox item is done.
 		await resolveInboxItem(deps.inbox, principal.accountId, { approvalId: id });
 		await deps.cardsChanged(approval.botId);
@@ -379,4 +383,5 @@ export const HANDLERS: Handlers = {
 	...PAGE_HANDLERS,
 	...INBOX_HANDLERS,
 	...GROUP_HANDLERS,
+	...BILLING_HANDLERS,
 };

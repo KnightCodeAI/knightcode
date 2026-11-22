@@ -7,6 +7,7 @@
 // routines/triggers.ts (dispatchEvent); their edges changed from the object to Postgres and the runner.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { clearOutside, markOutside } from "@knightcode/bots-core/approvals";
+import { accountAllows } from "@knightcode/bots-core/billing";
 import { meta, setMeta } from "@knightcode/bots-core/bots";
 import {
 	indexRoutine,
@@ -69,7 +70,8 @@ export async function fireRoutine(
 /**
  * One firing inside the caller's transaction: the bot's input, its outside mark and owner's request, and the run that
  * moves the schedule past now commit together, so a firing is never recorded without its input or the other way
- * round. Wake the bot after the commit. False when the routine ran too often in the last minute.
+ * round. Wake the bot after the commit. False when the account's plan stops routines, or the routine ran too often in
+ * the last minute.
  */
 async function fireIn(
 	sql: Sql,
@@ -79,6 +81,8 @@ async function fireIn(
 	attempt: number,
 ): Promise<boolean> {
 	const botId = routine.botId;
+	// A lapsed plan stops routines (sign-in, history and export still work).
+	if (!(await accountAllows(sql, accountId, "routines"))) return false;
 	const store = new RoutineStore(sql, accountId, botId);
 	if (!(await store.underRate(routine.id, routineNow(), TRIGGERS_PER_MINUTE))) return false;
 	const input = await routineInput(routine, run, attempt);

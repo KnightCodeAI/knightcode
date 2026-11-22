@@ -34,6 +34,8 @@ export interface BotAgent {
 	/** Decides and delivers the bot's outward actions. */
 	gate: Gate;
 	onReply(text: string): void;
+	/** Every provider response, with its usage report (the usage page records each run's spend). */
+	onResponse?(message: AssistantMessage): void;
 	/** The bot's apps as they are now: their tools (with use_app) and the apps section of its prompt. */
 	apps?: { tools: readonly ToolRegistration[]; text(): Promise<string | undefined> };
 	/** Tools other topics give the bot (its routines, its memory). */
@@ -70,6 +72,7 @@ function botExtension(agent: BotAgent): Extension {
 				},
 				afterResponse: (message) => {
 					reasoning.response(message as AssistantMessage);
+					agent.onResponse?.(message as AssistantMessage);
 					guardModelReply(message as AssistantMessage, waitingForOwner);
 					const content = (message as { content?: unknown }).content;
 					const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : [];

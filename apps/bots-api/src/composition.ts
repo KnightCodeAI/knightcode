@@ -12,6 +12,9 @@ import {
 	UNBOUND_LOGIN_WARNING,
 } from "@knightcode/bots-db";
 import { openJobAdder, type JobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
+import { plaidFrom } from "@knightcode/bots-adapters/providers/finance/plaid";
+import { type StripeSettings, stripeSettingsFrom } from "@knightcode/bots-adapters/providers/payment-wallet/stripe";
+import type { BankData } from "@knightcode/bots-core/payments";
 import {
 	type ChannelSettings,
 	channelSettingsFrom,
@@ -56,6 +59,8 @@ export interface ApiComposition {
 	events: EventSettings;
 	/** Web Push's VAPID keys (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT); undefined when it is not set up. */
 	push?: PushKeys;
+	/** Billing and payments (STRIPE_*, PAYMENTS_COUNTRIES) and bank data (PLAID_*, absent when not set up). */
+	payments: { stripe: StripeSettings; bank?: BankData };
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
 	devRoutes: boolean;
 	/** Development only (BOTS_DEV_SEED=1, BOTS_DEV_VAULT_ORIGINS): local origins a vault credential may name. */
@@ -93,6 +98,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		channels: channelSettingsFrom(env),
 		events: eventSettingsFrom(env),
 		...(pushKeysFrom(env) ? { push: pushKeysFrom(env)! } : {}),
+		payments: { stripe: stripeSettingsFrom(env), ...(plaidFrom(env) ? { bank: plaidFrom(env)! } : {}) },
 		models: modelsConfigFrom(env),
 		storage,
 		kek,

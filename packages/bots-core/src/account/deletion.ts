@@ -2,8 +2,8 @@
 // recovery and jobs cannot recreate the account; then each bot's stored work (its durable storage, frames, inputs),
 // the stored file bodies (the caller removes them before the rows, see files/deleteAccountObjects) and every account
 // row. Copied from the Worker's account/deletion.ts. The integration provider's connections are revoked first
-// (`revokeIntegrations`), while their credentials still exist; Plaid, Stripe and the computer arrive with their topics
-// in phase 3b, each revoked or removed here before any row goes.
+// (`revokeIntegrations`), while their credentials still exist, and so are bank links and Stripe customers (bots-adapters'
+// `revokeBilling`); the computer arrives with its topic, removed before any row goes.
 import type { Database, IntegrationProvider, Sql } from "@knightcode/bots-ports";
 
 export interface DeletionReport {
@@ -49,6 +49,15 @@ const ACCOUNT_TABLES = [
 	"suggestions_dismissed",
 	"push_subscriptions",
 	"held_pushes",
+	"usage",
+	"purchases",
+	"spend_limits",
+	"bank_links",
+	"billing_journal",
+	"credit_grants",
+	"reservations",
+	"balances",
+	"passkeys",
 	"shared_pages",
 	"page_versions",
 	"pages",

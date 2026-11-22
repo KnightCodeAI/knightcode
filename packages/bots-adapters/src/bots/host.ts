@@ -6,11 +6,13 @@
 // its answers to chat apps and mail, sent when its work ends. The Worker's BotObject did this in the object
 // (#startLive, #arm, #recordActivity, #installTools, #deliverReplies); here the holder does it, so a bot behaves the
 // same on any process.
+import type { AssistantMessage } from "@knightcode/ai";
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { encodeFrame, previewLine, type ServerFrame } from "@knightcode/bots-protocol";
 import {
 	botExtensions,
 	botModel,
+	meta,
 	type ModelsConfig,
 	accountModels,
 	noteActivity,
@@ -22,6 +24,15 @@ import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
+import { billingState, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
+import {
+	bankAccounts,
+	bankAccountsTool,
+	buyTool,
+	checkLimits,
+	financeAvailable,
+	paymentsAvailable,
+} from "@knightcode/bots-core/payments";
 import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
@@ -55,6 +66,7 @@ import { type BotChannelsConfig, channelInputAdmitted, deliverReplies } from "./
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
+import type { BotPaymentsConfig } from "./payments.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -77,6 +89,8 @@ interface Hosted {
 	writing: Promise<void>;
 	/** The text of the newest answer this run, for the sidebar when the run ends. */
 	lastReply?: string;
+	/** This run's provider responses, whose usage is recorded when its work ends. */
+	responses: AssistantMessage[];
 }
 
 /** What the bots run with besides the database: the account's models, the file store's object storage and key. */
@@ -103,6 +117,8 @@ export interface BotHostConfig {
 	githubApp?: BotActionsConfig["githubApp"];
 	/** Web Push: a bot finishing or needing input pushes to the owner's devices. */
 	push?: PushKeys;
+	/** Payments and bank data: buy and bank_accounts where they are offered, and a purchase's delivery. */
+	payments?: BotPaymentsConfig;
 }
 
 /** The host over `pool`. */
@@ -127,6 +143,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		harnessOf: (botId) => config.runner().held(botId)?.harness,
 		...(config.githubApp ? { githubApp: config.githubApp } : {}),
 		...(config.push ? { push: config.push } : {}),
+		...(config.payments ? { payments: config.payments } : {}),
 	};
 	const routines: BotRoutinesConfig = {
 		pool,
@@ -186,6 +203,23 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			changed: () => cardsChanged(pool, botId),
 		});
 		const settings = await settingsOf(botId, accountId);
+		// Buying and bank data only where they are offered (the account's country).
+		const country = await database.account(accountId, async (sql) => (await billingState(sql, accountId)).country);
+		const payments = config.payments;
+		const bank = payments?.bank;
+		const money = [
+			...(payments && paymentsAvailable(payments.stripe.paymentsCountries, country)
+				? [
+						buyTool({
+							spendCheck: (amount) => database.account(accountId, (sql) => checkLimits(sql, botId, amount)),
+							gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
+						}),
+					]
+				: []),
+			...(bank && financeAvailable(country)
+				? [bankAccountsTool(() => bankAccounts({ database, kek: config.kek, bank }, accountId))]
+				: []),
+		];
 		// The bot's own tools, which a helper gets less the excluded ones (start_helper reads them when called).
 		let ownTools: readonly ToolRegistration[] = [];
 		const helper = {
@@ -261,11 +295,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				helper,
 				// A Chief of Staff's management tools, offered in the owner's own runs (offerFleet).
 				...(settings.manager ? (fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]) : []),
+				...money,
 			],
 			onReply: (text) => {
 				const entry = hosted.get(botId);
 				if (entry) entry.lastReply = text;
 			},
+			onResponse: (message) => void hosted.get(botId)?.responses.push(message),
 		});
 		ownTools = core.tools ?? [];
 		return [core, toolSearch];
@@ -325,6 +361,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				stopCards: () => undefined,
 				stopTools: () => undefined,
 				writing: Promise.resolve(),
+				responses: [],
 			};
 			hosted.set(botId, entry);
 			const write = (frame: ServerFrame & { version: number }, kind: "view" | "ops") => {
@@ -386,6 +423,25 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			await storeWake(database, accountId, botId, wake);
 			await rearmBot(routines, accountId, botId);
 			if (wake.active) return;
+			// What the run spent, per model, for the usage page; a routine's run counts for its routine.
+			const deltas = usageByModel(entry?.responses.splice(0) ?? []);
+			if (deltas.length > 0)
+				await database
+					.account(accountId, async (sql) => {
+						const routine = JSON.parse((await meta(sql, botId, "routine_input")) || "null") as {
+							routineId?: string;
+						} | null;
+						await recordUsage(
+							sql,
+							accountId,
+							deltas.map((delta) => ({
+								...delta,
+								botId,
+								...(routine?.routineId ? { routineId: routine.routineId } : {}),
+							})),
+						);
+					})
+					.catch((error: unknown) => console.error(`bot ${botId}: usage`, error));
 			// Work done: the chats it answered hear the answer, and a routine's run is settled. One pass at a time, so an
 			// answer is sent once.
 			const channels = config.channels;

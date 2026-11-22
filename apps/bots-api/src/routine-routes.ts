@@ -3,6 +3,7 @@
 // behind them; their edges changed from the bot object to bots-core's routines in the account's scope and the
 // routines' firing on Node. Each change re-indexes the routine's events and re-arms its bot's alarm.
 import { type BotRoutinesConfig, fireRoutine, rearmBot, wakeRun } from "@knightcode/bots-adapters";
+import { accountAllows } from "@knightcode/bots-core/billing";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { accountBotIds, BotError, meta, ownedBot } from "@knightcode/bots-core/bots";
 import { clientRuns, indexRoutine, mintWebhook, RoutineConflict, routineNow, RoutineStore } from "@knightcode/bots-core/routines";
@@ -108,6 +109,8 @@ export const ROUTINE_HANDLERS: Handlers = {
 	testRoutine: async (deps, principal, { id }) => {
 		const routine = await inAccount(deps, principal, async (sql) => new RoutineStore(sql, principal.accountId, await routineBot(sql, id)).get(id));
 		if (!routine) throw notFound(`routine ${id}`);
+		if (!(await inAccount(deps, principal, (sql) => accountAllows(sql, principal.accountId, "routines"))))
+			throw new HttpError(402, "plan", "Your plan has lapsed: routines are paused until you subscribe again.");
 		await fireRoutine(deps.routineRoutes.config, principal.accountId, routine, { firedAt: routineNow(), title: `Test run of ${routine.name}`, startedBy: "routine", lateMs: 0 });
 		const [run] = await inAccount(deps, principal, (sql) => botRuns(sql, principal.accountId, routine.botId, routine.id));
 		if (!run) throw new HttpError(429, "rate_limited", "This routine ran too often in the last minute.");

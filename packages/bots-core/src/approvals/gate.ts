@@ -58,6 +58,11 @@ export interface GateContext {
 	 */
 	queueDelivery?(actionId: string): Promise<void>;
 	settled?(actionId: string): Promise<void>;
+	/**
+	 * Whether `assertion` is the account's passkey confirming the approval whose digest is `digest` (a purchase). Without
+	 * it, no purchase can be allowed.
+	 */
+	verifySpend?(digest: string, assertion: unknown): Promise<boolean>;
 }
 
 /** The bot's approval policy version; an approval granted under another is revoked. Raised when a permission is revoked. */
@@ -144,6 +149,7 @@ export async function answerApproval(
 	context: GateContext,
 	approvalId: string,
 	decision: "allow" | "deny",
+	passkey?: unknown,
 ): Promise<ConsumeResult> {
 	const { database, accountId } = context;
 	const found = await database.account(accountId, async (sql) => {
@@ -156,6 +162,8 @@ export async function answerApproval(
 		await database.account(accountId, (sql) => denyApproval(sql, approvalId));
 		return "revoked";
 	}
+	// A purchase is confirmed with the owner's passkey, whose challenge is this approval's digest.
+	if (found.record.intent.spend && !(await context.verifySpend?.(found.approval.digest, passkey))) return "revoked";
 	const digest = await digestOf(found.record.intent);
 	const result = await database.account(accountId, async (sql) => {
 		const consumed = await consumeApproval(sql, approvalId, digest, POLICY_VERSION);
@@ -176,8 +184,9 @@ export async function answerClientApproval(
 	context: GateContext,
 	approvalId: string,
 	decision: "allow" | "always" | "deny",
+	passkey?: unknown,
 ): Promise<{ result: ConsumeResult; approval: Approval }> {
-	const result = await answerApproval(context, approvalId, decision === "deny" ? "deny" : "allow");
+	const result = await answerApproval(context, approvalId, decision === "deny" ? "deny" : "allow", passkey);
 	return context.database.account(context.accountId, async (sql) => {
 		const approval = (await getApproval(sql, approvalId))!;
 		if (decision === "always" && result === "ok") {

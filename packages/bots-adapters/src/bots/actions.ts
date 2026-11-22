@@ -26,6 +26,7 @@ import { type BotChannelsConfig, emailWriteAdapter, tellWaitingChats } from "./c
 import { commentAsApp, type GithubAppConfig } from "../providers/source-control/github/index.ts";
 import { connectorAdapter } from "./connectors.ts";
 import { FLEET_ACTIONS, fleetAdapter } from "./fleet.ts";
+import { type BotPaymentsConfig, purchaseAdapter, verifySpend } from "./payments.ts";
 import { runGrant } from "./routines.ts";
 import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
@@ -57,6 +58,8 @@ export interface BotActionsConfig {
 	tellBot?(accountId: string, botId: string, note: string, requestId: string): Promise<void>;
 	/** Web Push: a card waiting on the owner pushes to their devices. */
 	push?: PushKeys;
+	/** Payments: a purchase's passkey, and its credential once approved. Without it no purchase can be allowed. */
+	payments?: BotPaymentsConfig;
 }
 
 /** How long after approval the backup delivery fires: the direct delivery's own time and a margin. */
@@ -83,6 +86,8 @@ export function adapterFor(
 	if (tool === "email.send" && config.channels) return emailWriteAdapter(config.channels.senders, accountId, botId);
 	if (tool === "github.comment" && config.githubApp)
 		return githubCommentAdapter(config.database, config.githubApp, accountId);
+	if (tool === "payments.purchase" && config.payments)
+		return purchaseAdapter(config.payments, config, accountId, botId);
 	// A manager's change to a bot it manages, which the owner approved.
 	if ((FLEET_ACTIONS as readonly string[]).includes(tool)) return fleetAdapter(config, accountId, botId, tool);
 	const reason = NOT_SET_UP[tool];
@@ -143,6 +148,12 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 			return rows[0]?.value;
 		},
 		adapterFor: (tool) => adapterFor(config, accountId, botId, tool),
+		...(config.payments
+			? {
+					verifySpend: (digest: string, assertion: unknown) =>
+						verifySpend(database, config.payments!.appOrigin, accountId, digest, assertion),
+				}
+			: {}),
 		queueDelivery: (actionId) =>
 			config.jobs.add(
 				"action-delivery",

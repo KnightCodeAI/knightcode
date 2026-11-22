@@ -35,6 +35,11 @@ export interface JobPayloads {
 	 * activity runs out (job key `push-flush:<accountId>`).
 	 */
 	"push-flush": { accountId: string };
+	/**
+	 * Pays the account's bank links that are due for their next month, and removes one unpaid for seven days: due when
+	 * the next link is (job key `bank-renewal:<accountId>`).
+	 */
+	"bank-renewal": { accountId: string };
 }
 
 export type JobName = keyof JobPayloads;
@@ -48,6 +53,7 @@ export const JOB_NAMES = Object.keys({
 	"connector-revoke": true,
 	"app-triggers": true,
 	"push-flush": true,
+	"bank-renewal": true,
 } satisfies Record<JobName, true>) as JobName[];
 
 /** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
@@ -57,4 +63,5 @@ export const jobKeys = {
 	connectorRevoke: (accountId: string) => `connector-revoke:${accountId}`,
 	appTriggers: (accountId: string) => `app-triggers:${accountId}`,
 	pushFlush: (accountId: string) => `push-flush:${accountId}`,
+	bankRenewal: (accountId: string) => `bank-renewal:${accountId}`,
 };

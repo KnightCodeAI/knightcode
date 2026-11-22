@@ -2,11 +2,13 @@
 // arms the alarm again for what comes next. The
 // backup delivery delivers an approved action whose direct delivery was lost, and comes back while it may still be sent.
 // The plugin index reads the official marketplaces once a day; a connector revoke the provider did not answer is tried
-// again until it goes through, and so are app events the provider did not register or remove.
+// again until it goes through, and so are app events the provider did not register or remove. The bank renewal pays
+// the account's bank links that are due and arms itself for the next.
 import {
 	type BotActionsConfig,
 	type BotRoutinesConfig,
 	type BotRunner,
+	armBankRenewal,
 	DELIVERY_BACKUP_MS,
 	fireDue,
 	flushPushes,
@@ -18,6 +20,7 @@ import { getAction } from "@knightcode/bots-core/actions";
 import { deliverAction } from "@knightcode/bots-core/approvals";
 import { type AccountConnectors, indexPlugins, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
 import { isDeleted } from "@knightcode/bots-core/auth";
+import { type FinanceConfig, renewBankLinks } from "@knightcode/bots-core/payments";
 import { jobKeys } from "@knightcode/bots-ports";
 
 /** The recurring jobs (graphile's crontab): the plugin index at the Worker's cron time. */
@@ -37,7 +40,7 @@ export interface ConnectorJobs {
 
 /**
  * One handler per job name. `actions` is what the backup delivery runs on, `connectors` the connector jobs, `routines`
- * the bot alarm's due routines.
+ * the bot alarm's due routines, `finance` the bank links' renewal.
  */
 export function jobHandlers(
 	record: JobRecord,
@@ -45,6 +48,7 @@ export function jobHandlers(
 	actions?: BotActionsConfig,
 	connectors?: ConnectorJobs,
 	routines?: BotRoutinesConfig,
+	finance?: FinanceConfig,
 ): JobHandlers {
 	return {
 		"no-op": async ({ note }) => {
@@ -98,6 +102,13 @@ export function jobHandlers(
 			// The owner's activity ran out: what their bots held goes out as one push (or waits again if they came back).
 			await flushPushes(actions, accountId);
 			record.ran("push-flush");
+		},
+		"bank-renewal": async ({ accountId }) => {
+			if (!actions || !finance) throw new Error("bank-renewal needs bank data");
+			// A deleted account's links were removed by its deletion.
+			if (await actions.database.system("bank renewal: deleted?", (sql) => isDeleted(sql, accountId))) return record.ran("bank-renewal");
+			await armBankRenewal(finance, actions.jobs, accountId, await renewBankLinks(finance, accountId));
+			record.ran("bank-renewal");
 		},
 	};
 }

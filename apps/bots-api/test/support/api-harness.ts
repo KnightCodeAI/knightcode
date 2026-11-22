@@ -56,6 +56,8 @@ export interface ApiHarness {
 		events?: EventSettings;
 		/** Web Push's keys: the bots push to the owner's devices. */
 		push?: PushKeys;
+		/** Stripe (the emulator) and bank data (the Plaid emulator). */
+		payments?: ApiComposition["payments"];
 	}): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
@@ -126,6 +128,7 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				channels: { mailDomain: "bots.knightcode.dev", slack: {}, ...options.channels },
 				events: options.events ?? {},
 				...(options.push ? { push: options.push } : {}),
+				payments: options.payments ?? { stripe: {} },
 				async close() {
 					await jobs.close();
 					await fanout.close();

@@ -23,6 +23,7 @@
 		"@knightcode/chord": "workspace:*",
 		"@knightcode/durable": "workspace:*",
 		"@resvg/resvg-wasm": "2.6.2",
+		"@simplewebauthn/server": "14.0.3",
 		"graphile-worker": "0.18.0",
 		"pg": "8.23.1",
 		"undici": "8.12.3"
