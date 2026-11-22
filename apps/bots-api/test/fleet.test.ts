@@ -121,7 +121,8 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 			return held ? offeredToolNames(held) : [];
 		};
 		await expect.poll(offered, { timeout: 20_000 }).toEqual(expect.arrayContaining([...FLEET_TOOL_NAMES]));
-		await expect.poll(async () => (await botOf(client, chief.id)).status, { timeout: 20_000 }).toBe("idle");
+		// The owner's run answered (as the Worker's test waited for its answer) before the email arrives.
+		await expect.poll(() => socket.messages(chief.id).at(-1), { timeout: 20_000 }).toBe("assistant: ok");
 		await postMail(front, MAIL_SECRET, {
 			from: "Someone <someone@example.com>",
 			to: `chief.${handle}@bots.knightcode.dev`,

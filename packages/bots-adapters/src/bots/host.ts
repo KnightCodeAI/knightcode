@@ -53,7 +53,7 @@ import type pg from "pg";
 import type { BotHarnessOptions, BotRunner, RunningBot } from "../runs/runner.ts";
 import type { InputHooks } from "../runs/wake.ts";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY, viewExtras } from "./actions.ts";
-import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
+import { needsYouChanged, notifyOwner, type PushKeys } from "./inbox.ts";
 import {
 	botRequestAdmitted,
 	type BotMessagesConfig,
@@ -258,15 +258,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					database,
 					accountId,
 					botId,
-					// The card shows in the chat, and the owner's inbox holds the same suggestion.
-					suggested: async (card) => {
-						await addInboxItem(actions, accountId, {
-							kind: "suggestion",
-							botId,
-							title: card.title,
-							entryId: card.entryId,
-							...(card.detail ? { detail: card.detail } : {}),
-						});
+					// The card shows in the chat, and the owner's open apps hear the bot waits on them.
+					suggested: async () => {
+						await needsYouChanged(actions, accountId, [botId]);
 						await cardsChanged(pool, botId);
 					},
 				}),
