@@ -1228,6 +1228,8 @@ owner can overturn it.
 | 127 | Text the owner has typed on the control screen since the last teaching step is kept in the session's row (`typing`), and stopping records it as the last step | The Worker flushed the screen's recorder in the computer object on stop; on Node the screen and the stop route may be in different processes |
 | 128 | A bot's stopped teaching recordings are deleted when any of its skill-draft cards is saved or discarded | The card carries no session id (protocol unchanged); the Worker's own save path (`saveTeachingDraft`) was never routed, so its recordings were never deleted |
 | 129 | save-as-skill's `draftFromRun` is not ported | Nothing on the Worker called it |
+| 130 | An approved `vault.call`'s answer reaches the bot as a note (outside data, scrubbed), and every answer a credentialed call gets marks the run outside | The Worker kept it in the object's map, which an approved call's later run never read; the connectors' approved calls already tell the bot this way |
+| 131 | Credentialed calls go over the public-only transport (`callWithSecret`'s `transport`), with a development server's local origins allowed | The Worker's guarded fetch used the platform fetch; on Node every outward call pins public addresses (decision 20) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1938,9 +1940,10 @@ files against this plan. Each line is crossed out in the commit that does it.
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
   emulator, and the Auto-Review case of `composio-tools.test.ts`.
-- Approvals and actions: the bot's vault tools (`vaultTools`) and the
+- Approvals and actions: ~~the bot's vault tools (`vaultTools`) and the
   secret-request card (with its inbox item); `secret-request.test.ts` and
-  the write path of `call_with_secret`. ~~Also question and takeover cards
+  the write path of `call_with_secret`~~ (vault commit; bots-api
+  `secret-request.test.ts`). ~~Also question and takeover cards
   (with their inbox items, needs-you and push notice)~~ (cards commit), and
   grants from routines (decision 19).
 - Packaging (phase 5): a host firewall rule for the computers' networks

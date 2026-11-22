@@ -5,7 +5,7 @@
 import type { VaultItem } from "@knightcode/bots-protocol";
 import { defineTool } from "@knightcode/durable";
 import { obj, opt, str, union, lit } from "@knightcode/schema";
-import { guardedFetch } from "../connectors/guarded-fetch.ts";
+import { type FetchPolicy, guardedFetch } from "../connectors/guarded-fetch.ts";
 
 const RESPONSE_MAX = 20_000;
 export const SCRUBBED = "[secret removed]";
@@ -50,6 +50,8 @@ export interface VaultAccess {
 	request(input: { name: string; origin: string; kind: VaultItem["kind"] }): Promise<void>;
 	/** Development only: local origins reachable over plain HTTP (the browser tests' fake services). */
 	localOrigins?: string[];
+	/** The network credentialed calls go over (on Node, the public-only transport); the global fetch when unset. */
+	transport?: FetchPolicy["fetch"];
 }
 
 /** Development servers only (BOTS_DEV_SEED): the local origins credentialed calls may reach. */
@@ -99,7 +101,8 @@ export async function callWithSecret(
 	item: VaultItem,
 	value: string,
 	request: { method: string; url: string; body?: string },
-	localOrigins: string[] = [],
+	localOrigins: readonly string[] = [],
+	transport?: FetchPolicy["fetch"],
 ): Promise<{ ok: boolean; text: string }> {
 	const { headers, secrets } = injection(item, value);
 	try {
@@ -113,6 +116,7 @@ export async function callWithSecret(
 			{
 				allowPrivate: localOrigins.includes(new URL(request.url).origin) ? [new URL(request.url).host] : [],
 				sameOrigin: true,
+				...(transport ? { fetch: transport } : {}),
 			},
 		);
 		const body = (await response.text()).slice(0, RESPONSE_MAX);
@@ -172,6 +176,7 @@ export function vaultTools(vault: VaultAccess) {
 					await vault.reveal(item.id),
 					{ method, url: url.href },
 					vault.localOrigins,
+					vault.transport,
 				);
 				return text(result.text, !result.ok);
 			},

@@ -79,6 +79,7 @@ import {
 } from "./messages.ts";
 import { type BotChannelsConfig, channelInputAdmitted, deliverReplies, sendProgress } from "./channels.ts";
 import { ownerCards } from "./owner-cards.ts";
+import { botVaultTools } from "./vault.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
@@ -145,6 +146,8 @@ export interface BotHostConfig {
 	desktop?: DesktopRelay;
 	/** The computers: a bot with computer access gets its shell, files, browser and desktop. Without it, none. */
 	computers?: BotComputersConfig;
+	/** Development only: local origins vault credentials may be used with over plain HTTP. */
+	devVaultOrigins?: readonly string[];
 }
 
 /** The host over `pool`. */
@@ -170,6 +173,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		...(config.githubApp ? { githubApp: config.githubApp } : {}),
 		...(config.push ? { push: config.push } : {}),
 		...(config.payments ? { payments: config.payments } : {}),
+		...(config.devVaultOrigins ? { devVaultOrigins: config.devVaultOrigins } : {}),
 	};
 	const routines: BotRoutinesConfig = {
 		pool,
@@ -381,6 +385,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				}),
 				helper,
 				...ownerCards(actions, settings.computerAccess ? config.computers : undefined, accountId, botId),
+				...botVaultTools(actions, accountId, botId),
 				// A Chief of Staff's management tools, offered in the owner's own runs (offerFleet).
 				...(settings.manager ? (fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]) : []),
 				...money,

@@ -124,6 +124,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 		...push,
 		payments,
+		devVaultOrigins: composition.devVaultOrigins,
 	};
 	const host = createBotHost(pool, {
 		desktop,
@@ -141,6 +142,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		...push,
 		payments,
 		computers,
+		devVaultOrigins: composition.devVaultOrigins,
 	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);

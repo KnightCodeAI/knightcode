@@ -26,17 +26,12 @@ export function ownerCards(
 	accountId: string,
 	botId: string,
 ): ToolRegistration[] {
-	const { pool, database } = actions;
+	const { database } = actions;
 	return ownerCardTools({
 		database,
 		accountId,
 		botId,
-		waiting: async (title, typed) => {
-			await needsYouChanged(actions, accountId, [botId]);
-			await cardsChanged(pool, botId);
-			await notifyOwner(actions, accountId, botId, "input", title);
-			if (actions.channels) await tellWaitingChats(database, actions.channels, accountId, botId, title, typed);
-		},
+		waiting: (title, typed) => ownerWaits(actions, accountId, botId, title, typed),
 		takeoverRequested: async () => {
 			if (computers)
 				await holdForTakeover(computers, database, accountId, botId).catch((error: unknown) =>
@@ -44,6 +39,23 @@ export function ownerCards(
 				);
 		},
 	});
+}
+
+/**
+ * A card now waits for the owner: the chat shows it, their devices and a chat app waiting on the bot (which cannot show
+ * the card) hear of it. `typed`: the card can also be answered by replying in the chat.
+ */
+export async function ownerWaits(
+	actions: BotActionsConfig,
+	accountId: string,
+	botId: string,
+	title: string,
+	typed: boolean,
+): Promise<void> {
+	await needsYouChanged(actions, accountId, [botId]);
+	await cardsChanged(actions.pool, botId);
+	await notifyOwner(actions, accountId, botId, "input", title);
+	if (actions.channels) await tellWaitingChats(actions.database, actions.channels, accountId, botId, title, typed);
 }
 
 /** Keeps the bot's computer awake while a takeover request waits (replacing an earlier request's hold). */

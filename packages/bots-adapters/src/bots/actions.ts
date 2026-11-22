@@ -30,6 +30,7 @@ import { FLEET_ACTIONS, fleetAdapter } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseAdapter, verifySpend } from "./payments.ts";
 import { COMPUTER_ALLOWED_KEY, computerUseAdapter } from "./bot-computer.ts";
 import { runGrant } from "./routines.ts";
+import { vaultCallAdapter } from "./vault.ts";
 import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
 /** The provenance key of the run going now (the Worker's RUN_KEY). */
@@ -62,6 +63,8 @@ export interface BotActionsConfig {
 	push?: PushKeys;
 	/** Payments: a purchase's passkey, and its credential once approved. Without it no purchase can be allowed. */
 	payments?: BotPaymentsConfig;
+	/** Development only: local origins vault credentials may be used with over plain HTTP. */
+	devVaultOrigins?: readonly string[];
 }
 
 /** How long after approval the backup delivery fires: the direct delivery's own time and a margin. */
@@ -89,6 +92,7 @@ export function adapterFor(
 	if (tool === "github.comment" && config.githubApp)
 		return githubCommentAdapter(config.database, config.githubApp, accountId);
 	if (tool === "computer.use") return computerUseAdapter(config, accountId, botId);
+	if (tool === "vault.call") return vaultCallAdapter(config, accountId, botId);
 	if (tool === "payments.purchase" && config.payments)
 		return purchaseAdapter(config.payments, config, accountId, botId);
 	// A manager's change to a bot it manages, which the owner approved.
