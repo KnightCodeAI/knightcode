@@ -30,6 +30,11 @@ export interface JobPayloads {
 	 * answer; it comes back until they match (job key `app-triggers:<accountId>`).
 	 */
 	"app-triggers": { accountId: string };
+	/**
+	 * Sends the pushes an account's bots held while the owner was active, once they are away: due when the owner's
+	 * activity runs out (job key `push-flush:<accountId>`).
+	 */
+	"push-flush": { accountId: string };
 }
 
 export type JobName = keyof JobPayloads;
@@ -42,6 +47,7 @@ export const JOB_NAMES = Object.keys({
 	"plugin-index": true,
 	"connector-revoke": true,
 	"app-triggers": true,
+	"push-flush": true,
 } satisfies Record<JobName, true>) as JobName[];
 
 /** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
@@ -50,4 +56,5 @@ export const jobKeys = {
 	actionDelivery: (botId: string, actionId: string) => `action-delivery:${botId}:${actionId}`,
 	connectorRevoke: (accountId: string) => `connector-revoke:${accountId}`,
 	appTriggers: (accountId: string) => `app-triggers:${accountId}`,
+	pushFlush: (accountId: string) => `push-flush:${accountId}`,
 };

@@ -35,6 +35,7 @@ import { armBotAlarm } from "../runs/alarm.ts";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, queueInput, wakeBot } from "../runs/wake.ts";
 import { cardsChanged, RUN_KEY } from "./actions.ts";
+import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -46,6 +47,8 @@ export interface BotRoutinesConfig {
 	jobs: Pick<JobAdder, "add" | "remove">;
 	/** An account's app events were added or removed: the provider's registrations follow. */
 	appEventsChanged?(accountId: string): Promise<void>;
+	/** Web Push: a routine paused after its failures pushes to the owner's devices. */
+	push?: PushKeys;
 }
 
 /** The routine a bot's newest routine input belongs to, with its submission once admitted. */
@@ -308,6 +311,8 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 		failure!.reason !== "aborted" &&
 		failure!.reason !== "nothing_to_answer";
 	let appEvents = false;
+	// A routine paused after its failures: the owner's inbox asks them to look at it.
+	let paused: { name: string; failures: number; detail: string } | undefined;
 	const retryAt = await database.account(accountId, async (sql) => {
 		const store = new RoutineStore(sql, accountId, botId);
 		await setMeta(sql, accountId, botId, "routine_input", "");
@@ -338,6 +343,7 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 			await say(
 				`Routine "${routine.name}" failed ${failures} times in a row${why} and is paused. Turn it on again in its settings once the cause is fixed.`,
 			);
+			paused = { name: routine.name, failures, detail: failure!.detail?.slice(0, 300) ?? failure!.reason };
 			return undefined;
 		}
 		const wait = ROUTINE_RETRY_MS[failures - 1]!;
@@ -352,6 +358,11 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 	});
 	if (!failed) return pending.routineId;
 	await cardsChanged(config.pool, botId);
+	if (paused) {
+		const title = `Routine "${paused.name}" is paused after ${paused.failures} failures`;
+		await addInboxItem(config, accountId, { kind: "question", botId, title, detail: paused.detail });
+		await notifyOwner(config, accountId, botId, "input", `${title}.`);
+	}
 	if (appEvents) await config.appEventsChanged?.(accountId);
 	if (retryAt !== undefined) await rearmBot(config, accountId, botId);
 	return pending.routineId;

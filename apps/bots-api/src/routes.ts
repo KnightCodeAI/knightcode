@@ -3,7 +3,8 @@
 // handlers of the topics that have landed; every other route answers 501 until its topic lands. A change to a bot is
 // also sent to the account's open apps as an event, as the Worker's `changed` did.
 import type { Bot, RouteName, RouteRequest, RouteResponse, SignInState } from "@knightcode/bots-protocol";
-import { onboarding, readAccount, touch, updateAccount, AccountState, listSecurityEvents } from "@knightcode/bots-core/account";
+import { onboarding, readAccount, updateAccount, AccountState, listSecurityEvents } from "@knightcode/bots-core/account";
+import { type BotInboxConfig, resolveInboxItem } from "@knightcode/bots-adapters";
 import { claimHandle, issueTicket, type Principal } from "@knightcode/bots-core/auth";
 import {
 	BotError,
@@ -44,6 +45,7 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import type pg from "pg";
 import { CHANNEL_HANDLERS, type ChannelRoutes } from "./channel-routes.ts";
+import { INBOX_HANDLERS } from "./inbox-routes.ts";
 import { MEMORY_HANDLERS } from "./memory-routes.ts";
 import { PAGE_HANDLERS } from "./page-routes.ts";
 import { SKILL_HANDLERS } from "./skill-routes.ts";
@@ -70,6 +72,10 @@ export interface RouteDependencies {
 	gateContext(principal: Principal, botId: string): GateContext;
 	/** A bot's cards changed: the process holding it shows the change. */
 	cardsChanged(botId: string): Promise<void>;
+	/** The inbox's edges: the needs-you events, the owner's pushes and their flush job. */
+	inbox: BotInboxConfig;
+	/** Hands a bot a note for the model only (a card's answer); it starts the bot again, or waits behind its run. */
+	tellBot(accountId: string, botId: string, note: string, requestId: string): Promise<void>;
 	/** The connectors' routes: the account's connectors, the signal that a bot's apps changed, the panels' origin. */
 	connectorRoutes: ConnectorRoutes;
 	/** The channels' routes: the mail domain, Slack's install. */
@@ -169,11 +175,6 @@ export const HANDLERS: Handlers = {
 		expiresAt: Date.now() + TICKET_TTL_MS,
 	}),
 	getOnboarding: async (deps, principal) => inAccount(deps, principal, (sql) => onboarding(sql, principal.accountId)),
-	getCatchUp: async (deps, principal) => {
-		// The inbox arrives in phase 3b: until then there is never anything to catch up on, but the visit still counts.
-		await inAccount(deps, principal, (sql) => touch(sql, principal.accountId));
-		return { catchUp: null };
-	},
 	listProviders: async (deps, principal) => ({ providers: await listProviders(deps.models, deps.credentials(principal.accountId)) }),
 	connectProvider: async (deps, principal, { provider, apiKey, env: settings }) => {
 		if (!apiKey) throw new HttpError(400, "sign_in_on_desktop", "connect this provider from the desktop app");
@@ -221,6 +222,8 @@ export const HANDLERS: Handlers = {
 		const approval = await inAccount(deps, principal, (sql) => getApproval(sql, id));
 		if (!approval) throw notFound(`approval ${id}`);
 		const answered = await answerClientApproval(deps.gateContext(principal, approval.botId), id, decision);
+		// Answered anywhere, its inbox item is done.
+		await resolveInboxItem(deps.inbox, principal.accountId, { approvalId: id });
 		await deps.cardsChanged(approval.botId);
 		return answered;
 	},
@@ -341,4 +344,5 @@ export const HANDLERS: Handlers = {
 	...MEMORY_HANDLERS,
 	...SKILL_HANDLERS,
 	...PAGE_HANDLERS,
+	...INBOX_HANDLERS,
 };

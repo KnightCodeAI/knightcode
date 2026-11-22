@@ -22,7 +22,12 @@ export interface UiSocketDependencies {
 	isNotFound(error: unknown): boolean;
 	/** Opens a bot that has stored no view yet (a new bot), so its first full view is written. Checks ownership. */
 	open(principal: SocketPrincipal, botId: string): Promise<void>;
+	/** The owner did something in the app: pushes wait while they are here. */
+	presence?(principal: SocketPrincipal): Promise<void>;
 }
+
+/** Presence is recorded at most this often per socket. */
+const PRESENCE_EVERY_MS = 15_000;
 
 /** One bot the client watches: the version it holds, and the reads that keep it current, one at a time in order. */
 interface Watched {
@@ -37,6 +42,7 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 	const watched = new Map<string, Watched>();
 	let eventsSent = 0;
 	let events = Promise.resolve();
+	let presenceAt = 0;
 	const send = (frame: ServerFrame) => {
 		try {
 			socket.send(encodeFrame(frame));
@@ -104,6 +110,13 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 				return;
 			}
 			if (frame.type === "auth") return;
+			// Only what the owner did counts as being here: a socket resuming after a dropped connection (a subscribe with
+			// `since`) or leaving a chat is not, or an idle open app would hold every push forever.
+			const byOwner = frame.type !== "unsubscribe" && !(frame.type === "subscribe" && frame.since !== undefined);
+			if (byOwner && dependencies.presence && Date.now() - presenceAt > PRESENCE_EVERY_MS) {
+				presenceAt = Date.now();
+				void dependencies.presence(principal).catch((error: unknown) => console.error("ui socket: presence failed", error));
+			}
 			// Groups arrive with their topic: until then the client is told there is no such group.
 			if (!("botId" in frame)) {
 				send({ type: "error", code: "not_found", message: "no such group" });

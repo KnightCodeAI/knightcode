@@ -9,6 +9,7 @@ import {
 	type BotRunner,
 	DELIVERY_BACKUP_MS,
 	fireDue,
+	flushPushes,
 	gateContext,
 	rearmBot,
 } from "@knightcode/bots-adapters";
@@ -91,6 +92,12 @@ export function jobHandlers(
 			// A failed reconcile queues this job again itself (the connectors' retryAppTriggers).
 			await connectors.connectors(accountId).syncAppTriggers();
 			record.ran("app-triggers");
+		},
+		"push-flush": async ({ accountId }) => {
+			if (!actions) throw new Error("push-flush needs the actions configuration");
+			// The owner's activity ran out: what their bots held goes out as one push (or waits again if they came back).
+			await flushPushes(actions, accountId);
+			record.ran("push-flush");
 		},
 	};
 }

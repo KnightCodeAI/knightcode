@@ -7,6 +7,7 @@ import type { Bot, Section } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { markOnboarding, readAccount } from "../account/account.ts";
 import { AccountState, type BotFlags, type Sidebar } from "../account/state.ts";
+import { botWaits } from "../inbox/inbox.ts";
 import { botEmail } from "../mail/addresses.ts";
 import { type BotSettings, SettingsStore } from "./settings.ts";
 
@@ -110,7 +111,8 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		pinned: flags.pinned ?? false,
 		archived: flags.archived ?? false,
 		unread: flags.unread ?? 0,
-		needsYou: flags.needsYou ?? false,
+		// A card waiting on the owner (an approval, a question, a takeover request) also puts the bot in needs-you.
+		needsYou: (flags.needsYou ?? false) || (await botWaits(sql, botId)),
 		...(flags.sectionId ? { sectionId: flags.sectionId } : {}),
 		...(flags.main ? { main: true } : {}),
 		...(email ? { email } : {}),

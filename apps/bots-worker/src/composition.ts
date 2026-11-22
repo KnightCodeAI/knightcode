@@ -13,6 +13,7 @@ import {
 	inputHooks,
 	objectStorageFrom,
 	openChannels,
+	pushKeysFrom,
 	wakeRun,
 } from "@knightcode/bots-adapters";
 import { type JobAdder, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
@@ -77,8 +78,9 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 			jobs.add("app-triggers", { accountId }, { jobKey: jobKeys.appTriggers(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
 	};
 	const events = eventSettingsFrom(env);
+	const push = pushKeysFrom(env);
 	const connectors: ConnectorsConfig = { ...connectorConfig, database: scoped, storage };
-	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}) });
+	const host = createBotHost(database.pool, { models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}) });
 	return {
 		host,
 		connectionString: urls.url,
@@ -87,8 +89,8 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness, ...(events.githubApp ? { githubApp: events.githubApp } : {}) },
-		routines: { pool: database.pool, database: scoped, runner: () => runner.current!, jobs },
+		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}) },
+		routines: { pool: database.pool, database: scoped, runner: () => runner.current!, jobs, ...(push ? { push } : {}) },
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		useRunner: (bots) => void (runner.current = bots),
 		inputs: inputHooks(database.pool, fanout, host.inputHooks),

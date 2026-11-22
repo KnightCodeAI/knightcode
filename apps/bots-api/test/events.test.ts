@@ -319,7 +319,7 @@ describe.skipIf(!testServerUrl)("routine events", () => {
 	}, 60_000);
 
 	it("waits for a new sign-in when an app's sign-in expires", async () => {
-		const { accountId, account } = await setup("Expiry");
+		const { client, accountId, account } = await setup("Expiry");
 		// Read as stored: the catalog asks Composio again about a sign-in that waits, and its emulator always says active.
 		const status = async () =>
 			(await harness.database.query<{ status: string }>("SELECT value->'gmail'->>'status' AS status FROM account_docs WHERE account_id = $1 AND key = 'connections'", [accountId])).rows[0]?.status;
@@ -329,5 +329,12 @@ describe.skipIf(!testServerUrl)("routine events", () => {
 		expect(await status()).toBe("connected");
 		await postComposio({ type: "composio.connected_account.expired", data: { id: account, status: "EXPIRED" } });
 		expect(await status()).toBe("reconnect");
+		// Both notices reach the owner's inbox: routines on those events stop firing.
+		const titles = ((await (await client.get("/api/inbox")).json()) as { items: { kind: string; title: string }[] }).items.map((item) => [item.kind, item.title]);
+		expect(titles).toContainEqual(["review", expect.stringMatching(/^Gmail: .* was turned off$/)]);
+		expect(titles).toContainEqual(["review", "Reconnect Gmail to keep its events coming"]);
+		// An older sign-in expiring changes nothing, and says nothing.
+		await postComposio({ type: "composio.connected_account.expired", data: { id: account, status: "EXPIRED" } });
+		expect(((await (await client.get("/api/inbox")).json()) as { items: unknown[] }).items).toHaveLength(2);
 	}, 60_000);
 });

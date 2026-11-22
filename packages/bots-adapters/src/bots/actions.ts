@@ -26,6 +26,7 @@ import { type BotChannelsConfig, emailWriteAdapter, tellWaitingChats } from "./c
 import { commentAsApp, type GithubAppConfig } from "../providers/source-control/github/index.ts";
 import { connectorAdapter } from "./connectors.ts";
 import { runGrant } from "./routines.ts";
+import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
 /** The provenance key of the run going now (the Worker's RUN_KEY). */
 export const RUN_KEY = "current-run";
@@ -53,6 +54,8 @@ export interface BotActionsConfig {
 	 * behind its run. Given where a runner is (bots-api and bots-worker); without it the bot is not told.
 	 */
 	tellBot?(accountId: string, botId: string, note: string, requestId: string): Promise<void>;
+	/** Web Push: a card waiting on the owner pushes to their devices. */
+	push?: PushKeys;
 }
 
 /** How long after approval the backup delivery fires: the direct delivery's own time and a margin. */
@@ -159,8 +162,10 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 				}
 			: {}),
 		waiting: async (title, approval) => {
+			await addInboxItem(config, accountId, { kind: "approval", botId, title, approvalId: approval.id });
 			await cardsChanged(config.pool, botId);
 			await appendAccountEvent(config.pool, accountId, { kind: "approval", approval });
+			await notifyOwner(config, accountId, botId, "input", title);
 			if (config.channels) await tellWaitingChats(config.database, config.channels, accountId, botId, title);
 		},
 	};

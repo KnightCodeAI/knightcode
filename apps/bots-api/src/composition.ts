@@ -20,6 +20,8 @@ import {
 	type EventSettings,
 	eventSettingsFrom,
 	objectStorageFrom,
+	type PushKeys,
+	pushKeysFrom,
 } from "@knightcode/bots-adapters";
 import type { OAuthConfig } from "@knightcode/bots-core/auth";
 import { type ModelsConfig, modelsConfigFrom } from "@knightcode/bots-core/bots";
@@ -52,6 +54,8 @@ export interface ApiComposition {
 	channels: ChannelSettings;
 	/** Routine events: the GitHub App and the integration provider's event secret. */
 	events: EventSettings;
+	/** Web Push's VAPID keys (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT); undefined when it is not set up. */
+	push?: PushKeys;
 	/** `/__dev/*`: BOTS_DEV_SEED=1, development and browser tests only. */
 	devRoutes: boolean;
 	/** Development only (BOTS_DEV_SEED=1, BOTS_DEV_VAULT_ORIGINS): local origins a vault credential may name. */
@@ -88,6 +92,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		connectors: connectorSettingsFrom(env, appOrigin),
 		channels: channelSettingsFrom(env),
 		events: eventSettingsFrom(env),
+		...(pushKeysFrom(env) ? { push: pushKeysFrom(env)! } : {}),
 		models: modelsConfigFrom(env),
 		storage,
 		kek,

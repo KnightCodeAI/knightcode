@@ -3,8 +3,11 @@
 // Copied from the Worker's memory/notes.ts; its edges changed from the bot object's SQLite and FTS5 to `Sql` in the
 // account's scope and Postgres full-text search (the `search` column of `notes`). Keyword scores are ts_rank, higher
 // better, where FTS5's bm25 was lower better; search turns either into the best match's share.
+// A note waiting for the owner's OK has an item in their inbox until it is kept or deleted.
 import type { Note } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
+import { SettingsStore } from "../bots/settings.ts";
+import { Inbox } from "../inbox/inbox.ts";
 
 export type NoteType = Note["type"];
 
@@ -66,6 +69,9 @@ export function anyWord(query: string): string | undefined {
 	return words.length > 0 ? [...new Set(words)].join(" | ") : undefined;
 }
 
+/** The inbox entry of a note waiting for the owner (the Worker's `#pendingNoteEntry`). */
+const pendingNoteEntry = (botId: string, name: string) => `note:${botId}:${name}`;
+
 /** One bot's notes. */
 export class NotesStore {
 	readonly #sql: Sql;
@@ -111,7 +117,24 @@ export class NotesStore {
 				at,
 			],
 		);
+		if (pending) await this.#waiting(name, oneLine(note.description));
 		return toNote(stored.rows[0]!);
+	}
+
+	/** A note written after outside text waits for the owner: their inbox says so, once while it waits. */
+	async #waiting(name: string, description: string): Promise<void> {
+		const entryId = pendingNoteEntry(this.#botId, name);
+		const { rows } = await this.#sql.query("SELECT 1 FROM inbox_items WHERE entry_id = $1 AND NOT done", [entryId]);
+		if (rows.length > 0) return;
+		const bot = (await new SettingsStore(this.#sql, this.#accountId, this.#botId).read()).name;
+		await new Inbox(this.#sql, this.#accountId).add({
+			kind: "review",
+			botId: this.#botId,
+			title: `${bot} wants to remember: ${description}`.slice(0, 200),
+			detail:
+				"It was written after reading outside text, so the bot does not use it until you keep it. Keep or delete it in the bot's Memory.",
+			entryId,
+		});
 	}
 
 	/** The owner kept a waiting note: the bot sees it from now on. */
@@ -120,6 +143,8 @@ export class NotesStore {
 			`UPDATE notes SET pending = false WHERE bot_id = $1 AND name = $2 RETURNING ${COLUMNS}`,
 			[this.#botId, name],
 		);
+		// Kept, the note no longer waits: its inbox item is done.
+		await new Inbox(this.#sql, this.#accountId).resolveEntry(pendingNoteEntry(this.#botId, name));
 		return rows[0] && toNote(rows[0]);
 	}
 
@@ -155,6 +180,7 @@ export class NotesStore {
 			[this.#botId, name],
 		);
 		await this.#sql.query("DELETE FROM note_vectors WHERE bot_id = $1 AND name = $2", [this.#botId, name]);
+		if (rows[0]?.pending) await new Inbox(this.#sql, this.#accountId).resolveEntry(pendingNoteEntry(this.#botId, name));
 		return rows[0] && { wasPending: rows[0].pending };
 	}
 

@@ -869,16 +869,16 @@ export class AccountConnectors {
 
 	/**
 	 * The provider says an app's sign-in expired: its current connection waits for the owner to connect again, since
-	 * routines on its events stop firing. (Turned-off events and both inbox items arrive with the inbox topic.)
+	 * routines on its events stop firing. True when it did (the owner is then told); an older sign-in changes nothing.
 	 */
-	async appSignInExpired(appId: string, connectedAccountId: string): Promise<void> {
-		// Only the app's current sign-in matters; an older one expiring changes nothing.
+	async appSignInExpired(appId: string, connectedAccountId: string): Promise<boolean> {
 		if (
 			(await this.latestConnection(appId)) !== connectedAccountId ||
 			(await this.connections())[appId]?.status !== "connected"
 		)
-			return;
+			return false;
 		await this.#setConnection(appId, "reconnect");
+		return true;
 	}
 }
 

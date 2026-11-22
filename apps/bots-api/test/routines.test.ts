@@ -251,6 +251,10 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		await fireDue(config, accountId, bot.id);
 		await expect.poll(events, { timeout: 30_000 }).toContainEqual(expect.stringMatching(/failed 3 times in a row \(.*401.*\) and is paused/));
 		expect(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine).active).toBe(false);
+		// The owner's inbox asks them to look at it, and the bot waits on them in the sidebar.
+		const inbox = ((await (await client.get("/api/inbox")).json()) as { items: { kind: string; title: string; botId: string }[] }).items;
+		expect(inbox).toContainEqual(expect.objectContaining({ kind: "question", botId: bot.id, title: 'Routine "Morning digest" is paused after 3 failures' }));
+		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { needsYou: boolean }).needsYou).toBe(true);
 		// Activity shows the three runs as failed, not as done.
 		expect((await runsOf(client, routine.id)).map((run) => run.status)).toEqual(["failed", "failed", "failed"]);
 		// Paused: no more retries.

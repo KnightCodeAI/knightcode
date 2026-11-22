@@ -12,6 +12,7 @@ import {
 	cardsChanged,
 	channelToBot,
 	createBotHost,
+	ownerPresence,
 	createBotRunner,
 	accountConnectors,
 	gateContext,
@@ -66,7 +67,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp", afterCard: true });
 	const channels = openChannels(composition.channels, { database, kek: composition.kek, sessionSecret: composition.sessionSecret, appOrigin: composition.appOrigin });
 	const botChannels = { senders: channels.senders, appOrigin: composition.appOrigin };
-	const routines: BotRoutinesConfig = { pool, database, runner: () => runnerRef!, jobs: composition.jobs };
+	const push = composition.push ? { push: composition.push } : {};
+	const routines: BotRoutinesConfig = { pool, database, runner: () => runnerRef!, jobs: composition.jobs, ...push };
 	const { sandboxOrigin, panelAncestors, ...connectorEdges } = composition.connectors;
 	const connectorConfig = {
 		...connectorEdges,
@@ -91,6 +93,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		harnessOf: (botId) => runnerRef?.held(botId)?.harness,
 		...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
+		...push,
 	};
 	const host = createBotHost(pool, {
 		models: composition.models,
@@ -104,6 +107,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		runner: () => runnerRef!,
 		...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
+		...push,
 	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
@@ -146,6 +150,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			devVaultOrigins: composition.devVaultOrigins,
 			gateContext: ({ accountId }, botId) => gateContext(actions, accountId, botId),
 			cardsChanged: (botId) => cardsChanged(pool, botId),
+			inbox: { pool, database, jobs: composition.jobs, ...push },
+			tellBot,
 			connectorRoutes: {
 				connectors: (accountId) => accountConnectors(connectors, composition.kek, accountId),
 				toolsChanged: (botId) => toolsChanged(pool, botId),
@@ -251,7 +257,15 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			handle,
 			open,
 		},
-		ui: { pool, hub, verifyTicket: socketTicket, handle, open, isNotFound: (error) => error instanceof BotError && error.status === 404 },
+		ui: {
+			pool,
+			hub,
+			verifyTicket: socketTicket,
+			handle,
+			open,
+			isNotFound: (error) => error instanceof BotError && error.status === 404,
+			presence: (principal) => ownerPresence({ pool, database, jobs: composition.jobs, ...push }, principal.accountId, true),
+		},
 	});
 
 	return {

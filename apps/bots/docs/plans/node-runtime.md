@@ -1152,11 +1152,16 @@ owner can overturn it.
 | 51 | A note waiting for the owner, and the waiting note's inbox item, wait for the inbox topic; the note itself is stored and hidden from the bot as on the Worker | Carry-over |
 | 52 | Meaning-based search stays off until an embedding setting exists, as on the Worker (keyword search only); embeddings are stored as JSON when an embedder is given | Section 5.1 (no pgvector) |
 | 53 | A skill's files are `bytea` rows in `skill_files`, stored with the skill in one transaction; the limits (1 MB a file, 100 files, paths inside the skill's folder) are checked before any write | The Worker kept them in the user object's SQLite; a skill and its files are added together or not at all, as there |
+| 54 | Every indexed plugin is a catalog entry, also one with only commands, skills or agents; a plugin's files are read before the transaction that stores its skills and helper presets | The Worker's user object listed every row of `plugin_catalog`; the copy had kept only plugins with a server, so a skill-only plugin could not be connected (found by the plugin-parts test) |
 | 55 | When a bot's harness opens, the extensions its stored agent lacks are added with `configure` | Found in the browser check: the stored agent keeps the extension list of the bot's first open, so a bot made before tool search existed (Echo, phase 3a) was never offered `tool_search` and could not load any deferred tool |
 | 56 | Pages, their versions and share links are Postgres rows; a page's share token is read in the system scope (`/p/:token`, before an account is known), and deleting a page removes its versions and link by foreign key | Section 5.1's plan; D1's `shared_pages` joins the account's tables |
 | 57 | A routine's run that ends with a reply refreshes the account's widgets that read that routine, after the routine's outcome is settled; `routineOutcome` returns the routine whose run ended | The Worker refreshed them when the bot's run ended (`refreshRoutineWidgets`), with no model call |
 | 58 | A page button that runs a routine runs only a routine of the page's own bot (as the Worker's bot object found it), through the same path as the routines' test run | The Worker's `pressButton` was a method of the page's bot |
-| 54 | Every indexed plugin is a catalog entry, also one with only commands, skills or agents; a plugin's files are read before the transaction that stores its skills and helper presets | The Worker's user object listed every row of `plugin_catalog`; the copy had kept only plugins with a server, so a skill-only plugin could not be connected (found by the plugin-parts test) |
+| 59 | The inbox, tasks, suggestions, push subscriptions and held pushes are account rows; when the owner was last active and whether previews are allowed are account documents; held pushes go out from the worker's `push-flush:<account>` job, due when the owner's activity runs out | Section 5.1's plan (`account-alarm` there; one job per purpose, as the other topics' jobs) |
+| 60 | A bot's needs-you, wherever the client reads it (its entity, `bot-status` events), is its sidebar flag or an open approval, question or takeover item | The Worker's `sidebar()` and `#pushNeedsYou` |
+| 61 | The UI socket records the owner's presence at most every 15 seconds, for frames the owner sent (not a resuming subscribe or an unsubscribe) | The Worker's bot object did this on its socket |
+| 62 | A note waiting for the owner adds its inbox item in the transaction that writes it, once while it waits; keeping or deleting it settles the item | The Worker added an item on every write of a waiting note (its `onPending`), so a rewrite made a second one |
+| 63 | A suggestion's answer finds its bot from `suggestions_made`, then its card | The Worker's route was a method of the bot object |
 
 ### 11.1 Files and storage (as built)
 
@@ -1570,14 +1575,53 @@ in its card in the chat, its script reading `page.data` (`87`, `88`); the
 Pages library and the bot's Library tab list it (`89`); its share link
 opened in a new tab without a session (`90`).
 
+### 11.8b Inbox and pushes (as built)
+
+- Migration `0013_inbox`: `inbox_items`, `inbox_tasks`,
+  `suggestions_made`, `suggestions_dismissed`, `push_subscriptions`,
+  `held_pushes`, with row-level security (decision 59); account deletion
+  removes them.
+- bots-core `inbox/`: `inbox.ts` (items, tasks, `botWaits`),
+  `suggestions.ts`, `presence.ts` (held pushes, presence, previews),
+  `tools.ts` (suggest_work); `catch-up.ts` copied and `web-push.ts` copied
+  with Node's byte types. A bot's needs-you also reads its open items
+  (decision 60); a note waiting for the owner adds its item itself
+  (decision 62).
+- bots-adapters `bots/inbox.ts`: items added or cleared send `bot-status`
+  with needs-you; `notifyOwner` holds a push and flushes it once the owner
+  is away; `ownerPresence`; `flushPushes` (the worker's `push-flush` job).
+  Wired in: an approval card's item and push (actions), a paused routine's
+  item and push (routines), the run's finish push (host), Composio's two
+  notices (`/hooks/composio`), presence from the UI socket (decision 61).
+- Routes: `listInbox`, `updateInboxItem`, `createTask`, `updateTask`,
+  `getCatchUp`, `getPushKey`, `subscribePush`, `unsubscribePush`,
+  `answerSuggestion` (decision 63); answering an approval clears its item.
+
+Tests (10.2): `packages/bots-core/test/inbox.test.ts` carries the catch-up
+case of `inbox.test.ts` and the preview rules of `push.test.ts`;
+`apps/bots-api/test/inbox.test.ts` the other cases of `inbox.test.ts`, the
+first three of `push.test.ts` (plus a gone subscription and the push
+routes), a waiting note's item, tasks and the catch-up route;
+`routines.test.ts` and `events.test.ts` now also check the paused routine's
+and Composio's inbox items.
+
+Browser check (compose, 2026-11-22): with Echo asking, its email's card
+showed in the chat, the Inbox listed it under Waiting and Echo's sidebar
+row showed needs-you (`92`, `93`); Not now in the chat moved the item to
+Done and cleared needs-you (`94`). A suggestion card's Do it closed its
+item and started Echo on it, with the note to the bot hidden from the chat
+(`95`, `96`). Pushes are not checked in the browser (no push service
+reaches a local stack); the tests decrypt them.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
   emulator, and the Auto-Review case of `composio-tools.test.ts`.
 - Approvals and actions: the bot's vault tools (`vaultTools`) and the
-  secret-request card; `secret-request.test.ts` and the write path of
-  `call_with_secret`. Also question and takeover cards, the inbox items an
-  approval adds, and grants from routines (decision 19).
+  secret-request card (with its inbox item); `secret-request.test.ts` and
+  the write path of `call_with_secret`. Also question and takeover cards
+  (with their inbox items, needs-you and push notice), and grants from
+  routines (decision 19).
 - Computers and tools: screenshots, image outputs and `share_file` into the
   file store; workspace saves under `computers/<account>/`; the
   `loginField` half of `vault-depth.test.ts`.
@@ -1586,19 +1630,23 @@ opened in a new tab without a session (`90`).
 - Rest of account: the account export (files included), passkeys, the
   desktop link and code exchange (the `Signed in on the desktop app` log line
   with it).
-- Routines: the inbox items of Composio's notices (inbox, decision 44); a
+- Routines: a
   merged or closed pull request closing a coding run's card (coding runs);
-  the plan check (billing, decision 39); the paused routine's inbox item and
-  push notice (inbox, decision 40); the watch trigger stays unbuilt, as on
+  the plan check (billing, decision 39); the watch trigger stays unbuilt, as on
   the Worker; the backup model a failed run moves to before it counts as
   failed (`#fallBack`, rest of bots); a manager bot's routines for its
   helpers (fleet tools).
+- Inbox: no finish push for a run another bot started, and
+  `push.test.ts`'s fourth case (groups and bot messages); clearing a chat's
+  cards' items, and the stuck guard's notice (rest of bots); a computer
+  approval asked again expiring the stale one's item (computers). The
+  desktop badge count (`badgeCount`) is not built: the Worker never called
+  it.
 - Skills: saving a chat answer as a skill draft (`saveSkillDraft`,
   `discardSkillDraft`, rest of bots); teaching on the computer and a
   skill's files copied to the bot's computer (computers); recipes' skills
   (rest of bots); start_helper's preset (helpers).
-- Memory: a waiting note's inbox item and its settling (inbox, decision
-  51); a memory model and embedding setting (rest of account); recipes'
+- Memory: a memory model and embedding setting (rest of account); recipes'
   memory (rest of bots); importing notes (`importNotes`) has no route yet,
   as on the Worker.
 - Channels: the question card's chat notice ("Reply here, or answer") and a

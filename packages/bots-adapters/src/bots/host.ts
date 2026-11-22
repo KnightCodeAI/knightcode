@@ -20,6 +20,7 @@ import {
 import { botKnowledge } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
+import { suggestTool } from "@knightcode/bots-core/inbox";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { skillTools } from "@knightcode/bots-core/skills";
@@ -39,6 +40,7 @@ import type pg from "pg";
 import type { BotHarnessOptions, BotRunner, RunningBot } from "../runs/runner.ts";
 import type { InputHooks } from "../runs/wake.ts";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY, viewExtras } from "./actions.ts";
+import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 import { type BotChannelsConfig, channelInputAdmitted, deliverReplies } from "./channels.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
@@ -88,6 +90,8 @@ export interface BotHostConfig {
 	runner(): BotRunner;
 	/** The GitHub App, for the bot's comments posted as the app. */
 	githubApp?: BotActionsConfig["githubApp"];
+	/** Web Push: a bot finishing or needing input pushes to the owner's devices. */
+	push?: PushKeys;
 }
 
 /** The host over `pool`. */
@@ -111,12 +115,14 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		...(config.channels ? { channels: config.channels } : {}),
 		harnessOf: (botId) => config.runner().held(botId)?.harness,
 		...(config.githubApp ? { githubApp: config.githubApp } : {}),
+		...(config.push ? { push: config.push } : {}),
 	};
 	const routines: BotRoutinesConfig = {
 		pool,
 		database,
 		runner: config.runner,
 		jobs: config.jobs,
+		...(config.push ? { push: config.push } : {}),
 		...(connectors
 			? {
 					appEventsChanged: (accountId: string) =>
@@ -177,6 +183,22 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			tools: [
 				...memory.tools,
 				...skills.tools,
+				suggestTool({
+					database,
+					accountId,
+					botId,
+					// The card shows in the chat, and the owner's inbox holds the same suggestion.
+					suggested: async (card) => {
+						await addInboxItem(actions, accountId, {
+							kind: "suggestion",
+							botId,
+							title: card.title,
+							entryId: card.entryId,
+							...(card.detail ? { detail: card.detail } : {}),
+						});
+						await cardsChanged(pool, botId);
+					},
+				}),
 				...pageTools({
 					database,
 					accountId,
@@ -333,6 +355,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 						await appendAccountEvent(pool, accountId, { kind: "page", pageId: page.id, version: page.version });
 				})
 				.catch((error: unknown) => console.error(`bot ${botId}: routine outcome`, error))
+				// The run answered: the owner's devices hear it (held while they are active).
+				.then(() => (reply ? notifyOwner(actions, accountId, botId, "finish", reply) : undefined))
+				.catch((error: unknown) => console.error(`bot ${botId}: notify`, error))
 				// Memory learns from the run (once per run, however many wakes end it).
 				.then(async () =>
 					learnFromRun(memoryConfig, bot, await database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY))),

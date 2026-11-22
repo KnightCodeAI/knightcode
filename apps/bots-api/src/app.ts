@@ -8,6 +8,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted, revokeIntegrations } from "@knightcode/bots-core/account";
+import { addInboxItem } from "@knightcode/bots-adapters";
 import { BotError } from "@knightcode/bots-core/bots";
 import { isSandboxRequest, panelKey, panelResponse, readPanelToken } from "@knightcode/bots-core/connectors";
 import type { IntegrationProvider, ObjectStorage } from "@knightcode/bots-ports";
@@ -257,7 +258,21 @@ function mountHooks(app: Hono, routes: Routes): void {
 		const owner = await routes.database.system("app event: owner", (sql) => connectionOwner(sql, delivery.connectedAccount));
 		if (!owner) return c.json({ ok: true, fired: 0 });
 		const connectors = routes.routines.connectors(owner.accountId);
-		if (delivery.kind === "expired") await connectors.appSignInExpired(owner.appId, delivery.connectedAccount);
+		// Routines on the app's events stop firing: the owner's inbox says so.
+		if (delivery.kind === "expired" && (await connectors.appSignInExpired(owner.appId, delivery.connectedAccount)))
+			await addInboxItem(routes.inbox, owner.accountId, {
+				kind: "review",
+				botId: "account",
+				title: `Reconnect ${await connectors.appEventTitle(owner.appId)} to keep its events coming`,
+				detail: "Its sign-in expired, so routines that start on its events will not run until you connect it again.",
+			});
+		if (delivery.kind === "disabled")
+			await addInboxItem(routes.inbox, owner.accountId, {
+				kind: "review",
+				botId: "account",
+				title: `${await connectors.appEventTitle(owner.appId, delivery.slug)} was turned off`.slice(0, 200),
+				detail: "Composio stopped sending this event, so routines that start on it will not run. Save one of those routines again to turn it back on.",
+			});
 		if (delivery.kind !== "event") return c.json({ ok: true, fired: 0 });
 		const event: TriggerEvent = {
 			kind: "composio",

@@ -16,6 +16,7 @@
 		"./channels": "./src/channels/index.ts",
 		"./connectors": "./src/connectors/index.ts",
 		"./files": "./src/files/index.ts",
+		"./inbox": "./src/inbox/index.ts",
 		"./mail": "./src/mail/index.ts",
 		"./memory": "./src/memory/index.ts",
 		"./node/*": "./src/node/*.ts",
