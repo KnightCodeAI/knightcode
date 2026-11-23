@@ -2,12 +2,15 @@
 // another of the owner's bots, which takes it as outside text in its own run; a delivery seen before is dropped, a bot of
 // another account refuses it, and a chain stops after six hops. A request's or question's answer goes back as a result
 // when the receiving bot's run settles, unless it sent one itself. Both chats show a "Messaged"/"Message from" row, and
-// the sidebar says so. Copied from the Worker's BotObject (#sendBotMessage, receiveBotMessage, #noteBotMessage,
-// #returnResults); their edges changed to the account's Postgres scope, the runner's inputs and the host's hooks.
+// the sidebar says so. Files go with a message from the sender's computer, into the owner's Library for the receiving
+// bot, and onto its computer in ~/from-bots/<sender>/. Copied from the Worker's BotObject (#sendBotMessage,
+// receiveBotMessage, #receiveFiles, #noteBotMessage, #returnResults); their edges changed to the account's Postgres
+// scope, the runner's inputs and the host's hooks.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { meta, noteActivity, SettingsStore, setMeta } from "@knightcode/bots-core/bots";
 import { type BotMessage, MESSAGE_MAX, type SendResult } from "@knightcode/bots-core/groups";
+import { type FileStore, getFile, putFile } from "@knightcode/bots-core/files";
 import { addHostEntry, botMessageInput } from "@knightcode/bots-core/threads";
 import { appendAccountEvent } from "@knightcode/bots-db";
 import { previewLine } from "@knightcode/bots-protocol";
@@ -16,6 +19,8 @@ import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, wakeRun } from "../runs/wake.ts";
 import { cardsChanged, RUN_KEY } from "./actions.ts";
+import { botComputerName } from "./bot-computer.ts";
+import { acquireComputer, type BotComputersConfig, onComputer, releaseHold } from "./computers.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -24,6 +29,10 @@ export interface BotMessagesConfig {
 	pool: pg.Pool;
 	database: Database;
 	runner(): BotRunner;
+	/** The file store a message's files are kept in; without it files are not sent. */
+	files?: FileStore;
+	/** The computers a message's files are copied onto. */
+	computers?: BotComputersConfig;
 }
 
 /** The chain hop of the bot's current run: 0 in a run a person started. */
@@ -54,14 +63,27 @@ export async function sendBotMessage(
 	accountId: string,
 	fromBot: string,
 	message: { toBot: string; text: string; intent: BotMessage["intent"]; replyTo?: string; paths?: string[] },
+	/** Reads a file from the sender's computer; undefined when it has none. */
+	readFile?: (path: string) => Promise<{ name: string; bytes: Uint8Array } | { error: string }>,
 ): Promise<SendResult> {
-	// Files go from the bot's computer: they arrive with the computers topic.
-	if (message.paths?.length)
-		return {
-			ok: false,
-			reason:
-				"Nothing was sent: sending files needs your computer, which is not available yet. Send the message without files.",
-		};
+	const files: NonNullable<BotMessage["files"]> = [];
+	for (const path of message.paths ?? []) {
+		if (!readFile || !config.files)
+			return {
+				ok: false,
+				reason: "Nothing was sent: you have no computer to send files from. Send the message without files.",
+			};
+		const read = await readFile(path);
+		if ("error" in read) return { ok: false, reason: `Nothing was sent. ${read.error}` };
+		// The copy is the recipient's: it shows in that bot's Library.
+		const ref = await putFile(
+			config.files,
+			accountId,
+			{ name: read.name, kind: "bot-output", botId: message.toBot },
+			read.bytes,
+		);
+		files.push({ id: ref.id, name: ref.name, size: ref.size });
+	}
 	const hop = (await chainHop(config.database, accountId, fromBot)) + 1;
 	const fromName = await config.database.account(
 		accountId,
@@ -76,6 +98,7 @@ export async function sendBotMessage(
 		intent: message.intent,
 		hop,
 		...(message.replyTo ? { replyTo: message.replyTo } : {}),
+		...(files.length ? { files } : {}),
 	};
 	// A result to a bot that asked: the automatic result is no longer needed.
 	if (message.intent === "result")
@@ -126,11 +149,53 @@ export async function receiveBotMessage(
 	await noteBotMessage(config, accountId, message.toBot, "from", message);
 	await wakeRun(config.pool, config.runner(), accountId, message.toBot, {
 		requestId,
-		content: botMessageInput(message.fromName, message.intent, message.text),
+		content: `${botMessageInput(message.fromName, message.intent, message.text)}${await receiveFiles(config, accountId, message)}`,
 		whenBusy: "followUp",
 	});
 	return true;
 }
+
+/**
+ * Copies a message's files into `~/from-bots/<sender>/` on the receiving bot's computer, and says where they are.
+ * Without a computer (or when the copy fails) the files stay in the owner's Library and the note says so.
+ */
+async function receiveFiles(config: BotMessagesConfig, accountId: string, message: BotMessage): Promise<string> {
+	if (!message.files?.length) return "";
+	const folder = `from-bots/${message.fromName.replace(/[^\w.-]+/g, "-") || "bot"}`;
+	const copied = new Set<string>();
+	const { computers, files } = config;
+	const access = await config.database.account(
+		accountId,
+		async (sql) => (await new SettingsStore(sql, accountId, message.toBot).read()).computerAccess,
+	);
+	if (computers && files && access) {
+		const computer = await botComputerName(config.database, accountId, message.toBot);
+		const held = await acquireComputer(computers, computer, message.toBot, "run").catch(() => undefined);
+		if (held && "holdId" in held)
+			try {
+				await onComputer(computers, computer, message.toBot, async (env) => {
+					for (const file of message.files ?? []) {
+						const stored = await getFile(files, accountId, file.id);
+						if (!stored) continue;
+						const written = await env.writeFile(`${env.cwd}/${folder}/${safeName(file.name)}`, stored.body, context);
+						if (written.ok) copied.add(file.id);
+					}
+				});
+			} catch (error) {
+				console.error(`bot ${message.toBot}: files from ${message.fromBot} were not copied`, error);
+			} finally {
+				await releaseHold(computers, computer, held.holdId).catch(() => undefined);
+			}
+	}
+	const lines = message.files.map((file) =>
+		copied.has(file.id)
+			? `- ~/${folder}/${safeName(file.name)} (${file.size} bytes)`
+			: `- ${safeName(file.name)} (${file.size} bytes): not on your computer; the owner has it in your Library`,
+	);
+	return `\nFiles sent with it:\n${lines.join("\n")}`;
+}
+
+const safeName = (name: string) => name.replace(/[/\\]+/g, "-");
 
 /** The runner's hook for each admitted input: a request from a bot now has the submission its result waits for. */
 export async function botRequestAdmitted(

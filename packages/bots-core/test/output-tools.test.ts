@@ -1,11 +1,11 @@
 // The tools whose results are files: a generated image is saved and shown in the chat, and share_file sends 1 to 5 of
-// the computer's files (none over 25 MB) with its caption. From the Worker's tools.test.ts (its image case) and
-// BotObject's share_file rules.
+// the computer's files with its caption (the read refuses one over 25 MB). From the Worker's tools.test.ts (its image
+// case) and BotObject's share_file rules.
 import type { Models } from "@knightcode/ai";
 import type { FileRef } from "@knightcode/bots-protocol";
 import type { ToolRegistration } from "@knightcode/durable";
 import { expect, it } from "vitest";
-import { imageTool, SHARE_FILE_MAX, shareFileTool } from "../src/files/index.ts";
+import { imageTool, shareFileTool } from "../src/files/index.ts";
 
 const saveAs = async ({ name, bytes }: { name: string; bytes: Uint8Array }): Promise<FileRef> => ({
 	id: `file_${name}`,
@@ -44,8 +44,8 @@ it("shows a generated image in the chat as well as saving it", async () => {
 	expect(result.text).toContain("shown in the chat");
 });
 
-it("shares 1 to 5 of the computer's files with the caption, and nothing when one cannot be read or is too big", async () => {
-	const files: Record<string, number> = { "~/a.txt": 3, "~/b.pdf": 10, "~/huge.bin": SHARE_FILE_MAX + 1 };
+it("shares 1 to 5 of the computer's files with the caption, and nothing when one cannot be read", async () => {
+	const files: Record<string, number> = { "~/a.txt": 3, "~/b.pdf": 10 };
 	const posts: { text: string; names: string[] }[] = [];
 	const tool = shareFileTool({
 		read: async (path) =>
@@ -58,9 +58,6 @@ it("shares 1 to 5 of the computer's files with the caption, and nothing when one
 	expect(await call(tool, { paths: [] })).toMatchObject({ isError: true, text: "Share 1 to 5 files at a time." });
 	expect((await call(tool, { paths: ["~/a.txt", "~/gone.txt"] })).text).toBe(
 		"Nothing was shared. ~/gone.txt: no such file",
-	);
-	expect((await call(tool, { paths: ["~/huge.bin"] })).text).toMatch(
-		/^Nothing was shared\. ~\/huge\.bin is over 25 MB\.$/,
 	);
 	expect(posts).toEqual([]);
 	const shared = await call(tool, { paths: ["~/a.txt", "~/b.pdf"], caption: "The report" });

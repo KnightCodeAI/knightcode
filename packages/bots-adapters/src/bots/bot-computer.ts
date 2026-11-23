@@ -14,7 +14,7 @@ import {
 	computerName,
 	computerTools,
 } from "@knightcode/bots-core/computers";
-import { botOutput, shareFileTool } from "@knightcode/bots-core/files";
+import { botOutput, SHARE_FILE_MAX, shareFileTool } from "@knightcode/bots-core/files";
 import { addHostEntry, ASKED_OWNER, COMPUTER_ALLOWED_NOTE } from "@knightcode/bots-core/threads";
 import { vaultEnvironment } from "@knightcode/bots-core/vault";
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
@@ -57,6 +57,8 @@ export interface BotComputer {
 	tools(): ToolRegistration[];
 	/** Types an approved purchase's card field into the bot's page, masked (fill_card). */
 	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
+	/** A file on the computer (`~/` is the bot's home), up to 25 MB; why not when it cannot be read. */
+	readFile(path: string): Promise<{ name: string; bytes: Uint8Array } | { error: string }>;
 }
 
 /** The name of the computer `botId` uses: its own, or the account's shared one. */
@@ -124,6 +126,13 @@ export async function botComputer(
 		id: `computer:${accountId}:${botId}`,
 		cwd: `/home/${await botUserFor(botId)}`,
 	});
+	const readFile = async (path: string) => {
+		const full = path.trim().replace(/^~(?=\/|$)/, env.cwd);
+		const read = await env.readBinaryFile(full, BACKGROUND_CONTEXT);
+		if (!read.ok) return { error: `${path}: ${read.error.message}` };
+		if (read.value.length > SHARE_FILE_MAX) return { error: `${path} is over ${SHARE_FILE_MAX / 1024 / 1024} MB.` };
+		return { name: full.split("/").filter(Boolean).pop() ?? "file", bytes: read.value };
+	};
 	const save = botOutput({ database, storage: files.storage, kek: actions.kek }, accountId, botId);
 	const post = postFiles(actions, accountId, botId);
 	const access: ComputerAccess = {
@@ -167,6 +176,7 @@ export async function botComputer(
 		hold,
 		release,
 		env,
+		readFile,
 		fillCard: async (ref, value, label) => {
 			await hold();
 			return computerFillCard(computers, await name(), botId, { ref, value, label });
@@ -191,16 +201,7 @@ export async function botComputer(
 				// The largest definition; bots that edit code load it through tool_search.
 				{ ...createEditTool(), deferred: true as const },
 				...computerTools(access),
-				shareFileTool({
-					read: async (path) => {
-						const full = path.trim().replace(/^~(?=\/|$)/, env.cwd);
-						const read = await env.readBinaryFile(full, BACKGROUND_CONTEXT);
-						if (!read.ok) return { error: `${path}: ${read.error.message}` };
-						return { name: full.split("/").filter(Boolean).pop() ?? "file", bytes: read.value };
-					},
-					save,
-					post,
-				}),
+				shareFileTool({ read: readFile, save, post }),
 			].map((tool) => guardComputerTool(tool as ToolRegistration, allowed));
 		},
 	};

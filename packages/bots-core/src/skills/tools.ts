@@ -1,10 +1,10 @@
 // The bot's skill tools (spec section 18): read_skill reads a skill and its files, save_skill and delete_skill keep the
 // bot's own skills (the owner's, shared and app skills are read-only from chat), and list_abilities says what the bot
 // really has, so it never claims a skill, routine or app it lacks. Copied from the Worker's tools/catalog.ts
-// (read_skill, the skills section) and BotObject (#skillTools); their edges changed to `Database` in the account's
-// scope. Putting a skill's scripts and assets on the bot's computer arrives with the computers topic; until then
-// read_skill reads every file by path.
-import { isReminder } from "@knightcode/bots-protocol";
+// (read_skill with its copy onto the computer, the skills section) and BotObject (#skillTools); their edges changed to
+// `Database` in the account's scope.
+import { isReminder, type Skill } from "@knightcode/bots-protocol";
+import type { ExecutionEnv } from "@knightcode/durable/env";
 import type { Database } from "@knightcode/bots-ports";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { arr, obj, opt, str } from "@knightcode/schema";
@@ -26,6 +26,11 @@ export interface AbilitiesContext {
 	presets(): Promise<{ name: string; description: string }[]>;
 	/** A skill changed: the chat shows the note. */
 	changed(): Promise<void>;
+	/**
+	 * The bot's computer, when it has one: whether it may use it now (undefined when it may; otherwise why not). A skill's
+	 * scripts and assets go there, in the run's env.
+	 */
+	computer?: { allowed(): Promise<string | undefined> };
 }
 
 const KNOWLEDGE_MAX = 40_000;
@@ -41,6 +46,48 @@ const sizeText = (bytes: number) =>
 			: `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 const clip = (body: string) => (body.length > KNOWLEDGE_MAX ? `${body.slice(0, KNOWLEDGE_MAX)}\n…(truncated)` : body);
 const when = (at: number | undefined) => (at ? `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC` : "");
+
+/** Files the bot reads through read_skill; anything else (scripts, assets) is for its computer. */
+const isReference = (path: string) => path.startsWith("references/") || /\.(md|txt)$/i.test(path);
+/** Holds the version of the skill a folder on the computer was copied from. */
+const MARKER = ".knightcode-skill";
+
+/** Where a skill's folder goes in the bot's home on its computer. */
+export const skillFolderName = (name: string) =>
+	name
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9._-]+/g, "-")
+		.replace(/^[-.]+|-+$/g, "") || "skill";
+
+/**
+ * Puts the skill's files in `~/skills/<name>/` on the bot's computer, once per version of the skill: a marker file
+ * holds the version copied, and a newer version replaces the folder. Scripts are made executable. Returns the folder.
+ */
+async function copyToComputer(
+	env: ExecutionEnv,
+	skill: Skill,
+	readFile: (path: string) => Promise<Uint8Array | undefined>,
+	context: Parameters<ExecutionEnv["writeFile"]>[2],
+): Promise<string> {
+	const dir = `${env.cwd.replace(/\/+$/, "")}/skills/${skillFolderName(skill.name)}`;
+	const marker = await env.readTextFile(`${dir}/${MARKER}`, context);
+	if (marker.ok && marker.value.trim() === String(skill.updatedAt)) return dir;
+	await env.exec(["rm", "-rf", dir], undefined, context);
+	const files = skill.files ?? [];
+	for (const file of files) {
+		const bytes = await readFile(file.path);
+		if (!bytes) continue;
+		const written = await env.writeFile(`${dir}/${file.path}`, bytes, context);
+		if (!written.ok) throw new Error(`${file.path} could not be written`);
+	}
+	const runnable = files
+		.filter((file) => file.path.startsWith("scripts/") || /\.(sh|py|js|mjs|ts|rb|pl)$/i.test(file.path))
+		.map((file) => `${dir}/${file.path}`);
+	if (runnable.length) await env.exec(["chmod", "+x", ...runnable], undefined, context);
+	await env.writeFile(`${dir}/${MARKER}`, String(skill.updatedAt), context);
+	return dir;
+}
 
 /** read_skill, list_abilities, save_skill and delete_skill for one bot, and its skills section. */
 export function skillTools(context: AbilitiesContext): {
@@ -72,13 +119,14 @@ export function skillTools(context: AbilitiesContext): {
 			name: "read_skill",
 			description:
 				"Read one of your skills by name before doing what it describes. A skill may come with files (references, scripts, " +
-				"assets): read_skill lists them and reads one file when you pass its path as `file`.",
+				"assets): read_skill lists them, puts scripts and assets on your computer when you have one, and reads one file when " +
+				"you pass its path as `file`.",
 			deferred: true,
 			parameters: obj({
 				name: str(),
 				file: opt(str({ description: "a path from the skill's file list, e.g. references/forms.md" })),
 			}),
-			execute: async ({ name, file }) => {
+			execute: async ({ name, file }, api, toolContext) => {
 				const all = await usable();
 				const skill = all.find((candidate) => candidate.name.toLowerCase() === name.trim().toLowerCase());
 				if (!skill)
@@ -94,6 +142,24 @@ export function skillTools(context: AbilitiesContext): {
 						true,
 					);
 				const files = skill.files ?? [];
+				const env = context.computer ? (api as { env?: ExecutionEnv } | undefined)?.env : undefined;
+				const needsComputer = files.some((entry) => !isReference(entry.path));
+				// Scripts and assets are for the computer; a skill of references alone never starts it.
+				let dir: string | undefined;
+				let unavailable: string | undefined;
+				if (env && needsComputer) {
+					unavailable = await context.computer?.allowed();
+					if (!unavailable)
+						dir = await copyToComputer(
+							env,
+							skill,
+							(path) => library((skills) => skills.readFile(skill.id, path)),
+							toolContext,
+						).catch((error: unknown) => {
+							unavailable = `Its files could not be put on your computer (${error instanceof Error ? error.message : String(error)}); read them with read_skill and \`file\`.`;
+							return undefined;
+						});
+				}
 				if (file !== undefined) {
 					const path = file.trim().replace(/^\.\//, "");
 					if (!files.some((entry) => entry.path === path))
@@ -105,18 +171,28 @@ export function skillTools(context: AbilitiesContext): {
 					if (!bytes) return text(`${path} could not be read.`, true);
 					const body = textOf(bytes);
 					return body === undefined
-						? text(`${path} is a binary file (${sizeText(bytes.byteLength)}).`)
+						? text(
+								`${path} is a binary file (${sizeText(bytes.byteLength)})${dir ? `; it is on your computer at ${dir}/${path}` : ""}.`,
+							)
 						: text(clip(body));
 				}
-				if (files.length === 0) return text(clip(skill.content));
+				// Steps written for Claude Code or pi name their folder this way.
+				const steps = dir
+					? skill.content.replaceAll("${CLAUDE_SKILL_DIR}", dir).replaceAll("${SKILL_DIR}", dir)
+					: skill.content;
+				if (files.length === 0) return text(clip(steps));
+				const where = dir
+					? `Its folder on your computer is ${dir}: paths in the steps are inside it, and its scripts are ready to run with bash.`
+					: (unavailable ??
+						`Read a file with read_skill and its path as \`file\`.${needsComputer && !env ? " Its scripts and assets need a computer, which you do not have; tell the owner when a step needs one." : ""}`);
 				return text(
 					[
-						clip(skill.content),
+						clip(steps),
 						"",
 						"---",
 						`Files in ${skill.name} (${files.length}):`,
 						...files.map((entry) => `- ${entry.path} (${sizeText(entry.size)})`),
-						"Read a file with read_skill and its path as `file`.",
+						where,
 					].join("\n"),
 				);
 			},

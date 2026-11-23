@@ -25,7 +25,12 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		const started = await harness.start({ idleMs: 30_000 });
 		front = started.base;
 		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 4 });
-		messages = { pool, database: scopedDatabase(pool), runner: () => started.api.runner };
+		messages = {
+			pool,
+			database: scopedDatabase(pool),
+			runner: () => started.api.runner,
+			files: { database: scopedDatabase(pool), storage: started.composition.storage, kek: started.composition.kek },
+		};
 	}, 180_000);
 
 	afterAll(async () => {
@@ -206,4 +211,22 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		const bot = (await (await client.get(`/api/bots/${a!.id}`)).json()) as { preview?: string };
 		expect(bot.preview).toBe("Messaged RowB: The build is green.");
 	}, 90_000);
+
+	it("sends files from the sender's computer into the recipient's Library, and tells the recipient where they are", async () => {
+		const { client, accountId, bots } = await team(["FileA", "FileB"]);
+		const [a, b] = bots;
+		// FileB has no computer, so the file stays in the owner's Library for it.
+		await client.patch(`/api/bots/${b!.id}`, { computerAccess: false });
+		const fromComputer = async (path: string) =>
+			path === "~/report.csv" ? { name: "report.csv", bytes: new TextEncoder().encode("a,b\n1,2\n") } : { error: `${path}: no such file` };
+		const send = (paths: string[]) => sendBotMessage(messages, accountId, a!.id, { toBot: b!.id, text: "Here is the report.", intent: "status", paths }, fromComputer);
+		expect(await send(["~/missing.csv"])).toEqual({ ok: false, reason: "Nothing was sent. ~/missing.csv: no such file" });
+		expect(await sendBotMessage(messages, accountId, a!.id, { toBot: b!.id, text: "x", intent: "status", paths: ["~/report.csv"] })).toMatchObject({ ok: false, reason: expect.stringMatching(/no computer/) });
+		expect(await send(["~/report.csv"])).toMatchObject({ ok: true });
+		const files = (await (await client.get(`/api/files?botId=${b!.id}`)).json()) as { files: { name: string; botId?: string }[] };
+		expect(files.files).toMatchObject([{ name: "report.csv", botId: b!.id }]);
+		await expect
+			.poll(async () => (await (await fetch(`${models()}/__requests`)).json() as { requests: { bot?: string; user: string }[] }).requests.find((request) => request.bot === "FileB")?.user, { timeout: 20_000 })
+			.toMatch(/Files sent with it:\n- report\.csv \(8 bytes\): not on your computer; the owner has it in your Library/);
+	}, 60_000);
 });

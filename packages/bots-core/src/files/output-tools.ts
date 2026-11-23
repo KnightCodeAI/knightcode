@@ -88,7 +88,7 @@ export function imageTool(input: {
 	}) as ToolRegistration;
 }
 
-/** The largest file share_file sends. */
+/** The largest file a bot sends from its computer (share_file, a file with a bot message); its read refuses more. */
 export const SHARE_FILE_MAX = 25 * 1024 * 1024;
 
 /** share_file: files read from the bot's computer (`read`), as attachments in the chat. */
@@ -112,8 +112,6 @@ export function shareFileTool(input: {
 			for (const path of args.paths) {
 				const read = await input.read(path);
 				if ("error" in read) return say(`Nothing was shared. ${read.error}`, true);
-				if (read.bytes.length > SHARE_FILE_MAX)
-					return say(`Nothing was shared. ${path} is over ${SHARE_FILE_MAX / 1024 / 1024} MB.`, true);
 				files.push(await input.save({ name: read.name, bytes: read.bytes }));
 			}
 			await input.post((args.caption ?? "").slice(0, 2000), files);

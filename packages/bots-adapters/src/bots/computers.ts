@@ -45,7 +45,6 @@ import { vaultList, vaultReveal } from "@knightcode/bots-core/vault";
 import type { ComputerState as ClientComputerState } from "@knightcode/bots-protocol";
 import { appendAccountEvent, LeaseHeldError, publish, withLease } from "@knightcode/bots-db";
 import { type Database, jobKeys, type ObjectStorage, type Sql } from "@knightcode/bots-ports";
-import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { Connection, RemoteExecutionEnv, type Transport } from "@knightcode/env";
 import type pg from "pg";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
@@ -199,16 +198,15 @@ export async function openComputerTransport(
 }
 
 /**
- * One command on the computer as the bot's own OS user, from any process (a coding run's start or stop); the bot must
- * hold the computer. Its connection closes when the command returns.
+ * `work` with the computer as the bot's own OS user, from any process (a coding run's start or stop, files another bot
+ * sent); the bot must hold the computer. Its connection closes when the work returns.
  */
-export async function computerExec(
+export async function onComputer<T>(
 	config: BotComputersConfig,
 	computer: string,
 	botId: string,
-	command: string,
-	options: { env?: Record<string, string>; timeout: number },
-): ReturnType<RemoteExecutionEnv["exec"]> {
+	work: (env: RemoteExecutionEnv) => Promise<T>,
+): Promise<T> {
 	const connection = new Connection({ transport: () => openComputerTransport(config, computer, botId) });
 	const env = new RemoteExecutionEnv({
 		connection,
@@ -216,7 +214,7 @@ export async function computerExec(
 		cwd: `/home/${await botUserFor(botId)}`,
 	});
 	try {
-		return await env.exec(command, options, BACKGROUND_CONTEXT);
+		return await work(env);
 	} finally {
 		connection.close();
 	}

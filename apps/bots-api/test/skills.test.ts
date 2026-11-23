@@ -131,16 +131,96 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(await names(other.id)).toEqual(["House style", "Weekly CRM export"]);
 	}, 60_000);
 
-	/** The bot's skill tools, as its extension holds them. */
-	const toolsOf = (accountId: string, botId: string, outside = false) => {
+	/** The bot's skill tools, as its extension holds them; with `computer`, the bot has one and may use it unless refused. */
+	const toolsOf = (accountId: string, botId: string, outside = false, computer?: { env: ReturnType<typeof fakeComputer>["env"]; refused?: string }) => {
 		const db = scopedDatabase(pool);
-		const { tools } = skillTools({ database: db, accountId, botId, outside: async () => outside, apps: async () => [], presets: async () => [], changed: async () => undefined });
+		const { tools } = skillTools({
+			database: db,
+			accountId,
+			botId,
+			outside: async () => outside,
+			apps: async () => [],
+			presets: async () => [],
+			changed: async () => undefined,
+			...(computer ? { computer: { allowed: async () => computer.refused } } : {}),
+		});
 		return async (name: string, args: Record<string, unknown>) => {
 			const tool = tools.find((candidate) => candidate.name === name)!;
-			const result = (await tool.execute(args as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+			const result = (await tool.execute(args as never, { env: computer?.env } as never, {} as never)) as { output: { text: string }[]; isError?: boolean };
 			return `${result.isError ? "ERROR " : ""}${result.output[0]!.text}`;
 		};
 	};
+
+	/** An in-memory computer: files by absolute path, and the commands run. */
+	function fakeComputer() {
+		const files = new Map<string, Uint8Array | string>();
+		const commands: string[][] = [];
+		const env = {
+			cwd: "/home/bot-1",
+			readTextFile: async (path: string) => {
+				const value = files.get(path);
+				return value === undefined
+					? { ok: false, error: { code: "not_found", message: "missing" } }
+					: { ok: true, value: typeof value === "string" ? value : new TextDecoder().decode(value) };
+			},
+			writeFile: async (path: string, content: Uint8Array | string) => {
+				files.set(path, content);
+				return { ok: true, value: undefined };
+			},
+			exec: async (command: string[]) => {
+				commands.push(command);
+				if (command[0] === "rm") for (const path of [...files.keys()]) if (path.startsWith(`${command[2]}/`)) files.delete(path);
+				return { ok: true, value: { exitCode: 0 } };
+			},
+		};
+		return { env, files, commands };
+	}
+
+	it("read_skill puts a skill's scripts and assets on the computer once per version, and names their folder in the steps", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Scripter");
+		const files = [
+			{ path: "scripts/fill.py", content: "print('ok')" },
+			{ path: "references/forms.md", content: "# Forms" },
+			{ path: "assets/blank.pdf", content: base64(Uint8Array.from([0x25, 0x50, 0, 1])), encoding: "base64" },
+		];
+		const skill = (await (await client.post("/api/skills", { name: "pdf", description: "PDFs", content: "Run ${CLAUDE_SKILL_DIR}/scripts/fill.py, see references/forms.md.", files, botId: bot.id })).json()) as Skill;
+		const computer = fakeComputer();
+		const run = toolsOf(accountId, bot.id, false, { env: computer.env });
+		const first = await run("read_skill", { name: "pdf" });
+		expect(first).toContain("Run /home/bot-1/skills/pdf/scripts/fill.py");
+		expect(first).toContain("Its folder on your computer is /home/bot-1/skills/pdf");
+		expect([...computer.files.keys()].sort()).toEqual([
+			"/home/bot-1/skills/pdf/.knightcode-skill",
+			"/home/bot-1/skills/pdf/assets/blank.pdf",
+			"/home/bot-1/skills/pdf/references/forms.md",
+			"/home/bot-1/skills/pdf/scripts/fill.py",
+		]);
+		expect(computer.commands).toContainEqual(["chmod", "+x", "/home/bot-1/skills/pdf/scripts/fill.py"]);
+		// The same version is not copied twice; a new version replaces the folder.
+		const commandsAfterFirst = computer.commands.length;
+		await run("read_skill", { name: "pdf" });
+		expect(computer.commands.length).toBe(commandsAfterFirst);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect((await client.put(`/api/skills/${skill.id}/file`, { file: { path: "scripts/fill.py", content: "print('v2')" } })).status).toBe(200);
+		await run("read_skill", { name: "pdf" });
+		expect(computer.commands.length).toBeGreaterThan(commandsAfterFirst);
+		// Without a computer the steps keep the folder token, and the bot is told the scripts need one.
+		const without = await toolsOf(accountId, bot.id)("read_skill", { name: "pdf" });
+		expect(without).toContain("${CLAUDE_SKILL_DIR}");
+		expect(without).toContain("need a computer, which you do not have");
+	}, 60_000);
+
+	it("read_skill never starts the computer for a skill of references, and says so when the computer is not allowed now", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Careful");
+		await client.post("/api/skills", { name: "guide", description: "x", content: "Steps.", files: [{ path: "references/a.md", content: "a" }, { path: "guide.md", content: "b" }], botId: bot.id });
+		await client.post("/api/skills", { name: "runner", description: "x", content: "Steps.", files: [{ path: "scripts/run.sh", content: "echo" }], botId: bot.id });
+		const computer = fakeComputer();
+		expect(await toolsOf(accountId, bot.id, false, { env: computer.env })("read_skill", { name: "guide" })).toContain("Read a file with read_skill and its path as `file`.");
+		expect(computer.files.size + computer.commands.length).toBe(0);
+		const refused = "The owner was asked to let you keep using the computer.";
+		expect(await toolsOf(accountId, bot.id, false, { env: computer.env, refused })("read_skill", { name: "runner" })).toContain(refused);
+		expect(computer.files.size).toBe(0);
+	}, 60_000);
 
 	it("saves, updates and deletes only the bot's own skills, and lists what it really has", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Toolsmith");

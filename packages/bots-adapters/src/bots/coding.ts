@@ -7,6 +7,7 @@
 // and the cards' signal. A run starts on the bot's computer (#startCoding: the card, a hold that lasts as long as a run
 // may, then the script, detached), Stop ends its process group (#killCoding), and the bot's alarm job stops a run past
 // its two hours (#checkCoding); the hold the Worker renewed on its alarm lasts the run's limit and goes when it ends.
+import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { Gate, WriteAdapter } from "@knightcode/bots-core/actions";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { botModel, SettingsStore } from "@knightcode/bots-core/bots";
@@ -55,7 +56,7 @@ import type { BotRunner } from "../runs/runner.ts";
 import { wakeRun } from "../runs/wake.ts";
 import { cardsChanged, RUN_KEY } from "./actions.ts";
 import { botComputerName } from "./bot-computer.ts";
-import { acquireComputer, type BotComputersConfig, computerExec, releaseHold } from "./computers.ts";
+import { acquireComputer, type BotComputersConfig, onComputer, releaseHold } from "./computers.ts";
 import { rearmBot } from "./routines.ts";
 
 /** What coding runs run on. */
@@ -211,7 +212,9 @@ export async function startCoding(
 		};
 		// Detached in its own session: it outlives this call and the bot's turn, and Stop ends its whole group.
 		const detached = 'setsid -f bash -c "$KC_SCRIPT" </dev/null >/dev/null 2>&1';
-		const started = await computerExec(config.computers, computer, botId, detached, { env, timeout: 60 });
+		const started = await onComputer(config.computers, computer, botId, (shell) =>
+			shell.exec(detached, { env, timeout: 60 }, BACKGROUND_CONTEXT),
+		);
 		if (!started.ok) throw new Error(`The computer did not start the run: ${started.error.message}`);
 		if (started.value.exitCode !== 0)
 			throw new Error(`The computer did not start the run (exit ${started.value.exitCode}).`);
@@ -278,7 +281,9 @@ async function killCoding(config: BotCodingConfig, accountId: string, run: Codin
 	const pid = `$HOME/.knightcode-cloud/runs/${run.id}/pid`;
 	const computer = await botComputerName(config.database, accountId, run.botId);
 	const kill = `[ -f "${pid}" ] && kill -TERM -- -"$(cat "${pid}")" 2>/dev/null; true`;
-	await computerExec(config.computers, computer, run.botId, kill, { timeout: 30 }).catch(() => undefined);
+	await onComputer(config.computers, computer, run.botId, (shell) =>
+		shell.exec(kill, { timeout: 30 }, BACKGROUND_CONTEXT),
+	).catch(() => undefined);
 }
 
 /** Whether `runId` is a live run of the token's bot and account (a run token's other half). */

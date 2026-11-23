@@ -85,7 +85,7 @@ import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } fr
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
-import { type BotComputer, botComputer } from "./bot-computer.ts";
+import { type BotComputer, botComputer, computerAllowed } from "./bot-computer.ts";
 import type { BotComputersConfig } from "./computers.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
@@ -195,7 +195,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			: {}),
 	};
 	const memoryConfig: BotMemoryConfig = { database, models: config.models, kek: config.kek };
-	const messages: BotMessagesConfig = { pool, database, runner: config.runner };
+	const messages: BotMessagesConfig = {
+		pool,
+		database,
+		runner: config.runner,
+		files: { database, storage: config.storage, kek: config.kek },
+		...(config.computers ? { computers: config.computers } : {}),
+	};
 	const fallBackConfig = {
 		pool,
 		database,
@@ -247,11 +253,16 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			() => config.runner().held(botId)!.harness.root(context),
 			outside,
 		);
+		const settings = await settingsOf(botId, accountId);
 		const skills = skillTools({
 			database,
 			accountId,
 			botId,
 			outside,
+			// A skill's scripts and assets go on its computer, within the same rules as its other computer tools.
+			...(settings.computerAccess && config.computers
+				? { computer: { allowed: computerAllowed(actions, accountId, botId) } }
+				: {}),
 			apps: async () => {
 				if (!connectors) return [];
 				const appIds = (await settingsOf(botId, accountId)).appIds ?? [];
@@ -261,7 +272,6 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			presets: async () => (connectors ? accountConnectors(connectors, config.kek, accountId).helperPresets() : []),
 			changed: () => cardsChanged(pool, botId),
 		});
-		const settings = await settingsOf(botId, accountId);
 		// Images, when one of the account's own providers has an image model.
 		const cloudModels = accountModels(config.models, accountCredentials(database, config.kek, accountId));
 		const images = await availableImageModels(cloudModels);
@@ -353,7 +363,18 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				messageBotTool({
 					directory: { bots: () => otherBots(database, accountId, botId) },
 					hop: () => chainHop(database, accountId, botId),
-					send: (message) => sendBotMessage(messages, accountId, botId, message),
+					// Files go from its own computer, when it has one.
+					send: (message) =>
+						sendBotMessage(
+							messages,
+							accountId,
+							botId,
+							message,
+							settings.computerAccess
+								? async (path) =>
+										(await computerOf(botId, accountId))?.readFile(path) ?? { error: "This bot has no computer." }
+								: undefined,
+						),
 				}) as ToolRegistration,
 				suggestTool({
 					database,
