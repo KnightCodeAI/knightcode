@@ -2,11 +2,15 @@
 // BOTS_TEST_DATABASE_URL): a live run's one shared sign-in (refreshed once, never with its refresh token), its reports,
 // the pull request opened as the app with the commits in the bot's name, the bot told how it went, Activity listing it,
 // GitHub's close reaching only the bot's own account's card, a finished run's token opening nothing, a failed run's
-// reason, and the owner's Stop. From the Worker's coding.test.ts (its last two cases; the first two are in bots-core),
-// with Stop added; the bot object's calls became the run's routes, the hook and Activity's routes.
+// reason, the owner's Stop, and a run past its two hours stopped by the bot's alarm (its computer let go). From the
+// Worker's coding.test.ts (its last two cases; the first two are in bots-core), with Stop and the two-hour limit added;
+// the bot object's calls became the run's routes, the hook and Activity's routes.
 import { addCard, hostEntries } from "@knightcode/bots-core/threads";
 import { hmacHex } from "@knightcode/bots-core/channels";
-import { branchFor, insertCodingRun, signRunToken } from "@knightcode/bots-core/runs";
+import { acquireComputer, type BotComputersConfig, checkCoding } from "@knightcode/bots-adapters";
+import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
+import { grantCredits } from "@knightcode/bots-core/billing";
+import { branchFor, insertCodingRun, RUN_LIMIT_MS, setRunLease, signRunToken } from "@knightcode/bots-core/runs";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
@@ -24,6 +28,8 @@ describe.skipIf(!testServerUrl)("coding", () => {
 	let front = "";
 	let started: Awaited<ReturnType<ApiHarness["start"]>>;
 	let pool: pg.Pool;
+	/** The bots' computer (one fake machine for every account here). */
+	const computer = new FakeComputerProvider();
 
 	beforeAll(async () => {
 		harness = await openApiHarness();
@@ -31,7 +37,7 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		const keys = (await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
 		const pkcs8 = new Uint8Array((await crypto.subtle.exportKey("pkcs8", keys.privateKey)) as ArrayBuffer);
 		const privateKey = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----`;
-		started = await harness.start({ idleMs: 30_000, events: { githubApp: { appId: "4242", privateKey, webhookSecret: WEBHOOK_SECRET, apiUrl: GITHUB } } });
+		started = await harness.start({ idleMs: 30_000, computerProvider: () => computer, events: { githubApp: { appId: "4242", privateKey, webhookSecret: WEBHOOK_SECRET, apiUrl: GITHUB } } });
 		front = started.base;
 		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 4 });
 	}, 180_000);
@@ -196,5 +202,36 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		expect((await report(stopped.token, { state: "running" })).status).toBe(401);
 		const runs = ((await (await stopped.client.get(`/api/runs?botId=${stopped.bot.id}`)).json()) as { runs: Run[] }).runs;
 		expect(runs.map((run) => run.status)).toEqual(["stopped"]);
+	}, 90_000);
+
+	it("stops a run past its two hours, tells the bot, and lets its computer go", async () => {
+		fakeServices();
+		const { client, accountId, bot } = await liveRun("Overrunner", "code_ffffffffffffffff");
+		const database = scopedDatabase(pool);
+		const computers: BotComputersConfig = {
+			pool,
+			database,
+			jobs: { add: async () => {}, remove: async () => {} },
+			storage: started.composition.storage,
+			kek: started.composition.kek,
+			provider: () => computer,
+		};
+		// The run holds the account's computer, and started more than two hours ago.
+		await database.account(accountId, (sql) => grantCredits(sql, accountId, 1_000, `grant-${crypto.randomUUID()}`));
+		const held = await acquireComputer(computers, accountId, bot.id, "run", RUN_LIMIT_MS);
+		if (!("holdId" in held)) throw new Error(`refused: ${held.refused}`);
+		await database.account(accountId, async (sql) => {
+			await setRunLease(sql, "code_ffffffffffffffff", held.holdId);
+			await sql.query("UPDATE coding_runs SET started_at = $1 WHERE id = $2", [Date.now() - RUN_LIMIT_MS - 1_000, "code_ffffffffffffffff"]);
+		});
+		await checkCoding({ pool, database, kek: started.composition.kek, runner: () => started.api.runner, computers }, accountId, bot.id);
+		expect(await card(client, bot.id)).toMatchObject({ state: "failed", error: "Stopped after two hours without finishing." });
+		expect((await harness.database.query("SELECT 1 FROM computer_holds WHERE id = $1", [held.holdId])).rowCount).toBe(0);
+		// The bot hears how it went.
+		const told = async () => {
+			const { requests } = (await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; recent: string }[] };
+			return requests.some((request) => request.bot === "Overrunner" && request.recent.includes("Stopped after two hours"));
+		};
+		await expect.poll(told, { timeout: 20_000 }).toBe(true);
 	}, 90_000);
 });

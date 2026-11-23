@@ -1,7 +1,9 @@
-// The vault tools a bot uses, copied from the Worker's test/vault-tools.test.ts: credentialed calls never leak the value
-// in any encoding, never reach another origin or plain HTTP, and 1Password fills only after the owner approves.
+// The vault tools a bot uses, copied from the Worker's test/vault-tools.test.ts (and vault-depth.test.ts's loginField
+// case): credentialed calls never leak the value in any encoding, never reach another origin or plain HTTP, 1Password
+// fills only after the owner approves, and a login's named fields are read in every form it was stored in.
 import type { VaultItem } from "@knightcode/bots-protocol";
 import { afterEach, expect, it } from "vitest";
+import { loginField } from "../src/computers/browser-tools.ts";
 import { FakeOnePassword, onePasswordFor } from "../src/vault/onepassword.ts";
 import { encodings, SCRUBBED, scrub, vaultTools } from "../src/vault/tools.ts";
 
@@ -113,4 +115,17 @@ it("lets 1Password fill only after the owner approves on their device, and the a
 	expect(await onePasswordFor({}).requestFill({ accountId: "a", origin: "o", field: "password", botName: "b" })).toBe(
 		"unavailable",
 	);
+});
+
+it("reads any named field of a login, and both older forms", () => {
+	const login = JSON.stringify({ "Member ID": "M-42", phone: "+1 555 0100", password: "hunter2" });
+	expect([
+		loginField(login, "member id"),
+		loginField(login, "phone"),
+		loginField(login, "password"),
+		loginField(login, "username"),
+	]).toEqual(["M-42", "+1 555 0100", "hunter2", undefined]);
+	// "user:password" as the editor used to ask for it; a password may hold colons.
+	expect([loginField("ada:hun:ter2", "username"), loginField("ada:hun:ter2", "password")]).toEqual(["ada", "hun:ter2"]);
+	expect([loginField("hunter2", "password"), loginField("hunter2", "username")]).toEqual(["hunter2", undefined]);
 });

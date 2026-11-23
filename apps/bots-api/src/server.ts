@@ -8,6 +8,7 @@ import {
 	type BotActionsConfig,
 	type BotComputersConfig,
 	type BotPaymentsConfig,
+	type CodingStartConfig,
 	computerProviders,
 	createDesktopRelay,
 	createScreens,
@@ -109,6 +110,18 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		origin: composition.appOrigin,
 		fanout: composition.fanout,
 	});
+	// Coding runs: started on the bots' computers, reporting here with their run token.
+	const coding: CodingStartConfig = {
+		pool,
+		database,
+		kek: composition.kek,
+		runner: () => runnerRef!,
+		...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
+		computers,
+		sessionSecret: composition.sessionSecret,
+		appOrigin: composition.appOrigin,
+		mailDomain: composition.channels.mailDomain,
+	};
 	const finance = composition.payments.bank ? { database, kek: composition.kek, bank: composition.payments.bank } : undefined;
 	const actions: BotActionsConfig = {
 		pool,
@@ -125,6 +138,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		...push,
 		payments,
 		devVaultOrigins: composition.devVaultOrigins,
+		coding,
 	};
 	const host = createBotHost(pool, {
 		desktop,
@@ -143,6 +157,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		payments,
 		computers,
 		devVaultOrigins: composition.devVaultOrigins,
+		coding,
 	});
 	const files = { database, storage: composition.storage, kek: composition.kek };
 	const credentials = (accountId: string) => accountCredentials(database, composition.kek, accountId);
@@ -219,15 +234,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			computerRoutes: { config: computers, screens },
 			toolChoices: (accountId, botId) => host.toolChoices(botId, accountId),
 			desktop,
-			codingRoutes: {
-				config: {
-					pool,
-					database,
-					kek: composition.kek,
-					runner: () => runnerRef!,
-					...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
-				},
-			},
+			codingRoutes: { config: coding },
 			billingRoutes: { payments, ...(finance ? { finance } : {}), appOrigin: composition.appOrigin, jobs: composition.jobs },
 			routines: {
 				dispatch: (event, perAccount) => dispatchEvent(routines, event, perAccount),

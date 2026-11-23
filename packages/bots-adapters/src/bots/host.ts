@@ -80,6 +80,7 @@ import {
 import { type BotChannelsConfig, channelInputAdmitted, deliverReplies, sendProgress } from "./channels.ts";
 import { ownerCards } from "./owner-cards.ts";
 import { botVaultTools } from "./vault.ts";
+import { botCodingTool, type CodingStartConfig } from "./coding.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
@@ -148,6 +149,8 @@ export interface BotHostConfig {
 	computers?: BotComputersConfig;
 	/** Development only: local origins vault credentials may be used with over plain HTTP. */
 	devVaultOrigins?: readonly string[];
+	/** Coding runs on the bots' computers: start_coding_task for a bot with computer access. */
+	coding?: CodingStartConfig;
 }
 
 /** The host over `pool`. */
@@ -174,6 +177,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		...(config.push ? { push: config.push } : {}),
 		...(config.payments ? { payments: config.payments } : {}),
 		...(config.devVaultOrigins ? { devVaultOrigins: config.devVaultOrigins } : {}),
+		...(config.coding ? { coding: config.coding } : {}),
 	};
 	const routines: BotRoutinesConfig = {
 		pool,
@@ -401,6 +405,17 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					: []),
 				// Its computer: shell and files as its own OS user, its browser and desktop (when the owner gave it access).
 				...(settings.computerAccess ? ((await computerOf(botId, accountId))?.tools() ?? []) : []),
+				// KnightCode changing a repository on its computer, then a pull request in its name.
+				...(settings.computerAccess && config.coding
+					? [
+							botCodingTool(
+								config.coding,
+								(intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
+								accountId,
+								botId,
+							),
+						]
+					: []),
 			],
 			onReply: (text) => {
 				const entry = hosted.get(botId);

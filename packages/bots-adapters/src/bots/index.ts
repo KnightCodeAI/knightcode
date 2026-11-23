@@ -56,7 +56,9 @@ export { type SelfSettingsConfig, undoOwnSettings, updateOwnSettings } from "./s
 export { FLEET_ACTIONS, fleetAdapter, fleetDeps, offeredToolNames, offerFleet } from "./fleet.ts";
 export {
 	type BotCodingConfig,
+	checkCoding,
 	type CodingReport,
+	type CodingStartConfig,
 	codingProblem,
 	codingPullRequestClosed,
 	codingRunLive,

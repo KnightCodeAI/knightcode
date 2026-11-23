@@ -27,6 +27,7 @@ import {
 	TRIGGERS_PER_MINUTE,
 } from "@knightcode/bots-core/routines";
 import { Inbox } from "@knightcode/bots-core/inbox";
+import { liveCodingRuns, RUN_LIMIT_MS } from "@knightcode/bots-core/runs";
 import { addHostEntry } from "@knightcode/bots-core/threads";
 import type { Grant, Routine } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
@@ -399,15 +400,24 @@ export async function storeWake(database: Database, accountId: string, botId: st
 	);
 }
 
-/** Arms the bot's alarm job from what is stored: the harness's last wake and the routines' deadlines. */
+/**
+ * Arms the bot's alarm job from what is stored: the harness's last wake, the routines' deadlines, and when a live coding
+ * run reaches its two hours.
+ */
 export async function rearmBot(
 	config: Pick<BotRoutinesConfig, "database" | "jobs">,
 	accountId: string,
 	botId: string,
 ): Promise<void> {
-	const { wake, deadline } = await config.database.account(accountId, async (sql) => ({
-		wake: JSON.parse((await meta(sql, botId, "wake")) || '{"active":false}') as Wake,
-		deadline: await routineDeadline(sql, botId),
-	}));
-	await armBotAlarm(config.jobs, { botId, accountId }, wake, deadline === undefined ? [] : [deadline]);
+	const { wake, deadlines } = await config.database.account(accountId, async (sql) => {
+		const routine = await routineDeadline(sql, botId);
+		return {
+			wake: JSON.parse((await meta(sql, botId, "wake")) || '{"active":false}') as Wake,
+			deadlines: [
+				...(routine === undefined ? [] : [routine]),
+				...(await liveCodingRuns(sql, botId)).map((run) => run.startedAt + RUN_LIMIT_MS + 1),
+			],
+		};
+	});
+	await armBotAlarm(config.jobs, { botId, accountId }, wake, deadlines);
 }

@@ -9,6 +9,7 @@ import {
 	computerProviders,
 	computerSettingsFrom,
 	type BotRunner,
+	type CodingStartConfig,
 	type BotRoutinesConfig,
 	channelSettingsFrom,
 	connectorSettingsFrom,
@@ -109,7 +110,13 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		...(computerSettings.idleMs ? { idleMs: computerSettings.idleMs } : {}),
 	};
 	const payments: BotPaymentsConfig = { stripe: stripeSettingsFrom(env), ...(bank ? { bank } : {}), appOrigin };
-	const host = createBotHost(database.pool, { desktop, models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers });
+	// Coding runs: a bot run here may start one, and the bot's alarm here stops one past its two hours. Without the session
+	// secret no run token can be signed, so none starts.
+	const sessionSecret = env.SESSION_SECRET?.trim();
+	const coding: CodingStartConfig | undefined = sessionSecret
+		? { pool: database.pool, database: scoped, kek, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), computers, sessionSecret, appOrigin, mailDomain: channelSettings.mailDomain }
+		: undefined;
+	const host = createBotHost(database.pool, { desktop, models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers, ...(coding ? { coding } : {}) });
 	return {
 		host,
 		connectionString: urls.url,
@@ -118,7 +125,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		pool: database.pool,
 		fanout,
 		jobs,
-		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments },
+		actions: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, tellBot, connectors, channels: botChannels, harnessOf: (botId) => runner.current?.held(botId)?.harness, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, ...(coding ? { coding } : {}) },
 		routines: { pool: database.pool, database: scoped, runner: () => runner.current!, jobs, ...(push ? { push } : {}) },
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		...(bank ? { finance: { database: scoped, kek, bank } } : {}),

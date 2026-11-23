@@ -45,7 +45,8 @@ import { vaultList, vaultReveal } from "@knightcode/bots-core/vault";
 import type { ComputerState as ClientComputerState } from "@knightcode/bots-protocol";
 import { appendAccountEvent, LeaseHeldError, publish, withLease } from "@knightcode/bots-db";
 import { type Database, jobKeys, type ObjectStorage, type Sql } from "@knightcode/bots-ports";
-import type { Transport } from "@knightcode/env";
+import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
+import { Connection, RemoteExecutionEnv, type Transport } from "@knightcode/env";
 import type pg from "pg";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import { homeFetch, type LocalModelsConfig } from "../desktop/local-models.ts";
@@ -195,6 +196,30 @@ export async function openComputerTransport(
 	if (!(await inAccount(config, accountId, (sql) => holdsComputer(sql, computer, botId))))
 		throw new Error("the bot does not hold the computer");
 	return config.provider(computer).transport(computer, await botUserFor(botId));
+}
+
+/**
+ * One command on the computer as the bot's own OS user, from any process (a coding run's start or stop); the bot must
+ * hold the computer. Its connection closes when the command returns.
+ */
+export async function computerExec(
+	config: BotComputersConfig,
+	computer: string,
+	botId: string,
+	command: string,
+	options: { env?: Record<string, string>; timeout: number },
+): ReturnType<RemoteExecutionEnv["exec"]> {
+	const connection = new Connection({ transport: () => openComputerTransport(config, computer, botId) });
+	const env = new RemoteExecutionEnv({
+		connection,
+		id: `computer:${computer}:${botId}`,
+		cwd: `/home/${await botUserFor(botId)}`,
+	});
+	try {
+		return await env.exec(command, options, BACKGROUND_CONTEXT);
+	} finally {
+		connection.close();
+	}
 }
 
 /** Drives the bot's Chrome; the bot must hold the computer. */

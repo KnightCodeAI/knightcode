@@ -4,28 +4,47 @@
 // it went, as outside text), and GitHub saying the pull request was merged or closed. Copied from the Worker's
 // BotObject (#codingProblem, codingRunLive, codingStatus, stopCodingRun, #finishCoding, codingPullRequestClosed) and
 // routines/github-app.ts (closeCodingCard); their edges changed to the account's Postgres scope, the runner's inputs
-// and the cards' signal. Starting a run on the computer, stopping its process and the two-hour limit arrive with the
-// computers topic.
+// and the cards' signal. A run starts on the bot's computer (#startCoding: the card, a hold that lasts as long as a run
+// may, then the script, detached), Stop ends its process group (#killCoding), and the bot's alarm job stops a run past
+// its two hours (#checkCoding); the hold the Worker renewed on its alarm lasts the run's limit and goes when it ends.
+import type { Gate, WriteAdapter } from "@knightcode/bots-core/actions";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { botModel, SettingsStore } from "@knightcode/bots-core/bots";
+import { botEmail } from "@knightcode/bots-core/mail";
 import {
+	branchFor,
+	CLI_TIMEOUT_SECONDS,
+	CLI_VERSION,
+	CLOUD_AUTH_EXTENSION,
 	codingModel,
 	codingPrMarker,
 	type CodingRun,
 	codingRun,
 	codingSignIn,
+	codingTool,
+	insertCodingRun,
 	LIVE,
+	liveCodingRuns,
 	moveCodingRun,
+	NODE_SHA256,
+	NODE_VERSION,
+	RUN_LIMIT_MS,
+	RUN_SCRIPT,
 	type RunClaims,
+	runRules,
 	type RunState,
+	setRunLease,
+	signRunToken,
 	titleFor,
 } from "@knightcode/bots-core/runs";
-import { codingResultNote, patchCard } from "@knightcode/bots-core/threads";
+import { addCard, codingResultNote, patchCard } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import type { Card } from "@knightcode/bots-protocol";
 import type { Database } from "@knightcode/bots-ports";
+import type { ToolRegistration } from "@knightcode/durable";
 import type pg from "pg";
 import {
+	defaultBranch,
 	type GithubAppConfig,
 	GitHubRefused,
 	installationFor,
@@ -35,6 +54,9 @@ import {
 import type { BotRunner } from "../runs/runner.ts";
 import { wakeRun } from "../runs/wake.ts";
 import { cardsChanged, RUN_KEY } from "./actions.ts";
+import { botComputerName } from "./bot-computer.ts";
+import { acquireComputer, type BotComputersConfig, computerExec, releaseHold } from "./computers.ts";
+import { rearmBot } from "./routines.ts";
 
 /** What coding runs run on. */
 export interface BotCodingConfig {
@@ -43,6 +65,19 @@ export interface BotCodingConfig {
 	kek: CryptoKey;
 	runner(): BotRunner;
 	githubApp?: GithubAppConfig;
+	/** The computers a run starts on, and its process stops on. */
+	computers?: BotComputersConfig;
+}
+
+/** What starting a run on the computer needs besides the coding config. */
+export interface CodingStartConfig extends BotCodingConfig {
+	computers: BotComputersConfig;
+	/** Signs the run's token. */
+	sessionSecret: string;
+	/** Where the run reports and fetches its sign-in (APP_ORIGIN). */
+	appOrigin: string;
+	/** The bots' mail domain: a bot without an address commits as <bot id>@<domain>. */
+	mailDomain: string;
 }
 
 /** A run's report from the computer. */
@@ -87,6 +122,163 @@ export async function codingProblem(
 			: `GitHub could not be reached: ${error instanceof Error ? error.message : String(error)}`;
 	}
 	return undefined;
+}
+
+/** Starts a run (after approval): the card, the computer's hold, then the script, detached on the computer. */
+export async function startCoding(
+	config: CodingStartConfig,
+	accountId: string,
+	botId: string,
+	args: { repo: string; task: string; base?: string; title?: string },
+): Promise<string> {
+	const { database } = config;
+	const model = await runModel(database, accountId, botId);
+	if (!model) throw new Error("This bot has no model set.");
+	const installation = await installationFor(config.githubApp, args.repo, (id) =>
+		ownsInstallation(database, accountId, id),
+	);
+	const gitToken = await repoToken(config.githubApp, installation, args.repo);
+	const base = args.base ?? (await defaultBranch(config.githubApp, gitToken, args.repo));
+	const runId = `code_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+	const branch = branchFor(args.task, runId);
+	const startedAt = Date.now();
+	const { run, name, email } = await database.account(accountId, async (sql) => {
+		const card = await addCard(sql, accountId, botId, {
+			type: "coding",
+			runId,
+			repo: args.repo,
+			task: args.task.slice(0, 2000),
+			state: "starting",
+			branch,
+			base,
+			startedAt,
+		});
+		const run: CodingRun = {
+			id: runId,
+			botId,
+			cardId: card.id,
+			repo: args.repo,
+			base,
+			branch,
+			task: args.task,
+			provider: model.provider,
+			...(args.title ? { title: args.title } : {}),
+			state: "starting",
+			startedAt,
+		};
+		await insertCodingRun(sql, accountId, run);
+		const name = (await new SettingsStore(sql, accountId, botId).read()).name;
+		return { run, name, email: await botEmail(sql, botId) };
+	});
+	await cardsChanged(config.pool, botId);
+	try {
+		// Held for as long as a run may go, so nothing renews it; the hold goes when the run ends.
+		const computer = await botComputerName(database, accountId, botId);
+		const held = await acquireComputer(config.computers, computer, botId, "run", RUN_LIMIT_MS);
+		if (!("holdId" in held))
+			throw new Error(
+				held.refused === "spending_limit"
+					? "The computer is stopped: the spending limit is reached."
+					: "The computer is under maintenance; try again shortly.",
+			);
+		await database.account(accountId, (sql) => setRunLease(sql, runId, held.holdId));
+		// The bot's alarm comes back when the run reaches its two hours, whether or not the bot is working.
+		await rearmBot({ database, jobs: config.computers.jobs }, accountId, botId);
+		const env: Record<string, string> = {
+			KC_API: config.appOrigin,
+			KC_RUN_TOKEN: await signRunToken(config.sessionSecret, { accountId, botId, runId, providers: [model.provider] }),
+			KC_RUN_ID: runId,
+			KC_REPO: args.repo,
+			KC_BASE: base,
+			KC_BRANCH: branch,
+			KC_TASK: args.task,
+			KC_GIT_TOKEN: gitToken,
+			// The bot's own identity on every commit: its name, and its own address.
+			KC_GIT_NAME: `${name} (KnightCode Bots)`,
+			KC_GIT_EMAIL: email ?? `${botId}@${config.mailDomain}`,
+			KC_COMMIT_TITLE: titleFor(args.title ?? args.task),
+			KC_COMMIT_BODY: `Made by ${name}, a KnightCode bot, with KnightCode.`,
+			KC_PROVIDERS: model.provider,
+			KC_MODEL: `${model.provider}/${model.modelId}`,
+			KC_THINKING: model.thinking ?? "",
+			KC_RULES: runRules({ botName: name, branch }),
+			KC_EXTENSION: CLOUD_AUTH_EXTENSION,
+			KC_SCRIPT: RUN_SCRIPT,
+			KC_NODE_VERSION: NODE_VERSION,
+			KC_NODE_SHA256: NODE_SHA256,
+			KC_CLI_VERSION: CLI_VERSION,
+			KC_TIMEOUT: String(CLI_TIMEOUT_SECONDS),
+		};
+		// Detached in its own session: it outlives this call and the bot's turn, and Stop ends its whole group.
+		const detached = 'setsid -f bash -c "$KC_SCRIPT" </dev/null >/dev/null 2>&1';
+		const started = await computerExec(config.computers, computer, botId, detached, { env, timeout: 60 });
+		if (!started.ok) throw new Error(`The computer did not start the run: ${started.error.message}`);
+		if (started.value.exitCode !== 0)
+			throw new Error(`The computer did not start the run (exit ${started.value.exitCode}).`);
+	} catch (error) {
+		await finishCoding(config, accountId, run, "failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+		throw error;
+	}
+	return `KnightCode is working on ${args.repo} (branch ${branch}); a card in the chat shows its progress. You hear back when the pull request is open.`;
+}
+
+/** What runs started in this process said, by action id, for the tool that waits on them. */
+const started = new Map<string, string>();
+
+/** start_coding_task for one bot: the owner's approval rules decide, then the run starts on its computer. */
+export function botCodingTool(
+	config: CodingStartConfig,
+	gate: Gate,
+	accountId: string,
+	botId: string,
+): ToolRegistration {
+	return codingTool({
+		problem: (repo) => codingProblem(config, accountId, botId, repo),
+		gate,
+		started: (actionId) => {
+			const said = started.get(actionId);
+			started.delete(actionId);
+			return said;
+		},
+	});
+}
+
+/** coding.run's delivery: starting twice would open two runs and two pull requests, so it is never resent. */
+export function codingRunAdapter(config: CodingStartConfig, accountId: string, botId: string): WriteAdapter {
+	return {
+		id: "coding.run",
+		kind: "neither",
+		send: async (action) => {
+			try {
+				const args = action.intent.args as { repo: string; task: string; base?: string; title?: string };
+				started.set(action.id, await startCoding(config, accountId, botId, args));
+				return { ok: true, confirmed: true };
+			} catch (error) {
+				return { ok: false, error: error instanceof Error ? error.message : String(error) };
+			}
+		},
+	};
+}
+
+/** The bot alarm's look at its live runs: one past its two hours is stopped. */
+export async function checkCoding(config: BotCodingConfig, accountId: string, botId: string): Promise<void> {
+	const runs = await config.database.account(accountId, (sql) => liveCodingRuns(sql, botId));
+	for (const run of runs)
+		if (Date.now() - run.startedAt > RUN_LIMIT_MS) {
+			await killCoding(config, accountId, run);
+			await finishCoding(config, accountId, run, "failed", { error: "Stopped after two hours without finishing." });
+		}
+}
+
+/** Ends the run's process group on the computer; a computer that is gone has nothing to end. */
+async function killCoding(config: BotCodingConfig, accountId: string, run: CodingRun): Promise<void> {
+	if (!config.computers) return;
+	const pid = `$HOME/.knightcode-cloud/runs/${run.id}/pid`;
+	const computer = await botComputerName(config.database, accountId, run.botId);
+	const kill = `[ -f "${pid}" ] && kill -TERM -- -"$(cat "${pid}")" 2>/dev/null; true`;
+	await computerExec(config.computers, computer, run.botId, kill, { timeout: 30 }).catch(() => undefined);
 }
 
 /** Whether `runId` is a live run of the token's bot and account (a run token's other half). */
@@ -149,10 +341,11 @@ export async function codingStatus(config: BotCodingConfig, claims: RunClaims, u
 	}
 }
 
-/** The owner's Stop: the run ends and nothing more is pushed (its process on the computer with the computers topic). */
+/** The owner's Stop: the run's process group ends and nothing more is pushed. */
 export async function stopCodingRun(config: BotCodingConfig, accountId: string, runId: string): Promise<boolean> {
 	const run = await config.database.account(accountId, (sql) => codingRun(sql, runId));
 	if (!run || !LIVE.includes(run.state)) return false;
+	await killCoding(config, accountId, run);
 	await finishCoding(config, accountId, run, "stopped", {});
 	return true;
 }
@@ -200,7 +393,13 @@ async function finishCoding(
 	state: Exclude<RunState, "starting" | "running">,
 	detail: { summary?: string; error?: string; prUrl?: string; prNumber?: number },
 ): Promise<void> {
-	if (!(await config.database.account(accountId, (sql) => moveCodingRun(sql, run.id, state)))) return;
+	const moved = await config.database.account(accountId, (sql) => moveCodingRun(sql, run.id, state));
+	if (!moved) return;
+	// The computer may sleep once nothing else holds it.
+	if (moved.leaseId && config.computers) {
+		const computer = await botComputerName(config.database, accountId, run.botId);
+		await releaseHold(config.computers, computer, moved.leaseId).catch(() => undefined);
+	}
 	await patchCodingCard(config, accountId, run, {
 		state,
 		finishedAt: Date.now(),
