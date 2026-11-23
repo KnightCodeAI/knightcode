@@ -1923,10 +1923,16 @@ files against this plan. Each line is crossed out in the commit that does it.
   sign-in's code exchange, the HTTP tunnel, local models, home routing's
   page loads through the desktop~~ (desktop commit; bots-api
   `desktop.test.ts`, bots-core `desktop.test.ts`).
-- Computers 14d and the carry-over in 11.9.
+- ~~Computers 14d and the carry-over in 11.9~~ (carry-over commits). What
+  11.9 still lists is phase 5's (the computers' firewall rule) or phase 6's
+  (deploying `email-ingress`), or stays as on the Worker.
 - ~~Worker tests no section names yet~~ (all carried by the test-carry
-  commits; `cloudflare-computer` has no Node meaning: the Containers
-  provider is gone, decision 99). Carried: `e2b-computer` (bots-adapters,
+  commits). `cloudflare-computer` has no Node meaning (the Containers
+  provider is gone, decision 99); the mechanisms that replaced it are
+  tested: a live computer whose bridge does not answer is an error, not a
+  loss (infra/bots `supervisor.test.ts`), and a container runs until the
+  computer's own idle sleep, not a platform's inactivity timeout (bots-api
+  `computers.test.ts`'s ten-idle-minutes case). Carried: `e2b-computer` (bots-adapters,
   case by case; its rebuild-meanwhile case comes from another process's
   provider over the same stored handle), `stale-refs` (infra/bots, beside
   `computer-image.test.ts`, until phase 8 moves the image's code there),
