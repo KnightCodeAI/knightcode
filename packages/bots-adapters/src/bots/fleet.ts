@@ -1,4 +1,4 @@
-// The management tools' work on Node (spec section 11): a manager bot lists the owner's bots and groups, creates bots
+// The management tools' work on Node (spec section 11): any bot lists the owner's bots and groups, creates bots
 // it then manages, makes and changes groups, orders the sidebar, edits a managed bot's profile, schedules routines for
 // it and archives it; replacing its instructions or changing its model always goes to the owner as an approval, and is
 // applied when allowed. The tools are offered only in runs the owner started that outside text has not touched, and
@@ -302,8 +302,9 @@ export function fleetAdapter(config: BotActionsConfig, accountId: string, botId:
 
 /**
  * Offers the management tools to the model, or takes them away, through the conversation's tool filter, before the
- * holder submits `input`. They are offered only to a manager bot, in runs the owner started: not in a routine's run,
- * and not once outside text entered the run (a steer stays in such a run).
+ * holder submits `input`. Every bot has them (the owner's call, 2026-11-23; the spec gave them only to a Chief of
+ * Staff), offered in runs the owner started: not in a routine's run, and not once outside text entered the run (a steer
+ * stays in such a run).
  */
 export async function offerFleet(
 	config: Pick<BotActionsConfig, "database">,
@@ -312,7 +313,6 @@ export async function offerFleet(
 ): Promise<void> {
 	const { accountId, botId, harness } = bot;
 	const wanted = await config.database.account(accountId, async (sql) => {
-		if ((await new SettingsStore(sql, accountId, botId).read()).manager !== true) return false;
 		if (input.requestId.startsWith("routine:") || (await meta(sql, botId, "routine_input"))) return false;
 		return !(await isOutside(sql, botId, RUN_KEY));
 	});

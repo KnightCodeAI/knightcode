@@ -35,6 +35,9 @@ export type DesktopRequest =
 
 export type DesktopResult = { image?: { data: string; mimeType: string }; unchanged?: boolean; error?: string };
 
+/** Why the computer cannot be used now: `asked` when a card waits for the owner's answer, which ends the turn. */
+export type ComputerRefusal = { text: string; asked: boolean };
+
 /** How a bot's tools reach its computer (the bot object, through the computer object). */
 export interface ComputerAccess {
 	browser(request: BrowserRequest): Promise<BrowserResult>;

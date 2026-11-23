@@ -1,4 +1,4 @@
-// The management tools (spec section 11), used by the Chief of Staff template: list the user's bots and groups, create
+// The management tools (spec section 11), every bot's: list the user's bots and groups, create
 // a bot, create and edit groups, organize the sidebar, edit a managed bot's profile, replace its instructions (passing
 // the version read), set its model, and schedule a routine for it. A bot manages only bots it created or the user
 // assigned to it. Replacing instructions or changing a model always asks the owner, with the full change, in every

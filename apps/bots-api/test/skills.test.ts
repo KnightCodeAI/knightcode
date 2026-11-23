@@ -3,6 +3,7 @@
 // presets on connect. From the Worker's skill-files.test.ts (its second, third and last cases), skill-tools.test.ts,
 // skills.test.ts (its first and last cases) and plugin-parts.test.ts (the connect case); the user object's calls
 // became the routes and the account's library, the bot object's tools the bot's skill tools.
+import type { ComputerRefusal } from "@knightcode/bots-core/computers";
 import { partsOf } from "@knightcode/bots-core/connectors";
 import { skillTools } from "@knightcode/bots-core/skills";
 import { hostEntries } from "@knightcode/bots-core/threads";
@@ -131,8 +132,11 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(await names(other.id)).toEqual(["House style", "Weekly CRM export"]);
 	}, 60_000);
 
-	/** The bot's skill tools, as its extension holds them; with `computer`, the bot has one and may use it unless refused. */
-	const toolsOf = (accountId: string, botId: string, outside = false, computer?: { env: ReturnType<typeof fakeComputer>["env"]; refused?: string }) => {
+	/**
+	 * The bot's skill tools, as its extension holds them; with `computer`, the bot has one and may use it unless refused.
+	 * An answer that ends the turn ends with " [turn ends]".
+	 */
+	const toolsOf = (accountId: string, botId: string, outside = false, computer?: { env: ReturnType<typeof fakeComputer>["env"]; refused?: ComputerRefusal }) => {
 		const db = scopedDatabase(pool);
 		const { tools } = skillTools({
 			database: db,
@@ -146,8 +150,8 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		});
 		return async (name: string, args: Record<string, unknown>) => {
 			const tool = tools.find((candidate) => candidate.name === name)!;
-			const result = (await tool.execute(args as never, { env: computer?.env } as never, {} as never)) as { output: { text: string }[]; isError?: boolean };
-			return `${result.isError ? "ERROR " : ""}${result.output[0]!.text}`;
+			const result = (await tool.execute(args as never, { env: computer?.env } as never, {} as never)) as { output: { text: string }[]; isError?: boolean; control?: { terminate?: boolean } };
+			return `${result.isError ? "ERROR " : ""}${result.output[0]!.text}${result.control?.terminate ? " [turn ends]" : ""}`;
 		};
 	};
 
@@ -217,8 +221,16 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		const computer = fakeComputer();
 		expect(await toolsOf(accountId, bot.id, false, { env: computer.env })("read_skill", { name: "guide" })).toContain("Read a file with read_skill and its path as `file`.");
 		expect(computer.files.size + computer.commands.length).toBe(0);
-		const refused = "The owner was asked to let you keep using the computer.";
-		expect(await toolsOf(accountId, bot.id, false, { env: computer.env, refused })("read_skill", { name: "runner" })).toContain(refused);
+		// A card now waits for the owner: the skill's text comes back and the turn ends, as at every card.
+		const asked = { text: "The owner was asked to let you keep using the computer.", asked: true };
+		const answer = await toolsOf(accountId, bot.id, false, { env: computer.env, refused: asked })("read_skill", { name: "runner" });
+		expect(answer).toContain(asked.text);
+		expect(answer).toMatch(/\[turn ends\]$/);
+		// A rule refused it: no card, so the bot goes on without the computer.
+		const blocked = { text: "A block rule stops the computer here.", asked: false };
+		const going = await toolsOf(accountId, bot.id, false, { env: computer.env, refused: blocked })("read_skill", { name: "runner" });
+		expect(going).toContain(blocked.text);
+		expect(going).not.toContain("[turn ends]");
 		expect(computer.files.size).toBe(0);
 	}, 60_000);
 

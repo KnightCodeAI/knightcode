@@ -254,7 +254,6 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			outside,
 		);
 		const settings = await settingsOf(botId, accountId);
-		const computerRefusal = computerAllowed(actions, accountId, botId);
 		const skills = skillTools({
 			database,
 			accountId,
@@ -262,7 +261,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			outside,
 			// A skill's scripts and assets go on its computer, within the same rules as its other computer tools.
 			...(settings.computerAccess && config.computers
-				? { computer: { allowed: async () => (await computerRefusal())?.text } }
+				? { computer: { allowed: computerAllowed(actions, accountId, botId) } }
 				: {}),
 			apps: async () => {
 				if (!connectors) return [];
@@ -412,8 +411,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				helper,
 				...ownerCards(actions, settings.computerAccess ? config.computers : undefined, accountId, botId),
 				...botVaultTools(actions, accountId, botId),
-				// A Chief of Staff's management tools, offered in the owner's own runs (offerFleet).
-				...(settings.manager ? (fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]) : []),
+				// The management tools, offered in the owner's own runs (offerFleet).
+				...(fleetTools(fleetDeps(actions, accountId, botId)) as ToolRegistration[]),
 				...money,
 				...(images.length > 0
 					? [

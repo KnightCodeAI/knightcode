@@ -141,6 +141,26 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 		socket.ws.close();
 	}, 90_000);
 
+	it("gives every bot the management tools, not only a Chief of Staff: a plain bot creates a bot from chat", async () => {
+		const { client, bot } = await account("Plain");
+		expect((await botOf(client, bot.id)).manager).toBeUndefined();
+		await script({
+			forBot: {
+				Plain: [
+					{ tool: "tool_search", args: { query: "create bot" } },
+					{ tool: "create_bot", args: { name: "Notes", purpose: "takes notes", instructions: "Take notes." } },
+					"Made Notes.",
+				],
+			},
+		});
+		const socket = await say(client, bot.id, "create a bot named Notes", "r-plain");
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 30_000 }).toBe("assistant: Made Notes.");
+		// The bot it made is one it manages.
+		const made = await harness.database.query("SELECT managed_by FROM bots WHERE name = 'Notes' AND managed_by = $1", [bot.id]);
+		expect(made.rowCount).toBe(1);
+		socket.ws.close();
+	}, 60_000);
+
 	it("always asks before replacing a managed bot's instructions or changing its model, with the full change", async () => {
 		const { client, accountId, bot: cos } = await account("Cos", true);
 		await client.patch(`/api/bots/${cos.id}`, { approvals: "never" });

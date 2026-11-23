@@ -8,6 +8,8 @@ import type { ExecutionEnv } from "@knightcode/durable/env";
 import type { Database } from "@knightcode/bots-ports";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { arr, obj, opt, str } from "@knightcode/schema";
+import { END_TURN } from "../actions/action-tools.ts";
+import type { ComputerRefusal } from "../computers/browser-tools.ts";
 import { addHostEntry } from "../threads/host-entries.ts";
 import { RoutineStore } from "../routines/store.ts";
 import { textOf } from "./files.ts";
@@ -27,10 +29,10 @@ export interface AbilitiesContext {
 	/** A skill changed: the chat shows the note. */
 	changed(): Promise<void>;
 	/**
-	 * The bot's computer, when it has one: whether it may use it now (undefined when it may; otherwise why not). A skill's
-	 * scripts and assets go there, in the run's env.
+	 * The bot's computer, when it has one: whether it may use it now (undefined when it may; otherwise why not, and
+	 * whether a card now waits for the owner). A skill's scripts and assets go there, in the run's env.
 	 */
-	computer?: { allowed(): Promise<string | undefined> };
+	computer?: { allowed(): Promise<ComputerRefusal | undefined> };
 }
 
 const KNOWLEDGE_MAX = 40_000;
@@ -147,9 +149,13 @@ export function skillTools(context: AbilitiesContext): {
 				// Scripts and assets are for the computer; a skill of references alone never starts it.
 				let dir: string | undefined;
 				let unavailable: string | undefined;
+				// A card for the computer now waits for the owner: the skill's text still comes back, and the turn ends.
+				let asked = false;
 				if (env && needsComputer) {
-					unavailable = await context.computer?.allowed();
-					if (!unavailable)
+					const refusal = await context.computer?.allowed();
+					unavailable = refusal?.text;
+					asked = refusal?.asked ?? false;
+					if (!refusal)
 						dir = await copyToComputer(
 							env,
 							skill,
@@ -160,40 +166,47 @@ export function skillTools(context: AbilitiesContext): {
 							return undefined;
 						});
 				}
+				const answer = <T extends object>(result: T) => (asked ? { ...result, control: END_TURN } : result);
 				if (file !== undefined) {
 					const path = file.trim().replace(/^\.\//, "");
 					if (!files.some((entry) => entry.path === path))
-						return text(
-							`${skill.name} has no file ${path}. Its files: ${files.map((entry) => entry.path).join(", ") || "none"}.`,
-							true,
+						return answer(
+							text(
+								`${skill.name} has no file ${path}. Its files: ${files.map((entry) => entry.path).join(", ") || "none"}.`,
+								true,
+							),
 						);
 					const bytes = await library((skills) => skills.readFile(skill.id, path));
-					if (!bytes) return text(`${path} could not be read.`, true);
+					if (!bytes) return answer(text(`${path} could not be read.`, true));
 					const body = textOf(bytes);
-					return body === undefined
-						? text(
-								`${path} is a binary file (${sizeText(bytes.byteLength)})${dir ? `; it is on your computer at ${dir}/${path}` : ""}.`,
-							)
-						: text(clip(body));
+					return answer(
+						body === undefined
+							? text(
+									`${path} is a binary file (${sizeText(bytes.byteLength)})${dir ? `; it is on your computer at ${dir}/${path}` : ""}.`,
+								)
+							: text(clip(body)),
+					);
 				}
 				// Steps written for Claude Code or pi name their folder this way.
 				const steps = dir
 					? skill.content.replaceAll("${CLAUDE_SKILL_DIR}", dir).replaceAll("${SKILL_DIR}", dir)
 					: skill.content;
-				if (files.length === 0) return text(clip(steps));
+				if (files.length === 0) return answer(text(clip(steps)));
 				const where = dir
 					? `Its folder on your computer is ${dir}: paths in the steps are inside it, and its scripts are ready to run with bash.`
 					: (unavailable ??
 						`Read a file with read_skill and its path as \`file\`.${needsComputer && !env ? " Its scripts and assets need a computer, which you do not have; tell the owner when a step needs one." : ""}`);
-				return text(
-					[
-						clip(steps),
-						"",
-						"---",
-						`Files in ${skill.name} (${files.length}):`,
-						...files.map((entry) => `- ${entry.path} (${sizeText(entry.size)})`),
-						where,
-					].join("\n"),
+				return answer(
+					text(
+						[
+							clip(steps),
+							"",
+							"---",
+							`Files in ${skill.name} (${files.length}):`,
+							...files.map((entry) => `- ${entry.path} (${sizeText(entry.size)})`),
+							where,
+						].join("\n"),
+					),
 				);
 			},
 		}) as ToolRegistration,

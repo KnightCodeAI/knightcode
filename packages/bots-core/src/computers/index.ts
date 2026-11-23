@@ -6,6 +6,7 @@ export {
 	type BrowserRequest,
 	type BrowserResult,
 	type ComputerAccess,
+	type ComputerRefusal,
 	computerTools,
 	type DesktopRequest,
 	type DesktopResult,

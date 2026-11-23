@@ -22,7 +22,7 @@ export interface BotSettings {
 	privateComputer?: boolean;
 	/** Proactive suggestions: off until the owner turns them on. */
 	suggestions?: boolean;
-	/** A Chief of Staff: it gets the management tools (in runs the owner started). */
+	/** A Chief of Staff, made from that template: its avatar wears a star. Every bot has the management tools. */
 	manager?: boolean;
 	/** Who made the newest change, when another bot did ("Updated by <bot>"). */
 	updatedBy?: string;

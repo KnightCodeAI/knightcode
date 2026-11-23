@@ -12,6 +12,7 @@ import {
 	type BrowserResult,
 	type ComputerAccess,
 	computerName,
+	type ComputerRefusal,
 	computerTools,
 } from "@knightcode/bots-core/computers";
 import { botOutput, SHARE_FILE_MAX, shareFileTool } from "@knightcode/bots-core/files";
@@ -230,9 +231,6 @@ export function computerAllowed(
 		return asking;
 	};
 }
-
-/** Why the computer cannot be used now: `asked` when a card waits for the owner's answer, which ends the turn. */
-export type ComputerRefusal = { text: string; asked: boolean };
 
 async function askForComputer(
 	actions: BotActionsConfig,
