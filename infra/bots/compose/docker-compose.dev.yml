@@ -1,0 +1,26 @@
+# Development only, on top of docker-compose.yml: the dev sign-in and model, and the emulators in place of GitHub,
+# Google, Telegram, Slack, the mail API, Stripe and Plaid. Never use it for a deployment.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --env-file .env up --build
+
+x-dev-env: &dev-env
+  BOTS_DEV_SEED: ${BOTS_DEV_SEED:-}
+  BOTS_DEV_COMPUTER_IDLE_MS: ${BOTS_DEV_COMPUTER_IDLE_MS:-}
+  BOTS_DEV_PAYMENTS: ${BOTS_DEV_PAYMENTS:-}
+  BOTS_DEV_MODEL_URL: ${BOTS_DEV_MODEL_URL:-}
+  BOTS_DEV_MODEL_IDS: ${BOTS_DEV_MODEL_IDS:-}
+  COMPOSIO_BASE_URL: ${COMPOSIO_BASE_URL:-}
+  EMULATE_GITHUB_URL: ${EMULATE_GITHUB_URL:-}
+  EMULATE_GOOGLE_URL: ${EMULATE_GOOGLE_URL:-}
+  EMULATE_MCP_URL: ${EMULATE_MCP_URL:-}
+  TELEGRAM_API_URL: ${TELEGRAM_API_URL:-}
+  SLACK_API_URL: ${SLACK_API_URL:-}
+  SLACK_OAUTH_URL: ${SLACK_OAUTH_URL:-}
+  CLOUDFLARE_EMAIL_API_URL: ${CLOUDFLARE_EMAIL_API_URL:-}
+  STRIPE_API_URL: ${STRIPE_API_URL:-}
+  PLAID_API_URL: ${PLAID_API_URL:-}
+
+services:
+  api:
+    environment: *dev-env
+  worker:
+    environment: *dev-env

@@ -13,6 +13,7 @@ import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
 import { hmacHex } from "@knightcode/bots-core/channels";
 import { importKek } from "@knightcode/bots-core/vault";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
+import type { Signups } from "@knightcode/bots-core/auth";
 import { createEmulator, type Emulator } from "emulate";
 import pg from "pg";
 import { expect } from "vitest";
@@ -60,6 +61,8 @@ export interface ApiHarness {
 		payments?: ApiComposition["payments"];
 		/** The computers' provider (an in-memory fake); without it, the settings' E2B with no key. */
 		computerProvider?: ApiComposition["computerProvider"];
+		/** Who may make a new account; open by default. */
+		signups?: Signups;
 	}): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
@@ -118,7 +121,8 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				expectedMigrations: [],
 				sessionSecret: SECRET,
 				appOrigin: origin,
-				oauth: { appOrigin: origin, github: GITHUB, google: { clientId: "", clientSecret: "" }, emulateGithubUrl: github.url },
+				desktopOrigin: "app://desktop",
+				oauth: { appOrigin: origin, github: GITHUB, google: { clientId: "", clientSecret: "" }, emulateGithubUrl: github.url, ...(options.signups ? { signups: options.signups } : {}) },
 				models: { devModel: { url: options.modelUrl ?? models.url, ids: FAKE_MODELS } },
 				storage,
 				kek,

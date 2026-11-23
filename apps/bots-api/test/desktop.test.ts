@@ -114,6 +114,24 @@ describe.skipIf(!testServerUrl)("desktop", () => {
 		expect(traded.accountId).toBe(accountId);
 		expect((await fetch(`${front}/api/account`, { headers: { authorization: `Bearer ${traded.token}` } })).status).toBe(200);
 		expect((await app.post("/auth/desktop/exchange", { code: fresh, state })).status).toBe(401);
+
+		// The main process trades its session for an API ticket; the renderer calls the API with it from its own origin.
+		const bearer = { authorization: `Bearer ${traded.token}`, "content-type": "application/json" };
+		const ticketFor = async (scope: string) =>
+			(await json<{ ticket: string }>(await fetch(`${front}/api/tickets`, { method: "POST", headers: bearer, body: JSON.stringify({ scope }) }))).ticket;
+		const apiTicket = await ticketFor("api");
+		const preflight = await fetch(`${front}/api/account`, { method: "OPTIONS", headers: { origin: "app://desktop", "access-control-request-method": "PATCH" } });
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get("access-control-allow-headers")).toContain("authorization");
+		const account = await fetch(`${front}/api/account`, { headers: { origin: "app://desktop", authorization: `Ticket ${apiTicket}` } });
+		expect(account.status).toBe(200);
+		expect(account.headers.get("access-control-allow-origin")).toBe("app://desktop");
+		expect((await json<{ id: string }>(account)).id).toBe(accountId);
+		// A socket ticket is not an API ticket.
+		expect((await fetch(`${front}/api/account`, { headers: { authorization: `Ticket ${await ticketFor("socket")}` } })).status).toBe(401);
+		// Another site gets no CORS.
+		const elsewhere = await fetch(`${front}/api/account`, { headers: { origin: "https://evil.example", authorization: `Ticket ${apiTicket}` } });
+		expect(elsewhere.headers.get("access-control-allow-origin")).toBeNull();
 		// Without a session the browser is sent to sign in first.
 		expect((await browser(front).get(`/auth/desktop?state=${state}`)).headers.get("location")).toMatch(/\/signin\?next=/);
 	});

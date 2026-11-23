@@ -1233,6 +1233,10 @@ owner can overturn it.
 | 132 | A coding run holds the computer for its two-hour limit (`acquireComputer`'s `ttlMs`) and lets go when it ends; the bot's alarm comes back at the limit (`rearmBot`) and stops a run past it | The Worker renewed a short lease on its alarm; one hold as long as the run may go needs no renewal, as with a takeover (decision 122) |
 | 133 | A coding run's start and Stop run one command on the computer from whichever process delivers them (`onComputer`), not through the holding process's shell | An approved `coding.run` is delivered where the approval is answered, which may not hold the bot |
 | 134 | Work through the runner's `wake` counts as use: a bot does not close for idleness while any runs, and a wake that finds its bot closing waits and opens it again | The idle countdown ran from the open, so work longer than the idle time lost its session (found by `runtime.test.ts` under load) |
+| 135 | `SIGNUPS=closed` lets only `OWNER_EMAIL` make an account (by email code, or a GitHub or Google sign-in whose verified address it is); existing accounts still sign in; no code is mailed to an address that could not sign in. Unset is `open`, compose's default is `closed`, any other value stops the start | The handoff's template default. The owner is bootstrapped by their first sign-in, so migrate writes no account. A refused OAuth sign-in goes back to `/signin?error=signups_closed`, which the sign-in page shows without a message (UI, owner's call); a refused code request answers 403 and the page says it could not send a code |
+| 136 | The computer settings use the handoff's names, `COMPUTER_PROVIDER`, `COMPUTER_SUPERVISOR_URL`, `COMPUTER_SUPERVISOR_TOKEN`; the Worker keeps `BOTS_COMPUTER_PROVIDER` until phase 8 | 14b had used `BOTS_*` names the handoff removes |
+| 137 | `DESKTOP_ORIGIN` (default `app://desktop`) is a setting again, and `bots-api` answers its API calls with CORS as the Worker did | Phase 3a served tickets but dropped the CORS answer and hardcoded the origin; `desktop.test.ts` now carries the rest of the Worker's case |
+| 138 | Compose keeps deployment settings; the development sign-in, model and emulator overrides (`BOTS_DEV_*`, `EMULATE_*`, `*_API_URL`, `COMPOSIO_BASE_URL`) move to `docker-compose.dev.yml` | The handoff removes those overrides outside development. Compose also forwards `GITHUB_APP_*`, `COMPOSIO_WEBHOOK_SECRET` and `VAPID_*`, which the code read but compose dropped |
 
 ### 11.1 Files and storage (as built)
 
@@ -1836,8 +1840,8 @@ owner's E2B account: a bot's bash ran on the sandbox as its own OS user, and
   `supervisor` service under the `docker-computers` profile; the computer
   image is built locally as `knightcode-computer:local`.
 - bots-adapters: the `computer/docker` provider (over the supervisor, from
-  the bridged base); `BOTS_COMPUTER_PROVIDER=docker` with
-  `BOTS_SUPERVISOR_URL` and `BOTS_SUPERVISOR_TOKEN`.
+  the bridged base); `COMPUTER_PROVIDER=docker` with
+  `COMPUTER_SUPERVISOR_URL` and `COMPUTER_SUPERVISOR_TOKEN`.
 
 Tests (11.15): `infra/bots/test/supervisor.test.ts` drives the provider
 through the supervisor against a fake engine and a fake bridge (the
@@ -1950,7 +1954,8 @@ files against this plan. Each line is crossed out in the commit that does it.
   `vault.test.ts`'s), `show-tools` (bots-api `bot-tools.test.ts`), `today`,
   `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`), `recipes`
   (bots-core and bots-api `recipes.test.ts`, with `api.test.ts`'s duplicate
-  case and export, import and restore through their routes), `link-preview`
+  case and export, import and restore through their routes), `review-fixes` (7 and 10 in bots-api `sign-in.test.ts`, 11 in bots-core
+  `live-view.test.ts`, 16 in `safe-next.test.ts`; the others where their topics carried them), `link-preview`
   and `clear-chat` (bots-api `threads.test.ts`), `cards` (bots-api
   `cards.test.ts`), `takeover-hold` (bots-api `computers.test.ts`),
   `backup-models` (bots-api `settings.test.ts`), `desktop-link` (its

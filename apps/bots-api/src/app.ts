@@ -48,6 +48,7 @@ import {
 	STATE_COOKIE,
 	startOAuth,
 	type SendMail,
+	SignupsClosed,
 	TooManyCodes,
 	verifyEmailCode,
 	verifyTicket,
@@ -88,6 +89,8 @@ export interface AppDependencies {
 		oauth: OAuthConfig;
 		/** The site's own origin (APP_ORIGIN): a proxy or tunnel changes the request's, not this. */
 		appOrigin: string;
+		/** The desktop renderer's origin: its API calls (with a ticket) are allowed across origins, nothing else is. */
+		desktopOrigin: string;
 		/** `/__dev/*`: development and browser tests only, never in a deployment. */
 		devRoutes: boolean;
 		/** The built web app (apps/bots/web/dist), when this process serves it. */
@@ -141,6 +144,21 @@ export function createApp(dependencies: AppDependencies): Hono {
 		return c.json(ready, ready.ok ? 200 : 503);
 	});
 	if (routes) {
+		app.use("/api/*", async (c, next) => {
+			const origin = c.req.header("origin");
+			if (origin !== routes.desktopOrigin || c.req.header("upgrade")?.toLowerCase() === "websocket") return next();
+			if (c.req.method === "OPTIONS")
+				return c.body(null, 204, {
+					"access-control-allow-origin": origin,
+					"access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+					"access-control-allow-headers": "authorization, content-type",
+					"access-control-max-age": "600",
+					vary: "origin",
+				});
+			await next();
+			c.res.headers.set("access-control-allow-origin", origin);
+			c.res.headers.set("vary", "origin");
+		});
 		// Cookie-authenticated state changes must come from this site (spec section 15).
 		app.use("/api/*", async (c, next) => (crossOrigin(c, routes.appOrigin) ? c.json({ error: "forbidden_origin" }, 403) : next()));
 		app.use("/auth/*", async (c, next) => (crossOrigin(c, routes.appOrigin) ? c.json({ error: "forbidden_origin" }, 403) : next()));
@@ -222,9 +240,10 @@ function mountAuth(app: Hono, routes: Routes): void {
 		if (typeof email !== "string") return c.json({ error: "bad_request" }, 400);
 		try {
 			// Without mail set up no code can be sent, as the Worker without its binding.
-			await sendEmailCode(routes.database, routes.sessionSecret, routes.sendMail, email);
+			await sendEmailCode(routes.database, routes.sessionSecret, routes.sendMail, email, routes.oauth.signups);
 		} catch (error) {
 			if (error instanceof TooManyCodes) return c.json({ error: "too_many_codes" }, 429);
+			if (error instanceof SignupsClosed) return c.json({ error: "signups_closed" }, 403);
 			return c.json({ error: "email_unavailable" }, 400);
 		}
 		return c.json({ ok: true });
@@ -279,7 +298,7 @@ function mountAuth(app: Hono, routes: Routes): void {
 	app.post("/auth/email/verify", async (c) => {
 		const { email, code, next } = (await c.req.json().catch(() => ({}))) as { email?: unknown; code?: unknown; next?: unknown };
 		const accountId =
-			typeof email === "string" && typeof code === "string" ? await verifyEmailCode(routes.database, routes.sessionSecret, email, code) : undefined;
+			typeof email === "string" && typeof code === "string" ? await verifyEmailCode(routes.database, routes.sessionSecret, email, code, routes.oauth.signups) : undefined;
 		if (!accountId) return c.json({ error: "invalid_code" }, 401);
 		const token = await issueSession(routes.database, accountId, "web");
 		await routes.signedIn(accountId, "Signed in on the web");
@@ -494,11 +513,8 @@ async function servePanel(c: Context, routes: Routes): Promise<Response> {
 	if (!body) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
 	const chunks: Uint8Array[] = [];
 	for await (const chunk of body) chunks.push(chunk);
-	return panelResponse(Buffer.concat(chunks).toString("utf8"), [routes.appOrigin, DESKTOP_ORIGIN, ...routes.panels.ancestors]);
+	return panelResponse(Buffer.concat(chunks).toString("utf8"), [routes.appOrigin, routes.desktopOrigin, ...routes.panels.ancestors]);
 }
-
-/** The desktop renderer's origin, which frames panels too. */
-const DESKTOP_ORIGIN = "app://desktop";
 
 /**
  * The way back from an MCP server's sign-in page. The signed-in account's own pending sign-in must hold the `state`,

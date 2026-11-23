@@ -4,7 +4,7 @@
 // the Worker's auth/email-code.ts; its edges changed from D1 to `Database` and from the send_email binding to `send`
 // (the mail port lands in phase 3b; until then sending a code is refused, as the Worker without its binding does).
 import type { Database } from "@knightcode/bots-ports";
-import { accountForIdentity } from "./accounts.ts";
+import { accountForIdentity, maySignIn, type Signups, SignupsClosed } from "./accounts.ts";
 import { hmac } from "./util.ts";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -42,10 +42,13 @@ export async function sendEmailCode(
 	secret: string,
 	send: SendMail | undefined,
 	email: string,
+	signups: Signups = { open: true },
 ): Promise<void> {
 	const address = normalize(email);
 	if (!EMAIL.test(address)) throw new Error("not an email address");
 	if (!send) throw new Error("email sending is not set up");
+	// No mail to an address that could not sign in anyway.
+	if (!(await db.system("may sign in", (sql) => maySignIn(sql, signups, address)))) throw new SignupsClosed();
 	const code = sixDigits();
 	const now = Date.now();
 	// One statement decides and records the send: a fresh hour starts the counts over; otherwise it is refused when the
@@ -87,6 +90,7 @@ export async function verifyEmailCode(
 	secret: string,
 	email: string,
 	code: string,
+	signups: Signups = { open: true },
 ): Promise<string | undefined> {
 	const address = normalize(email);
 	if (!/^\d{6}$/.test(code)) return undefined;
@@ -105,12 +109,13 @@ export async function verifyEmailCode(
 			row.code_hash,
 		]);
 		if (spent.rowCount !== 1) return undefined;
-		const account = await accountForIdentity(sql, {
-			provider: "email",
-			subject: address,
-			email: address,
-			emailVerified: true,
-		});
-		return account.accountId;
+		const identity = { provider: "email", subject: address, email: address, emailVerified: true };
+		try {
+			return (await accountForIdentity(sql, identity, signups)).accountId;
+		} catch (error) {
+			// Refused before anything was written: the code stays spent.
+			if (error instanceof SignupsClosed) return undefined;
+			throw error;
+		}
 	});
 }

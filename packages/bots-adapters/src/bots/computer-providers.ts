@@ -1,4 +1,4 @@
-// Which machine a computer runs on (spec section 7): E2B by default (BOTS_COMPUTER_PROVIDER=e2b), or Docker on the host
+// Which machine a computer runs on (spec section 7): E2B by default (COMPUTER_PROVIDER=e2b), or Docker on the host
 // through the computer supervisor (docker). Each computer's bridge token and E2B sandbox are its own stored values, and it starts with the owner's
 // time zone, so its clock and apps show their time. Copied from the Worker's ComputerObject constructor (the provider
 // choice, #bridgeToken, #bootEnv, the sandbox's load and save).
@@ -29,10 +29,10 @@ export function computerSettingsFrom(env: Readonly<Record<string, string | undef
 	const idle = env.BOTS_DEV_SEED === "1" ? Number(env.BOTS_DEV_COMPUTER_IDLE_MS) : Number.NaN;
 	const apiKey = env.E2B_API_KEY?.trim();
 	const apiUrl = env.E2B_API_URL?.trim();
-	const supervisorUrl = env.BOTS_SUPERVISOR_URL?.trim();
-	const supervisorToken = env.BOTS_SUPERVISOR_TOKEN?.trim();
+	const supervisorUrl = env.COMPUTER_SUPERVISOR_URL?.trim();
+	const supervisorToken = env.COMPUTER_SUPERVISOR_TOKEN?.trim();
 	return {
-		provider: env.BOTS_COMPUTER_PROVIDER?.trim() === "docker" ? "docker" : "e2b",
+		provider: env.COMPUTER_PROVIDER?.trim() === "docker" ? "docker" : "e2b",
 		e2b: {
 			template: env.E2B_TEMPLATE?.trim() || "knightcode-computer",
 			...(apiKey ? { apiKey } : {}),
@@ -69,7 +69,9 @@ export function computerProviders(
 		};
 		if (settings.provider === "docker") {
 			if (!settings.supervisor)
-				throw new Error("The computer is not configured (BOTS_SUPERVISOR_URL and BOTS_SUPERVISOR_TOKEN are not set).");
+				throw new Error(
+					"The computer is not configured (COMPUTER_SUPERVISOR_URL and COMPUTER_SUPERVISOR_TOKEN are not set).",
+				);
 			return new DockerComputerProvider({
 				supervisorUrl: settings.supervisor.url,
 				supervisorToken: settings.supervisor.token,

@@ -1,6 +1,16 @@
 // Sign-in, sessions and connection tickets: email codes, GitHub and Google, the handle. Passkeys and the desktop code
 // exchange arrive in phase 3b.
-export { type AccountRef, accountById, accountForIdentity, createAccount, handleOf, isDeleted } from "./accounts.ts";
+export {
+	type AccountRef,
+	accountById,
+	accountForIdentity,
+	createAccount,
+	handleOf,
+	isDeleted,
+	maySignIn,
+	type Signups,
+	SignupsClosed,
+} from "./accounts.ts";
 export { type SendMail, sendEmailCode, TooManyCodes, verifyEmailCode } from "./email-code.ts";
 export { claimHandle } from "./handle.ts";
 export {

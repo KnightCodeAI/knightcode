@@ -3,7 +3,7 @@
 // CSRF). Copied from the Worker's auth/oauth.ts; its edges changed: D1 to `Database`, `env` to `OAuthConfig`, and the
 // Response it built to a plain redirect the API turns into one. Tests point the endpoints at the emulators.
 import type { Database } from "@knightcode/bots-ports";
-import { accountForIdentity, handleOf } from "./accounts.ts";
+import { type AccountRef, accountForIdentity, handleOf, type Signups, SignupsClosed } from "./accounts.ts";
 import { issueSession, sessionCookie } from "./session.ts";
 import { cookie, randomToken, safeNext } from "./util.ts";
 
@@ -20,6 +20,8 @@ export interface OAuthConfig {
 	emulateGithubUrl?: string;
 	emulateGoogleUrl?: string;
 	fetch?: typeof fetch;
+	/** Who may make a new account; open when not given. */
+	signups?: Signups;
 }
 
 /** A redirect the API sends: where to, and the cookies to set. */
@@ -178,7 +180,13 @@ export async function completeOAuth(
 	}
 	if (!identity.subject || identity.subject === "undefined") return failed("profile");
 
-	const account = await db.system("sign in", (sql) => accountForIdentity(sql, { provider, ...identity }));
+	let account: AccountRef;
+	try {
+		account = await db.system("sign in", (sql) => accountForIdentity(sql, { provider, ...identity }, config.signups));
+	} catch (error) {
+		if (error instanceof SignupsClosed) return failed("signups_closed");
+		throw error;
+	}
 	const session = await issueSession(db, account.accountId, "web");
 	await signedIn?.(account.accountId, provider).catch((error: unknown) => console.error("security log", error));
 	const handle = await db.account(account.accountId, (sql) => handleOf(sql, account.accountId));

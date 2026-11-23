@@ -3,10 +3,11 @@
 #   cp infra/bots/compose/.env.example infra/bots/compose/.env   (then fill it in)
 #   docker compose -f infra/bots/compose/docker-compose.yml --env-file infra/bots/compose/.env up --build
 # To use a bucket elsewhere (R2, a Railway bucket), set S3_ENDPOINT and the other S3_* settings to it; the storage
-# service then sits idle. Docker computers (BOTS_COMPUTER_PROVIDER=docker) need the computer image and the supervisor:
+# service then sits idle. Docker computers (COMPUTER_PROVIDER=docker) need the computer image and the supervisor:
 #   docker build -f apps/bots/computer/Dockerfile -t knightcode-computer:local .
 #   docker compose ... --profile docker-computers up
-# The install script comes in a later phase.
+# Or run infra/bots/install.sh, which writes .env with random secrets and starts it.
+# Development against the emulators adds docker-compose.dev.yml (-f docker-compose.yml -f docker-compose.dev.yml).
 
 name: knightcode-bots
 
@@ -25,6 +26,10 @@ x-bots: &bots
     SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
     ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
     APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+    DESKTOP_ORIGIN: ${DESKTOP_ORIGIN:-}
+    # A personal install: only OWNER_EMAIL makes an account.
+    SIGNUPS: ${SIGNUPS:-closed}
+    OWNER_EMAIL: ${OWNER_EMAIL:-}
     # The bucket: the storage service below unless S3_ENDPOINT points elsewhere.
     S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:8333}
     S3_REGION: ${S3_REGION:-us-east-1}
@@ -37,9 +42,13 @@ x-bots: &bots
     GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    # The GitHub App: coding runs and repository events for routines.
+    GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+    GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+    GITHUB_APP_WEBHOOK_SECRET: ${GITHUB_APP_WEBHOOK_SECRET:-}
     # Connectors: Composio's apps, and where MCP App panels are served (a sibling name of APP_ORIGIN unless set).
     COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
-    COMPOSIO_BASE_URL: ${COMPOSIO_BASE_URL:-}
+    COMPOSIO_WEBHOOK_SECRET: ${COMPOSIO_WEBHOOK_SECRET:-}
     SANDBOX_ORIGIN: ${SANDBOX_ORIGIN:-}
     PANEL_ANCESTORS: ${PANEL_ANCESTORS:-}
     # Chat apps and mail (spec section 10).
@@ -61,28 +70,16 @@ x-bots: &bots
     PAYMENTS_COUNTRIES: ${PAYMENTS_COUNTRIES:-}
     PLAID_CLIENT_ID: ${PLAID_CLIENT_ID:-}
     PLAID_SECRET: ${PLAID_SECRET:-}
+    # Web Push to the owner's devices.
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+    VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     # The computers (spec section 7): E2B by default, or Docker on the host through the supervisor below.
-    BOTS_COMPUTER_PROVIDER: ${BOTS_COMPUTER_PROVIDER:-}
+    COMPUTER_PROVIDER: ${COMPUTER_PROVIDER:-}
     E2B_API_KEY: ${E2B_API_KEY:-}
     E2B_TEMPLATE: ${E2B_TEMPLATE:-}
-    BOTS_SUPERVISOR_URL: ${BOTS_SUPERVISOR_URL:-http://supervisor:8090}
-    BOTS_SUPERVISOR_TOKEN: ${BOTS_SUPERVISOR_TOKEN:-}
-    # Development only: never set these in a deployment.
-    BOTS_DEV_SEED: ${BOTS_DEV_SEED:-}
-    BOTS_DEV_COMPUTER_IDLE_MS: ${BOTS_DEV_COMPUTER_IDLE_MS:-}
-    BOTS_DEV_PAYMENTS: ${BOTS_DEV_PAYMENTS:-}
-    BOTS_DEV_MODEL_URL: ${BOTS_DEV_MODEL_URL:-}
-    BOTS_DEV_MODEL_IDS: ${BOTS_DEV_MODEL_IDS:-}
-    EMULATE_GITHUB_URL: ${EMULATE_GITHUB_URL:-}
-    EMULATE_GOOGLE_URL: ${EMULATE_GOOGLE_URL:-}
-    EMULATE_MCP_URL: ${EMULATE_MCP_URL:-}
-    # Emulators of Telegram, Slack and the mail API.
-    TELEGRAM_API_URL: ${TELEGRAM_API_URL:-}
-    SLACK_API_URL: ${SLACK_API_URL:-}
-    SLACK_OAUTH_URL: ${SLACK_OAUTH_URL:-}
-    CLOUDFLARE_EMAIL_API_URL: ${CLOUDFLARE_EMAIL_API_URL:-}
-    STRIPE_API_URL: ${STRIPE_API_URL:-}
-    PLAID_API_URL: ${PLAID_API_URL:-}
+    COMPUTER_SUPERVISOR_URL: ${COMPUTER_SUPERVISOR_URL:-http://supervisor:8090}
+    COMPUTER_SUPERVISOR_TOKEN: ${COMPUTER_SUPERVISOR_TOKEN:-}
 
 services:
   postgres:
@@ -175,7 +172,7 @@ services:
     command: ["node", "infra/bots/dist/supervisor.js"]
     user: root
     environment:
-      SUPERVISOR_TOKEN: ${BOTS_SUPERVISOR_TOKEN:-}
+      SUPERVISOR_TOKEN: ${COMPUTER_SUPERVISOR_TOKEN:-}
       BOTS_COMPUTER_IMAGE: ${BOTS_COMPUTER_IMAGE:-knightcode-computer:local}
       BOTS_COMPUTER_CPUS: ${BOTS_COMPUTER_CPUS:-}
       BOTS_COMPUTER_MEMORY_MB: ${BOTS_COMPUTER_MEMORY_MB:-}

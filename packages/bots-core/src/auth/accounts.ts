@@ -8,6 +8,26 @@ export interface AccountRef {
 	workspaceId: string;
 }
 
+/** Who may make a new account (SIGNUPS, OWNER_EMAIL): anyone, or on a personal install only the owner's address. */
+export type Signups = { open: true } | { open: false; ownerEmail?: string };
+
+/** Sign-in by someone with no account, on an install whose sign-ups are closed. */
+export class SignupsClosed extends Error {
+	constructor() {
+		super("sign-ups are closed");
+	}
+}
+
+/** Whether `email` may sign in: it has an account already, or sign-ups are open, or it is the owner's. */
+export async function maySignIn(sql: Sql, signups: Signups, email: string): Promise<boolean> {
+	if (signups.open || email === signups.ownerEmail) return true;
+	const { rows } = await sql.query(
+		"SELECT 1 FROM accounts WHERE email = $1 UNION ALL SELECT 1 FROM identities WHERE provider = 'email' AND subject = $1",
+		[email],
+	);
+	return rows.length > 0;
+}
+
 /** A new account with its workspace. */
 export async function createAccount(sql: Sql, profile: { email?: string; name?: string }): Promise<AccountRef> {
 	const accountId = `acc_${crypto.randomUUID()}`;
@@ -33,11 +53,13 @@ export async function accountById(sql: Sql, accountId: string): Promise<AccountR
 /**
  * The account an identity signs into, creating one on first sign-in. A verified email the provider vouches for joins
  * an existing account with that email; an unverified one never does, so no one can claim another person's account by
- * registering their address somewhere that does not check it. Runs in the system scope: no account is known yet.
+ * registering their address somewhere that does not check it. With sign-ups closed, only the owner's verified address
+ * makes a new account; anyone else without one gets `SignupsClosed`. Runs in the system scope: no account is known yet.
  */
 export async function accountForIdentity(
 	sql: Sql,
 	identity: { provider: string; subject: string; email?: string; emailVerified: boolean; name?: string },
+	signups: Signups = { open: true },
 ): Promise<AccountRef & { created: boolean }> {
 	const { rows: known } = await sql.query<{ account_id: string }>(
 		"SELECT account_id FROM identities WHERE provider = $1 AND subject = $2",
@@ -50,6 +72,7 @@ export async function accountForIdentity(
 		email && identity.emailVerified
 			? (await sql.query<{ id: string }>("SELECT id FROM accounts WHERE email = $1", [email])).rows[0]
 			: undefined;
+	if (!byEmail && !signups.open && !(identity.emailVerified && email === signups.ownerEmail)) throw new SignupsClosed();
 	const account = byEmail
 		? ((await accountById(sql, byEmail.id)) ?? (await createAccount(sql, { email, name: identity.name })))
 		: await createAccount(sql, { email: identity.emailVerified ? email : undefined, name: identity.name });

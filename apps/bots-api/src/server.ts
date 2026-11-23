@@ -289,6 +289,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			},
 			oauth: composition.oauth,
 			appOrigin: composition.appOrigin,
+			desktopOrigin: composition.desktopOrigin,
 			devRoutes: composition.devRoutes,
 			...(composition.webRoot ? { webRoot: composition.webRoot } : {}),
 			stopBots: (accountId) => stopAccountBots(pool, runner, accountId),

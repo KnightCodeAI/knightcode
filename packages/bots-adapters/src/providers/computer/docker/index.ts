@@ -2,7 +2,7 @@
 // supervisor (infra/bots/src/supervisor/) starts from the computer image on the same machine, and its bridge is
 // reached through the supervisor, behind the supervisor's token and the bridge's own. Disk only, as the Worker's
 // Cloudflare containers were: a computer that sleeps is removed and starts again from its image and the last save.
-// Chosen with BOTS_COMPUTER_PROVIDER=docker.
+// Chosen with COMPUTER_PROVIDER=docker.
 import { WebSocket } from "ws";
 import { type BridgeSocket, BridgedComputerProvider } from "../../../computers/bridged.ts";
 import type { SnapshotHandle } from "@knightcode/bots-core/computers";

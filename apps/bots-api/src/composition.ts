@@ -28,7 +28,7 @@ import {
 	type PushKeys,
 	pushKeysFrom,
 } from "@knightcode/bots-adapters";
-import type { OAuthConfig } from "@knightcode/bots-core/auth";
+import type { OAuthConfig, Signups } from "@knightcode/bots-core/auth";
 import { type ModelsConfig, modelsConfigFrom } from "@knightcode/bots-core/bots";
 import { devVaultOrigins, importKek } from "@knightcode/bots-core/vault";
 import type { ObjectStorage } from "@knightcode/bots-ports";
@@ -46,6 +46,8 @@ export interface ApiComposition {
 	/** Signs sessions, tickets and email codes. */
 	sessionSecret: string;
 	appOrigin: string;
+	/** The desktop renderer's origin (DESKTOP_ORIGIN): its API calls with a ticket are answered with CORS. */
+	desktopOrigin: string;
 	oauth: OAuthConfig;
 	models: ModelsConfig;
 	/** File bodies and computer saves (S3_*). */
@@ -62,7 +64,7 @@ export interface ApiComposition {
 	events: EventSettings;
 	/** Web Push's VAPID keys (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT); undefined when it is not set up. */
 	push?: PushKeys;
-	/** The computers (BOTS_COMPUTER_PROVIDER, E2B_*). */
+	/** The computers (COMPUTER_PROVIDER, E2B_*). */
 	computers: ComputerSettings;
 	/** Tests only: the computers' provider in place of the one the settings pick. */
 	computerProvider?: (computer: string) => ComputerProvider;
@@ -100,6 +102,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		expectedMigrations: migrationFolders(databasePackageDir(env)),
 		sessionSecret,
 		appOrigin,
+		desktopOrigin: env.DESKTOP_ORIGIN?.trim() || "app://desktop",
 		oauth: oauthConfig(env),
 		connectors: connectorSettingsFrom(env, appOrigin),
 		channels: channelSettingsFrom(env),
@@ -121,10 +124,21 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 	};
 }
 
+/** SIGNUPS: open (the default) or closed, where only OWNER_EMAIL makes a new account. Anything else stops the start. */
+function signupsFrom(env: Readonly<Record<string, string | undefined>>): Signups {
+	const mode = env.SIGNUPS?.trim() || "open";
+	if (mode === "open") return { open: true };
+	if (mode !== "closed") throw new Error(`SIGNUPS must be open or closed, not "${mode}"`);
+	const ownerEmail = env.OWNER_EMAIL?.trim().toLowerCase();
+	if (!ownerEmail) console.warn("WARNING: SIGNUPS=closed without OWNER_EMAIL: no new account can be made.");
+	return { open: false, ...(ownerEmail ? { ownerEmail } : {}) };
+}
+
 /** The OAuth apps, and in tests the emulators. */
 function oauthConfig(env: Readonly<Record<string, string | undefined>>): OAuthConfig {
 	return {
 		appOrigin: env.APP_ORIGIN?.trim() || "https://bots.knightcode.dev",
+		signups: signupsFrom(env),
 		github: { clientId: env.GITHUB_CLIENT_ID ?? "", clientSecret: env.GITHUB_CLIENT_SECRET ?? "" },
 		google: { clientId: env.GOOGLE_CLIENT_ID ?? "", clientSecret: env.GOOGLE_CLIENT_SECRET ?? "" },
 		...(env.EMULATE_GITHUB_URL ? { emulateGithubUrl: env.EMULATE_GITHUB_URL } : {}),
