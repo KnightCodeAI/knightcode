@@ -2,13 +2,14 @@
 // SIGTERM or SIGINT it stops claiming jobs and bots, lets running jobs and the current step of each bot finish, closes
 // the bots (releasing their leases) and exits.
 import { serve } from "@hono/node-server";
-import { createBotRunner, startRecovery } from "@knightcode/bots-adapters";
+import { createBotRunner, registerSignInFlows, startRecovery } from "@knightcode/bots-adapters";
 import { startWorker } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { loginIsBound, UNBOUND_LOGIN_WARNING } from "@knightcode/bots-db";
 import { composeWorker } from "./composition.ts";
 import { createHealthApp } from "./health.ts";
 import { CRONTAB, jobHandlers } from "./jobs.ts";
 
+registerSignInFlows();
 const composition = await composeWorker(process.env);
 if (!(await loginIsBound(composition.pool).catch(() => true))) console.warn(`WARNING: ${UNBOUND_LOGIN_WARNING}`);
 const counts: Record<string, number> = {};
