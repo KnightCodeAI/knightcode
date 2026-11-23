@@ -310,6 +310,8 @@ describe.skipIf(!testServerUrl)("computers", () => {
 	};
 	const said = (socket: Awaited<ReturnType<typeof asking>>["socket"], botId: string) =>
 		(socket.view(botId)?.entries ?? []).flatMap((entry: Entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
+	const modelRequests = async () =>
+		((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { user: string }[] }).requests;
 
 	it("holds the computer awake while a takeover request is open, and lets go when the owner answers", async () => {
 		const { accountId, bot, socket } = await asking(
@@ -342,7 +344,6 @@ describe.skipIf(!testServerUrl)("computers", () => {
 				{ tool: "tool_search", args: { query: "browser navigate act" } },
 				{ tool: "browser_navigate", args: { url: "https://news.example/login" } },
 				{ tool: "browser_act", args: { ref: "password", do: "type", vaultItem: login.id, field: "password" } },
-				"I asked to keep going.",
 				{ tool: "browser_act", args: { ref: "password", do: "type", vaultItem: login.id, field: "password" } },
 				"Signed in.",
 			]);
@@ -355,12 +356,40 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		// One card asks, even in the most permissive mode; nothing was filled.
 		await expect.poll(async () => (await pending(client, bot.id)).map((approval) => approval.action.tool), { timeout: 30_000 }).toEqual(["computer.use"]);
 		expect(fills(accountId)).toHaveLength(0);
-		// The card is the message: the words the model added beside it are dropped.
-		await expect.poll(() => said(socket, bot.id), { timeout: 10_000 }).not.toContain("I asked to keep going.");
+		// The card is the message: the run ends at it, and the model is never asked for words beside it.
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 20_000 }).toBe(false);
+		expect(said(socket, bot.id)).toEqual([]);
+		expect((await modelRequests()).filter((request) => request.user === "Sign in to the news site")).toHaveLength(3);
 		const [card] = await pending(client, bot.id);
 		expect(await answer(client, card!.id, "allow")).toBe("ok");
 		await expect.poll(() => fills(accountId).length, { timeout: 30_000 }).toBe(1);
 		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Signed in.");
+		socket.ws.close();
+	}, 90_000);
+
+	it("each computer card the owner allows starts the bot again, not only the first", async () => {
+		const { client, bot, socket } = await asking(
+			"Again",
+			[
+				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
+				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
+				{ tool: "browser_snapshot", args: {} },
+				"First read.",
+				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
+				{ tool: "browser_snapshot", args: {} },
+				"Second read.",
+			],
+			"Read the news site",
+		);
+		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
+		const [first] = await pending(client, bot.id);
+		expect(await answer(client, first!.id, "allow")).toBe("ok");
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("First read.");
+		socket.send({ type: "submit", botId: bot.id, text: "Read it again", requestId: "r-again-2" });
+		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
+		const [second] = await pending(client, bot.id);
+		expect(await answer(client, second!.id, "allow")).toBe("ok");
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Second read.");
 		socket.ws.close();
 	}, 90_000);
 
@@ -371,7 +400,6 @@ describe.skipIf(!testServerUrl)("computers", () => {
 				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
 				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
 				{ tool: "browser_snapshot", args: {} },
-				"Waiting for the owner.",
 				"Understood, I stopped without the computer.",
 			],
 			"Read the news site",
@@ -392,7 +420,6 @@ describe.skipIf(!testServerUrl)("computers", () => {
 				{ tool: "tool_search", args: { query: "browser navigate snapshot computer screenshot" } },
 				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
 				{ calls: [{ tool: "browser_snapshot", args: {} }, { tool: "computer_screenshot", args: {} }] },
-				"Waiting for the owner.",
 			],
 			"Read the news site",
 		);
@@ -409,10 +436,8 @@ describe.skipIf(!testServerUrl)("computers", () => {
 				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
 				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
 				{ tool: "browser_snapshot", args: {} },
-				"Asked.",
 				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
 				{ tool: "browser_snapshot", args: {} },
-				"Asked again.",
 			],
 			"Read the news site",
 		);
@@ -420,7 +445,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		const [first] = await pending(client, bot.id);
 		// The first card was asked for an hour ago.
 		await harness.database.query("UPDATE approvals SET expires_at = expires_at - $1 WHERE id = $2", [60 * MINUTE, first!.id]);
-		// The first work ended (its words beside the card were dropped).
+		// The first work ended at its card.
 		await expect.poll(async () => ((await (await client.get(`/api/bots/${bot.id}`)).json()) as { status: string }).status, { timeout: 30_000 }).toBe("idle");
 		socket.send({ type: "submit", botId: bot.id, text: "Read it again", requestId: "r-later-2" });
 		await expect.poll(async () => (await pending(client, bot.id)).filter((approval) => approval.id !== first!.id).length, { timeout: 30_000 }).toBe(1);

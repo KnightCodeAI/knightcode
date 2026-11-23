@@ -5,7 +5,7 @@
 // BotObject (#holdComputer, #releaseComputer, #computerEnvFor, #computerAccess, #computerAllowed, #askForComputer, the
 // computer.use adapter) and tools/catalog.ts (the computer's tools and guardComputerTool).
 import { APPROVAL_TTL_MS, botApprovals, gate, isOutside, markOutside } from "@knightcode/bots-core/approvals";
-import type { WriteAdapter } from "@knightcode/bots-core/actions";
+import { END_TURN, type WriteAdapter } from "@knightcode/bots-core/actions";
 import { SettingsStore } from "@knightcode/bots-core/bots";
 import {
 	botUserFor,
@@ -216,8 +216,8 @@ export function computerAllowed(
 	actions: BotActionsConfig,
 	accountId: string,
 	botId: string,
-): () => Promise<string | undefined> {
-	let asking: Promise<string | undefined> | undefined;
+): () => Promise<ComputerRefusal | undefined> {
+	let asking: Promise<ComputerRefusal | undefined> | undefined;
 	return async () => {
 		const free = await actions.database.account(
 			accountId,
@@ -231,12 +231,18 @@ export function computerAllowed(
 	};
 }
 
+/** Why the computer cannot be used now: `asked` when a card waits for the owner's answer, which ends the turn. */
+export type ComputerRefusal = { text: string; asked: boolean };
+
 async function askForComputer(
 	actions: BotActionsConfig,
 	accountId: string,
 	botId: string,
-): Promise<string | undefined> {
-	const waiting = `The owner was asked to let you keep using the computer after reading outside text. ${ASKED_OWNER}`;
+): Promise<ComputerRefusal | undefined> {
+	const waiting = {
+		text: `The owner was asked to let you keep using the computer after reading outside text. ${ASKED_OWNER}`,
+		asked: true,
+	};
 	const pending = (await actions.database.account(accountId, (sql) => botApprovals(sql, botId, "pending"))).filter(
 		(approval) => approval.action.tool === "computer.use",
 	);
@@ -260,7 +266,7 @@ async function askForComputer(
 		args: {},
 	});
 	if (result.decision === "run") return undefined;
-	return result.decision === "refuse" ? "A block rule stops the computer here." : waiting;
+	return result.decision === "refuse" ? { text: "A block rule stops the computer here.", asked: false } : waiting;
 }
 
 /** computer.use, allowed: the computer is the run's for the rest of this work, and the bot is told to go on. */
@@ -268,11 +274,12 @@ export function computerUseAdapter(actions: BotActionsConfig, accountId: string,
 	return {
 		id: "computer.use",
 		kind: "neither",
-		send: async () => {
+		send: async (action) => {
 			await actions.database.account(accountId, (sql) =>
 				markOutside(sql, accountId, botId, COMPUTER_ALLOWED_KEY, "web"),
 			);
-			await actions.tellBot?.(accountId, botId, COMPUTER_ALLOWED_NOTE, "computer-allowed");
+			// One note per answer: a bot admits a request id once, so a fixed id would wake it only the first time.
+			await actions.tellBot?.(accountId, botId, COMPUTER_ALLOWED_NOTE, `computer-allowed:${action.id}`);
 			return { ok: true, confirmed: true };
 		},
 	};
@@ -281,18 +288,20 @@ export function computerUseAdapter(actions: BotActionsConfig, accountId: string,
 /**
  * A computer tool that runs only while `allowed` says so: in a run outside text started or entered, the computer is
  * used within the run's grant (computer.use) or once the owner allows it; otherwise the tool answers with `allowed`'s
- * text.
+ * text, and a card waiting for the owner ends the turn, as every approval card does.
  */
 export function guardComputerTool(
 	tool: ToolRegistration,
-	allowed: () => Promise<string | undefined>,
+	allowed: () => Promise<ComputerRefusal | undefined>,
 ): ToolRegistration {
 	const execute = tool.execute as (...args: unknown[]) => unknown;
 	return {
 		...tool,
 		execute: (async (...args: unknown[]) => {
 			const instead = await allowed();
-			return instead === undefined ? execute(...args) : { output: [{ type: "text", text: instead }], isError: true };
+			if (instead === undefined) return execute(...args);
+			const output = [{ type: "text", text: instead.text }];
+			return instead.asked ? { output, control: END_TURN } : { output, isError: true };
 		}) as ToolRegistration["execute"],
 	} as ToolRegistration;
 }

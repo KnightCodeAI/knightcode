@@ -13,4 +13,4 @@ export {
 	recordAction,
 	type WriteAdapter,
 } from "./actions.ts";
-export { type Gate, type GateResult, gateMessage, githubCommentTool, sendEmailTool } from "./action-tools.ts";
+export { END_TURN, type Gate, type GateResult, gateMessage, githubCommentTool, sendEmailTool } from "./action-tools.ts";

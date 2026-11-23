@@ -254,6 +254,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			outside,
 		);
 		const settings = await settingsOf(botId, accountId);
+		const computerRefusal = computerAllowed(actions, accountId, botId);
 		const skills = skillTools({
 			database,
 			accountId,
@@ -261,7 +262,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			outside,
 			// A skill's scripts and assets go on its computer, within the same rules as its other computer tools.
 			...(settings.computerAccess && config.computers
-				? { computer: { allowed: computerAllowed(actions, accountId, botId) } }
+				? { computer: { allowed: async () => (await computerRefusal())?.text } }
 				: {}),
 			apps: async () => {
 				if (!connectors) return [];
