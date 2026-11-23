@@ -57,6 +57,13 @@ export async function ownedBot(sql: Sql, botId: string): Promise<string> {
 }
 
 /** Whether another of the account's bots already has `name` (ignoring case and outer spaces). */
+/** A bot's name as it is stored: trimmed, and never empty. */
+export function checkedName(name: string): string {
+	const trimmed = name.trim();
+	if (!trimmed) throw new BotError(400, "name_required", "Give the bot a name.");
+	return trimmed;
+}
+
 export async function nameTaken(sql: Sql, name: string, exceptId = ""): Promise<boolean> {
 	const { rows } = await sql.query(
 		"SELECT id FROM bots WHERE lower(trim(name)) = lower(trim($1)) AND id <> $2 LIMIT 1",
@@ -176,15 +183,12 @@ async function register(sql: Sql, accountId: string, botId: string): Promise<voi
 export async function createBot(
 	sql: Sql,
 	accountId: string,
-	fields: Partial<Bot> & { name: string; model?: Bot["model"] },
+	given: Partial<Bot> & { name: string; model?: Bot["model"] },
 	managedBy?: string,
 ): Promise<Bot> {
+	const fields = { ...given, name: checkedName(given.name) };
 	if (await nameTaken(sql, fields.name))
-		throw new BotError(
-			409,
-			"name_taken",
-			`You already have a bot called ${fields.name.trim()}. Give this one another name.`,
-		);
+		throw new BotError(409, "name_taken", `You already have a bot called ${fields.name}. Give this one another name.`);
 	const account = await readAccount(sql, accountId);
 	const model = fields.model ?? account.defaultModel;
 	if (!model) throw new BotError(400, "model_required", "choose a model for this bot");
@@ -215,7 +219,8 @@ export async function createBot(
 /** The client's change to a bot: its settings, and the account's flags for it. */
 export async function updateBot(sql: Sql, accountId: string, botId: string, patch: Partial<Bot>): Promise<Bot> {
 	await ownedBot(sql, botId);
-	const { pinned, archived, sectionId, unread, needsYou, ...settings } = defined(patch);
+	const { pinned, archived, sectionId, unread, needsYou, ...given } = defined(patch);
+	const settings = given.name === undefined ? given : { ...given, name: checkedName(given.name) };
 	if (settings.name !== undefined && (await nameTaken(sql, settings.name, botId)))
 		throw new BotError(
 			409,

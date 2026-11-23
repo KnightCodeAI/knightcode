@@ -90,4 +90,16 @@ describe.skipIf(!testServerUrl)("settings", () => {
 		expect(await json(await client.get("/api/settings/1password"))).toEqual({ connected: false, available: false });
 		expect((await client.post("/api/settings/1password", { token: "x" })).status).toBe(503);
 	}, 60_000);
+
+	it("stores a bot's name trimmed and refuses one that is only spaces, on create and on rename", async () => {
+		const { client, bot } = await accountWithBot(front, "Namer");
+		const blank = await client.post("/api/bots", { name: "   " });
+		expect(blank.status).toBe(400);
+		expect(((await blank.json()) as { error: string }).error).toBe("name_required");
+		const padded = await json<{ id: string; name: string }>(await client.post("/api/bots", { name: "  Padded  " }));
+		expect(padded.name).toBe("Padded");
+		const rename = await client.patch(`/api/bots/${bot.id}`, { name: " " });
+		expect(rename.status).toBe(400);
+		expect(((await json<{ name: string }>(await client.get(`/api/bots/${bot.id}`))).name)).toBe("Namer");
+	});
 });
