@@ -32,6 +32,8 @@ export interface RoutineRunSpec {
 	startedBy: RoutineRun["startedBy"];
 	lateMs: number;
 	event?: TriggerEvent;
+	/** The owner's Test run: its own input, never the scheduled firing's. */
+	test?: boolean;
 }
 
 /** Each event source's trigger check, by kind. */
@@ -112,9 +114,13 @@ export async function routineInput(
 	run: RoutineRunSpec,
 	attempt = 0,
 ): Promise<{ requestId: string; content: string; ownerRequest: string }> {
+	// A test run is named by when it was asked for: named by the deadline, a second test (or the scheduled firing
+	// after a test) would be the same input and admit nothing.
 	const digest = run.event
 		? await digestOf({ tool: "event", title: run.event.title, target: "", args: { text: run.event.text } })
-		: String(routine.nextRunAt ?? run.firedAt);
+		: run.test
+			? `test-${run.firedAt}`
+			: String(routine.nextRunAt ?? run.firedAt);
 	const late =
 		run.lateMs > LATE_MS
 			? `\n(This scheduled run is ${Math.round(run.lateMs / 60_000)} minutes late; earlier firings were missed and are covered by this one run.)`

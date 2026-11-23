@@ -112,7 +112,7 @@ export const ROUTINE_HANDLERS: Handlers = {
 		if (!routine) throw notFound(`routine ${id}`);
 		if (!(await inAccount(deps, principal, (sql) => accountAllows(sql, principal.accountId, "routines"))))
 			throw new HttpError(402, "plan", "Your plan has lapsed: routines are paused until you subscribe again.");
-		await fireRoutine(deps.routineRoutes.config, principal.accountId, routine, { firedAt: routineNow(), title: `Test run of ${routine.name}`, startedBy: "routine", lateMs: 0 });
+		await fireRoutine(deps.routineRoutes.config, principal.accountId, routine, { firedAt: routineNow(), title: `Test run of ${routine.name}`, startedBy: "routine", lateMs: 0, test: true });
 		const [run] = await inAccount(deps, principal, (sql) => botRuns(sql, principal.accountId, routine.botId, routine.id));
 		if (!run) throw new HttpError(429, "rate_limited", "This routine ran too often in the last minute.");
 		return run;
@@ -163,7 +163,9 @@ export const ROUTINE_HANDLERS: Handlers = {
 			return (await botRuns(sql, principal.accountId, rows[0].bot_id)).find((candidate) => candidate.id === id);
 		});
 		if (!run) throw notFound(`run ${id}`);
-		if (run.status === "running") await wakeRun(deps.pool, deps.routineRoutes.config.runner(), principal.accountId, run.botId, { kind: "stop", requestId: crypto.randomUUID() });
+		// A run that already ended stays as it ended.
+		if (run.status !== "running") return run;
+		await wakeRun(deps.pool, deps.routineRoutes.config.runner(), principal.accountId, run.botId, { kind: "stop", requestId: crypto.randomUUID() });
 		return { ...run, status: "stopped" as const, endedAt: Date.now() };
 	},
 };

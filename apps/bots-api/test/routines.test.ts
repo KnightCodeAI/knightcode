@@ -153,6 +153,22 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect(run!.endedAt).toBeGreaterThanOrEqual(run!.startedAt);
 	}, 60_000);
 
+	it("runs every Test run of a scheduled routine, and Stop leaves a finished run as it ended", async () => {
+		const { client, bot } = await owner("Tester");
+		await answering("Tester", ["First test.", "Second test."]);
+		// A schedule gives the routine a next deadline; a test run is not that firing.
+		const routine = await create(client, bot.id, { name: "Twice", prompt: "Say which test.", triggers: [{ kind: "schedule", cron: "0 9 * * 5", timeZone: "UTC" }], grant: noGrant });
+		const said = async () => (await (await client.get(`/api/bots/${bot.id}/history`)).json() as { entries: { kind: string; role?: string; text?: string }[] }).entries.flatMap((entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
+		await client.post(`/api/routines/${routine.id}/test`, {});
+		await expect.poll(said, { timeout: 20_000 }).toEqual(["First test."]);
+		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.endedAt, { timeout: 20_000 }).toBeDefined();
+		await client.post(`/api/routines/${routine.id}/test`, {});
+		await expect.poll(said, { timeout: 20_000 }).toEqual(["First test.", "Second test."]);
+		await expect.poll(async () => (await runsOf(client, routine.id)).every((run) => run.endedAt !== undefined), { timeout: 20_000 }).toBe(true);
+		const [last] = await runsOf(client, routine.id);
+		expect(((await (await client.post(`/api/runs/${last!.id}/stop`, {})).json()) as Run).status).toBe("succeeded");
+	}, 60_000);
+
 	it("ends every run of a routine whose events arrive while the first is still running", async () => {
 		const { client, bot, address } = await owner("Overlap");
 		// Long answers stream word by word, so the second mail arrives while the first run is going.
