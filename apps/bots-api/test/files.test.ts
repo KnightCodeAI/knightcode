@@ -28,7 +28,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 	});
 
 	const requests = async () =>
-		((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { user: string; recent: string; tools: string[]; tool?: string }[] })
+		((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string; recent: string; tools: string[]; tool?: string }[] })
 			.requests;
 
 	it("stores files sealed and lists knowledge files per bot", async () => {
@@ -107,12 +107,13 @@ describe.skipIf(!testServerUrl)("files", () => {
 	it("names a bot's knowledge files in its prompt and reads one with read_knowledge", async () => {
 		const { client, bot } = await accountWithBot(base, "Scholar");
 		await client.post("/api/files", { name: "style.md", mime: "text/markdown", kind: "knowledge", botId: bot.id, data: base64("Always sign off with Cheers.") });
-		// The model loads the deferred reader through tool search, reads the file, then answers.
+		// The model loads the deferred reader through tool search, reads the file, then answers. Scripted for this bot by
+		// name, so another bot's late request (its notes after a run) neither takes a reply nor counts as its own.
 		await harness.script([], undefined, true);
 		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, {
 			method: "POST",
 			body: JSON.stringify({
-				replies: [{ tool: "tool_search", args: { query: "read_knowledge" } }, { tool: "read_knowledge", args: { name: "style.md" } }, "Done reading."],
+				forBot: { Scholar: [{ tool: "tool_search", args: { query: "read_knowledge" } }, { tool: "read_knowledge", args: { name: "style.md" } }, "Done reading."] },
 			}),
 		});
 		const socket = await uiSocket(base, await socketTicket(client));
@@ -120,7 +121,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 		socket.send({ type: "submit", botId: bot.id, text: "How do you sign off?", requestId: "r-know" });
 		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: Done reading.");
-		const seen = await requests();
+		const seen = (await requests()).filter((request) => request.bot === "Scholar");
 		expect(seen[0]!.recent).toContain("Your knowledge files (read one with read_knowledge):\n- style.md");
 		expect(seen.some((request) => request.tool?.includes("Always sign off with Cheers."))).toBe(true);
 		socket.ws.close();
