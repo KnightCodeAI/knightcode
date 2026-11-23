@@ -1924,9 +1924,11 @@ files against this plan. Each line is crossed out in the commit that does it.
   page loads through the desktop~~ (desktop commit; bots-api
   `desktop.test.ts`, bots-core `desktop.test.ts`).
 - Computers 14d and the carry-over in 11.9.
-- Worker tests no section names yet: `e2b-computer`, `save-coordinator`,
+- Worker tests no section names yet: `e2b-computer`,
   `cloudflare-computer` (no Node meaning: the Containers provider is gone,
-  decision 99), `maintenance`, `stale-refs`, `charts`. Carried:
+  decision 99), `stale-refs`, `charts`. Carried: `save-coordinator`
+  (bots-adapters, on Postgres, with a case for two processes taking leases
+  at once), `maintenance` (bots-core),
   `group-preview` (bots-api `groups.test.ts`, its quiet group a case of its
   own), `socket-close` (bots-api `sockets.test.ts`: a dropped socket's 1006
   on Node's `ws`), `running-activity` and `reply-context` (bots-core

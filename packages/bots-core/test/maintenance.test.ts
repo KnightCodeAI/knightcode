@@ -1,0 +1,59 @@
+// Update on a sleeping computer: a machine that kept its memory asleep holds everything since its last save, so it is
+// woken and saved before it is rebuilt. Rebuilding it unsaved once took a week of files with it. From the Worker's
+// maintenance.test.ts, unchanged apart from the imports.
+import { expect, it } from "vitest";
+import { runMaintenance } from "../src/computers/maintenance.ts";
+import type { ComputerProvider } from "../src/computers/provider.ts";
+
+function steps(options: { running: boolean; wake?: boolean }) {
+	const did: string[] = [];
+	const provider = {
+		destroy: async () => void did.push("destroy"),
+		provision: async () => void did.push("provision"),
+	} as unknown as ComputerProvider;
+	return {
+		did,
+		steps: {
+			provider,
+			id: "account",
+			running: options.running,
+			save: async () => void did.push("save"),
+			restore: async () => void did.push("restore"),
+			progress: () => undefined,
+			...(options.wake === undefined
+				? {}
+				: {
+						wake: async () => {
+							did.push("wake");
+							return options.wake!;
+						},
+					}),
+		},
+	};
+}
+
+it("wakes and saves a sleeping machine that kept its memory before rebuilding it", async () => {
+	const update = steps({ running: false, wake: true });
+	await runMaintenance("update", update.steps);
+	expect(update.did).toEqual(["wake", "save", "destroy", "provision", "restore"]);
+});
+
+it("rebuilds without a save when nothing is asleep to wake", async () => {
+	const update = steps({ running: false, wake: false });
+	await runMaintenance("update", update.steps);
+	expect(update.did).toEqual(["wake", "destroy", "provision", "restore"]);
+});
+
+it("saves a running machine without waking anything", async () => {
+	const update = steps({ running: true, wake: true });
+	await runMaintenance("update", update.steps);
+	expect(update.did).toEqual(["save", "destroy", "provision", "restore"]);
+});
+
+it("never wakes a machine to save it for Reset or Recover, which discard on purpose", async () => {
+	for (const kind of ["reset", "recover"] as const) {
+		const job = steps({ running: false, wake: true });
+		await runMaintenance(kind, job.steps);
+		expect(job.did).toEqual(["destroy", "provision", "restore"]);
+	}
+});
