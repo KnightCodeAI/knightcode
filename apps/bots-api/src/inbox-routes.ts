@@ -90,7 +90,7 @@ export const INBOX_HANDLERS: Handlers = {
 		if (!answered) throw notFound(`suggestion ${id}`);
 		if (!answered.changed) return { ok: true };
 		await resolveInboxItem(deps.inbox, principal.accountId, { entryId: answered.entryId });
-		await deps.cardsChanged(answered.botId);
+		await deps.cardsChanged(principal.accountId, answered.botId);
 		// For the model only: the card itself shows the owner's answer.
 		if (accept)
 			await deps.tellBot(

@@ -5,7 +5,7 @@
 // computer, fetched from the payments provider at that moment.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { bool, lit, num, obj, opt, str, union } from "@knightcode/schema";
-import { type Gate, gateMessage } from "../actions/action-tools.ts";
+import { END_TURN, type Gate, gateMessage } from "../actions/action-tools.ts";
 import type { BankAccount } from "./finance.ts";
 import type { PaymentCredential } from "./link.ts";
 
@@ -53,9 +53,12 @@ export function buyTool(deps: {
 				{ alwaysAsk: true },
 			);
 			if (result.decision === "ask")
-				return text(
-					`Waiting for the owner to confirm with their passkey (approval ${result.approvalId}). Then use fill_card or the shared token.`,
-				);
+				return {
+					...text(
+						`Waiting for the owner to confirm with their passkey (approval ${result.approvalId}). Then use fill_card or the shared token.`,
+					),
+					control: END_TURN,
+				};
 			return text(gateMessage(result).text, true);
 		},
 	}) as ToolRegistration;

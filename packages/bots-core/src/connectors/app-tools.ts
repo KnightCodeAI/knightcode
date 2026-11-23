@@ -5,7 +5,7 @@
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import type { IntegrationProvider, IntegrationTool } from "@knightcode/bots-ports";
 import type { ActionIntent } from "../actions/actions.ts";
-import { gateMessage, type GateResult } from "../actions/action-tools.ts";
+import { gateMessage, type GateResult, gateResult } from "../actions/action-tools.ts";
 import type { AccountConnectors } from "./account.ts";
 import { permissionFor } from "./permissions.ts";
 
@@ -81,10 +81,7 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 								},
 								{ alwaysAsk: current.permission === "approval" },
 							);
-							if (result.decision !== "run") {
-								const message = gateMessage(result);
-								return text(message.text, message.isError);
-							}
+							if (result.decision !== "run") return gateResult(result);
 							const response = deps.takeResult(result.actionId);
 							return response === undefined ? text(gateMessage(result).text, true) : text(response);
 						} catch (error) {

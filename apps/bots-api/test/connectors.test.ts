@@ -78,7 +78,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		text: string,
 		tool: string,
 		args: Record<string, unknown>,
-		{ after = "ok", others = [] }: { after?: string; others?: string[] } = {},
+		{ after = "ok", others = [], waits = false }: { after?: string; others?: string[]; waits?: boolean } = {},
 	) {
 		// Scripted for this bot only (known by its name in the prompt): another bot's request never takes its replies.
 		const name = ((await (await client.get(`/api/bots/${botId}`)).json()) as { name: string }).name;
@@ -96,14 +96,16 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 				(request) => request.bot === name && request.start >= since,
 			);
 		socket.send({ type: "submit", botId, text, requestId: `r-${crypto.randomUUID()}` });
-		// The run has ended once the bot made its three requests and is idle again. After a card that waits for the owner
-		// the bot's own words are left out (the card is the message), so its text is not awaited.
-		await expect.poll(async () => (await asked()).length, { timeout: 30_000 }).toBe(3);
+		// The run has ended once the bot made its requests and is idle again: three (the search, the call, the answer), or
+		// two when the call waits for the owner, whose card ends the turn without asking the model for words beside it.
+		await expect.poll(async () => (await asked()).length, { timeout: 30_000 }).toBe(waits ? 2 : 3);
 		await expect.poll(() => socket.view(botId)?.running, { timeout: 30_000 }).toBe(false);
+		expect(await asked()).toHaveLength(waits ? 2 : 3);
+		const card = socket.view(botId)?.entries.findLast((entry) => entry.kind === "card" && entry.card.type === "approval");
 		socket.ws.close();
 		// The request after the search offers the found tools, and the one after the call carries its result.
 		const [, offered, answered] = await asked();
-		return { result: answered?.tool ?? "", offered: offered?.tools ?? [] };
+		return { result: answered?.tool ?? "", offered: offered?.tools ?? [], card };
 	}
 
 	it("lists Gmail (Composio), Linear and Notion in one catalog; a Composio app connects on Composio's page and is revoked on disconnect", async () => {
@@ -280,8 +282,8 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		const read = await turn(client, bot.id, "List the issues", "issues_list_issues", { repo: "owner/repo" });
 		expect(read.result).toContain("First issue in owner/repo");
 		// A write waits for the owner even when the bot never asks: the app's permission says so.
-		const write = await turn(client, bot.id, "Open one", "issues_create_issue", { repo: "owner/repo", title: "T" });
-		expect(write.result).toContain("Waiting for the owner's approval");
+		const write = await turn(client, bot.id, "Open one", "issues_create_issue", { repo: "owner/repo", title: "T" }, { waits: true });
+		expect(write.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "issues.create_issue" } } } });
 		expect((await approvalsOf(client, bot.id)).map((approval) => approval.action.tool)).toEqual(["issues.create_issue"]);
 	}, 60_000);
 
@@ -296,8 +298,8 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 
 	it("asks before a Gmail write even when the bot's mode is Never ask, and never resends it after a lost response", async () => {
 		const { client, bot } = await gmailBot("Writer");
-		const { result } = await turn(client, bot.id, "Mail the team", "GMAIL_SEND_EMAIL", { to: "team@example.com" });
-		expect(result).toMatch(/approval/i);
+		const { card } = await turn(client, bot.id, "Mail the team", "GMAIL_SEND_EMAIL", { to: "team@example.com" }, { waits: true });
+		expect(card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "gmail.GMAIL_SEND_EMAIL" } } } });
 		const [approval] = await approvalsOf(client, bot.id);
 		expect(approval?.action.tool).toBe("gmail.GMAIL_SEND_EMAIL");
 		// Answered on the other process: the write goes out once.
@@ -323,9 +325,9 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(await approvalsOf(client, bot.id)).toEqual([]);
 
 		// The reviewer unsure: the owner is asked instead.
-		const asked = await turn(client, bot.id, "And once more", "GMAIL_GET_PROFILE", { user_id: "me" }, { others: ["ASK"] });
+		const asked = await turn(client, bot.id, "And once more", "GMAIL_GET_PROFILE", { user_id: "me" }, { others: ["ASK"], waits: true });
 		expect(await reviewed()).toHaveLength(1);
-		expect(asked.result).toMatch(/approval/i);
+		expect(asked.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "gmail.GMAIL_GET_PROFILE" } } } });
 		expect((await approvalsOf(client, bot.id)).map((approval) => approval.action.tool)).toEqual(["gmail.GMAIL_GET_PROFILE"]);
 	}, 60_000);
 

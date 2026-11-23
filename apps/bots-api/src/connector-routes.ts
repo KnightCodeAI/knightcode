@@ -93,7 +93,7 @@ export const CONNECTOR_HANDLERS: Handlers = {
 			{ tool: `${card.appId}.${name}`, title: `${card.title.split(":")[0]}: ${name} (from its panel)`, target: card.appId, args },
 			{ alwaysAsk: true },
 		);
-		await deps.cardsChanged(botId);
+		await deps.cardsChanged(principal.accountId, botId);
 		if (result.decision !== "ask") return {};
 		const approval = await deps.database.account(principal.accountId, (sql) => getApproval(sql, result.approvalId));
 		if (!approval) return {};

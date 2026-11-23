@@ -103,7 +103,7 @@ export const PAGE_HANDLERS: Handlers = {
 		}
 		const { appId, tool, args } = pressed.action;
 		const result = await gate(deps.gateContext(principal, page.ownerBotId), { tool: `${appId}.${tool}`, title: pressed.label, target: appId, args: args ?? {} }, { alwaysAsk: true });
-		await deps.cardsChanged(page.ownerBotId);
+		await deps.cardsChanged(principal.accountId, page.ownerBotId);
 		if (result.decision !== "ask") return {};
 		const approval = await deps.database.account(principal.accountId, (sql) => getApproval(sql, result.approvalId));
 		if (!approval) return {};

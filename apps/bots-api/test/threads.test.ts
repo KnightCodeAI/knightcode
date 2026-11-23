@@ -77,7 +77,7 @@ describe.skipIf(!testServerUrl)("threads", () => {
 	it("starts the chat again: nothing older shows, the old question is closed, and the next answer stands alone", async () => {
 		const { client, bot } = await accountWithBot(front, "Clearer");
 		await model("/__script", {
-			forBot: { Clearer: [{ tool: "ask_owner", args: { question: "Tea or coffee?", choices: ["Tea", "Coffee"] } }, "Asked you.", "A fresh hello."] },
+			forBot: { Clearer: [{ tool: "ask_owner", args: { question: "Tea or coffee?", choices: ["Tea", "Coffee"] } }, "A fresh hello."] },
 		});
 		const first = await run(client, bot.id, "what should I drink", "r-1");
 		// The words after the card only repeated it, so they are not shown.

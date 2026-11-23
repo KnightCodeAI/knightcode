@@ -7,7 +7,7 @@
 // only its imports changed.
 import { defineTool } from "@knightcode/durable";
 import { arr, bool, num, obj, opt, str } from "@knightcode/schema";
-import { type GateResult, gateMessage } from "../actions/action-tools.ts";
+import { type GateResult, gateResult } from "../actions/action-tools.ts";
 
 export const FLEET_TOOL_NAMES = [
 	"list_bots",
@@ -102,8 +102,7 @@ const safely = async (work: () => Promise<unknown>) => {
 /** An approval-gated change: the gate's verdict as text, or the refusal (not their bot, stale version) as an error. */
 const gated = async (propose: () => Promise<GateResult>) => {
 	try {
-		const message = gateMessage(await propose());
-		return text(message.text, message.isError);
+		return gateResult(await propose());
 	} catch (error) {
 		return text(error instanceof Error ? error.message : String(error), true);
 	}

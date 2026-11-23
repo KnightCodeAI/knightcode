@@ -4,7 +4,7 @@
 // the gate, what a run that started said) comes in as deps.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { obj, opt, str } from "@knightcode/schema";
-import { type Gate, gateMessage } from "../actions/action-tools.ts";
+import { END_TURN, type Gate, gateMessage } from "../actions/action-tools.ts";
 import { ASKED_OWNER } from "../threads/model-reply.ts";
 import { parseRepo } from "./coding-runs.ts";
 import { titleFor } from "./run-script.ts";
@@ -57,9 +57,12 @@ export function codingTool(deps: CodingToolDeps): ToolRegistration {
 			});
 			if (result.decision === "ask")
 				// The card is the question: words beside it would only say it again (model-reply's quiet turn).
-				return say(
-					`A card asks the owner to allow it. KnightCode starts once they do, and you hear back when the pull request is open. ${ASKED_OWNER}`,
-				);
+				return {
+					...say(
+						`A card asks the owner to allow it. KnightCode starts once they do, and you hear back when the pull request is open. ${ASKED_OWNER}`,
+					),
+					control: END_TURN,
+				};
 			if (result.decision === "refuse") return say(gateMessage(result).text, true);
 			const started = deps.started(result.actionId);
 			return started ? say(started) : say(gateMessage(result).text, true);

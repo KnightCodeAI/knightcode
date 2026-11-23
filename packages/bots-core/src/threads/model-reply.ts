@@ -7,7 +7,9 @@ import type { AssistantMessage } from "@knightcode/ai";
  *
  * - An empty or thinking-only reply (stop, no words, no tool calls) becomes a retryable error, so the harness's retry
  *   policy asks again instead of the bot answering with nothing. Not when `waitingForOwner`: right after a card that
- *   waits for the owner (ask_owner, request_takeover) the bot was told to end its turn, and silence is the answer.
+ *   waits for the owner the bot was told to end its turn, and silence is the answer. (A card's tool ends the turn
+ *   itself, END_TURN, so no reply is asked for; the model is asked again only when other calls shared its round, and
+ *   then what it says is about that other work.)
  * - Tool calls with an empty or repeated id get their own id: two calls sharing one would share one result slot.
  * - A content filter or a region refusal reads as what it is, not as a server error, and is not retried (the provider's
  *   own text could carry a status code the retry patterns match).
@@ -48,9 +50,6 @@ export function guardModelReply(message: AssistantMessage, waitingForOwner = fal
 		seen.add(block.id);
 	}
 	if (message.stopReason === "stop") {
-		// Right after a card that waits for the owner the card is the question: words beside it only say it again.
-		if (waitingForOwner && !message.content.some((block) => block.type === "toolCall"))
-			message.content = message.content.filter((block) => block.type !== "text");
 		const said = message.content.some(
 			(block) => (block.type === "text" && block.text.trim() !== "") || block.type === "toolCall",
 		);

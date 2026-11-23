@@ -207,7 +207,13 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			kek: composition.kek,
 			devVaultOrigins: composition.devVaultOrigins,
 			gateContext: ({ accountId }, botId) => gateContext(actions, accountId, botId),
-			cardsChanged: (botId) => cardsChanged(pool, botId),
+			cardsChanged: async (accountId, botId) => {
+				await cardsChanged(pool, botId);
+				// An answer usually comes after the bot went idle: opening it reads its cards again and writes the view, so
+				// the chat shows the answer now rather than at the bot's next run.
+				if (!runner.held(botId))
+					void runner.wake(botId, accountId).catch((error: unknown) => console.error(`bot ${botId}: cards`, error));
+			},
 			inbox: { pool, database, jobs: composition.jobs, ...push },
 			tellBot,
 			connectorRoutes: {

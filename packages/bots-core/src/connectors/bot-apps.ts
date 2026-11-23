@@ -4,7 +4,7 @@
 // #useAppTool); their edges changed from the user object to the account's connectors.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { obj, str } from "@knightcode/schema";
-import { gateMessage, type Gate } from "../actions/action-tools.ts";
+import { type Gate, gateResult } from "../actions/action-tools.ts";
 import type { AccountConnectors } from "./account.ts";
 
 export interface AppsView {
@@ -89,8 +89,7 @@ export function useAppTool(deps: {
 				},
 				{ alwaysAsk: true },
 			);
-			const message = gateMessage(result);
-			return say(message.text, message.isError);
+			return gateResult(result);
 		},
 	}) as ToolRegistration;
 }

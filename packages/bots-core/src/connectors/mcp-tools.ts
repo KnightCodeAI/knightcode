@@ -3,7 +3,7 @@
 // Copied from the Worker's connectors/mcp-tools.ts.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import type { ActionIntent } from "../actions/actions.ts";
-import { gateMessage, type GateResult } from "../actions/action-tools.ts";
+import { gateMessage, type GateResult, gateResult } from "../actions/action-tools.ts";
 import { cleanSchema, type ServerTool } from "./mcp-servers.ts";
 
 export interface McpToolDeps {
@@ -71,10 +71,7 @@ export async function mcpServerTools(deps: McpToolDeps): Promise<ToolRegistratio
 								},
 								{ alwaysAsk: permission === "approval" },
 							);
-							if (result.decision !== "run") {
-								const message = gateMessage(result);
-								return text(message.text, message.isError);
-							}
+							if (result.decision !== "run") return gateResult(result);
 							const response = deps.takeResult(result.actionId);
 							return response === undefined ? text(gateMessage(result).text, true) : text(response);
 						} catch (error) {

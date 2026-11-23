@@ -40,7 +40,7 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 
 	it("shows an approval card in the chat, answers it from another process, and sends the action once", async () => {
 		const { client, bot } = await accountWithBot(front, "Mailer");
-		await harness.script([{ tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "hello Dana" } } , "Waiting on you."], undefined, true);
+		await harness.script([{ tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "hello Dana" } }], undefined, true);
 		const socket = await uiSocket(front, await socketTicket(client));
 		socket.send({ type: "subscribe", botId: bot.id });
 		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
@@ -98,10 +98,31 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		socket.ws.close();
 	}, 60_000);
 
+	it("shows the answer on the card when the bot had already gone idle", async () => {
+		// A process whose bots close half a second after their work: the owner answers long after, as they usually do.
+		const started = await harness.start({ idleMs: 500 });
+		const quick = started.base;
+		const { client, bot } = await accountWithBot(quick, "Later");
+		await harness.script([{ tool: "send_email", args: { to: "lee@example.com", subject: "Later", body: "later" } }], undefined, true);
+		const socket = await uiSocket(quick, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Mail Lee", requestId: "r-later" });
+		const card = () => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "approval");
+		await expect.poll(card, { timeout: 20_000 }).toMatchObject({ card: { approval: { state: "pending" } } });
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 20_000 }).toBe(false);
+		// Closed: no process holds the bot when the answer comes.
+		await expect.poll(() => harness.processes.some(({ api }) => api.runner.running().includes(bot.id)), { timeout: 15_000 }).toBe(false);
+		const [approval] = await approvalsOf(client, bot.id);
+		expect(((await (await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json()) as { result: string }).result).toBe("ok");
+		await expect.poll(card, { timeout: 10_000 }).toMatchObject({ card: { approval: { state: "allowed" } } });
+		socket.ws.close();
+	}, 60_000);
+
 	it("denies an approval: nothing is sent, and 'always' allows the tool from then on", async () => {
 		sent.length = 0;
 		const { client, bot } = await accountWithBot(front, "Asker");
-		await harness.script([{ tool: "send_email", args: { to: "a@example.com", subject: "1", body: "first" } } , "waiting", { tool: "send_email", args: { to: "b@example.com", subject: "2", body: "second" } } , "waiting"], undefined, true);
+		await harness.script([{ tool: "send_email", args: { to: "a@example.com", subject: "1", body: "first" } }, { tool: "send_email", args: { to: "b@example.com", subject: "2", body: "second" } }], undefined, true);
 		const socket = await uiSocket(front, await socketTicket(client));
 		socket.send({ type: "subscribe", botId: bot.id });
 		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
@@ -110,9 +131,11 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		const [first] = await approvalsOf(client, bot.id);
 		expect(((await (await client.post(`/api/approvals/${first!.id}`, { decision: "deny" })).json()) as { result: string }).result).toBe("revoked");
 		expect(sent).toEqual([]);
-		// Right after a card the card is the message: the bot's own words beside it are dropped, and its run ends.
+		// The card is the message: the run ends at it, and the model is never asked for words beside it.
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 20_000 }).toBe(false);
 		expect(socket.messages(bot.id).at(-1)).toBe("user: Mail A");
+		const { requests } = (await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { user: string; tool?: string }[] };
+		expect(requests.filter((request) => request.user === "Mail A")).toHaveLength(1);
 		socket.send({ type: "submit", botId: bot.id, text: "Mail B", requestId: "r-always" });
 		await expect.poll(async () => (await approvalsOf(client, bot.id)).filter((approval) => approval.state === "pending").length, { timeout: 20_000 }).toBe(1);
 		const second = (await approvalsOf(client, bot.id)).find((approval) => approval.state === "pending")!;
@@ -129,7 +152,7 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		// With an address, so what stops the mail is that no mail provider is set up.
 		await client.post("/api/account/handle", { handle: `u${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}` });
 		expect(((await (await client.put(`/api/bots/${bot.id}/address`, { local: "unmailed" })).json()) as { result: string }).result).toBe("ok");
-		await harness.script([{ tool: "send_email", args: { to: "c@example.com", subject: "3", body: "third" } }, "waiting", "Sorry, that email could not be sent."], undefined, true);
+		await harness.script([{ tool: "send_email", args: { to: "c@example.com", subject: "3", body: "third" } }, "Sorry, that email could not be sent."], undefined, true);
 		const socket = await uiSocket(bare, await socketTicket(client));
 		socket.send({ type: "subscribe", botId: bot.id });
 		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();

@@ -314,7 +314,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 	it("holds the computer awake while a takeover request is open, and lets go when the owner answers", async () => {
 		const { accountId, bot, socket } = await asking(
 			"Taker",
-			[{ tool: "request_takeover", args: { reason: "Sign in to example.com" } }, "Waiting for you.", "Carried on."],
+			[{ tool: "request_takeover", args: { reason: "Sign in to example.com" } }, "Carried on."],
 			"sign me in",
 		);
 		const holds = async () => (await harness.database.query("SELECT 1 FROM computer_holds WHERE bot_id = $1", [bot.id])).rowCount;

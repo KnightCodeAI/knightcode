@@ -28,7 +28,7 @@ export const THREAD_HANDLERS: Handlers = {
 			const reactions = JSON.parse((await meta(sql, botId, "reactions")) || "{}");
 			await setMeta(sql, principal.accountId, botId, "reactions", JSON.stringify(toggleReaction(reactions, entryId, emoji)));
 		});
-		await deps.cardsChanged(botId);
+		await deps.cardsChanged(principal.accountId, botId);
 		return { ok: true };
 	},
 	/**
@@ -59,7 +59,7 @@ export const THREAD_HANDLERS: Handlers = {
 		// A takeover request from the old chat no longer keeps the computer awake.
 		await releaseTakeover(deps.computerRoutes.config, deps.database, principal.accountId, botId);
 		await publish(deps.pool, { topic: topics.botWork(botId) });
-		await deps.cardsChanged(botId);
+		await deps.cardsChanged(principal.accountId, botId);
 		await botChanged(deps, principal, botId);
 		return { ok: true };
 	},
@@ -80,7 +80,7 @@ export const THREAD_HANDLERS: Handlers = {
 			await new Teaching(sql, principal.accountId, botId).forgetDrafted();
 			return saved;
 		});
-		await deps.cardsChanged(botId);
+		await deps.cardsChanged(principal.accountId, botId);
 		return skill;
 	},
 	answerSecretRequest: async (deps, principal, { botId, entryId, value, once }) => {
@@ -110,7 +110,7 @@ export const THREAD_HANDLERS: Handlers = {
 		});
 		if (!answered) return { ok: true };
 		await resolveInboxItem(deps.inbox, principal.accountId, { entryId });
-		await deps.cardsChanged(botId);
+		await deps.cardsChanged(principal.accountId, botId);
 		// The bot asked and ended its turn: it hears the answer (never the value) and goes on.
 		await deps.tellBot(
 			principal.accountId,
@@ -188,7 +188,7 @@ async function answerCard(
 		if (!change(await cardOf(sql, botId, entryId))) throw new HttpError(400, "invalid", "that card takes no such answer");
 		await patchCard(sql, botId, entryId, change);
 	});
-	await deps.cardsChanged(botId);
+	await deps.cardsChanged(principal.accountId, botId);
 }
 
 async function botChanged(deps: RouteDependencies, principal: Principal, botId: string): Promise<void> {

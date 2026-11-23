@@ -6,6 +6,7 @@ import type { Card } from "@knightcode/bots-protocol";
 import type { Database } from "@knightcode/bots-ports";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { arr, bool, obj, opt, str } from "@knightcode/schema";
+import { END_TURN } from "../actions/action-tools.ts";
 import { addCard } from "../threads/host-entries.ts";
 import { ASKED_OWNER } from "../threads/model-reply.ts";
 import { Inbox } from "./inbox.ts";
@@ -26,7 +27,7 @@ export interface OwnerCardsContext {
 
 /** ask_owner and request_takeover for one bot. */
 export function ownerCardTools(context: OwnerCardsContext): ToolRegistration[] {
-	const asked = { output: [{ type: "text" as const, text: ASKED_OWNER }] };
+	const asked = { output: [{ type: "text" as const, text: ASKED_OWNER }], control: END_TURN };
 	return [
 		defineTool({
 			name: "ask_owner",

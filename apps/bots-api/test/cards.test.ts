@@ -48,7 +48,7 @@ describe.skipIf(!testServerUrl)("cards", () => {
 	};
 
 	it("a takeover request waits for the owner, and their answer resumes the bot without a visible message", async () => {
-		const bot = await asked("Taker", [{ tool: "request_takeover", args: { reason: "Sign in to example.com" } }, "Waiting for you.", "Went on without it."], "sign me in", "takeover");
+		const bot = await asked("Taker", [{ tool: "request_takeover", args: { reason: "Sign in to example.com" } }, "Went on without it."], "sign me in", "takeover");
 		const card = bot.card();
 		expect(card).toMatchObject({ card: { reason: "Sign in to example.com", state: "requested" } });
 		// The words after the card only repeat it and are dropped: the card is what the owner sees.
@@ -71,7 +71,7 @@ describe.skipIf(!testServerUrl)("cards", () => {
 	}, 90_000);
 
 	it("a question card shows the owner's answer and the bot goes on with it", async () => {
-		const bot = await asked("Planner", [{ tool: "ask_owner", args: { question: "Which city?", choices: ["Paris", "Rome"] } }, "Asked.", "Rome it is."], "plan a trip", "question");
+		const bot = await asked("Planner", [{ tool: "ask_owner", args: { question: "Which city?", choices: ["Paris", "Rome"] } }, "Rome it is."], "plan a trip", "question");
 		expect(bot.card()).toMatchObject({ card: { question: "Which city?", choices: ["Paris", "Rome"], allowOther: true } });
 		expect((await inbox(bot.client)).some((item) => item.kind === "question" && item.entryId === bot.card().id)).toBe(true);
 		await answer(bot.client, front, bot.bot.id, bot.card().id, "Rome");
@@ -83,7 +83,7 @@ describe.skipIf(!testServerUrl)("cards", () => {
 	}, 90_000);
 
 	it("a typed reply answers a question that is still open, and it leaves the inbox", async () => {
-		const bot = await asked("Mailer", [{ tool: "ask_owner", args: { question: "What address should I use?", choices: [] } }, "Asked for the address.", "Using it."], "email me a note", "question");
+		const bot = await asked("Mailer", [{ tool: "ask_owner", args: { question: "What address should I use?", choices: [] } }, "Using it."], "email me a note", "question");
 		expect((await inbox(bot.client)).some((item) => item.entryId === bot.card().id)).toBe(true);
 		bot.socket.send({ type: "submit", botId: bot.bot.id, text: "Use a@b.c", requestId: "r-typed-2" });
 		await expect.poll(() => bot.card(), { timeout: 10_000 }).toMatchObject({ card: { answer: "Use a@b.c" } });

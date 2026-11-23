@@ -39,6 +39,18 @@ export function gateMessage(result: GateResult): { text: string; isError: boolea
 	}
 }
 
+/**
+ * Ends the bot's turn after a tool that put up a card for the owner: no model request follows, so the bot never words
+ * the card again. The run only ends when every call of its round asks to (another call's result is still read).
+ */
+export const END_TURN = { terminate: true } as const;
+
+/** The gate's verdict as the tool's result; an action waiting for the owner's approval ends the turn. */
+export function gateResult(result: GateResult) {
+	const message = gateMessage(result);
+	return { ...text(message.text, message.isError), ...(result.decision === "ask" ? { control: END_TURN } : {}) };
+}
+
 /** A comment on a pull request or issue, posted as the GitHub App (spec section 12); deferred until a bot needs it. */
 export function githubCommentTool(gate: Gate) {
 	return defineTool({
@@ -55,8 +67,7 @@ export function githubCommentTool(gate: Gate) {
 				target: repo,
 				args: { ...args, repo },
 			});
-			const message = gateMessage(result);
-			return text(message.text, message.isError);
+			return gateResult(result);
 		},
 	});
 }
@@ -74,8 +85,7 @@ export function sendEmailTool(gate: Gate) {
 				target: args.to,
 				args,
 			});
-			const message = gateMessage(result);
-			return text(message.text, message.isError);
+			return gateResult(result);
 		},
 	});
 }

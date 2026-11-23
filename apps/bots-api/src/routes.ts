@@ -95,8 +95,8 @@ export interface RouteDependencies {
 	devVaultOrigins: readonly string[];
 	/** The approval gate of one of the account's bots, for answering its approvals from any process. */
 	gateContext(principal: Principal, botId: string): GateContext;
-	/** A bot's cards changed: the process holding it shows the change. */
-	cardsChanged(botId: string): Promise<void>;
+	/** A bot's cards changed: the process holding it shows the change, and a bot open nowhere is opened to show it. */
+	cardsChanged(accountId: string, botId: string): Promise<void>;
 	/** The inbox's edges: the needs-you events, the owner's pushes and their flush job. */
 	inbox: BotInboxConfig;
 	/** Hands a bot a note for the model only (a card's answer); it starts the bot again, or waits behind its run. */
@@ -303,7 +303,7 @@ export const HANDLERS: Handlers = {
 			await deps.tellBot(principal.accountId, approval.botId, COMPUTER_DENIED_NOTE, `computer-denied:${id}`);
 		// Answered anywhere, its inbox item is done.
 		await resolveInboxItem(deps.inbox, principal.accountId, { approvalId: id });
-		await deps.cardsChanged(approval.botId);
+		await deps.cardsChanged(principal.accountId, approval.botId);
 		return answered;
 	},
 
