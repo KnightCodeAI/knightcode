@@ -5,7 +5,9 @@
 import type { VaultItem } from "@knightcode/bots-protocol";
 import { defineTool } from "@knightcode/durable";
 import { obj, opt, str, union, lit } from "@knightcode/schema";
+import { END_TURN } from "../actions/action-tools.ts";
 import { type FetchPolicy, guardedFetch } from "../connectors/guarded-fetch.ts";
+import { ASKED_OWNER } from "../threads/model-reply.ts";
 
 const RESPONSE_MAX = 20_000;
 export const SCRUBBED = "[secret removed]";
@@ -38,8 +40,13 @@ export function scrub(text: string, secrets: string[]): string {
 }
 
 export interface VaultAccess {
-	/** A credentialed write, through the owner's approval; its outcome or why it waits. */
-	write?(request: { name: string; method: string; url: string; body?: string }): Promise<{ ok: boolean; text: string }>;
+	/** A credentialed write, through the owner's approval; its outcome, or why it waits (`asked`: a card is up). */
+	write?(request: {
+		name: string;
+		method: string;
+		url: string;
+		body?: string;
+	}): Promise<{ ok: boolean; text: string; asked?: boolean }>;
 	list(): Promise<VaultItem[]>;
 	/** The value, server-side only. */
 	reveal(id: string): Promise<string>;
@@ -169,7 +176,8 @@ export function vaultTools(vault: VaultAccess) {
 						url: url.href,
 						...(args.body ? { body: args.body } : {}),
 					});
-					return text(result.text, !result.ok);
+					// Waiting on the owner's card: the turn ends there, as at every card.
+					return result.asked ? { ...text(result.text), control: END_TURN } : text(result.text, !result.ok);
 				}
 				const result = await callWithSecret(
 					item,
@@ -244,9 +252,8 @@ export function vaultTools(vault: VaultAccess) {
 			parameters: obj({ name: str(), origin: str(), kind: union([lit("api"), lit("login"), lit("env")]) }),
 			execute: async (args) => {
 				await vault.request(args);
-				return text(
-					"The owner is asked in a protected card. Continue with other work; the credential will be there when they add it.",
-				);
+				// A card waiting for the owner ends the turn; their answer (never the value) comes as the next message.
+				return { ...text(`The owner is asked in a protected card. ${ASKED_OWNER}`), control: END_TURN };
 			},
 		}),
 		defineTool({

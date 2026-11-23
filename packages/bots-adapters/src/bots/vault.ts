@@ -77,6 +77,7 @@ export function botVaultTools(actions: BotActionsConfig, accountId: string, botI
 			if (result.decision === "ask")
 				return {
 					ok: true,
+					asked: true,
 					text: `Waiting for the owner to allow this request (approval ${result.approvalId}); you hear its answer once it is sent.`,
 				};
 			if (result.decision !== "run") return { ok: false, text: gateMessage(result).text };

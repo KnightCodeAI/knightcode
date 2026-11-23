@@ -57,7 +57,6 @@ describe.skipIf(!testServerUrl)("secret requests and credentialed calls", () => 
 			// As a model does: find the tool first (it is loaded through tool search), then call it.
 			{ tool: "tool_search", args: { query: "request_secret ask the owner to add a credential" } },
 			{ tool: "request_secret", args: { name: "Billing API", origin: "https://api.example.com", kind: "api" } },
-			"Asked for the key.",
 			"Thanks, using it now.",
 		]);
 		const socket = await open(client, bot.id, "check the invoices");
@@ -66,6 +65,8 @@ describe.skipIf(!testServerUrl)("secret requests and credentialed calls", () => 
 		const inbox = async () => ((await (await client.get("/api/inbox")).json()) as { items: InboxItem[] }).items.filter((item) => !item.done);
 		expect((await inbox()).some((item) => item.entryId === card()!.id)).toBe(true);
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		// The card is the message: the turn ended at it, with no words beside it.
+		expect(socket.messages(bot.id).filter((message) => message.startsWith("assistant:"))).toEqual([]);
 
 		expect((await client.post(`/api/bots/${bot.id}/entries/${card()!.id}/secret`, { value: "sk_live_one_task_only", once: true })).status).toBe(200);
 		await expect.poll(() => socket.messages(bot.id), { timeout: 30_000 }).toContain("assistant: Thanks, using it now.");
@@ -89,15 +90,16 @@ describe.skipIf(!testServerUrl)("secret requests and credentialed calls", () => 
 		await script("Caller", [
 			{ tool: "tool_search", args: { query: "call_with_secret call an API with a vault credential" } },
 			{ tool: "call_with_secret", args: { name: "Shop API", url: `${serviceOrigin}/v1/orders`, method: "POST", body: '{"item":"tea"}' } },
-			"Waiting for you to allow it.",
 			"The order is in.",
 		]);
 		const socket = await open(client, bot.id, "order tea from the shop");
 		const pending = async () =>
 			((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
 		await expect.poll(async () => (await pending()).map((approval) => approval.action.tool), { timeout: 30_000 }).toEqual(["vault.call"]);
-		// Nothing goes out before the owner says yes.
+		// Nothing goes out before the owner says yes, and the turn ended at the card.
 		expect(received).toEqual([]);
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		expect(socket.messages(bot.id).filter((message) => message.startsWith("assistant:"))).toEqual([]);
 		const [approval] = await pending();
 		expect((await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).status).toBe(200);
 		await expect.poll(() => received.length, { timeout: 15_000 }).toBe(1);
