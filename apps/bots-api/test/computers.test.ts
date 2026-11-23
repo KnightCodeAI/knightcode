@@ -26,7 +26,7 @@ import { botUserFor, type BrowserRequest, chromeProfileDir, SHARED_DIR } from "@
 import { vaultPut } from "@knightcode/bots-core/vault";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
-import type { Approval, Entry } from "@knightcode/bots-protocol";
+import type { Approval, Entry, InboxItem } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import type { Transport } from "@knightcode/env";
 import pg from "pg";
@@ -427,6 +427,10 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		const latest = await pending(client, bot.id);
 		expect(latest.map((approval) => approval.action.tool)).toEqual(["computer.use"]);
 		expect(latest[0]!.id).not.toBe(first!.id);
+		// The retired card leaves the owner's inbox; the new one waits there.
+		const items = ((await (await client.get("/api/inbox")).json()) as { items: InboxItem[] }).items;
+		expect(items.find((item) => item.approvalId === first!.id)?.done).toBe(true);
+		expect(items.find((item) => item.approvalId === latest[0]!.id)?.done).toBe(false);
 		socket.ws.close();
 	}, 90_000);
 });

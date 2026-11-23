@@ -1950,7 +1950,8 @@ files against this plan. Each line is crossed out in the commit that does it.
   the write path of `call_with_secret`~~ (vault commit; bots-api
   `secret-request.test.ts`). ~~Also question and takeover cards
   (with their inbox items, needs-you and push notice)~~ (cards commit), and
-  grants from routines (decision 19).
+  ~~grants from routines (decision 19)~~ (routines commit, decision 38;
+  bots-api `routines.test.ts`'s grant case).
 - Packaging (phase 5): a host firewall rule for the computers' networks
   (decision 97) in the install script. Computers 14d: ~~teaching's recording
   of the owner's input on a control screen (the Worker's `InputRecorder`
@@ -1970,8 +1971,10 @@ files against this plan. Each line is crossed out in the commit that does it.
   reserved, both as on the Worker.
 - Routines: the watch trigger stays unbuilt, as on the Worker.
 - Inbox: ~~clearing a chat's
-  cards' items~~ (threads commit), ~~and the stuck guard's notice~~ (stuck commit) (rest of bots); a computer
-  approval asked again expiring the stale one's item (computers). The
+  cards' items~~ (threads commit), ~~and the stuck guard's notice~~ (stuck commit) (rest of bots); ~~a computer
+  approval asked again expiring the stale one's item~~ (14a commit; bots-api
+  `computers.test.ts`'s retired-card case checks the item since the Slack
+  names commit). The
   desktop badge count (`badgeCount`) is not built: the Worker never called
   it.
 - ~~Groups and bot messages: files sent with a bot message, to and from the
@@ -1979,16 +1982,20 @@ files against this plan. Each line is crossed out in the commit that does it.
 - Skills: drafting a skill from a chat answer (save-as-skill's
   `draftFromRun`) is not ported: the Worker never called it (decision 129);
   ~~teaching on the computer~~ (teaching commit) and ~~a
-  skill's files copied to the bot's computer (computers)~~ (files commit; bots-api `skills.test.ts`); recipes' skills
-  (rest of bots).
-- Memory: a memory model and embedding setting (rest of account); recipes'
-  memory (rest of bots); importing notes (`importNotes`) has no route yet,
-  as on the Worker.
+  skill's files copied to the bot's computer (computers)~~ (files commit; bots-api `skills.test.ts`); ~~recipes' skills~~
+  (recipes commit; bots-api `recipes.test.ts`).
+- Memory: a memory model and embedding setting is not built: bots-protocol
+  has no route for either, and only the Worker's tests set its embedder
+  (`setEmbedderFactory`), so recall stays keyword-only, as on the Worker. ~~Recipes' memory~~ (recipes
+  commit; bots-api `recipes.test.ts`); importing notes (`importNotes`) has
+  no route yet, as on the Worker.
 - Channels: ~~the question card's chat notice ("Reply here, or answer") and a
   typed reply answering it (with `ask_owner`); the progress lines to a
   waiting chat (`#sendProgress`, with `set_status`) and their two tests~~
-  (cards commit); email routines and Slack's routine triggers on the hooks, with
-  `slackUserName` (routines); ~~a bot renamed by itself (update_bot) or by
+  (cards commit); ~~email routines and Slack's routine triggers on the hooks, with
+  `slackUserName`~~ (routine event sources commit; bots-api `routines.test.ts`
+  and `events.test.ts`, which checks the channel's and person's names since
+  the Slack names commit); ~~a bot renamed by itself (update_bot) or by
   its manager (edit_bot_profile) claiming its new name's address~~ (bot-tools
   commit for update_bot, connectors carry-over commit for edit_bot_profile;
   bots-api `fleet.test.ts`);

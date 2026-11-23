@@ -3,7 +3,10 @@
 // GitHub and Slack cases) and app-triggers.test.ts, case by case; its object calls became the routes, the hooks and
 // the worker's app-triggers job. Carried over: the inbox items of Composio's notices (inbox topic).
 import { ComposioClient } from "@knightcode/bots-adapters/providers/integration/composio";
+import { createServer, type Server } from "node:http";
 import { hmacHex } from "@knightcode/bots-core/channels";
+import { accountCredentials } from "@knightcode/bots-core/vault";
+import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Routine, Run } from "@knightcode/bots-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,6 +15,7 @@ import { COMPOSIO_TEST_KEY, startComposio } from "./support/composio-emulator.ts
 
 const GITHUB_SECRET = "test-github-webhook-secret";
 const SLACK_SECRET = "test-slack-signing-secret";
+const SLACK_TOKEN = "xoxb-test-install";
 const APP_EVENTS_SECRET = "test-composio-webhook-secret";
 const NEW_MAIL = "GMAIL_NEW_GMAIL_MESSAGE";
 const SENT = "GMAIL_EMAIL_SENT_TRIGGER";
@@ -21,16 +25,27 @@ const onEvent = (event: string, appId = "gmail") => ({ kind: "composio" as const
 describe.skipIf(!testServerUrl)("routine events", () => {
 	let harness: ApiHarness;
 	let composio: Awaited<ReturnType<typeof startComposio>>;
+	let slackApi: Server;
 	let front = "";
 	let other = "";
 
 	beforeAll(async () => {
 		harness = await openApiHarness();
 		composio = await startComposio();
+		// Slack's Web API for the account's names: a channel and a person, answered only to the install's token.
+		slackApi = createServer((request, response) => {
+			const url = new URL(request.url ?? "/", "http://slack");
+			const answer = (body: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+			if (request.headers.authorization !== `Bearer ${SLACK_TOKEN}`) return answer({ ok: false, error: "invalid_auth" });
+			if (url.pathname === "/conversations.info" && url.searchParams.get("channel") === "C7") return answer({ ok: true, channel: { name: "deploys" } });
+			if (url.pathname === "/users.info" && url.searchParams.get("user") === "U7") return answer({ ok: true, user: { real_name: "Asha Rao", profile: { display_name: "asha" } } });
+			answer({ ok: false, error: "not_found" });
+		});
+		await new Promise<void>((resolve) => slackApi.listen(0, "127.0.0.1", resolve));
 		const options = {
 			idleMs: 30_000,
 			connectors: { integration: new ComposioClient({ apiKey: COMPOSIO_TEST_KEY, baseUrl: composio.url }) },
-			channels: { slack: { signingSecret: SLACK_SECRET } },
+			channels: { slack: { signingSecret: SLACK_SECRET, apiUrl: `http://127.0.0.1:${(slackApi.address() as { port: number }).port}` } },
 			// The private key is never used here: no comment is posted.
 			events: { githubApp: { appId: "4242", privateKey: "unused", webhookSecret: GITHUB_SECRET }, appEventsSecret: APP_EVENTS_SECRET },
 		};
@@ -41,6 +56,7 @@ describe.skipIf(!testServerUrl)("routine events", () => {
 	afterAll(async () => {
 		await composio?.close();
 		await harness?.close();
+		await new Promise((resolve) => slackApi?.close(resolve));
 	});
 
 	const create = async (client: Browser, botId: string, fields: Pick<Routine, "name" | "prompt" | "triggers"> & { active?: boolean }) =>
@@ -126,6 +142,19 @@ describe.skipIf(!testServerUrl)("routine events", () => {
 		expect(await runsOf(client, routine.id)).toHaveLength(1);
 		// Slack's endpoint check is answered only when signed.
 		expect(await (await postSlack({ type: "url_verification", challenge: "abc" })).json()).toEqual({ challenge: "abc" });
+	}, 60_000);
+
+	it("names the channel and the person in a Slack routine's run, read with the account's Slack install", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Namer");
+		await harness.database.query("INSERT INTO slack_teams (team_id, account_id, owner_user_id) VALUES ('T7', $1, 'U1')", [accountId]);
+		const { composition } = harness.processes[0]!;
+		await accountCredentials(scopedDatabase(composition.database.pool), composition.kek, accountId).modify("slack:T7", async () => ({ type: "api_key", key: SLACK_TOKEN }));
+		const routine = await create(client, bot.id, { name: "Watch deploys", prompt: "Watch the deploys channel.", triggers: [{ kind: "slack", match: "any", channel: "deploys" }] });
+		const posted = await postSlack({ type: "event_callback", team_id: "T7", event: { type: "message", channel: "C7", user: "U7", text: "shipping 2.4 now" } });
+		// The trigger names the channel as the owner does ("deploys"), and the event carries only its id.
+		expect(await posted.json()).toMatchObject({ fired: 1 });
+		expect((await runsOf(client, routine.id))[0]?.title).toBe("Slack message in #deploys");
+		await expect.poll(async () => (await seenBy()).some((text) => text.includes("message by asha in #deploys") && text.includes("shipping 2.4 now")), { timeout: 20_000 }).toBe(true);
 	}, 60_000);
 
 	it("never fires on the app's own Slack posts, and treats other bots' posts as the routine says", async () => {
