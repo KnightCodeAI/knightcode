@@ -221,6 +221,26 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		expect(bot.preview).toBe("Messaged RowB: The build is green.");
 	}, 90_000);
 
+	it("sends a request's answer back when the asked bot first stopped at a card for the owner", async () => {
+		const { client, accountId, bots } = await team(["CardA", "CardB"]);
+		const [a, b] = bots;
+		// CardA stops at a question for the owner (the turn ends there, with no words); the owner's answer starts the run
+		// whose answer goes back to CardB.
+		await script({ forBot: { CardA: [{ tool: "ask_owner", args: { question: "Which tea has no caffeine?", choices: ["Rooibos", "Sencha"] } }, "Rooibos has no caffeine."], CardB: ["Thanks, noted."] } });
+		await messageBot(accountId, b!.id)({ to: "CardA", text: "Which of our teas has no caffeine?", intent: "question" });
+		const card = async () => (await entries(accountId, a!.id)).find((entry) => entry.kind === "card" && entry.card.type === "question");
+		await expect.poll(card, { timeout: 30_000 }).toBeDefined();
+		await expect.poll(async () => ((await (await client.get(`/api/bots/${a!.id}`)).json()) as { status: string }).status, { timeout: 30_000 }).toBe("idle");
+		const results = async () => (await entries(accountId, b!.id)).flatMap((entry) => (entry.kind === "bot-message" && entry.direction === "from" ? [entry.text] : []));
+		expect(await results()).toEqual([]);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: a!.id });
+		await expect.poll(() => socket.view(a!.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "answer", botId: a!.id, entryId: (await card())!.id, requestId: "a-card", value: "Rooibos" });
+		await expect.poll(results, { timeout: 30_000 }).toEqual(["Rooibos has no caffeine."]);
+		socket.ws.close();
+	}, 90_000);
+
 	it("sends files from the sender's computer into the recipient's Library, and tells the recipient where they are", async () => {
 		const { client, accountId, bots } = await team(["FileA", "FileB"]);
 		const [a, b] = bots;

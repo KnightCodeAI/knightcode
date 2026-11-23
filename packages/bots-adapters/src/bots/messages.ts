@@ -230,23 +230,41 @@ export async function returnResults(config: BotMessagesConfig, bot: RunningBot):
 			[botId],
 		),
 	);
+	let again = false;
 	for (const row of rows) {
 		const submission = await harness.submission(row.submission_id as never, context);
 		const record = submission ? await submission.status(context) : undefined;
 		if (record && record.status !== "done" && record.status !== "unanswered") continue;
-		await config.database.account(accountId, (sql) =>
-			sql.query("DELETE FROM bot_requests WHERE bot_id = $1 AND request_id = $2", [botId, row.request_id]),
-		);
-		if (row.result_sent || !record || record.status !== "done" || record.type !== "input") continue;
+		const answered = !row.result_sent && record?.status === "done" && record.type === "input";
 		const root = await harness.root(context);
-		const answer = (await root.entries({ minEntryId: record.answer, maxEntryId: record.answer }, 1, undefined, context))
-			.items[0];
+		const answer = answered
+			? (await root.entries({ minEntryId: record.answer, maxEntryId: record.answer }, 1, undefined, context)).items[0]
+			: undefined;
 		const reply = answer?.model?.[0] as { content?: { type: string; text?: string }[] } | undefined;
 		const text = (reply?.content ?? [])
 			.filter((block) => block.type === "text")
 			.map((block) => block.text)
 			.join("");
-		if (!text) continue;
+		// A run that ended without words stopped for the owner (a card): the asking bot gets the answer of the run the
+		// owner's answer starts, once that one is admitted (it may already be, when the owner answered quickly).
+		if (answered && !text) {
+			const started = await config.database.account(accountId, (sql) => meta(sql, botId, "after_card_submission"));
+			if (started && Number(started) > Number(row.submission_id)) {
+				await config.database.account(accountId, (sql) =>
+					sql.query("UPDATE bot_requests SET submission_id = $1 WHERE bot_id = $2 AND request_id = $3", [
+						started,
+						botId,
+						row.request_id,
+					]),
+				);
+				again = true;
+			}
+			continue;
+		}
+		await config.database.account(accountId, (sql) =>
+			sql.query("DELETE FROM bot_requests WHERE bot_id = $1 AND request_id = $2", [botId, row.request_id]),
+		);
+		if (!answered || !text) continue;
 		const fromName = await config.database.account(
 			accountId,
 			async (sql) => (await new SettingsStore(sql, accountId, botId).read()).name,
@@ -264,6 +282,8 @@ export async function returnResults(config: BotMessagesConfig, bot: RunningBot):
 		if (await receiveBotMessage(config, accountId, result).catch(() => false))
 			await noteBotMessage(config, accountId, botId, "to", result);
 	}
+	// A request moved to an already finished run is answered now.
+	if (again) await returnResults(config, bot);
 }
 
 /** The owner's "Messaged <bot>" / "Message from <bot>" row in `botId`'s chat, and the sidebar line. */
