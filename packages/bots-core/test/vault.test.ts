@@ -5,6 +5,12 @@ import { openArchive, sealArchive } from "../src/vault/archive.ts";
 import { createDataKey, open, seal, unwrapDataKey } from "../src/vault/envelope.ts";
 import { importKek } from "../src/vault/keys.ts";
 
+// From the Worker's worker.test.ts; refusing a key of the wrong length is ENCRYPTION_KEY's check at start.
+it("imports the test key-encryption key, and refuses one of the wrong length", async () => {
+	expect((await testKek()).algorithm.name).toBe("AES-KW");
+	await expect(importKek(btoa("short"))).rejects.toThrow("ENCRYPTION_KEY must be 32 bytes");
+});
+
 it("seals and opens, and refuses another record's AAD", async () => {
 	const { key } = await createDataKey(await testKek());
 	const sealed = await seal(key, new TextEncoder().encode("secret"), "vault:1");

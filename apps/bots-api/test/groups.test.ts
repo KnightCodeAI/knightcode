@@ -95,6 +95,15 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		expect(seen).toEqual([["first question"], ["second question"]]);
 	}, 60_000);
 
+	// From the Worker's group-preview.test.ts; a group's latest message as its preview is the next case's.
+	it("lists a group with no messages without a preview", async () => {
+		const { client, bots } = await team(["Quill", "Rook"]);
+		const group = await groupOf(client, "Quiet", bots.map((bot) => bot.id));
+		const listed = ((await (await client.get("/api/bots")).json()) as { groups: Group[] }).groups.find((candidate) => candidate.id === group.id);
+		expect(listed).toBeDefined();
+		expect(listed).not.toHaveProperty("preview");
+	}, 60_000);
+
 	it("runs a group chat over the socket: those addressed answer, a pass is a row, and a handoff gives the next turn", async () => {
 		const { client, bots } = await team(["Nova", "Finley"]);
 		const [nova, finley] = bots;

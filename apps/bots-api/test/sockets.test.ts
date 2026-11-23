@@ -99,6 +99,27 @@ describe.skipIf(!testServerUrl)("socket endpoints", () => {
 		await expect.poll(() => hub.topics()).toEqual([]);
 	});
 
+	// From the Worker's socket-close.test.ts: a tab that drops its connection closes with 1006, sent by nobody.
+	it("lets a dropped socket go: its subscription is released and the next socket is served", async () => {
+		const open = async () => {
+			const ws = new WebSocket(`${base}/api/socket`);
+			const types: string[] = [];
+			ws.on("message", (data) => types.push((JSON.parse(data.toString()) as { type: string }).type));
+			await new Promise((resolve) => ws.once("open", resolve));
+			ws.send(JSON.stringify({ type: "auth", ticket: "good" }));
+			await expect.poll(() => types).toEqual(["ready"]);
+			return ws;
+		};
+		const dropped = await open();
+		dropped.send(JSON.stringify({ type: "subscribe", botId: "dropbot" }));
+		await expect.poll(() => hub.topics().length).toBeGreaterThan(0);
+		const code = new Promise<number>((resolve) => dropped.once("close", resolve));
+		dropped.terminate();
+		expect(await code).toBe(1006);
+		await expect.poll(() => hub.topics()).toEqual([]);
+		(await open()).close();
+	});
+
 	it("refuses an upgrade to any other path", async () => {
 		const ws = new WebSocket(`${base}/api/elsewhere`);
 		const outcome = await new Promise<string>((resolve) => {

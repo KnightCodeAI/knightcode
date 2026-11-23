@@ -1924,11 +1924,15 @@ files against this plan. Each line is crossed out in the commit that does it.
   page loads through the desktop~~ (desktop commit; bots-api
   `desktop.test.ts`, bots-core `desktop.test.ts`).
 - Computers 14d and the carry-over in 11.9.
-- Worker tests no section names yet: `group-preview`,
-  `socket-close`, `e2b-computer`,
-  `running-activity`, `save-coordinator`, `worker`, `cloudflare-computer` (no Node
-  meaning: the Containers provider is gone, decision 99), `maintenance`, `reply-context`, `screen-keyboard`, `stale-refs`,
-  `charts`. Carried: `show-tools` (bots-api `bot-tools.test.ts`), `today`,
+- Worker tests no section names yet: `e2b-computer`, `save-coordinator`,
+  `cloudflare-computer` (no Node meaning: the Containers provider is gone,
+  decision 99), `maintenance`, `stale-refs`, `charts`. Carried:
+  `group-preview` (bots-api `groups.test.ts`, its quiet group a case of its
+  own), `socket-close` (bots-api `sockets.test.ts`: a dropped socket's 1006
+  on Node's `ws`), `running-activity` and `reply-context` (bots-core
+  `reply-context.test.ts`), `screen-keyboard` (bots-core), `worker` (its
+  health and 404 cases are `health.test.ts`'s, its key case bots-core
+  `vault.test.ts`'s), `show-tools` (bots-api `bot-tools.test.ts`), `today`,
   `repeat-guard` and `web-fetch` (bots-core `bot-tools.test.ts`), `recipes`
   (bots-core and bots-api `recipes.test.ts`, with `api.test.ts`'s duplicate
   case and export, import and restore through their routes), `link-preview`
