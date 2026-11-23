@@ -1924,9 +1924,11 @@ files against this plan. Each line is crossed out in the commit that does it.
   page loads through the desktop~~ (desktop commit; bots-api
   `desktop.test.ts`, bots-core `desktop.test.ts`).
 - Computers 14d and the carry-over in 11.9.
-- Worker tests no section names yet: `e2b-computer`,
-  `cloudflare-computer` (no Node meaning: the Containers provider is gone,
-  decision 99). Carried: `stale-refs` (infra/bots, beside
+- ~~Worker tests no section names yet~~ (all carried by the test-carry
+  commits; `cloudflare-computer` has no Node meaning: the Containers
+  provider is gone, decision 99). Carried: `e2b-computer` (bots-adapters,
+  case by case; its rebuild-meanwhile case comes from another process's
+  provider over the same stored handle), `stale-refs` (infra/bots, beside
   `computer-image.test.ts`, until phase 8 moves the image's code there),
   `charts` (bots-core for the spec, SVG and abilities line; bots-adapters
   for the PNG, a reply's pictures and Slack's upload against a local Web
