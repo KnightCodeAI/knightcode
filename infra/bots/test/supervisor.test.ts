@@ -18,6 +18,8 @@ const ID = containerOf(COMPUTER);
 const engineState = {
 	containers: new Map<string, { running: boolean; config: Record<string, unknown> }>(),
 	networks: new Map<string, Set<string>>(),
+	/** Each network's host interface name, which the host firewall matches. */
+	bridges: new Map<string, string | undefined>(),
 	calls: [] as string[],
 };
 let bridgeHealthy = true;
@@ -56,6 +58,7 @@ afterAll(async () => {
 beforeEach(() => {
 	engineState.containers.clear();
 	engineState.networks.clear();
+	engineState.bridges.clear();
 	engineState.calls.length = 0;
 	bridgeHeaders.length = 0;
 	bridgeHealthy = true;
@@ -88,6 +91,8 @@ describe("starting and stopping a computer", () => {
 		});
 		// The supervisor joined the computer's network to reach its bridge; nothing else did.
 		expect([...engineState.networks.get(ID)!]).toEqual(["supervisor-self"]);
+		// Its host interface carries the prefix the host firewall drops computers' private and mail traffic by.
+		expect(engineState.bridges.get(ID)).toMatch(/^kcb-[0-9a-f]{11}$/);
 	});
 
 	it("leaves a running computer as it is when asked to start it again", async () => {
@@ -192,6 +197,10 @@ function fakeEngine(request: http.IncomingMessage, response: http.ServerResponse
 			return engineState.networks.has(match[1]!) ? answer(200, {}) : answer(404, { message: "not found" });
 		if (path === "/networks/create") {
 			engineState.networks.set(body.Name as string, new Set());
+			engineState.bridges.set(
+				body.Name as string,
+				(body.Options as Record<string, string> | undefined)?.["com.docker.network.bridge.name"],
+			);
 			return answer(201, { Id: body.Name });
 		}
 		if ((match = /^\/networks\/([^/]+)\/(connect|disconnect)$/.exec(path))) {

@@ -84,6 +84,12 @@ export function containerOf(computer: string): string {
 	return `kcb-${createHash("sha256").update(computer).digest("hex").slice(0, 20)}`;
 }
 
+/**
+ * The host interface of a computer's network: `kcb-` and 11 hex digits, within Linux's 15 characters. The host firewall
+ * (infra/bots/computer-firewall.sh) matches every computer's traffic by this prefix.
+ */
+export const bridgeOf = (id: string) => id.slice(0, 15);
+
 /** Wire input: the computer's environment, from a caller holding the token. */
 function environmentOf(body: unknown): string[] {
 	const env = (body as { env?: unknown } | undefined)?.env ?? {};
@@ -139,6 +145,7 @@ async function ensureNetwork(options: SupervisorOptions, id: string, computer: s
 		const created = await engine.call("POST", "/networks/create", {
 			Name: id,
 			Driver: "bridge",
+			Options: { "com.docker.network.bridge.name": bridgeOf(id) },
 			Labels: { "dev.knightcode.bots.computer": computer },
 		});
 		expectStatus(created, "creating the computer's network", 201, 409);

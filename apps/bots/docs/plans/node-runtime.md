@@ -1237,6 +1237,8 @@ owner can overturn it.
 | 136 | The computer settings use the handoff's names, `COMPUTER_PROVIDER`, `COMPUTER_SUPERVISOR_URL`, `COMPUTER_SUPERVISOR_TOKEN`; the Worker keeps `BOTS_COMPUTER_PROVIDER` until phase 8 | 14b had used `BOTS_*` names the handoff removes |
 | 137 | `DESKTOP_ORIGIN` (default `app://desktop`) is a setting again, and `bots-api` answers its API calls with CORS as the Worker did | Phase 3a served tickets but dropped the CORS answer and hardcoded the origin; `desktop.test.ts` now carries the rest of the Worker's case |
 | 138 | Compose keeps deployment settings; the development sign-in, model and emulator overrides (`BOTS_DEV_*`, `EMULATE_*`, `*_API_URL`, `COMPOSIO_BASE_URL`) move to `docker-compose.dev.yml` | The handoff removes those overrides outside development. Compose also forwards `GITHUB_APP_*`, `COMPOSIO_WEBHOOK_SECRET` and `VAPID_*`, which the code read but compose dropped |
+| 139 | Each computer network's host interface is `kcb-` and 11 hex digits (`bridgeOf`), and `computer-firewall.sh` drops new connections from `kcb-+` to private, shared, link-local and multicast ranges, to the host (INPUT) and to ports 25, 465, 587 and 2525, in its own chain off `DOCKER-USER` | Decision 97's carry-over. Within its own network the computer reaches the supervisor as before; Docker's own chains, after `DOCKER-USER`, keep computer networks apart. the supervisor makes them without IPv6, so iptables covers them |
+| 140 | The Railway template is a written project setup (`infra/bots/railway/README.md`), made into a template in Railway's dashboard in phase 6 | Railway makes templates from a project in its UI. `railway.json` stops being read on 2026-12-01, and its replacement (`.railway/railway.ts`) does not yet document a Dockerfile path, generated secrets or a bucket's variables; the setup uses only names Railway's docs give |
 
 ### 11.1 Files and storage (as built)
 
@@ -1963,6 +1965,29 @@ files against this plan. Each line is crossed out in the commit that does it.
   `vault.test.ts`'s), `local-models` and `http-tunnel` (bots-api and
   bots-core `desktop.test.ts`).
 
+### 11.18 Phase 5: packaging (as built)
+
+- Compose: Postgres, the bucket (SeaweedFS, decision 1), migrate, api, worker,
+  and the supervisor under `docker-computers`; deployment settings only, the
+  development overrides in `docker-compose.dev.yml` (decision 138).
+- `infra/bots/install.sh`: writes `.env` once from `.env.example` with random
+  secrets, the origin and the owner (sign-ups closed, decision 135), then
+  builds and starts; `--docker-computers` builds the computer image, starts
+  the supervisor and runs `computer-firewall.sh` (decision 139).
+- `infra/bots/railway/README.md`: the personal template's project (decision
+  140). `infra/bots/README.md`: install, sign-in, the TLS proxy, Docker
+  computers, backup and restore.
+
+Checked (11.18): the install script against a stub `docker` (refuses a first
+run without an origin, writes every secret at its length, keeps `.env` on a
+rerun, the compose and supervisor calls), its `.env` through `docker compose
+config`; the firewall in Docker Desktop's Linux VM (nft backend) from a
+`kcb-` network: the internet and its own network reached, the LAN, the host,
+another network, port 587 and 169.254.169.254 refused; backup and restore of
+the development database into a fresh Postgres after `migrate` (no errors,
+the rows back, the runtime login under row security). Shell scripts pass
+shellcheck 0.10.
+
 ### 11.9 Carry-over (owed by a later topic)
 
 - ~~Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
@@ -1976,8 +2001,8 @@ files against this plan. Each line is crossed out in the commit that does it.
   (with their inbox items, needs-you and push notice)~~ (cards commit), and
   ~~grants from routines (decision 19)~~ (routines commit, decision 38;
   bots-api `routines.test.ts`'s grant case).
-- Packaging (phase 5): a host firewall rule for the computers' networks
-  (decision 97) in the install script. Computers 14d: ~~teaching's recording
+- ~~Packaging (phase 5): a host firewall rule for the computers' networks
+  (decision 97) in the install script~~ (packaging commit, 11.18). Computers 14d: ~~teaching's recording
   of the owner's input on a control screen (the Worker's `InputRecorder`
   steps)~~ (teaching commit), ~~`share_file` and image
   outputs into the file store~~ (outputs commit), ~~the `loginField` half of
