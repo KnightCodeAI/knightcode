@@ -76,6 +76,10 @@ interface OpenBot extends RunningBot {
 	readonly done: Promise<void>;
 	/** Starts or restarts the idle countdown once the harness reports nothing to do. */
 	touch(): void;
+	/** Work through `wake` begins: false when the bot is already closing. The idle close waits while any runs. */
+	begin(): boolean;
+	/** That work ended: the idle countdown starts again. */
+	end(): void;
 	close(): void;
 }
 
@@ -102,8 +106,11 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 			// The harness arms no timer of its own while `onWake` is given: a bot open here resumes its due sleeps from this
 			// one, and the alarm job covers the time it is closed.
 			let sleep: ReturnType<typeof setTimeout> | undefined;
+			// Work through `wake` in flight, and whether the bot is closing: closing waits for the one, refuses the other.
+			let working = 0;
+			let closed = false;
 			let finish!: () => void;
-			const closing = new Promise<void>((resolve) => (finish = resolve));
+			const closing = new Promise<void>((resolve) => (finish = () => ((closed = true), resolve())));
 			const harness = await Harness.open(
 				storage,
 				{
@@ -127,18 +134,28 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 				},
 				context,
 			);
+			const touch = () => {
+				if (idle) clearTimeout(idle);
+				idle = setTimeout(() => {
+					// A bot that only sleeps closes too: the alarm job, armed from the same wake, opens it again when due.
+					if (!harness.wake().active && working === 0) finish();
+				}, idleMs);
+			};
 			bot = {
 				botId,
 				accountId,
 				harness,
 				lease,
 				done: Promise.resolve(),
-				touch() {
-					if (idle) clearTimeout(idle);
-					idle = setTimeout(() => {
-						// A bot that only sleeps closes too: the alarm job, armed from the same wake, opens it again when due.
-						if (!harness.wake().active) finish();
-					}, idleMs);
+				touch,
+				begin() {
+					if (closed) return false;
+					working++;
+					return true;
+				},
+				end() {
+					working--;
+					touch();
 				},
 				close: () => finish(),
 			};
@@ -165,7 +182,7 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 			if (!(error instanceof LeaseHeldError) && !(error instanceof LeaseLostError))
 				console.error(`bot ${botId} stopped`, error);
 		});
-		const entry = opened.then((bot) => ({ ...bot, done, touch: bot.touch, close: bot.close }));
+		const entry = opened.then((bot) => ({ ...bot, done }));
 		open.set(botId, entry);
 		void entry.then((bot) => readyBots.set(botId, bot)).catch(() => undefined);
 		void done.finally(() => {
@@ -185,20 +202,25 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 				await publish(options.pool, { topic: topics.botWork(botId) });
 				return { where: "elsewhere" };
 			}
-			let entry = open.get(botId);
-			if (entry === undefined) entry = start(botId, accountId);
 			let bot: OpenBot;
-			try {
-				bot = await entry;
-			} catch (error) {
-				if (!(error instanceof LeaseHeldError)) throw error;
-				// Another process runs the bot: it picks the work up from Postgres when told.
-				await publish(options.pool, { topic: topics.botWork(botId) });
-				return { where: "elsewhere" };
+			for (;;) {
+				try {
+					bot = await (open.get(botId) ?? start(botId, accountId));
+				} catch (error) {
+					if (!(error instanceof LeaseHeldError)) throw error;
+					// Another process runs the bot: it picks the work up from Postgres when told.
+					await publish(options.pool, { topic: topics.botWork(botId) });
+					return { where: "elsewhere" };
+				}
+				if (bot.begin()) break;
+				// It was closing (idle) as the work arrived: once closed, it opens again for the work.
+				await bot.done;
 			}
-			const result = work ? await work(bot) : undefined;
-			bot.touch();
-			return { where: "here", result };
+			try {
+				return { where: "here", result: work ? await work(bot) : undefined };
+			} finally {
+				bot.end();
+			}
 		},
 		running: () => [...open.keys()],
 		held: (botId) => (open.has(botId) ? readyBots.get(botId) : undefined),

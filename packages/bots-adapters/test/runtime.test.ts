@@ -288,6 +288,19 @@ describe.skipIf(!testServerUrl)("bot runtime", () => {
 		expect((await second.runner.wake("napper", ACCOUNT)).where).toBe("here");
 	});
 
+	it("keeps a bot open while work through wake runs longer than its idle time", async () => {
+		const world = botWorld();
+		const first = await startProcess(world, { idleMs: 50 });
+		// Past the idle time, then the harness is used: closing under the work would end its session.
+		const outcome = await first.runner.wake("slowpoke", ACCOUNT, async (bot) => {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			return (await bot.harness.root(context)).id;
+		});
+		expect(outcome.where).toBe("here");
+		// Once the work is done, the idle close goes ahead.
+		await expect.poll(() => first.runner.running(), { timeout: 5_000 }).toEqual([]);
+	});
+
 	it("drains: a stopping process closes its bots and hands their leases back", async () => {
 		const world = botWorld();
 		const first = await startProcess(world, { idleMs: 60_000 });

@@ -1230,6 +1230,9 @@ owner can overturn it.
 | 129 | save-as-skill's `draftFromRun` is not ported | Nothing on the Worker called it |
 | 130 | An approved `vault.call`'s answer reaches the bot as a note (outside data, scrubbed), and every answer a credentialed call gets marks the run outside | The Worker kept it in the object's map, which an approved call's later run never read; the connectors' approved calls already tell the bot this way |
 | 131 | Credentialed calls go over the public-only transport (`callWithSecret`'s `transport`), with a development server's local origins allowed | The Worker's guarded fetch used the platform fetch; on Node every outward call pins public addresses (decision 20) |
+| 132 | A coding run holds the computer for its two-hour limit (`acquireComputer`'s `ttlMs`) and lets go when it ends; the bot's alarm comes back at the limit (`rearmBot`) and stops a run past it | The Worker renewed a short lease on its alarm; one hold as long as the run may go needs no renewal, as with a takeover (decision 122) |
+| 133 | A coding run's start and Stop run one command on the computer from whichever process delivers them (`computerExec`), not through the holding process's shell | An approved `coding.run` is delivered where the approval is answered, which may not hold the bot |
+| 134 | Work through the runner's `wake` counts as use: a bot does not close for idleness while any runs, and a wake that finds its bot closing waits and opens it again | The idle countdown ran from the open, so work longer than the idle time lost its session (found by `runtime.test.ts` under load) |
 
 ### 11.1 Files and storage (as built)
 
@@ -1950,15 +1953,17 @@ files against this plan. Each line is crossed out in the commit that does it.
   (decision 97) in the install script. Computers 14d: ~~teaching's recording
   of the owner's input on a control screen (the Worker's `InputRecorder`
   steps)~~ (teaching commit), ~~`share_file` and image
-  outputs into the file store~~ (outputs commit), the `loginField` half of
-  `vault-depth.test.ts`, coding runs' start and stop, ~~fill_card~~
+  outputs into the file store~~ (outputs commit), ~~the `loginField` half of
+  `vault-depth.test.ts`~~ (bots-core `vault-tools.test.ts`), ~~coding runs' start and stop~~ (coding commit), ~~fill_card~~
   (adcdbef6e), files in a bot message, skill files on the computer,
   ~~teaching~~ (teaching commit).
-- Coding runs (computers, decision 84): `#startCoding` (the hold, the
+- ~~Coding runs (computers, decision 84): `#startCoding` (the hold, the
   run token and the detached script, with `KC_GIT_EMAIL` from the bot's
   address), `#killCoding` on Stop, `#checkCoding` (the hold renewed, the
   two-hour limit), releasing the hold when a run ends, and offering
-  start_coding_task (its `coding.run` adapter).
+  start_coding_task (its `coding.run` adapter)~~ (coding commit; bots-api
+  `coding.test.ts`'s two-hour case; the script's start on a real computer
+  is checked live, the fake computer has no command protocol).
 - Payments: auto top-up is stored and shown, and Composio overage is never
   reserved, both as on the Worker.
 - Routines: the watch trigger stays unbuilt, as on the Worker.
