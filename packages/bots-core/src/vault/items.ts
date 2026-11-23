@@ -95,8 +95,8 @@ const toItem = (row: Row): VaultItem => ({
 });
 
 /**
- * Seals and stores a new item. HTTPS origins only; a development server's own local services (`localOrigins`) are
- * the one exception. Runs in the account's scope.
+ * Seals and stores an item, replacing one of the same kind and name. HTTPS origins only; a development server's own
+ * local services (`localOrigins`) are the one exception. Runs in the account's scope.
  */
 export async function vaultPut(
 	sql: Sql,
@@ -108,6 +108,12 @@ export async function vaultPut(
 	if (input.kind !== "env" && !/^https:\/\//.test(input.origin ?? "") && !localOrigins.includes(input.origin ?? ""))
 		throw new VaultInputError("a credential needs an https origin");
 	validateVaultInput(input);
+	// A name is one item of its kind: saving it again replaces the old one, so a bot and its shell never have to guess
+	// which of two same-named credentials (or variables) is meant.
+	const replaced = await sql.query("DELETE FROM vault_items WHERE kind = $1 AND lower(name) = lower($2)", [
+		input.kind,
+		input.name.trim(),
+	]);
 	const id = `vault_${crypto.randomUUID()}`;
 	const sealed = await seal(await accountDataKey(sql, kek, accountId), encoder.encode(input.value), aad(id));
 	await sql.query(
@@ -128,7 +134,7 @@ export async function vaultPut(
 	const saved = toItem((await sql.query<Row>(`SELECT ${COLUMNS} FROM vault_items WHERE id = $1`, [id])).rows[0]!);
 	await recordSecurityEvent(sql, accountId, {
 		kind: "vault",
-		text: `Added the ${VAULT_KIND[saved.kind]} ${saved.name}${saved.origin ? ` for ${saved.origin}` : ""}`,
+		text: `${replaced.rowCount ? "Replaced" : "Added"} the ${VAULT_KIND[saved.kind]} ${saved.name}${saved.origin ? ` for ${saved.origin}` : ""}`,
 	});
 	return saved;
 }

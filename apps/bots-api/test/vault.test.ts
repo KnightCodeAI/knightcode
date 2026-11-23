@@ -107,6 +107,20 @@ describe.skipIf(!testServerUrl)("the vault", () => {
 		});
 	});
 
+	it("replaces an item saved again under the same name and kind, so there is never a second one to guess between", async () => {
+		const { client, accountId } = await signedIn();
+		const put = (body: object) => client.post("/api/vault", body);
+		expect((await put({ kind: "env", name: "T_TOKEN", value: "first" })).status).toBe(200);
+		expect((await put({ kind: "env", name: "t_token", value: "second" })).status).toBe(200);
+		// Another kind may share the name.
+		expect((await put({ kind: "api", name: "T_TOKEN", origin: "https://api.example.com", value: "key" })).status).toBe(200);
+		const items = ((await (await client.get("/api/vault")).json()) as { items: VaultItem[] }).items;
+		expect(items.filter((item) => item.name.toLowerCase() === "t_token").map((item) => item.kind).sort()).toEqual(["api", "env"]);
+		await database().account(accountId, async (sql) => expect(await vaultEnvironment(sql, kek, accountId)).toEqual({ t_token: "second" }));
+		const events = ((await (await client.get("/api/security-events")).json()) as { events: { text: string }[] }).events.map((event) => event.text);
+		expect(events).toContain("Replaced the variable t_token");
+	});
+
 	it("records credentials in words, without values; only the signed-in owner reads the log", async () => {
 		const { client, accountId } = await signedIn();
 		await database().account(accountId, async (sql) => {
