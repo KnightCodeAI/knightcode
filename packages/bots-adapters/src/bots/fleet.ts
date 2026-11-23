@@ -31,7 +31,8 @@ import {
 } from "@knightcode/bots-core/groups";
 import { indexRoutine, RoutineStore } from "@knightcode/bots-core/routines";
 import { addHostEntry } from "@knightcode/bots-core/threads";
-import { AccountState } from "@knightcode/bots-core/account";
+import { AccountState, readAccount } from "@knightcode/bots-core/account";
+import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
 import type { Sql } from "@knightcode/bots-ports";
 import { AgentDoc, type ToolRegistration } from "@knightcode/durable";
@@ -158,7 +159,19 @@ export function fleetDeps(config: BotActionsConfig, accountId: string, botId: st
 				await checkManaged(sql, botId, managed);
 				if (patch.name !== undefined && (await nameTaken(sql, patch.name, managed)))
 					throw new Error(`The owner already has a bot called ${patch.name.trim()}; choose another name.`);
+				const before = (await new SettingsStore(sql, accountId, managed).read()).name;
 				await managerUpdate(sql, accountId, botId, managed, patch);
+				// A new name claims the address it gives, as the owner's rename and the bot's own do.
+				const mailDomain = config.channels?.mailDomain;
+				if (patch.name !== undefined && patch.name !== before && mailDomain)
+					await claimNameAddress(
+						sql,
+						mailDomain,
+						(await readAccount(sql, accountId)).handle,
+						managed,
+						accountId,
+						patch.name,
+					);
 			});
 			await announceBot(managed);
 		},

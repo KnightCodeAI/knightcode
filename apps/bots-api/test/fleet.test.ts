@@ -200,6 +200,22 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 		expect((await botOf(client, other.id)).purpose).toBe("now managed");
 	}, 60_000);
 
+	it("a bot its manager renames claims its new name's address, as the owner's rename does", async () => {
+		const { client, accountId, bot: renamer } = await account("Renamer", true);
+		const handle = `h${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
+		expect(await (await client.post("/api/account/handle", { handle })).json()).toEqual({ result: "ok" });
+		const withMail: BotActionsConfig = { ...actions, channels: { senders: {} as never, appOrigin: front, mailDomain: "bots.knightcode.dev" } };
+		const call = (name: string, args: Record<string, unknown>) =>
+			fleetTools(fleetDeps(withMail, accountId, renamer.id))
+				.find((candidate) => candidate.name === name)!
+				.execute(args as never, undefined as never, undefined as never);
+		const created = JSON.parse(((await call("create_bot", { name: "Scribe", purpose: "notes", instructions: "Take notes." })) as { output: { text: string }[] }).output[0]!.text) as { id: string };
+		await call("edit_bot_profile", { botId: created.id, name: "Ledger" });
+		expect((await botOf(client, created.id)).name).toBe("Ledger");
+		const addresses = (await harness.database.query<{ address: string }>("SELECT address FROM bot_addresses WHERE bot_id = $1", [created.id])).rows.map((row) => row.address);
+		expect(addresses).toContain(`ledger.${handle}@bots.knightcode.dev`);
+	}, 60_000);
+
 	it("tells the owner's open apps about a bot or group a manager made, so the sidebar shows it", async () => {
 		const { client, accountId, bot: announcer } = await account("Announcer", true);
 		const socket = await uiSocket(front, await socketTicket(client));

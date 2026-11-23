@@ -1941,8 +1941,10 @@ files against this plan. Each line is crossed out in the commit that does it.
 
 ### 11.9 Carry-over (owed by a later topic)
 
-- Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
-  emulator, and the Auto-Review case of `composio-tools.test.ts`.
+- ~~Connectors: the OAuth sign-in case of `mcp-servers.test.ts` with a loopback OAuth
+  emulator, and the Auto-Review case of `composio-tools.test.ts`~~ (connectors
+  carry-over commit; bots-api `connectors.test.ts`, the Auto-Review case also
+  checking that the reviewer's ASK asks the owner).
 - Approvals and actions: ~~the bot's vault tools (`vaultTools`) and the
   secret-request card (with its inbox item); `secret-request.test.ts` and
   the write path of `call_with_secret`~~ (vault commit; bots-api
@@ -1986,9 +1988,10 @@ files against this plan. Each line is crossed out in the commit that does it.
   typed reply answering it (with `ask_owner`); the progress lines to a
   waiting chat (`#sendProgress`, with `set_status`) and their two tests~~
   (cards commit); email routines and Slack's routine triggers on the hooks, with
-  `slackUserName` (routines); a bot renamed by itself (update_bot) or by
-  its manager (edit_bot_profile) claiming its new name's address (rest of
-  bots, with update_bot; the actions config needs the mail domain);
+  `slackUserName` (routines); ~~a bot renamed by itself (update_bot) or by
+  its manager (edit_bot_profile) claiming its new name's address~~ (bot-tools
+  commit for update_bot, connectors carry-over commit for edit_bot_profile;
+  bots-api `fleet.test.ts`);
   deploying `email-ingress` and the catch-all (phase 6, owner).
 
 ## Required tests
