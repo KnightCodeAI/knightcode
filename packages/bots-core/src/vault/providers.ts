@@ -13,6 +13,7 @@ import { AccountState } from "../account/state.ts";
 import { accountModels, listProviders, type ModelsConfig } from "../bots/models.ts";
 import type { AccountCredentials } from "./credentials.ts";
 import { spendEnrollment } from "./enrollment.ts";
+import { ProviderError } from "./provider-fields.ts";
 
 /** What connecting a provider runs on. */
 export interface ProviderAccess {
@@ -22,22 +23,28 @@ export interface ProviderAccess {
 	accountId: string;
 }
 
-/** Stores `provider`'s API key (with the settings it needs) and fills the default model when the account has none. */
+/**
+ * Stores `provider`'s API key (with the settings it needs) and fills the default model when the account has none. Only
+ * a listed provider that takes a key: anything else would show as a connection that no model uses.
+ */
 export async function connectApiKey(
 	access: ProviderAccess,
 	provider: string,
 	key: string,
 	env?: Record<string, string>,
 ): Promise<ProviderConnection> {
+	const known = (await listProviders(access.models, access.credentials)).find(
+		(candidate) => candidate.provider === provider,
+	);
+	if (!known) throw new ProviderError(404, "unknown_provider", `There is no provider ${provider}`);
+	if (known.kind !== "api_key")
+		throw new ProviderError(400, "sign_in_only", `${known.name} connects with a sign-in, not an API key`);
 	await access.credentials.modify(
 		provider,
 		async () => ({ type: "api_key", key, ...(env ? { env } : {}) }) as Credential,
 	);
 	await connected(access, provider, `Connected ${provider} with an API key`);
-	const found = (await listProviders(access.models, access.credentials)).find(
-		(candidate) => candidate.provider === provider,
-	);
-	return found ?? { provider, name: provider, kind: "api_key", status: "connected" };
+	return { ...known, status: "connected" };
 }
 
 /**

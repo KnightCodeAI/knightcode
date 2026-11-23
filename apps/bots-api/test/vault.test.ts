@@ -146,6 +146,20 @@ describe.skipIf(!testServerUrl)("the vault", () => {
 		expect((await client.post("/api/providers/openai-codex", {})).status).toBe(400);
 	});
 
+	it("refuses a key for a provider that does not exist or connects only with a sign-in, and stores nothing", async () => {
+		const { client } = await signedIn();
+		const unknown = await client.post("/api/providers/not-a-provider", { apiKey: "test-key" });
+		expect(unknown.status).toBe(404);
+		expect(((await unknown.json()) as { error: string }).error).toBe("unknown_provider");
+		const signInOnly = await client.post("/api/providers/openai-codex", { apiKey: "test-key" });
+		expect(signInOnly.status).toBe(400);
+		expect(((await signInOnly.json()) as { error: string }).error).toBe("sign_in_only");
+		const listed = ((await (await client.get("/api/providers")).json()) as { providers: ProviderConnection[] }).providers;
+		expect(listed.filter((provider) => provider.status === "connected")).toEqual([]);
+		const events = ((await (await client.get("/api/security-events")).json()) as { events: { text: string }[] }).events;
+		expect(events.some((event) => event.text.includes("not-a-provider") || event.text.includes("openai-codex"))).toBe(false);
+	});
+
 	it("keeps what a provider needs beside its key, and refuses anything else", async () => {
 		const { client } = await signedIn();
 		const provider = "cloudflare-workers-ai";
