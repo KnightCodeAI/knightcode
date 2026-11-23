@@ -1926,7 +1926,12 @@ files against this plan. Each line is crossed out in the commit that does it.
 - Computers 14d and the carry-over in 11.9.
 - Worker tests no section names yet: `e2b-computer`,
   `cloudflare-computer` (no Node meaning: the Containers provider is gone,
-  decision 99), `stale-refs`, `charts`. Carried: `save-coordinator`
+  decision 99). Carried: `stale-refs` (infra/bots, beside
+  `computer-image.test.ts`, until phase 8 moves the image's code there),
+  `charts` (bots-core for the spec, SVG and abilities line; bots-adapters
+  for the PNG, a reply's pictures and Slack's upload against a local Web
+  API; bots-api `channels.test.ts` for the email reply's attachment, and
+  bots-adapters `cloudflare-mail.test.ts` for how the REST API is sent it), `save-coordinator`
   (bots-adapters, on Postgres, with a case for two processes taking leases
   at once), `maintenance` (bots-core),
   `group-preview` (bots-api `groups.test.ts`, its quiet group a case of its

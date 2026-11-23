@@ -4,7 +4,7 @@
 // rows, and two processes share the work: a hook lands on one, the bot may run on the other.
 import type { OutgoingMail } from "@knightcode/bots-ports";
 import { hmacHex } from "@knightcode/bots-core/channels";
-import { NEW_RECIPIENTS_PER_DAY, sendMail } from "@knightcode/bots-core/mail";
+import { emailSender, NEW_RECIPIENTS_PER_DAY, sendMail } from "@knightcode/bots-core/mail";
 import { scopedDatabase } from "@knightcode/bots-db";
 import pg from "pg";
 import { withoutRoomNotes } from "@knightcode/bots-core/threads";
@@ -283,6 +283,26 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		expect(mail[0]!.headers!["Message-ID"]).toMatch(/@bots\.knightcode\.dev>$/);
 		// The sender is a correspondent now.
 		expect((await harness.database.query("SELECT address FROM mail_correspondents WHERE account_id = $1", [accountId])).rows).toEqual([{ address: "jo@example.com" }]);
+	}, 60_000);
+
+	// From the Worker's charts.test.ts.
+	it("attaches a chart to an email reply", async () => {
+		const { accountId, bot, handle } = await owner("Charts");
+		const pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 2 });
+		const sent: OutgoingMail[] = [];
+		const sender = emailSender({ database: scopedDatabase(pool), sender: { send: async (mail) => void sent.push(mail) }, domain: "bots.knightcode.dev" });
+		const link = { channel: "email" as const, externalChat: "ada@example.com", accountId, botId: bot.id, mode: "direct" as const };
+		const image = { name: "chart-1.png", png: new Uint8Array(10), alt: "Sales", fallback: "x" };
+		const result = await sender.send(link, { text: "", replyTo: "<m1@example.com>", subject: "Numbers", images: [image] });
+		await pool.end();
+		expect(result.ok).toBe(true);
+		// A mail of only a picture still says what it is.
+		expect(sent[0]).toMatchObject({
+			from: `charts.${handle}@bots.knightcode.dev`,
+			text: "[Chart: Sales]",
+			subject: "Re: Numbers",
+			attachments: [{ filename: "chart-1.png", type: "image/png", content: image.png }],
+		});
 	}, 60_000);
 
 	it("refuses the 51st new recipient in a day, never caps replies, and pauses after bounces", async () => {
