@@ -15,6 +15,11 @@ export function cloudflareMail(config: CloudflareMailConfig): MailSender {
 	const url = `${config.apiUrl ?? "https://api.cloudflare.com/client/v4"}/accounts/${config.accountId}/email/sending/send`;
 	return {
 		async send(mail: OutgoingMail): Promise<void> {
+			// The API gives each mail its own Message-ID and refuses one in `headers` (email.invalid); the threading
+			// headers, In-Reply-To and References, go as given.
+			const headers = Object.fromEntries(
+				Object.entries(mail.headers ?? {}).filter(([name]) => name.toLowerCase() !== "message-id"),
+			);
 			const response = await fetch(url, {
 				method: "POST",
 				headers: { authorization: `Bearer ${config.apiToken}`, "content-type": "application/json" },
@@ -23,7 +28,7 @@ export function cloudflareMail(config: CloudflareMailConfig): MailSender {
 					to: mail.to,
 					subject: mail.subject,
 					text: mail.text,
-					...(mail.headers ? { headers: mail.headers } : {}),
+					...(Object.keys(headers).length ? { headers } : {}),
 					...(mail.attachments?.length
 						? {
 								attachments: mail.attachments.map((file) => ({

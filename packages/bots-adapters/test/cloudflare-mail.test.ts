@@ -23,6 +23,14 @@ async function emailApi(status: number) {
 				authorization: request.headers.authorization,
 				body: JSON.parse(body) as Record<string, unknown>,
 			});
+			// As the real API: a Message-ID header is refused (email.sending.error.email.invalid).
+			const headers = (seen.at(-1)!.body.headers ?? {}) as Record<string, string>;
+			if (Object.keys(headers).some((name) => name.toLowerCase() === "message-id")) {
+				response
+					.writeHead(400, { "content-type": "application/json" })
+					.end('{"success":false,"errors":[{"code":10202,"message":"email.sending.error.email.invalid"}]}');
+				return;
+			}
 			response
 				.writeHead(status, { "content-type": "application/json" })
 				.end(status === 200 ? '{"success":true}' : '{"success":false,"errors":[{"message":"domain not onboarded"}]}');
@@ -64,6 +72,25 @@ it("sends a chart as a base64 attachment, with the mail's threading headers", as
 				],
 			},
 		},
+	]);
+});
+
+it("leaves out a Message-ID header, which the API refuses (it gives each mail its own)", async () => {
+	const api = await emailApi(200);
+	const sender = cloudflareMail({ accountId: "cf-account", apiToken: "cf-token", apiUrl: api.url });
+	await sender.send({
+		from: "ada.bot@bots.knightcode.dev",
+		to: "ada@example.com",
+		subject: "Hi",
+		text: "Hello",
+		headers: {
+			"Message-ID": "<new@bots.knightcode.dev>",
+			"In-Reply-To": "<m1@example.com>",
+			References: "<m1@example.com>",
+		},
+	});
+	expect(api.seen.map((request) => request.body.headers)).toEqual([
+		{ "In-Reply-To": "<m1@example.com>", References: "<m1@example.com>" },
 	]);
 });
 
