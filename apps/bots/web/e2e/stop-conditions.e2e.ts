@@ -350,8 +350,8 @@ test("A Chief of Staff bot creates a bot and edits its instructions only after a
 		[chief.name]: [
 			{ tool: "tool_search", args: { query: "create_bot replace_instructions" } },
 			{ tool: "create_bot", args: { name: scribeName, purpose: "Takes meeting notes", instructions: "Take notes." } },
+			// The approval card ends the turn (decision 2026-11-23): no words follow it in this run.
 			{ tool: "replace_instructions", args: { botId: "{{last.id}}", instructions: "Take notes as short bullet points.", readVersion: 1 } },
-			"I made the bot and asked you to approve its new instructions.",
 		],
 	});
 	await page.goto(`/bots/${chief.id}`);

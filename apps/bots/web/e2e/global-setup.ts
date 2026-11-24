@@ -1,8 +1,14 @@
-// The real backend for the browser tests (BOTS_BACKEND=real): the Worker in Miniflare with local D1, R2, queues and Durable
-// Objects on a fixed port (Vite proxies the Worker's paths to it), the emulated third-party services, and the fake model
-// server, which the Worker offers as the provider "fake". Nothing deployed is touched. Returns the teardown.
+// The real backend for the browser tests (BOTS_BACKEND=real): the Node stack (bots-api and bots-worker, as two
+// processes) on a fresh Postgres database (BOTS_TEST_DATABASE_URL) and the test S3 server (BOTS_TEST_S3_URL), with the
+// API on a fixed port (Vite proxies its paths to it), the emulated third-party services, a stand-in for the mail API
+// that records every message, the fake computer, and the fake model server, offered as the provider "fake". Nothing
+// deployed is touched. Returns the teardown.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createTestDatabase } from "@knightcode/bots-db/testing";
+import { migrateJobQueue } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateKeyPairSync } from "node:crypto";
@@ -16,11 +22,12 @@ export const WORKER_PORT = 8799;
 export const WORKER_URL = `http://127.0.0.1:${WORKER_PORT}`;
 
 const app = fileURLToPath(new URL("../..", import.meta.url));
+const repo = fileURLToPath(new URL("../../../..", import.meta.url));
 const at = (path: string) => resolve(app, path).replace(/\\/g, "/");
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
 	const bindings = await emulatorBindings();
-	// The GitHub App: a key of its own, its webhooks sent to the Worker, installed on the test user's account.
+	// The GitHub App: a key of its own, its webhooks sent to bots-api, installed on the test user's account.
 	const appKey = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" }, publicKeyEncoding: { type: "pkcs1", format: "pem" } }).privateKey;
 	const githubWebhookSecret = "e2e-github-webhook-secret";
 	const slackSigningSecret = "e2e-slack-signing-secret";
@@ -81,111 +88,95 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 		},
 	});
 	const models = await startFakeModelServer();
-	const state = at(".wrangler/e2e");
+	const state = at(".e2e");
 	rmSync(state, { recursive: true, force: true });
 	mkdirSync(state, { recursive: true });
-	const config = `${state}/wrangler.json`;
-	writeFileSync(
-		config,
-		JSON.stringify(
-			{
-				name: "knightcode-bots-e2e",
-				main: at("src/worker.ts"),
-				compatibility_date: "2026-08-22",
-				compatibility_flags: ["nodejs_compat"],
-				// As wrangler.jsonc: chart pictures embed their fonts.
-				rules: [
-					{ type: "Text", globs: ["**/*.md"], fallthrough: true },
-					{ type: "Data", globs: ["**/*.woff2"], fallthrough: true },
-				],
-				assets: { directory: at("test/fixtures/assets"), binding: "ASSETS", run_worker_first: true, html_handling: "none" },
-				durable_objects: {
-					bindings: [
-						{ name: "BOT", class_name: "BotObject" },
-						{ name: "USER", class_name: "UserObject" },
-						{ name: "COMPUTER", class_name: "ComputerObject" },
-					],
-				},
-				migrations: [{ tag: "v1", new_sqlite_classes: ["BotObject", "UserObject", "ComputerObject"] }],
-				d1_databases: [{ binding: "DB", database_name: "knightcode-bots", database_id: "00000000-0000-0000-0000-000000000000", migrations_dir: at("migrations") }],
-				r2_buckets: [{ binding: "FILES", bucket_name: "knightcode-bots-files" }],
-				// Sent mail is written under the local state and logged (dev.log), where the tests read it.
-				send_email: [{ name: "EMAIL" }],
-				queues: { producers: [{ binding: "OUTBOUND", queue: "bots-outbound" }], consumers: [{ queue: "bots-outbound" }] },
-				vars: {
-					...bindings,
-					EMULATE_GITHUB_URL: github.url,
-					APP_ORIGIN: WEB_ORIGIN,
-					SESSION_SECRET: "e2e-session-secret",
-					TEST_KEK: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-					BOTS_COMPUTER_PROVIDER: "fake",
-					BOTS_DEV_SEED: "1",
-					BOTS_DEV_MODEL_URL: models.url,
-					BOTS_DEV_MODEL_IDS: FAKE_MODELS.join(","),
-					BOTS_DEV_COMPUTER_IDLE_MS: "15000",
-					BOTS_DEV_VAULT_ORIGINS: new URL(models.url).origin,
-					BOTS_DEV_PAYMENTS: "test",
-					STRIPE_WEBHOOK_SECRET: "e2e-stripe-webhook-secret",
-					GITHUB_APP_ID: "4242",
-					GITHUB_APP_PRIVATE_KEY: appKey,
-					GITHUB_APP_WEBHOOK_SECRET: githubWebhookSecret,
-					SLACK_SIGNING_SECRET: slackSigningSecret,
-					SLACK_CLIENT_ID: "kb-e2e-slack",
-					SLACK_CLIENT_SECRET: "kb-e2e-slack-secret",
-					SLACK_OAUTH_URL: slack.url,
-					SLACK_API_URL: `${slack.url}/api`,
-				},
-			},
-			null,
-			"\t",
-		),
-	);
-	const wrangler = ["bunx", "wrangler"];
-	const migrate = spawnSync(wrangler[0]!, [...wrangler.slice(1), "d1", "migrations", "apply", "DB", "--local", "--config", config, "--persist-to", state], {
-		cwd: app,
-		shell: true,
-		encoding: "utf8",
-		env: { ...process.env, CI: "1" },
-	});
-	if (migrate.status !== 0) throw new Error(`D1 migrations failed:\n${migrate.stdout}\n${migrate.stderr}`);
-	// Bundled once, then served from Miniflare without wrangler dev's proxy (see worker-server.ts).
-	const bundle = `${state}/bundle`;
-	const build = spawnSync(wrangler[0]!, [...wrangler.slice(1), "deploy", "--dry-run", "--config", config, "--outdir", bundle], {
-		cwd: app,
-		shell: true,
-		encoding: "utf8",
-		env: { ...process.env, CI: "1" },
-	});
-	if (build.status !== 0) throw new Error(`the Worker did not build:\n${build.stdout}\n${build.stderr}`);
-	let log = "";
-	// Kept for reading after a run: the Worker's own errors land here.
+	// Kept for reading after a run: both processes' output, and every mail sent (one JSON line each).
 	const logFile = `${state}/dev.log`;
+	const mailFile = `${state}/mail.jsonl`;
+	writeFileSync(mailFile, "");
+	// The mail API's stand-in: what the Cloudflare mail provider sends is recorded, and accepted.
+	const mailApi = createServer((request, response) => {
+		let body = "";
+		request.on("data", (chunk) => (body += chunk));
+		request.on("end", () => {
+			appendFileSync(mailFile, `${body.replace(/\n/g, " ")}\n`);
+			response.writeHead(200, { "content-type": "application/json" }).end('{"success":true,"result":{"delivered":[],"queued":[],"permanent_bounces":[]}}');
+		});
+	});
+	await new Promise<void>((resolve) => mailApi.listen(0, "127.0.0.1", resolve));
+	const mailUrl = `http://127.0.0.1:${(mailApi.address() as AddressInfo).port}`;
+	if (!process.env.BOTS_TEST_DATABASE_URL) throw new Error("BOTS_TEST_DATABASE_URL is not set: the real backend needs a Postgres server");
+	const s3 = process.env.BOTS_TEST_S3_URL;
+	if (!s3) throw new Error("BOTS_TEST_S3_URL is not set: the real backend needs an S3 server");
+	const database = await createTestDatabase();
+	await migrateJobQueue(database.ownerUrl, "bots_app");
+	const bucket = new URL(s3);
+	const inboundMailSecret = "e2e-inbound-mail-secret";
+	const env: Record<string, string> = {
+		...bindings,
+		DATABASE_URL: database.runtimeUrl,
+		DATABASE_MIGRATION_URL: database.ownerUrl,
+		PORT: String(WORKER_PORT),
+		WORKER_HEALTH_PORT: String(WORKER_PORT - 1),
+		EMULATE_GITHUB_URL: github.url,
+		APP_ORIGIN: WEB_ORIGIN,
+		SESSION_SECRET: "e2e-session-secret",
+		ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		COMPUTER_PROVIDER: "fake",
+		BOTS_DEV_SEED: "1",
+		BOTS_DEV_MODEL_URL: models.url,
+		BOTS_DEV_MODEL_IDS: FAKE_MODELS.join(","),
+		BOTS_DEV_COMPUTER_IDLE_MS: "15000",
+		BOTS_DEV_VAULT_ORIGINS: new URL(models.url).origin,
+		S3_ENDPOINT: `${bucket.protocol}//${bucket.host}`,
+		S3_BUCKET: bucket.pathname.replace(/^\/+|\/+$/g, ""),
+		S3_ACCESS_KEY_ID: decodeURIComponent(bucket.username),
+		S3_SECRET_ACCESS_KEY: decodeURIComponent(bucket.password),
+		S3_REGION: "us-east-1",
+		S3_PATH_STYLE: "true",
+		S3_PREFIX: `e2e-${Date.now()}`,
+		CLOUDFLARE_ACCOUNT_ID: "e2e-account",
+		CLOUDFLARE_EMAIL_API_TOKEN: "e2e-mail-token",
+		CLOUDFLARE_EMAIL_API_URL: mailUrl,
+		INBOUND_MAIL_SECRET: inboundMailSecret,
+		STRIPE_WEBHOOK_SECRET: "e2e-stripe-webhook-secret",
+		GITHUB_APP_ID: "4242",
+		GITHUB_APP_PRIVATE_KEY: appKey,
+		GITHUB_APP_WEBHOOK_SECRET: githubWebhookSecret,
+		SLACK_SIGNING_SECRET: slackSigningSecret,
+		SLACK_CLIENT_ID: "kb-e2e-slack",
+		SLACK_CLIENT_SECRET: "kb-e2e-slack-secret",
+		SLACK_OAUTH_URL: slack.url,
+		SLACK_API_URL: `${slack.url}/api`,
+	};
+	let log = "";
 	const keep = (chunk: Buffer) => {
 		log += chunk;
 		appendFileSync(logFile, chunk);
 	};
 	let stopping = false;
-	let dev: ChildProcess;
-	// The stop-condition suite kills the Worker mid-run: it is started again on the same local state, and the next
-	// test's fixture waits for it.
-	const server = fileURLToPath(new URL("./worker-server.ts", import.meta.url));
-	const start = () => {
-		dev = spawn(process.execPath, [server, config, bundle, state, String(WORKER_PORT)], {
-			cwd: app,
+	const children: Record<"api" | "worker", ChildProcess | undefined> = { api: undefined, worker: undefined };
+	// The stop-condition suite kills the API mid-run: it is started again on the same database, and the next test's
+	// fixture waits for it.
+	const start = (role: "api" | "worker") => {
+		const child = spawn(process.platform === "win32" ? "bun.exe" : "bun", [`apps/bots-${role}/src/main.ts`], {
+			cwd: repo,
 			stdio: ["ignore", "pipe", "pipe"],
-			env: { ...process.env, CI: "1" },
+			env: { ...process.env, ...env },
 		});
-		dev.stdout?.on("data", keep);
-		dev.stderr?.on("data", keep);
-		// The stop-condition suite kills the Worker mid-run, so it needs the process to stop.
-		writeFileSync(`${state}/worker.pid`, String(dev.pid ?? ""));
-		dev.on("exit", () => {
+		children[role] = child;
+		child.stdout?.on("data", keep);
+		child.stderr?.on("data", keep);
+		if (role === "api") writeFileSync(`${state}/worker.pid`, String(child.pid ?? ""));
+		child.on("exit", () => {
 			if (stopping) return;
-			appendFileSync(logFile, "\n[e2e] the Worker exited; starting it again\n");
-			start();
+			appendFileSync(logFile, `\n[e2e] bots-${role} exited; starting it again\n`);
+			start(role);
 		});
 	};
-	start();
+	start("api");
+	start("worker");
 	const deadline = Date.now() + 120_000;
 	for (;;) {
 		const ready = await fetch(`${WORKER_URL}/api/account`).then(
@@ -193,7 +184,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			() => false,
 		);
 		if (ready) break;
-		if (Date.now() > deadline) throw new Error(`the Worker did not start:\n${log.slice(-4000)}`);
+		if (Date.now() > deadline) throw new Error(`bots-api did not start:\n${log.slice(-4000)}`);
 		await new Promise((done) => setTimeout(done, 500));
 	}
 	process.env.BOTS_FAKE_MODEL_URL = models.url;
@@ -209,11 +200,18 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 	process.env.E2E_MCP_URL = bindings.EMULATE_MCP_URL;
 	process.env.E2E_TELEGRAM_SECRET = bindings.TELEGRAM_WEBHOOK_SECRET;
 	process.env.E2E_DEV_LOG = logFile;
+	process.env.E2E_MAIL_LOG = mailFile;
+	process.env.E2E_INBOUND_MAIL_SECRET = inboundMailSecret;
 	return async () => {
 		stopping = true;
-		// The whole tree: wrangler starts workerd under it.
-		if (dev.pid && process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(dev.pid)]);
-		else dev.kill("SIGTERM");
-		await Promise.all([models.close(), github.close(), slack.close(), stopEmulators()]);
+		for (const child of Object.values(children)) {
+			if (!child?.pid) continue;
+			if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", String(child.pid)]);
+			else child.kill("SIGTERM");
+		}
+		await Promise.all([models.close(), github.close(), slack.close(), stopEmulators(), new Promise((resolve) => mailApi.close(resolve))]);
+		// E2E_KEEP=1 keeps the database for reading after a failed run (its URL is in the log).
+		if (process.env.E2E_KEEP === "1") console.log(`[e2e] kept the database: ${database.ownerUrl}`);
+		else await database.drop().catch(() => undefined);
 	};
 }

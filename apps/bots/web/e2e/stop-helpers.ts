@@ -79,27 +79,31 @@ export async function accountId(context: BrowserContext): Promise<string> {
 	return ((await (await context.request.get(`${WEB}/api/account`)).json()) as { id: string }).id;
 }
 
-/** Mail to a bot, through the Worker's email handler (wrangler's local trigger). */
+/** Mail to a bot, as the forwarding Worker delivers it from Email Routing: posted to /hooks/email, signed. */
 export function sendMailToBot(request: APIRequestContext, mail: { from: string; to: string; subject: string; messageId: string; text: string }) {
 	const raw = [`From: ${mail.from}`, `To: ${mail.to}`, `Subject: ${mail.subject}`, `Message-ID: ${mail.messageId}`, "Content-Type: text/plain; charset=utf-8", "", mail.text, ""].join("\r\n");
-	const url = `${process.env.E2E_WORKER_URL}/cdn-cgi/local/email?from=${encodeURIComponent(mail.from)}&to=${encodeURIComponent(mail.to)}`;
-	return request.post(url, { headers: { "content-type": "message/rfc822" }, data: raw });
+	const body = JSON.stringify({ from: mail.from, to: mail.to, raw });
+	const timestamp = String(Math.floor(Date.now() / 1000));
+	const signature = createHmac("sha256", process.env.E2E_INBOUND_MAIL_SECRET!).update(`${timestamp}.${body}`).digest("hex");
+	return request.post(`${process.env.E2E_WORKER_URL}/hooks/email`, {
+		headers: { "content-type": "application/json", "x-mail-timestamp": timestamp, "x-mail-signature": signature },
+		data: body,
+	});
 }
 
 export type SentMail = { from: string; to: string; subject: string; text: string };
 
-/** Mail the Worker has sent (the local send_email binding logs each one; its text is kept in a file). */
+/** Mail the server has sent (the mail API's stand-in records each message as a line of JSON). */
 export function sentMail(): SentMail[] {
-	const log = readFileSync(process.env.E2E_DEV_LOG!, "utf8").replace(/\x1b\[[0-9;]*m/g, "");
-	const mails: SentMail[] = [];
-	for (const block of log.split("send_email binding called with MessageBuilder:").slice(1)) {
-		const field = (name: string) => block.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1]?.trim() ?? "";
-		const textFile = field("Text");
-		// A restarted Worker clears its temporary files: older mail keeps its headers, without its text.
-		const text = textFile && existsSync(textFile) ? readFileSync(textFile, "utf8") : "";
-		mails.push({ from: field("From"), to: field("To"), subject: field("Subject"), text });
-	}
-	return mails;
+	const file = process.env.E2E_MAIL_LOG!;
+	if (!existsSync(file)) return [];
+	return readFileSync(file, "utf8")
+		.split("\n")
+		.filter(Boolean)
+		.map((line) => {
+			const mail = JSON.parse(line) as { from: string | { address: string }; to: string; subject: string; text?: string };
+			return { from: typeof mail.from === "string" ? mail.from : mail.from.address, to: mail.to, subject: mail.subject, text: mail.text ?? "" };
+		});
 }
 
 /** "Add to Slack" from Settings, through the Slack consent page. */
@@ -129,10 +133,10 @@ export async function telegramSent(request: APIRequestContext, chatId: number): 
 	return all.filter((message) => String(message.chat_id) === String(chatId)).map((message) => message.text);
 }
 
-/** Kills the running Worker (wrangler dev and its workerd); the test setup starts it again on the same state. */
+/** Kills the running bots-api process; the test setup starts it again on the same database. */
 export function killWorker(): void {
 	const pid = readFileSync(process.env.E2E_WORKER_PID_FILE!, "utf8").trim();
-	if (!pid) throw new Error("no Worker pid");
+	if (!pid) throw new Error("no bots-api pid");
 	if (process.platform === "win32") spawnSync("taskkill", ["/T", "/F", "/PID", pid]);
 	else process.kill(-Number(pid), "SIGKILL");
 }

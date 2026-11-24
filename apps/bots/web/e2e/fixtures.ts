@@ -13,7 +13,7 @@ export const REAL = process.env.BOTS_BACKEND === "real";
  * Accounts a test could not delete (the dev server went away mid-test), deleted before the next test seeds. Kept in a
  * file: a retried test runs in a new worker process.
  */
-const LEFTOVERS = fileURLToPath(new URL("../../.wrangler/e2e/leftover-accounts", import.meta.url));
+const LEFTOVERS = fileURLToPath(new URL("../../.e2e/leftover-accounts", import.meta.url));
 const leftovers = () => (existsSync(LEFTOVERS) ? readFileSync(LEFTOVERS, "utf8").split("\n").filter(Boolean) : []);
 
 export const test = base.extend<{ seedName: string | undefined; extendSeed: ((seed: FakeSeed) => void) | undefined; account: string | undefined }>({
@@ -24,7 +24,7 @@ export const test = base.extend<{ seedName: string | undefined; extendSeed: ((se
 	account: [
 		async ({ context, seedName, extendSeed }, use) => {
 			if (!REAL) return use(undefined);
-			// The Worker may be coming back after the restart test killed it (see global-setup.ts): a few tries over half a minute.
+			// bots-api may be coming back after the restart test killed it (see global-setup.ts): a few tries over half a minute.
 			let session = await context.request.post("/__dev/session", { data: { name: "Raghav" } }).catch(() => undefined);
 			for (let attempt = 0; attempt < 30 && !session?.ok(); attempt++) {
 				await new Promise((resolve) => setTimeout(resolve, 1_000));
