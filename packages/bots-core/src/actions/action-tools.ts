@@ -21,6 +21,12 @@ const text = (value: string, isError = false) => ({
 });
 
 /** What the bot is told about its action. */
+const DONE = "Done.";
+const QUEUED = "Queued for delivery.";
+
+/** A gated action's own replies, word for word; outside text never reaches them. */
+export const OWN_GATE_REPLIES: readonly string[] = [APPROVAL_WAITING, DONE, QUEUED];
+
 export function gateMessage(result: GateResult): { text: string; isError: boolean } {
 	switch (result.decision) {
 		case "refuse":
@@ -32,10 +38,10 @@ export function gateMessage(result: GateResult): { text: string; isError: boolea
 			};
 		case "run":
 			return result.state === "sent" || result.state === "confirmed"
-				? { text: "Done.", isError: false }
+				? { text: DONE, isError: false }
 				: result.state === "unknown"
 					? { text: "Sent, but whether it arrived is unknown; it will not be resent. Tell the owner.", isError: true }
-					: { text: "Queued for delivery.", isError: false };
+					: { text: QUEUED, isError: false };
 	}
 }
 
