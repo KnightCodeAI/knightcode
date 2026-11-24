@@ -517,7 +517,6 @@ export class AccountConnectors {
 			permissions: DEFAULT_PERMISSIONS,
 		};
 		await servers.add(id, url, auth);
-		await this.#log("app", `Added your server ${name.trim().slice(0, 60)} (${new URL(url).host})`);
 		if (auth.kind !== "oauth") {
 			const health = await servers.check(id);
 			if (health.status !== "ok") {
@@ -525,6 +524,8 @@ export class AccountConnectors {
 				throw new Error(health.error ?? "The server did not answer.");
 			}
 		}
+		// Logged once it is kept: a server that failed its check was never added.
+		await this.#log("app", `Added your server ${name.trim().slice(0, 60)} (${new URL(url).host})`);
 		await this.#scope((sql) =>
 			updateDoc(
 				sql,

@@ -187,7 +187,11 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(wrong.status).toBe(400);
 		expect(((await wrong.json()) as { message: string }).message).toMatch(/refused the sign-in/);
 		expect((await catalog(client)).some((entry) => entry.id === "issues")).toBe(false);
+		// The security log says nothing was added.
+		const logged = async () => ((await (await client.get("/api/security-events")).json()) as { events: { text: string }[] }).events.map((event) => event.text);
+		expect((await logged()).filter((text) => text.startsWith("Added your server"))).toEqual([]);
 		const entry = (await (await client.post("/api/connections", { name: "Issues", url: mcp.url, auth: { kind: "token", token: MCP_TEST_TOKEN } })).json()) as CatalogEntry;
+		expect((await logged()).filter((text) => text.startsWith("Added your server"))).toHaveLength(1);
 		expect(entry).toMatchObject({ id: "issues", custom: true, url: mcp.url, connection: { status: "connected" }, health: { status: "ok", toolCount: 2 } });
 		expect(entry.tools).toEqual([
 			{ name: "list_issues", description: "List open issues in a repository.", read: true },
