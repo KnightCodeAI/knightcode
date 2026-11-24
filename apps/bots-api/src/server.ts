@@ -273,7 +273,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			channels: {
 				routing: {
 					database,
-					toBot: (link, inbound, options) => channelToBot(pool, database, runner, link, inbound, options),
+					toBot: (link, inbound, options) =>
+						channelToBot(pool, database, runner, link, inbound, options, { senders: channels.senders, appOrigin: composition.appOrigin }),
 					telegramNotice: async (chatId, text) => channels.telegram?.notice(chatId, text),
 					slack: channels.senders.slack,
 					slackChannelName: (accountId, externalChat) => channels.slack.channelName(accountId, externalChat),

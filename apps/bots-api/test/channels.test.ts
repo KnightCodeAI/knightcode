@@ -89,6 +89,19 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		expect((await link(accountId, "telegram", "555"))?.bot_id).toBe(bot.id);
 	}, 60_000);
 
+	it("answers the owner's /status, /stop and /help in a chat at once, without the bot's model", async () => {
+		const { bot, accountId } = await owner("Commander");
+		await setLink(accountId, bot.id, "telegram", "561");
+		await postTelegramUpdate(front, 561, "/status");
+		await expect.poll(async () => (await telegramSent(561)).map((m) => m.text), { timeout: 20_000 }).toContain("Commander is idle.");
+		await postTelegramUpdate(front, 561, "/stop");
+		await expect.poll(async () => (await telegramSent(561)).map((m) => m.text), { timeout: 20_000 }).toContain("Commander is not working on anything.");
+		await postTelegramUpdate(front, 561, "/help@KnightBot");
+		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toMatch(/^Commands: \/status/);
+		// None of it reached the model.
+		expect(await userMessages("Commander")).toEqual([]);
+	}, 60_000);
+
 	it("tells a Telegram chat where to answer when its run stops for an approval, then sends the answer that follows", async () => {
 		// No address: its mail cannot go, so the allowed action fails and the bot is told.
 		const { client, bot, accountId } = await owner("Asker", false);

@@ -208,6 +208,16 @@ export class Inbox {
 	}
 }
 
+/** How many open approvals (still answerable), questions and takeover requests of the bot wait on the owner. */
+export async function botWaitingCount(sql: Sql, botId: string, now = Date.now()): Promise<number> {
+	const { rows } = await sql.query<{ count: string }>(
+		`SELECT count(*) AS count FROM inbox_items WHERE bot_id = $1 AND NOT done AND kind IN ${WAITING_KINDS}
+		 AND (kind <> 'approval' OR created_at >= $2)`,
+		[botId, now - APPROVAL_TTL_MS],
+	);
+	return Number(rows[0]?.count ?? 0);
+}
+
 /** Whether the bot has an open approval (still answerable), question or takeover request: it waits on the owner. */
 export async function botWaits(sql: Sql, botId: string, now = Date.now()): Promise<boolean> {
 	const { rows } = await sql.query(

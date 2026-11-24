@@ -1,7 +1,7 @@
 // The inbox topic (spec sections 15 and 20): the inbox and tasks, suggestions, the catch-up, and Web Push with the
 // pushes held while the owner is active.
 export { AWAY_MS, type AwayEvents, catchUp, type CatchUpSummary } from "./catch-up.ts";
-export { botWaits, Inbox, type InboxInput } from "./inbox.ts";
+export { botWaitingCount, botWaits, Inbox, type InboxInput } from "./inbox.ts";
 export {
 	ACTIVE_MS,
 	activeUntil,

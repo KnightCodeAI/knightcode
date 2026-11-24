@@ -7,8 +7,12 @@ import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import {
+	type ChannelCommand,
+	channelCommand,
 	type ChannelLink,
 	type ChannelSenders,
+	COMMANDS_HELP,
+	statusText,
 	channelInputText,
 	channelRequestId,
 	channelRules,
@@ -23,6 +27,9 @@ import {
 	waitingNotice,
 } from "@knightcode/bots-core/channels";
 import { isQuiet } from "@knightcode/bots-core/threads";
+import { meta, SettingsStore } from "@knightcode/bots-core/bots";
+import { botWaitingCount } from "@knightcode/bots-core/inbox";
+import { OpenWork } from "@knightcode/bots-core/memory";
 import type { Database } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
@@ -48,8 +55,20 @@ export async function channelToBot(
 	link: ChannelLink,
 	inbound: InboundMessage,
 	options: { outside: boolean },
+	/** Where the bot's chats are answered at once (/status, /stop, /help); without it every message goes to the bot. */
+	commands?: Pick<BotChannelsConfig, "senders" | "appOrigin">,
 ): Promise<void> {
 	const { accountId, botId } = link;
+	// The owner's own command, from a chat app (never mail, never someone else in a room), is answered without the model.
+	const command =
+		commands && !options.outside && inbound.channel !== "email" ? channelCommand(inbound.text) : undefined;
+	if (command) {
+		const text = await answerCommand(pool, database, runner, commands!.appOrigin, link, command);
+		await commands!.senders[link.channel]
+			.send(link, { text })
+			.catch((error: unknown) => console.error(`bot ${botId}: command`, error));
+		return;
+	}
 	const requestId = channelRequestId(inbound);
 	const rules = await database.account(accountId, async (sql) => {
 		if (options.outside)
@@ -62,6 +81,31 @@ export async function channelToBot(
 		requestId,
 		content: channelInputText(link, inbound, options.outside, rules),
 	});
+}
+
+/** Carries out an owner's chat-app command and says what happened. */
+async function answerCommand(
+	pool: pg.Pool,
+	database: Database,
+	runner: BotRunner,
+	appOrigin: string,
+	link: ChannelLink,
+	command: ChannelCommand,
+): Promise<string> {
+	const { accountId, botId } = link;
+	if (command === "help") return COMMANDS_HELP;
+	const state = await database.account(accountId, async (sql) => ({
+		name: (await new SettingsStore(sql, accountId, botId).read()).name,
+		working: (await meta(sql, botId, "status")) === "working",
+		waiting: await botWaitingCount(sql, botId),
+		openWork: (await new OpenWork(sql, accountId, botId).list()).filter((item) => !item.done).map((item) => item.text),
+	}));
+	if (command === "stop") {
+		if (!state.working) return `${state.name} is not working on anything.`;
+		await wakeRun(pool, runner, accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
+		return `Stopped ${state.name}.`;
+	}
+	return statusText({ ...state, where: `${appOrigin}/bots/${encodeURIComponent(botId)}` });
 }
 
 /**
