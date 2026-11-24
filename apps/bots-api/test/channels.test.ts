@@ -189,6 +189,23 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await expect.poll(async () => (await userMessages("Grouper")).some((text) => text.startsWith("book the usual table")), { timeout: 30_000 }).toBe(true);
 	}, 90_000);
 
+	it("a bot that stays quiet in a room it listens in keeps its last words as the bot list's preview", async () => {
+		const { client, bot, accountId } = await owner("Quieter");
+		await answering("Quieter", ["Morning, all.", "PASS"]);
+		await setLink(accountId, bot.id, "telegram", "-4101", "listen");
+		const group = (text: string) => postTelegramUpdate(front, -4101, text, undefined, { type: "group", from: 77 });
+		const preview = async () => ((await (await client.get(`/api/bots/${bot.id}`)).json()) as { preview?: string }).preview;
+		// Its usage is recorded after its preview: two runs counted means the quiet one has ended.
+		const runs = async () => ((await (await client.get("/api/usage")).json()) as { rows: { botId: string; runs: number }[] }).rows.filter((row) => row.botId === bot.id).reduce((sum, row) => sum + row.runs, 0);
+		await group("good morning, bot");
+		await expect.poll(async () => (await telegramSent(-4101)).map((message) => message.text), { timeout: 30_000 }).toEqual(["Morning, all."]);
+		await expect.poll(preview, { timeout: 30_000 }).toBe("Morning, all.");
+		await group("lunch at one?");
+		await expect.poll(runs, { timeout: 30_000 }).toBe(2);
+		expect(await preview()).toBe("Morning, all.");
+		expect((await telegramSent(-4101)).map((message) => message.text)).toEqual(["Morning, all."]);
+	}, 90_000);
+
 	it("sends a chart to Telegram as a picture, and as its data when the picture is refused", async () => {
 		const chart = '```chart\n{"kind":"bar","title":"Sales","labels":["Jan","Feb"],"series":[{"name":"Units","values":[3,5]}]}\n```';
 		const { client, bot, accountId } = await owner("Charter");

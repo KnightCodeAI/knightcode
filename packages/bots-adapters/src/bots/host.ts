@@ -52,7 +52,7 @@ import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { skillTools } from "@knightcode/bots-core/skills";
-import { LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
+import { isQuiet, LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
 	appendAccountEvent,
 	appendFrame,
@@ -441,8 +441,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					: []),
 			],
 			onReply: (text) => {
+				// PASS is the bot choosing to say nothing: no preview, no push and no routine widget shows it.
 				const entry = hosted.get(botId);
-				if (entry) entry.lastReply = text;
+				if (entry && !isQuiet(text)) entry.lastReply = text;
 			},
 			onResponse: (message) => {
 				hosted.get(botId)?.responses.push(message);
