@@ -98,3 +98,11 @@ export function usageByModel(messages: Reported[]): { model: string; input: numb
 	}
 	return [...totals.values()];
 }
+
+/**
+ * A run's spend as the owner pays it: a provider reached through a subscription sign-in (`plans`, its provider ids)
+ * bills no tokens, so its cost is nothing; the tokens still count.
+ */
+export function planCovered<T extends { model: string; cost: number }>(deltas: T[], plans: ReadonlySet<string>): T[] {
+	return deltas.map((delta) => (plans.has(delta.model.split("/")[0] ?? "") ? { ...delta, cost: 0 } : delta));
+}

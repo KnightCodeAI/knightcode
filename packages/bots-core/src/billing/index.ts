@@ -38,7 +38,15 @@ export {
 	planAllows,
 	TOP_UP_PRESETS,
 } from "./plans.ts";
-export { recordUsage, type UsageDelta, usageByModel, usageRows, usageSummary, type UsageTotal } from "./usage.ts";
+export {
+	planCovered,
+	recordUsage,
+	type UsageDelta,
+	usageByModel,
+	usageRows,
+	usageSummary,
+	type UsageTotal,
+} from "./usage.ts";
 export {
 	type BillingChange,
 	billingChanges,

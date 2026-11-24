@@ -5,7 +5,7 @@
 import { expect, it } from "vitest";
 import { base64url } from "../src/auth/util.ts";
 import { computerHoursCredits, creditsForPayment, PLAN, planAllows } from "../src/billing/plans.ts";
-import { usageByModel } from "../src/billing/usage.ts";
+import { planCovered, usageByModel } from "../src/billing/usage.ts";
 import { billingChanges, type StripeEvent } from "../src/billing/webhooks.ts";
 import { challengeMatches, spendChallenge } from "../src/payments/spend.ts";
 
@@ -141,6 +141,17 @@ it("sums one run's spend per model from the providers' usage reports", () => {
 	expect(deltas.map((delta) => [delta.model, delta.input, delta.output])).toEqual([
 		["fake/fake-model", 50, 10],
 		["fake/fake-fast", 5, 1],
+	]);
+});
+
+it("a model reached through a subscription sign-in costs nothing per token, and its tokens still count", () => {
+	const deltas = usageByModel([
+		{ provider: "openai-codex", model: "gpt-6", usage: { input: 100, output: 20, cost: { total: 0.4 } } },
+		{ provider: "openrouter", model: "some/model", usage: { input: 10, output: 2, cost: { total: 0.01 } } },
+	]);
+	expect(planCovered(deltas, new Set(["openai-codex"]))).toEqual([
+		{ model: "openai-codex/gpt-6", input: 100, output: 20, cost: 0 },
+		{ model: "openrouter/some/model", input: 10, output: 2, cost: 0.01 },
 	]);
 });
 

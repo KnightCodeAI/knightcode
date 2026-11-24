@@ -38,7 +38,7 @@ import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
 import { gate, isOutside } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
-import { billingState, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
+import { billingState, planCovered, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
 import {
 	bankAccounts,
 	bankAccountsTool,
@@ -654,25 +654,31 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					for (const id of ids) await vaultDelete(sql, accountId, id);
 				})
 				.catch((error: unknown) => console.error(`bot ${botId}: end of work`, error));
-			// What the run spent, per model, for the usage page; a routine's run counts for its routine.
+			// What the run spent, per model, for the usage page; a routine's run counts for its routine. A model reached
+			// through a subscription sign-in costs nothing per token: the plan covers it, so it shows no dollar cost.
 			const deltas = usageByModel(entry?.responses.splice(0) ?? []);
 			if (deltas.length > 0)
-				await database
-					.account(accountId, async (sql) => {
+				await (async () => {
+					const plans = new Set(
+						(await accountCredentials(database, config.kek, accountId).list())
+							.filter((item) => item.type === "oauth")
+							.map((item) => item.providerId),
+					);
+					await database.account(accountId, async (sql) => {
 						const routine = JSON.parse((await meta(sql, botId, "routine_input")) || "null") as {
 							routineId?: string;
 						} | null;
 						await recordUsage(
 							sql,
 							accountId,
-							deltas.map((delta) => ({
+							planCovered(deltas, plans).map((delta) => ({
 								...delta,
 								botId,
 								...(routine?.routineId ? { routineId: routine.routineId } : {}),
 							})),
 						);
-					})
-					.catch((error: unknown) => console.error(`bot ${botId}: usage`, error));
+					});
+				})().catch((error: unknown) => console.error(`bot ${botId}: usage`, error));
 			// Work done: the chats it answered hear the answer, and a routine's run is settled. One pass at a time, so an
 			// answer is sent once.
 			const channels = config.channels;
