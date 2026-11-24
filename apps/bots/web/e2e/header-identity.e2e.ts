@@ -11,6 +11,8 @@ for (const colorScheme of ["light", "dark"] as const) {
 			const pill = page.getByRole("button", { name: "View conversation details" });
 			const chevron = pill.locator(".kb-identity__chevron");
 			await expect(chevron).toHaveCSS("opacity", "0");
+			// At rest: the pill's entrance (and any data arriving after the page loads) has finished animating.
+			await pill.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 			const rest = (await pill.boundingBox())!;
 			const avatar = (await pill.locator("[data-ref=header-avatar]").boundingBox())!;
 			const name = (await pill.locator("[data-ref=header-name]").boundingBox())!;
@@ -32,6 +34,8 @@ for (const colorScheme of ["light", "dark"] as const) {
 			const pill = page.getByRole("button", { name: "View conversation details" });
 			const chevron = pill.locator(".kb-identity__chevron");
 			await page.evaluate(() => document.fonts.ready);
+			// At rest: the pill's entrance (and any data arriving after the page loads) has finished animating.
+			await pill.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 			const rest = (await pill.boundingBox())!;
 			const background = await pill.evaluate((element) => getComputedStyle(element).backgroundColor);
 			await pill.hover();
