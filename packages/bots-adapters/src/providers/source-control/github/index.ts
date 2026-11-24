@@ -1,6 +1,7 @@
 // The source-control/github provider: posting as the "KnightCode Bots" GitHub App, with an installation token minted
 // from the app's JWT, never as the user. Copied from the Worker's routines/github-app.ts (appJwt, commentAsApp); the
 // app's settings became one argument instead of separate fields. Coding runs' calls follow (from coding/github.ts).
+import { createPrivateKey } from "node:crypto";
 
 /** The app (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET), and in tests the emulator's API. */
 export interface GithubAppConfig {
@@ -16,11 +17,12 @@ const b64url = (bytes: Uint8Array) =>
 		.replace(/\//g, "_")
 		.replace(/=+$/, "");
 
-/** The app's JWT (RS256 over a PKCS#8 private key), good for nine minutes. */
+/**
+ * The app's JWT (RS256), good for nine minutes. The private key may be PKCS#1, as GitHub hands it out ("BEGIN RSA
+ * PRIVATE KEY"), or PKCS#8 ("BEGIN PRIVATE KEY"); Web Crypto takes only PKCS#8, so it is converted first.
+ */
 export async function appJwt(appId: string, privateKeyPem: string, now = Date.now()): Promise<string> {
-	const der = Uint8Array.from(atob(privateKeyPem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")), (c) =>
-		c.charCodeAt(0),
-	);
+	const der = new Uint8Array(createPrivateKey(privateKeyPem).export({ type: "pkcs8", format: "der" }));
 	const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, [
 		"sign",
 	]);
