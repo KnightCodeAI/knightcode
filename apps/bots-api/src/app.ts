@@ -7,7 +7,7 @@ import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
+import { type FakeSeed, matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted, recordSecurityEvent, revokeIntegrations } from "@knightcode/bots-core/account";
 import {
 	addInboxItem,
@@ -94,6 +94,8 @@ export interface AppDependencies {
 		desktopOrigin: string;
 		/** `/__dev/*`: development and browser tests only, never in a deployment. */
 		devRoutes: boolean;
+		/** `/__dev/seed`: loads a seed world into the account (dev-seed.ts). */
+		devSeed?: (accountId: string, seed: FakeSeed) => Promise<{ bots: number }>;
 		/** The built web app (apps/bots/web/dist), when this process serves it. */
 		webRoot?: string;
 		/** Stops the account's bots everywhere and waits until none runs, before its rows are deleted. */
@@ -469,6 +471,19 @@ function mountDev(app: Hono, routes: Routes): void {
 		);
 		c.header("set-cookie", sessionCookie(await issueSession(routes.database, account.accountId)));
 		return c.json({ accountId: account.accountId });
+	});
+	// Loads a seed world into the signed-in account.
+	app.post("/__dev/seed", async (c) => {
+		const principal = await readSession(routes.database, credentials(c));
+		if (!principal) return c.json({ error: "unauthorized" }, 401);
+		if (!routes.devSeed) return c.json({ error: "not_found" }, 404);
+		try {
+			return c.json(await routes.devSeed(principal.accountId, (await c.req.json()) as FakeSeed));
+		} catch (error) {
+			// Development only: the reason, for the test that seeded.
+			return c.json({ error: "seed_failed", message: error instanceof Error ? `${error.message}
+${error.stack ?? ""}` : String(error) }, 500);
+		}
 	});
 	// That account's deletion, by id: a test may have signed out already.
 	app.post("/__dev/delete", async (c) => {

@@ -34,6 +34,8 @@ import { recordSecurityEvent } from "@knightcode/bots-core/account";
 import { groupOf } from "@knightcode/bots-core/groups";
 import { mailEvent } from "@knightcode/bots-core/routines";
 import { sessionLive, verifyTicket } from "@knightcode/bots-core/auth";
+import type { FakeSeed } from "@knightcode/bots-protocol";
+import { importSeed } from "./dev-seed.ts";
 import { accountModels, BotError } from "@knightcode/bots-core/bots";
 import { accountCredentials, signedInToProvider } from "@knightcode/bots-core/vault";
 import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
@@ -298,6 +300,22 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			appOrigin: composition.appOrigin,
 			desktopOrigin: composition.desktopOrigin,
 			devRoutes: composition.devRoutes,
+			...(composition.devRoutes
+				? {
+						devSeed: (accountId: string, seed: FakeSeed) =>
+							importSeed(
+								{
+									database,
+									kek: composition.kek,
+									mailDomain: composition.channels.mailDomain,
+									devVaultOrigins: composition.devVaultOrigins,
+									runner: () => runner,
+								},
+								accountId,
+								seed,
+							),
+					}
+				: {}),
 			...(composition.webRoot ? { webRoot: composition.webRoot } : {}),
 			stopBots: (accountId) => stopAccountBots(pool, runner, accountId),
 			panels: { storage: composition.storage, ancestors: panelAncestors },

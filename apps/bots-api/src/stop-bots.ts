@@ -11,17 +11,22 @@ const DEADLINE_MS = 60_000;
 export async function stopAccountBots(pool: pg.Pool, runner: BotRunner, accountId: string): Promise<void> {
 	const { rows } = await inAccount(pool, accountId, (db) => db.query<{ id: string }>("SELECT id FROM bots WHERE account_id = $1", [accountId]));
 	const deadline = Date.now() + DEADLINE_MS;
-	for (const { id } of rows) {
-		await wakeRun(pool, runner, accountId, id, { kind: "stop", requestId: crypto.randomUUID() }).catch(() => undefined);
-		for (;;) {
+	const free = (id: string) =>
+		withLease(pool, topics.bot(id), { ttlMs: 5_000 }, async () => true).catch((error: unknown) => {
+			if (error instanceof LeaseHeldError) return false;
+			throw error;
+		});
+	// All at once: a bot that runs closes only after its idle time, so one at a time an account with many bots would
+	// pass the deadline. A bot no process holds is not woken just to be told to stop.
+	await Promise.all(
+		rows.map(async ({ id }) => {
+			if (await free(id)) return;
+			await wakeRun(pool, runner, accountId, id, { kind: "stop", requestId: crypto.randomUUID() }).catch(() => undefined);
 			// The bot running here closes when told to stop and its idle time passes; the lease is free once it has.
-			const free = await withLease(pool, topics.bot(id), { ttlMs: 5_000 }, async () => true).catch((error: unknown) => {
-				if (error instanceof LeaseHeldError) return false;
-				throw error;
-			});
-			if (free) break;
-			if (Date.now() > deadline) throw new Error(`bot ${id} is still running; deletion stopped`);
-			await new Promise((resolve) => setTimeout(resolve, 250));
-		}
-	}
+			while (!(await free(id))) {
+				if (Date.now() > deadline) throw new Error(`bot ${id} is still running; deletion stopped`);
+				await new Promise((resolve) => setTimeout(resolve, 250));
+			}
+		}),
+	);
 }

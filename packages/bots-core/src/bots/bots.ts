@@ -185,14 +185,17 @@ export async function createBot(
 	accountId: string,
 	given: Partial<Bot> & { name: string; model?: Bot["model"] },
 	managedBy?: string,
+	/** Development seeding only: the seed's own id for the bot; a client never chooses one. */
+	seedId?: string,
 ): Promise<Bot> {
 	const fields = { ...given, name: checkedName(given.name) };
-	if (await nameTaken(sql, fields.name))
+	// A seed world may repeat a name, as the in-memory fake allows; a client's new bot never does.
+	if (!seedId && (await nameTaken(sql, fields.name)))
 		throw new BotError(409, "name_taken", `You already have a bot called ${fields.name}. Give this one another name.`);
 	const account = await readAccount(sql, accountId);
 	const model = fields.model ?? account.defaultModel;
 	if (!model) throw new BotError(400, "model_required", "choose a model for this bot");
-	const botId = `${slug(fields.name)}-${crypto.randomUUID().slice(0, 6)}`;
+	const botId = seedId ?? `${slug(fields.name)}-${crypto.randomUUID().slice(0, 6)}`;
 	// The row first: every per-bot table refers to it.
 	await sql.query(
 		"INSERT INTO bots (id, account_id, name, purpose, managed_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
