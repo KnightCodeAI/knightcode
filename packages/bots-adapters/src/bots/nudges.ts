@@ -127,6 +127,12 @@ export function botNudges(config: BotNudgesConfig, accountId: string, botId: str
 		},
 		changed: async (delivered) => {
 			await cardsChanged(pool, botId);
+			// A bot open nowhere is opened, so its chat shows the card's new state now rather than at its next run.
+			if (!delivered && !config.runner().held(botId))
+				void config
+					.runner()
+					.wake(botId, accountId)
+					.catch((error: unknown) => console.error(`bot ${botId}: cards`, error));
 			if (!delivered) return;
 			await notifyOwner(
 				config.push ? { pool, database, jobs: config.jobs, push: config.push } : { pool, database, jobs: config.jobs },

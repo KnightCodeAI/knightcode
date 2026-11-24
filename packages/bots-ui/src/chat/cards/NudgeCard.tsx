@@ -103,7 +103,7 @@ export function PreparedDialog({
 			dataRef="prepared-dialog"
 			footer={
 				work && (
-					<div className="kb-card-actions">
+					<div className="kb-card-actions kb-prepared__actions">
 						<Button variant="secondary" aria-pressed={work.feedback === "useful"} onClick={() => answer("useful")}>
 							Useful
 						</Button>

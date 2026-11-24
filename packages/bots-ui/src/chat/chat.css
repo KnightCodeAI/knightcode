@@ -2269,3 +2269,9 @@
 .kb-prepared__hint {
 	color: var(--kb-color-text-tertiary);
 }
+/* Seven answers do not fit one row of the dialog: they wrap, the main ones last. */
+.kb-prepared__actions {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	row-gap: var(--kb-space-8);
+}
