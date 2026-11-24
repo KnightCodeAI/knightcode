@@ -7,6 +7,7 @@
 import {
 	APPROVAL_TTL_MS,
 	botApprovals,
+	computerChecker,
 	gate,
 	isOutside,
 	markOutside,
@@ -143,6 +144,9 @@ export async function botComputer(
 	};
 	const save = botOutput({ database, storage: files.storage, kek: actions.kek }, accountId, botId);
 	const post = postFiles(actions, accountId, botId);
+	// The page the browser last showed, for checking what the bot types into it.
+	let page: string | undefined;
+	const checkComputer = computerChecker(gateContext(actions, accountId, botId));
 	const access: ComputerAccess = {
 		// After outside text, an address on a site the owner did not name is checked before the browser opens it.
 		checkSite: siteChecker(gateContext(actions, accountId, botId)),
@@ -151,7 +155,9 @@ export async function botComputer(
 			// A page the bot reads is outside text.
 			if (request.action === "snapshot" || request.action === "navigate")
 				await database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web"));
-			return computerBrowser(computers, await name(), botId, request);
+			const result = await computerBrowser(computers, await name(), botId, request);
+			if (result.url) page = result.url;
+			return result;
 		},
 		desktop: async (request) => {
 			await hold();
@@ -200,19 +206,24 @@ export async function botComputer(
 						await database.account(accountId, (sql) => vaultEnvironment(sql, actions.kek, accountId)),
 					),
 			});
-			return [
-				// Bots reached for this when asked to run something on the owner's own PC.
-				{
-					...bash,
-					description: `${bash.description} It runs on your own cloud computer, never the owner's; for the owner's own computer use run_on_my_computer.`,
-				},
-				createReadTool(),
-				createWriteTool(),
-				// The largest definition; bots that edit code load it through tool_search.
-				{ ...createEditTool(), deferred: true as const },
-				...computerTools(access),
-				shareFileTool({ read: readFile, save, post }),
-			].map((tool) => guardComputerTool(tool as ToolRegistration, allowed));
+			return (
+				[
+					// Bots reached for this when asked to run something on the owner's own PC.
+					{
+						...bash,
+						description: `${bash.description} It runs on your own cloud computer, never the owner's; for the owner's own computer use run_on_my_computer.`,
+					},
+					createReadTool(),
+					createWriteTool(),
+					// The largest definition; bots that edit code load it through tool_search.
+					{ ...createEditTool(), deferred: true as const },
+					...computerTools(access),
+					shareFileTool({ read: readFile, save, post }),
+				]
+					// After outside text, a command or typing that could send data off the computer is checked first.
+					.map((tool) => checkedComputerTool(tool as ToolRegistration, checkComputer, () => page))
+					.map((tool) => guardComputerTool(tool, allowed))
+			);
 		},
 	};
 }
@@ -297,6 +308,26 @@ export function computerUseAdapter(actions: BotActionsConfig, accountId: string,
  * used within the run's grant (computer.use) or once the owner allows it; otherwise the tool answers with `allowed`'s
  * text, and a card waiting for the owner ends the turn, as every approval card does.
  */
+/**
+ * A computer tool whose calls that could send something off the computer (a command, typing) are checked first after
+ * outside text: a call the check refuses does not run, and the bot is told why.
+ */
+export function checkedComputerTool(
+	tool: ToolRegistration,
+	check: (tool: string, args: Record<string, unknown>, page?: string) => Promise<string | undefined>,
+	page?: () => string | undefined,
+): ToolRegistration {
+	const execute = tool.execute as (...args: unknown[]) => unknown;
+	return {
+		...tool,
+		execute: (async (...args: unknown[]) => {
+			const refused = await check(tool.name, (args[0] ?? {}) as Record<string, unknown>, page?.());
+			if (refused) return { output: [{ type: "text", text: refused }], isError: true };
+			return execute(...args);
+		}) as ToolRegistration["execute"],
+	} as ToolRegistration;
+}
+
 export function guardComputerTool(
 	tool: ToolRegistration,
 	allowed: () => Promise<ComputerRefusal | undefined>,

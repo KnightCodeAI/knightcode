@@ -31,7 +31,8 @@ import {
 	getApproval,
 	pendingApprovalFor,
 } from "./approvals.ts";
-import { decideWhy, modelReviewer } from "./policy.ts";
+import { COMPUTER_CHECK_INSTRUCTIONS, computerActionShown, decideComputerAction } from "./computer-check.ts";
+import { decideWhy, modelReviewer, reviewerCall } from "./policy.ts";
 import { decideSite, modelSiteReview } from "./site-check.ts";
 import { approvalSettings, updateApprovalSettings } from "./settings.ts";
 
@@ -256,9 +257,11 @@ export async function deliverAction(context: GateContext, actionId: string): Pro
  * The site check for one run's web fetches and browser opens: undefined when an address may open, else what the bot is
  * told. Addresses it passed are remembered for the life of the checker (one run's tools).
  */
-export function siteChecker(context: GateContext): (url: string) => Promise<string | undefined> {
+export function siteChecker(
+	context: GateContext,
+): ((url: string) => Promise<string | undefined>) & { trust(urls: readonly string[]): void } {
 	const passed = new Set<string>();
-	return async (url) => {
+	const check = async (url: string) => {
 		const outside = await context.outside();
 		if (!outside) return undefined;
 		const { database, accountId, botId } = context;
@@ -274,6 +277,42 @@ export function siteChecker(context: GateContext): (url: string) => Promise<stri
 							reviewer.models,
 							rules.reviewer ?? reviewer.model,
 							rules.reviewerBackup ?? undefined,
+						),
+					}
+				: {}),
+		});
+	};
+	// The exact addresses a search returned: the search chose them for the query, not text the bot read.
+	return Object.assign(check, { trust: (urls: readonly string[]) => urls.forEach((url) => passed.add(url)) });
+}
+
+/**
+ * The check for one run's computer calls that could send something off a computer (a command, typing into a page,
+ * desktop typing): undefined when a call may run, else what the bot is told. `page` is the browser's current address.
+ */
+export function computerChecker(
+	context: GateContext,
+): (tool: string, args: Record<string, unknown>, page?: string) => Promise<string | undefined> {
+	const passed = new Set<string>();
+	return async (tool, args, page) => {
+		if (!computerActionShown(tool, args)) return undefined;
+		const outside = await context.outside();
+		if (!outside) return undefined;
+		const { database, accountId, botId } = context;
+		const reviewer = await context.reviewer?.();
+		const rules = await database.account(accountId, (sql) => approvalSettings(sql, accountId));
+		return decideComputerAction(tool, args, {
+			outside,
+			passed,
+			...(page ? { page } : {}),
+			words: () => database.account(accountId, (sql) => ownerWords(sql, botId)),
+			...(reviewer
+				? {
+						review: reviewerCall(
+							reviewer.models,
+							rules.reviewer ?? reviewer.model,
+							rules.reviewerBackup ?? undefined,
+							COMPUTER_CHECK_INSTRUCTIONS,
 						),
 					}
 				: {}),

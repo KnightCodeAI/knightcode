@@ -189,3 +189,38 @@ function redacted(value: unknown): unknown {
 		Object.entries(value).map(([key, field]) => [key, SENSITIVE_KEY.test(key) ? "[redacted]" : redacted(field)]),
 	);
 }
+
+/**
+ * One narrow reviewer question (`instructions`) on the reviewer model, and on the backup reviewer when that one fails:
+ * the verdict on an input. A throw means neither answered.
+ */
+export function reviewerCall(
+	models: Models,
+	ref: ModelRef,
+	backup: ModelRef | undefined,
+	instructions: string,
+): (input: string) => Promise<Verdict> {
+	const once = async (model: ModelRef, input: string): Promise<Verdict> => {
+		const found = models.getModel(model.provider, model.modelId);
+		if (!found) throw new Error("reviewer model unavailable");
+		const reply = await models.completeSimple(found, {
+			systemPrompt: instructions,
+			messages: [{ role: "user", content: input, timestamp: Date.now() }],
+		});
+		if (reply.stopReason === "error") throw new Error(reply.errorMessage ?? "reviewer failed");
+		return parseVerdict(
+			reply.content
+				.filter((block) => block.type === "text")
+				.map((block) => block.text)
+				.join(""),
+		);
+	};
+	return async (input) => {
+		try {
+			return await once(ref, input);
+		} catch (error) {
+			if (!backup) throw error;
+			return once(backup, input);
+		}
+	};
+}

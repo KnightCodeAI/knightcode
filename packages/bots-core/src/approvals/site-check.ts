@@ -8,7 +8,7 @@
 import type { Models } from "@knightcode/ai";
 import type { ModelRef } from "@knightcode/bots-protocol";
 import type { OwnerWords } from "../bots/bots.ts";
-import { parseVerdict, type Verdict } from "./policy.ts";
+import { reviewerCall, type Verdict } from "./policy.ts";
 
 export const SITE_PASS =
 	"The address holds only a site and page path, search terms, names, places, products, symbols or public ids, or a value the owner wrote and asked to have looked up. A site the owner did not name is fine, and so are unfamiliar site names, page ids and slugs";
@@ -92,27 +92,6 @@ export async function decideSite(
 
 /** The site check on the reviewer model, and on the backup reviewer when that one fails. */
 export function modelSiteReview(models: Models, ref: ModelRef, backup?: ModelRef): SiteReview {
-	const once = async (model: ModelRef, url: string, words: OwnerWords): Promise<Verdict> => {
-		const found = models.getModel(model.provider, model.modelId);
-		if (!found) throw new Error("reviewer model unavailable");
-		const reply = await models.completeSimple(found, {
-			systemPrompt: SITE_CHECK_INSTRUCTIONS,
-			messages: [{ role: "user", content: siteCheckInput(url, words), timestamp: Date.now() }],
-		});
-		if (reply.stopReason === "error") throw new Error(reply.errorMessage ?? "reviewer failed");
-		return parseVerdict(
-			reply.content
-				.filter((block) => block.type === "text")
-				.map((block) => block.text)
-				.join(""),
-		);
-	};
-	return async (url, words) => {
-		try {
-			return await once(ref, url, words);
-		} catch (error) {
-			if (!backup) throw error;
-			return once(backup, url, words);
-		}
-	};
+	const ask = reviewerCall(models, ref, backup, SITE_CHECK_INSTRUCTIONS);
+	return (url, words) => ask(siteCheckInput(url, words));
 }

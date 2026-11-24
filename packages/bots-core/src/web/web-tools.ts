@@ -14,7 +14,10 @@ export interface WebAccess {
 	/** The operator's Exa key (EXA_API_KEY); without it search is keyless and rate limited. */
 	searchKey?: string;
 	/** Whether an address may be opened now (the site check after outside text): undefined, or why not. */
-	checkSite?(url: string): Promise<string | undefined>;
+	checkSite?: ((url: string) => Promise<string | undefined>) & {
+		/** Addresses a search returned: the search chose them, so they open without the check. */
+		trust?(urls: readonly string[]): void;
+	};
 }
 
 const MAX_BYTES = 1_000_000;
@@ -233,7 +236,11 @@ export const webTools = (entered: () => Promise<void> = async () => {}, computer
 			name: "web_search",
 			description: "Search the web. Returns titles, links and snippets.",
 			parameters: obj({ query: str() }),
-			execute: async ({ query }) => webSearch(query, access).then(outside, searchFailed),
+			execute: async ({ query }) =>
+				webSearch(query, access).then((results) => {
+					access.checkSite?.trust?.(results.map((result) => result.url));
+					return outside(results);
+				}, searchFailed),
 		}),
 		defineTool({
 			name: "web_fetch",

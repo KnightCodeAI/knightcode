@@ -36,7 +36,7 @@ import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
 import { availableImageModels, botKnowledge, botOutput, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
-import { gate, isOutside, siteChecker } from "@knightcode/bots-core/approvals";
+import { computerChecker, gate, isOutside, siteChecker } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
 import { billingState, planCovered, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
@@ -86,7 +86,7 @@ import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } fr
 import { accountConnectors, botApps } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
-import { type BotComputer, botComputer, computerAllowed } from "./bot-computer.ts";
+import { type BotComputer, botComputer, checkedComputerTool, computerAllowed } from "./bot-computer.ts";
 import type { BotComputersConfig } from "./computers.ts";
 import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
 
@@ -361,7 +361,15 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				) as ToolRegistration,
 				// Commands on the owner's own computer, through the desktop app; one session per build of the tools.
 				...(config.desktop
-					? [myComputerTool((session, command) => desktopExec(config.desktop!, accountId, { botId, session, command }))]
+					? [
+							// After outside text, a command on the owner's computer is checked before it runs.
+							checkedComputerTool(
+								myComputerTool((session, command) =>
+									desktopExec(config.desktop!, accountId, { botId, session, command }),
+								),
+								computerChecker(gateContext(actions, accountId, botId)),
+							),
+						]
 					: []),
 				...memory.tools,
 				...skills.tools,

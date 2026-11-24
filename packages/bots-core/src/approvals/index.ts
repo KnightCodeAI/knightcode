@@ -13,7 +13,23 @@ export {
 	pendingApprovalFor,
 	type StoredApproval,
 } from "./approvals.ts";
-export { answerApproval, answerClientApproval, deliverAction, gate, type GateContext, siteChecker } from "./gate.ts";
+export {
+	answerApproval,
+	answerClientApproval,
+	computerChecker,
+	deliverAction,
+	gate,
+	type GateContext,
+	siteChecker,
+} from "./gate.ts";
+export {
+	computerActionShown,
+	computerCheckInput,
+	computerRefusal,
+	type ComputerReview,
+	decideComputerAction,
+	shownCommand,
+} from "./computer-check.ts";
 export { decideSite, modelSiteReview, siteCheckInput, siteNamed, siteRefusal, type SiteReview } from "./site-check.ts";
 export { withinGrant } from "./grants.ts";
 export {
@@ -21,6 +37,7 @@ export {
 	decideWhy,
 	modelReviewer,
 	parseVerdict,
+	reviewerCall,
 	REVIEW_INSTRUCTIONS,
 	type ReviewContext,
 	type Reviewer,
