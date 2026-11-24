@@ -54,14 +54,19 @@ export function cardAnswerNote(text: string): string {
 export function codingResultNote(text: string): string {
 	return `<coding-result>${text.replaceAll("</coding-result>", "")}</coding-result>`;
 }
-/** Added to a message from a room the bot listens in; the transcript shows the message without it. */
-export const LISTEN_NOTE =
-	"(You are listening in this chat. If this message needs nothing from you, reply with exactly PASS and nothing is sent.)";
+/** How the listening note starts, in every wording it has had: what the transcript cuts at. */
+const LISTEN_NOTE_START = "(You are listening in this chat.";
+/**
+ * Added to a message from a room the bot listens in; the transcript shows the message without it. Silence is the
+ * default, but a message that asks or names the bot is answered: the earlier "needs nothing from you" let the bot pass
+ * on direct questions.
+ */
+export const LISTEN_NOTE = `${LISTEN_NOTE_START} Silence is the default: answer only when you are directly needed, as when someone asks you something or names you, or when the owner's rules for this chat say to. Otherwise reply with exactly PASS and nothing is sent.)`;
 /** Starts the note carrying a room's rules, after the listening note; the transcript hides it too. */
 export const ROOM_RULES_NOTE = "(The owner's rules for this chat: ";
 /** A room message as the owner wrote it: the notes added for the bot cut off. */
 export const withoutRoomNotes = (text: string) => {
-	const at = [`\n\n${LISTEN_NOTE}`, `\n\n${ROOM_RULES_NOTE}`]
+	const at = [`\n\n${LISTEN_NOTE_START}`, `\n\n${ROOM_RULES_NOTE}`]
 		.map((note) => text.indexOf(note))
 		.filter((index) => index >= 0);
 	return at.length ? text.slice(0, Math.min(...at)) : text;
