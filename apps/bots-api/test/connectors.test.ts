@@ -7,6 +7,9 @@
 import { get } from "node:http";
 import type { Approval, CatalogEntry } from "@knightcode/bots-protocol";
 import { testServerUrl } from "@knightcode/bots-db/testing";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { NotesStore } from "@knightcode/bots-core/memory";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
 import { COMPOSIO_TEST_KEY, startComposio } from "./support/composio-emulator.ts";
@@ -123,6 +126,37 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect((await held(accountId)).rows.map((row) => row.app_id)).toEqual(["gmail"]);
 		await client.delete("/api/connections/gmail");
 		expect((await held(accountId)).rows).toEqual([]);
+	}, 60_000);
+
+	it("learns the owner's writing style from their sent mail when Gmail connects, and never replaces their own style note", async () => {
+		const memory = async (client: Browser) => ((await (await client.get("/api/memory")).json()) as { notes: { name: string; description: string; body: string }[] }).notes;
+		const style = "Brief and warm; greets by first name and signs off with Cheers.";
+		const connect = async (client: Browser) => {
+			await fetch(models("/__script"), { method: "POST", body: JSON.stringify({ reset: true, replies: [JSON.stringify({ style })] }) });
+			const started = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
+			await allow(started.authorizeUrl);
+			expect((await entryOf(client, "gmail"))?.connection?.status).toBe("connected");
+		};
+		const { client } = await accountWithBot(front, "Styler");
+		await connect(client);
+		await expect
+			.poll(async () => (await memory(client)).find((note) => note.name === "writing-style"), { timeout: 20_000 })
+			.toMatchObject({ description: "Learned from your sent email", body: `Writing style: ${style}` });
+		const executed = ((await (await fetch(`${composio.url}/__executed`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as { executed: { tool: string; arguments: { query?: string } }[] }).executed;
+		expect(executed.findLast((call) => call.tool === "GMAIL_FETCH_EMAILS")?.arguments.query).toContain("in:sent");
+
+		// The owner's own note under that name stands when Gmail connects again.
+		const owner = await accountWithBot(front, "Styled");
+		const pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 1 });
+		await scopedDatabase(pool).account(owner.accountId, (sql) =>
+			new NotesStore(sql, owner.accountId, owner.bot.id).write({ name: "writing-style", description: "How I write", body: "Always formal.", type: "preference" }),
+		);
+		await pool.end();
+		await owner.client.post(`/api/bots/${owner.bot.id}/notes/share`, { names: ["writing-style"] });
+		expect((await memory(owner.client)).find((note) => note.name === "writing-style")?.body).toBe("Always formal.");
+		await connect(owner.client);
+		await new Promise((resolve) => setTimeout(resolve, 2_000));
+		expect((await memory(owner.client)).find((note) => note.name === "writing-style")).toMatchObject({ description: "How I write", body: "Always formal." });
 	}, 60_000);
 
 	it("disconnects an app even when Composio does not answer, and revokes its connection on a later try", async () => {

@@ -26,6 +26,7 @@ import {
 	gateContext,
 	inputHooks,
 	openChannels,
+	learnStyleFromGmail,
 	toolsChanged,
 	wakeRun,
 	webSignIns,
@@ -90,6 +91,10 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		// App events the provider did not register or remove are tried again by the worker's app-triggers job.
 		retryAppTriggers: (accountId: string) =>
 			composition.jobs.add("app-triggers", { accountId }, { jobKey: jobKeys.appTriggers(accountId), runAt: new Date(Date.now() + REVOKE_RETRY_MS) }),
+		// Gmail connected: the owner's writing style is learned from their sent email, in the background.
+		onConnected: (accountId: string, appId: string) => {
+			if (appId === "gmail") void learnStyleFromGmail(connectors, { database, models: composition.models, kek: composition.kek }, accountId);
+		},
 	};
 	const connectors: ConnectorsConfig = { ...connectorConfig, database, storage: composition.storage };
 	const payments: BotPaymentsConfig = { ...composition.payments, appOrigin: composition.appOrigin };

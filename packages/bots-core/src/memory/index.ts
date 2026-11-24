@@ -1,6 +1,6 @@
 // The memory topic (spec section 6): a bot's notes and their search, recall before each message, the notes and open
 // work it always sees, what it learns after a run and the daily consolidation, history search, shared memory, and the
-// shortening of old messages.
+// shortening of old messages, and the owner's writing style learned from their sent email.
 export { KEEP_RECENT, shortenOldMessages } from "./context-rules.ts";
 export { absoluteDates, countRun, dream } from "./dream.ts";
 export { extractAfterRun, NOTE_FORMAT, parseNotes } from "./extract.ts";
@@ -35,3 +35,14 @@ export { REDACTED, redactSecrets } from "./redact.ts";
 export { type Embedder, type NoteHit, openAiCompatibleEmbedder, searchNotes } from "./search.ts";
 export { looksPrivate, type SharedNotes, shareNotes } from "./shared.ts";
 export { type MemoryToolContext, memoryTools, type NoteCheck } from "./tools.ts";
+export {
+	learnWritingStyle,
+	ownText,
+	parseStyle,
+	type SentEmail,
+	sentEmailsFrom,
+	type StyleNote,
+	styleInput,
+	WRITING_STYLE_LABEL,
+	WRITING_STYLE_NOTE,
+} from "./writing-style.ts";

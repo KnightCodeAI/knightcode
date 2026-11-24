@@ -26,6 +26,7 @@ const KEY_FIELDS: Record<string, { name: string; displayName: string }[]> = {
 const TOOLS = [
 	{ slug: "WORKDAY_LIST_WORKERS", name: "List Workers", description: "List the connected Workday account's workers.", toolkit: { slug: "workday" }, input_parameters: { type: "object", properties: { limit: { type: "integer" } } }, tags: ["readOnlyHint"], version: "test-version" },
 	{ slug: "GMAIL_GET_PROFILE", name: "Get Profile", description: "Read the connected Gmail user's profile.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { user_id: { type: "string" } } }, tags: ["readOnlyHint"], version: "test-version" },
+	{ slug: "GMAIL_FETCH_EMAILS", name: "Fetch Emails", description: "List emails in the mailbox.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { query: { type: "string" }, max_results: { type: "integer" } } }, tags: ["readOnlyHint"], version: "test-version" },
 	{ slug: "GMAIL_SEND_EMAIL", name: "Send Email", description: "Send an email through Gmail.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { to: { type: "string" } } }, tags: [], version: "test-version" },
 ];
 
@@ -188,6 +189,12 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 			const definition = TOOLS.find((candidate) => candidate.slug === tool[1]);
 			if (definition && body.version !== definition.version) return json(200, { data: null, successful: false, error: "tool version is required" });
 			executed.push({ tool: decodeURIComponent(tool[1]!), connected_account_id: body.connected_account_id, arguments: body.arguments });
+			// The owner's sent mail: one written by them with a quoted reply, and a newsletter.
+			if (tool[1] === "GMAIL_FETCH_EMAILS")
+				return json(200, { data: { messages: [
+					{ sender: "owner@acme.com", to: "bob@acme.com", messageText: "Hi Bob,\n\nAll set for Friday.\n\nCheers\n\nOn Mon, Bob wrote:\n> Are we on?", labelIds: ["SENT"] },
+					{ sender: "owner@acme.com", to: "list@news.example", messageText: "Weekly digest", labelIds: ["SENT", "CATEGORY_UPDATES"] },
+				] }, successful: true, error: null });
 			if (tool[1] === "GMAIL_GET_PROFILE") return json(200, { data: { response_data: { emailAddress: "owner@example.com", messagesTotal: 12, threadsTotal: 8 } }, successful: true, error: null });
 			return json(200, { data: { tool: decodeURIComponent(tool[1]!), echo: body.arguments }, successful: true, error: null });
 		}

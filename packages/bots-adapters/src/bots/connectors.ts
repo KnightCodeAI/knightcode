@@ -18,17 +18,64 @@ import {
 	type ConnectorsConfig,
 	executeAppTool,
 	mcpServerTools,
+	permissionFor,
 	useAppTool,
 } from "@knightcode/bots-core/connectors";
+import { learnWritingStyle, sentEmailsFrom, WRITING_STYLE_NOTE } from "@knightcode/bots-core/memory";
+import { readDoc, updateDoc } from "@knightcode/bots-core/account";
 import { addCard } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { publish, topics } from "@knightcode/bots-db";
 import type pg from "pg";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY } from "./actions.ts";
+import { accountHelper, type BotMemoryConfig, emptyShared, SHARED_MEMORY, type SharedMemory } from "./memory.ts";
 
 /** The account's connectors, for any process. */
 export function accountConnectors(config: ConnectorsConfig, kek: CryptoKey, accountId: string): AccountConnectors {
 	return new AccountConnectors(config, accountId, () => accountCredentials(config.database, kek, accountId));
+}
+
+const FETCH_EMAILS = "GMAIL_FETCH_EMAILS";
+
+/**
+ * Learns the owner's writing style from their recent sent Gmail when Gmail connects, and keeps it as the shared note
+ * every bot reads (The reference project's writing-style learning). Skipped when the owner blocked reading their mail; never throws.
+ */
+export async function learnStyleFromGmail(
+	connectors: ConnectorsConfig,
+	memory: BotMemoryConfig,
+	accountId: string,
+): Promise<void> {
+	const provider = connectors.integration;
+	const { database } = memory;
+	const helper = provider && (await accountHelper(memory, accountId).catch(() => undefined));
+	if (!provider || !helper) return;
+	const account = accountConnectors(connectors, memory.kek, accountId);
+	const shared = () => database.account(accountId, (sql) => readDoc(sql, accountId, SHARED_MEMORY, emptyShared));
+	await learnWritingStyle({
+		read: async () => {
+			const app = (await account.catalog({ ids: ["gmail"] }))[0];
+			const connectionId = await account.latestConnection("gmail");
+			if (!app?.connection || !connectionId) return [];
+			if (permissionFor(app.permissions, { name: FETCH_EMAILS, annotations: { readOnlyHint: true } }) === "blocked")
+				return [];
+			const { version } = await provider.tool(FETCH_EMAILS);
+			const args = { query: "in:sent newer_than:180d", max_results: 30, include_spam_trash: false };
+			return sentEmailsFrom(await provider.execute(FETCH_EMAILS, { connectionId, userId: accountId, args, version }));
+		},
+		helper,
+		current: async () => (await shared()).notes.find((note) => note.name === WRITING_STYLE_NOTE),
+		keep: async (note) => {
+			await database.account(accountId, (sql) =>
+				updateDoc(sql, accountId, SHARED_MEMORY, emptyShared, (doc: SharedMemory) => {
+					doc.notes = [
+						...doc.notes.filter((kept) => kept.name !== note.name),
+						{ ...note, updatedAt: Date.now(), shared: true, outside: false },
+					];
+				}),
+			);
+		},
+	});
 }
 
 /** Tells the process holding the bot (any process) that its apps changed, so it builds its tools again. */

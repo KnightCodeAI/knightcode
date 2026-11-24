@@ -63,6 +63,8 @@ export interface ConnectorsConfig {
 	 * and alarm): the worker runs `syncAppTriggers` for the account until it goes through.
 	 */
 	retryAppTriggers?(accountId: string): Promise<void>;
+	/** An app's sign-in completed (learning the owner's writing style when Gmail connects). Must not throw. */
+	onConnected?(accountId: string, appId: string): void;
 }
 
 const CONNECTIONS = "connections";
@@ -188,6 +190,7 @@ export class AccountConnectors {
 				void this.#revokeSuperseded(row.app_id, row.connected_account_id).catch((error: unknown) =>
 					console.error("revoke superseded", error),
 				);
+				this.#config.onConnected?.(this.#accountId, row.app_id);
 			}
 			connections = await this.connections();
 		}

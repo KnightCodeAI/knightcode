@@ -5,7 +5,7 @@
 // #afterRun's #learnFromRun) and tools/catalog.ts (the memory tools and sections).
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { readDoc } from "@knightcode/bots-core/account";
-import { accountModels, botModel, type ModelsConfig } from "@knightcode/bots-core/bots";
+import { accountBotIds, accountModels, botModel, type ModelsConfig } from "@knightcode/bots-core/bots";
 import {
 	countRun,
 	dream,
@@ -86,6 +86,20 @@ export function memoryAgent(
 /** The bot's own model as a helper (memory, drafting a taught skill); undefined when it has none. */
 export async function helperOf(config: BotMemoryConfig, accountId: string, botId: string): Promise<Helper | undefined> {
 	const model = await config.database.account(accountId, (sql) => botModel(sql, botId));
+	return model
+		? modelHelper(accountModels(config.models, accountCredentials(config.database, config.kek, accountId)), model)
+		: undefined;
+}
+
+/** A helper for work outside any bot's run, on the model of the account's first bot that has one. */
+export async function accountHelper(config: BotMemoryConfig, accountId: string): Promise<Helper | undefined> {
+	const model = await config.database.account(accountId, async (sql) => {
+		for (const botId of await accountBotIds(sql)) {
+			const found = await botModel(sql, botId);
+			if (found) return found;
+		}
+		return undefined;
+	});
 	return model
 		? modelHelper(accountModels(config.models, accountCredentials(config.database, config.kek, accountId)), model)
 		: undefined;
