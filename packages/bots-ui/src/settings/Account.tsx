@@ -32,6 +32,9 @@ const ZONES = [
 	"Australia/Sydney",
 ];
 
+/** The sign-ins an owner can add to their account from here. */
+const LINKABLE = ["github", "google"] as const;
+
 /** The account page. */
 export function Account() {
 	const store = useStore();
@@ -43,6 +46,11 @@ export function Account() {
 	const [theme, setTheme] = useState<ThemePreference>(getThemePreference);
 	const [deleting, setDeleting] = useState(false);
 	const web = usePlatform() === "web";
+	// A link from below that could not be made comes back here saying why.
+	const [linkError] = useState(() => {
+		const query = new URLSearchParams(location.search);
+		return query.get("link_error") ? query.get("link") : null;
+	});
 	useEffect(() => setName(account?.name ?? ""), [account?.name]);
 	const update = (patch: Parameters<typeof store.api.updateAccount>[0]) =>
 		void store.api.updateAccount(patch).then(() => store.reload("account"));
@@ -191,6 +199,23 @@ export function Account() {
 							hint={method.kind === "email" ? "One-time email code" : undefined}
 						/>
 					))}
+					{/* GitHub or Google not linked yet: linked here, the account opens with it whatever its email. */}
+					{web &&
+						signIn &&
+						LINKABLE.filter((kind) => !signIn.methods.some((method) => method.kind === kind)).map((kind) => (
+							<SettingsRow
+								key={`link-${kind}`}
+								title={kind === "github" ? "GitHub" : "Google"}
+								hint={linkError === kind ? "That sign-in already opens another account." : "Not linked"}
+								control={
+									<form method="post" action={`/auth/${kind}/link?next=${encodeURIComponent("/settings/account")}`}>
+										<Button variant="subtle" size="sm" type="submit">
+											Link
+										</Button>
+									</form>
+								}
+							/>
+						))}
 					{(signIn?.passkeys ?? []).map((passkey) => (
 						<SettingsRow
 							key={passkey.id}

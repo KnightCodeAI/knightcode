@@ -3,7 +3,14 @@
 // CSRF). Copied from the Worker's auth/oauth.ts; its edges changed: D1 to `Database`, `env` to `OAuthConfig`, and the
 // Response it built to a plain redirect the API turns into one. Tests point the endpoints at the emulators.
 import type { Database } from "@knightcode/bots-ports";
-import { type AccountRef, accountForIdentity, handleOf, type Signups, SignupsClosed } from "./accounts.ts";
+import {
+	type AccountRef,
+	accountForIdentity,
+	handleOf,
+	linkIdentity,
+	type Signups,
+	SignupsClosed,
+} from "./accounts.ts";
 import { issueSession, sessionCookie } from "./session.ts";
 import { cookie, randomToken, safeNext } from "./util.ts";
 
@@ -65,22 +72,24 @@ function endpoints(config: OAuthConfig, provider: OAuthProvider): Endpoints {
 
 const callbackUrl = (config: OAuthConfig, provider: OAuthProvider) => `${config.appOrigin}/auth/${provider}/callback`;
 
-/** Sends the browser to the provider's consent page; `next` is where to land afterwards (this site only). */
+/**
+ * Sends the browser to the provider's consent page; `next` is where to land afterwards (this site only). With
+ * `linkAccountId` (the signed-in owner's account) the provider's sign-in is added to that account instead.
+ */
 export async function startOAuth(
 	db: Database,
 	config: OAuthConfig,
 	provider: OAuthProvider,
 	next: string,
+	linkAccountId?: string,
 ): Promise<Redirect> {
 	const endpoint = endpoints(config, provider);
 	const state = randomToken(24);
 	await db.system("start sign-in", (sql) =>
-		sql.query("INSERT INTO oauth_states (state, provider, next, created_at) VALUES ($1, $2, $3, $4)", [
-			state,
-			provider,
-			safeNext(next),
-			Date.now(),
-		]),
+		sql.query(
+			"INSERT INTO oauth_states (state, provider, next, created_at, link_account_id) VALUES ($1, $2, $3, $4, $5)",
+			[state, provider, safeNext(next), Date.now(), linkAccountId ?? null],
+		),
 	);
 	const url = new URL(endpoint.authorize);
 	url.searchParams.set("client_id", endpoint.clientId);
@@ -109,6 +118,19 @@ export interface OAuthCallback {
 	code: string;
 	/** The state cookie the browser sent back. */
 	stateCookie: string | undefined;
+	/** The account the browser is signed in to, if any: a link finishes only in the account that started it. */
+	sessionAccountId?: string | undefined;
+}
+
+/** Where a link of a second sign-in lands when it cannot be made; the account page says why. */
+function linkFailed(next: string, provider: OAuthProvider, reason: string): Redirect {
+	const url = new URL(next, "https://app.invalid");
+	url.searchParams.set("link_error", reason);
+	url.searchParams.set("link", provider);
+	return {
+		location: `${url.pathname}${url.search}`,
+		cookies: [cookie(STATE_COOKIE, "", { path: "/auth", maxAgeSeconds: 0 })],
+	};
 }
 
 /**
@@ -120,20 +142,23 @@ export async function completeOAuth(
 	db: Database,
 	config: OAuthConfig,
 	callback: OAuthCallback,
-	signedIn?: (accountId: string, provider: OAuthProvider) => Promise<void>,
+	signedIn?: (accountId: string, provider: OAuthProvider, linked: boolean) => Promise<void>,
 ): Promise<Redirect> {
 	const provider = callback.provider as OAuthProvider;
 	if (provider !== "github" && provider !== "google") return failed("provider");
 	const { state, code } = callback;
 	if (!state || !code || callback.stateCookie !== state) return failed("state");
 	const { rows } = await db.system("finish sign-in", (sql) =>
-		sql.query<{ next: string; created_at: string }>(
-			"DELETE FROM oauth_states WHERE state = $1 AND provider = $2 RETURNING next, created_at",
+		sql.query<{ next: string; created_at: string; link_account_id: string | null }>(
+			"DELETE FROM oauth_states WHERE state = $1 AND provider = $2 RETURNING next, created_at, link_account_id",
 			[state, provider],
 		),
 	);
 	const stored = rows[0];
 	if (!stored || Date.now() - Number(stored.created_at) > STATE_TTL_MS) return failed("state");
+	const linking = stored.link_account_id ?? undefined;
+	// A link started in one account finishes in that account only: not after a sign-out, nor in another account.
+	if (linking && callback.sessionAccountId !== linking) return failed("state");
 
 	const http = config.fetch ?? fetch;
 	const endpoint = endpoints(config, provider);
@@ -180,6 +205,16 @@ export async function completeOAuth(
 	}
 	if (!identity.subject || identity.subject === "undefined") return failed("profile");
 
+	if (linking) {
+		const result = await db.system("link sign-in", (sql) =>
+			linkIdentity(sql, linking, { provider, subject: identity.subject, email: identity.email }),
+		);
+		if (result === "elsewhere") return linkFailed(stored.next, provider, "elsewhere");
+		if (result === "linked")
+			await signedIn?.(linking, provider, true).catch((error: unknown) => console.error("security log", error));
+		return { location: stored.next, cookies: [cookie(STATE_COOKIE, "", { path: "/auth", maxAgeSeconds: 0 })] };
+	}
+
 	let account: AccountRef;
 	try {
 		account = await db.system("sign in", (sql) => accountForIdentity(sql, { provider, ...identity }, config.signups));
@@ -188,7 +223,7 @@ export async function completeOAuth(
 		throw error;
 	}
 	const session = await issueSession(db, account.accountId, "web");
-	await signedIn?.(account.accountId, provider).catch((error: unknown) => console.error("security log", error));
+	await signedIn?.(account.accountId, provider, false).catch((error: unknown) => console.error("security log", error));
 	const handle = await db.account(account.accountId, (sql) => handleOf(sql, account.accountId));
 	const next = handle ? stored.next : `/handle?next=${encodeURIComponent(stored.next)}`;
 	return {

@@ -83,6 +83,27 @@ export async function accountForIdentity(
 	return { ...account, created: !byEmail };
 }
 
+/**
+ * Adds a sign-in to `accountId`, as the signed-in owner asked from account settings, whatever its email.
+ * "elsewhere" when that sign-in already opens another account (it is never moved), "already" when it opens this one.
+ */
+export async function linkIdentity(
+	sql: Sql,
+	accountId: string,
+	identity: { provider: string; subject: string; email?: string | undefined },
+): Promise<"linked" | "already" | "elsewhere"> {
+	const { rows } = await sql.query<{ account_id: string }>(
+		"SELECT account_id FROM identities WHERE provider = $1 AND subject = $2",
+		[identity.provider, identity.subject],
+	);
+	if (rows[0]) return rows[0].account_id === accountId ? "already" : "elsewhere";
+	await sql.query(
+		"INSERT INTO identities (provider, subject, account_id, email, created_at) VALUES ($1, $2, $3, $4, $5)",
+		[identity.provider, identity.subject, accountId, identity.email?.toLowerCase() ?? null, Date.now()],
+	);
+	return "linked";
+}
+
 /** The account's handle, if it has chosen one. */
 export async function handleOf(sql: Sql, accountId: string): Promise<string | undefined> {
 	const { rows } = await sql.query<{ handle: string }>("SELECT handle FROM handles WHERE account_id = $1", [accountId]);

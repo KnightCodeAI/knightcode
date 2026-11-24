@@ -236,17 +236,34 @@ function crossOrigin(c: Context, appOrigin: string): boolean {
 function mountAuth(app: Hono, routes: Routes): void {
 	for (const provider of ["github", "google"] as const) {
 		app.get(`/auth/${provider}`, async (c) => redirect(c, await startOAuth(routes.database, routes.oauth, provider, c.req.query("next") ?? "/")));
-		app.get(`/auth/${provider}/callback`, async (c) =>
-			redirect(
+		// From account settings: the provider's sign-in is added to the signed-in account. A form POST, so another site
+		// cannot start it (the cross-origin check), which a GET could.
+		app.post(`/auth/${provider}/link`, async (c) => {
+			const principal = await readSession(routes.database, credentials(c));
+			if (!principal) return c.redirect("/signin", 303);
+			return redirect(c, await startOAuth(routes.database, routes.oauth, provider, c.req.query("next") ?? "/settings/account", principal.accountId), 303);
+		});
+		app.get(`/auth/${provider}/callback`, async (c) => {
+			const session = await readSession(routes.database, credentials(c));
+			return redirect(
 				c,
 				await completeOAuth(
 					routes.database,
 					routes.oauth,
-					{ provider, state: c.req.query("state") ?? "", code: c.req.query("code") ?? "", stateCookie: cookieOf(c, STATE_COOKIE) },
-					(accountId, signedInWith) => routes.signedIn(accountId, `Signed in on the web with ${signedInWith === "github" ? "GitHub" : "Google"}`),
+					{
+						provider,
+						state: c.req.query("state") ?? "",
+						code: c.req.query("code") ?? "",
+						stateCookie: cookieOf(c, STATE_COOKIE),
+						sessionAccountId: session?.accountId,
+					},
+					(accountId, signedInWith, linked) => {
+						const name = signedInWith === "github" ? "GitHub" : "Google";
+						return routes.signedIn(accountId, linked ? `Linked ${name} sign-in to your account` : `Signed in on the web with ${name}`);
+					},
 				),
-			),
-		);
+			);
+		});
 	}
 	app.post("/auth/email", async (c) => {
 		const { email } = (await c.req.json().catch(() => ({}))) as { email?: unknown };
@@ -437,10 +454,10 @@ function mountHooks(app: Hono, routes: Routes): void {
 	});
 }
 
-function redirect(c: Context, to: { location: string; cookies: string[] }): Response {
+function redirect(c: Context, to: { location: string; cookies: string[] }, status: 302 | 303 = 302): Response {
 	const headers = new Headers({ location: to.location });
 	for (const value of to.cookies) headers.append("set-cookie", value);
-	return new Response(null, { status: 302, headers });
+	return new Response(null, { status, headers });
 }
 
 function mountDev(app: Hono, routes: Routes): void {

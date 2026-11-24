@@ -4,7 +4,7 @@ import type { OutgoingMail } from "@knightcode/bots-ports";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import { type ApiHarness, browser, openApiHarness, signInWithGitHub } from "./support/api-harness.ts";
+import { type ApiHarness, browser, linkGitHub, openApiHarness, signInWithGitHub } from "./support/api-harness.ts";
 
 const json = async <T>(response: Response) => (await response.json()) as T;
 
@@ -83,5 +83,34 @@ describe.skipIf(!testServerUrl)("sign-in", () => {
 		expect((await json<{ id: string }>(await returning.get("/api/account"))).id).toBe(made.accountId);
 		expect(await signInWithGitHub(browser(closed))).toBe("/handle?next=%2F");
 		expect(await accounts()).toBe(before + 3);
+	});
+
+	it("links a GitHub sign-in to the signed-in account from settings, whatever its email, and never moves one", async () => {
+		// The emulator has one GitHub user: start with it opening no account.
+		await harness.database.query("DELETE FROM identities WHERE provider = 'github'");
+		const owner = browser(open);
+		const { accountId } = await json<{ accountId: string }>(await owner.post("/__dev/session", { email: `${crypto.randomUUID()}@example.com` }));
+		const methods = async (client: ReturnType<typeof browser>) =>
+			(await json<{ methods: { kind: string }[] }>(await client.get("/api/account/sign-in"))).methods.map((method) => method.kind);
+		expect(await methods(owner)).not.toContain("github");
+		// Linked from settings, the owner lands back there, still signed in to their account, which now has GitHub.
+		expect(await linkGitHub(owner)).toBe("/settings/account");
+		expect((await json<{ id: string }>(await owner.get("/api/account"))).id).toBe(accountId);
+		expect(await methods(owner)).toContain("github");
+		const events = (await json<{ events: { text: string }[] }>(await owner.get("/api/security-events"))).events.map((event) => event.text);
+		expect(events).toContain("Linked GitHub sign-in to your account");
+		// Signing in with GitHub now opens that account, though the GitHub email is not the account's.
+		const later = browser(open);
+		expect(await signInWithGitHub(later)).toBe("/handle?next=%2F");
+		expect((await json<{ id: string }>(await later.get("/api/account"))).id).toBe(accountId);
+		// Another account cannot take it.
+		const other = browser(open);
+		await other.post("/__dev/session", { email: `${crypto.randomUUID()}@example.com` });
+		expect(await linkGitHub(other)).toBe("/settings/account?link_error=elsewhere&link=github");
+		expect(await methods(other)).not.toContain("github");
+		// Linking needs a signed-in account, and another site cannot start it.
+		expect((await browser(open).submit("/auth/github/link")).headers.get("location")).toBe("/signin");
+		const forged = await fetch(`${open}/auth/github/link`, { method: "POST", headers: { origin: "https://evil.example", cookie: owner.cookie() }, redirect: "manual" });
+		expect(forged.status).toBe(403);
 	});
 });

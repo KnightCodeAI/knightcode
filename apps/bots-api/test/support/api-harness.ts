@@ -191,6 +191,10 @@ export function browser(base: string) {
 			return keep(await fetch(`${base}${path}`, { headers: { cookie: cookie() }, redirect: "manual" }));
 		},
 		post: (path: string, body: unknown) => send("POST", path, body),
+		/** A form's submit, as the browser sends it from this site: the redirect it answers is not followed. */
+		async submit(path: string) {
+			return keep(await fetch(`${base}${path}`, { method: "POST", headers: { cookie: cookie(), origin: base }, redirect: "manual" }));
+		},
 		patch: (path: string, body: unknown) => send("PATCH", path, body),
 		put: (path: string, body: unknown) => send("PUT", path, body),
 		delete: (path: string) => send("DELETE", path, undefined),
@@ -202,8 +206,17 @@ export type Browser = ReturnType<typeof browser>;
 
 /** Signs in with GitHub through the emulator's consent page, as the browser does; the page it lands on. */
 export async function signInWithGitHub(client: Browser): Promise<string> {
-	const start = await client.get("/auth/github?next=/");
-	expect(start.status).toBe(302);
+	return throughGitHub(client, await client.get("/auth/github?next=/"));
+}
+
+/** Links the emulator's GitHub user to the signed-in account, from account settings; where the browser lands. */
+export async function linkGitHub(client: Browser, next = "/settings/account"): Promise<string> {
+	return throughGitHub(client, await client.submit(`/auth/github/link?next=${encodeURIComponent(next)}`), 303);
+}
+
+/** From the redirect to GitHub's consent page, through consent, to the callback's redirect: where it lands. */
+async function throughGitHub(client: Browser, start: Response, status = 302): Promise<string> {
+	expect(start.status).toBe(status);
 	const page = await fetch(start.headers.get("location")!);
 	const html = await page.text();
 	const form = /<form[^>]*action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
