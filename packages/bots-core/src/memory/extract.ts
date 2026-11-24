@@ -1,7 +1,7 @@
 // Extraction (spec section 6): after a run, a background pass saves what the run learned as notes. Skipped when the run
 // already wrote notes itself. Notes from a run outside text started or entered are marked so. Copied from the
 // Worker's memory/extract.ts; the store's index became async.
-import type { NoteInput, NotesStore } from "./notes.ts";
+import { type NoteInput, noteEndDate, type NotesStore } from "./notes.ts";
 import type { Helper } from "./recall.ts";
 
 const TYPES = new Set(["fact", "preference", "decision", "reference"]);
@@ -20,18 +20,26 @@ export function parseNotes(reply: string): NoteInput[] {
 	if (!Array.isArray(value)) return [];
 	return value.flatMap((item) => {
 		if (!item || typeof item !== "object") return [];
-		const { name, description, body, type } = item as Record<string, unknown>;
+		const { name, description, body, type, until } = item as Record<string, unknown>;
 		if (typeof name !== "string" || typeof description !== "string" || typeof body !== "string" || !name.trim())
 			return [];
+		const endsOn = noteEndDate(typeof until === "string" ? until : undefined);
 		return [
-			{ name: name.trim(), description, body, type: TYPES.has(type as string) ? (type as NoteInput["type"]) : "fact" },
+			{
+				name: name.trim(),
+				description,
+				body,
+				type: TYPES.has(type as string) ? (type as NoteInput["type"]) : "fact",
+				...(endsOn ? { endsOn } : {}),
+			},
 		];
 	});
 }
 
 export const NOTE_FORMAT =
 	'Reply with a JSON array of notes, one fact each: [{"name": "short-kebab-name", "description": "one line", ' +
-	'"body": "the fact, with absolute dates", "type": "fact|preference|decision|reference"}]. Reply [] when there is nothing.';
+	'"body": "the fact, with absolute dates", "type": "fact|preference|decision|reference", "until": "YYYY-MM-DD, only for a ' +
+	'fact that stops being true on a known day"}]. Never save passwords, keys, codes or card numbers. Reply [] when there is nothing.';
 
 export async function extractAfterRun(run: {
 	notes: Pick<NotesStore, "indexText" | "write">;

@@ -257,6 +257,13 @@ export type Template = Static<typeof TemplateSchema>;
 
 // ─── Memory ─────────────────────────────────────────────────────────────────
 
+/** A note the bot no longer sees, kept 30 days so the owner can bring it back, and why it was let go. */
+export const NoteLetGoSchema = Type.Object({
+	at: Time,
+	reason: Lit(["forgotten", "merged", "contradicted", "duplicate", "ended"] as const),
+});
+export type NoteLetGo = Static<typeof NoteLetGoSchema>;
+
 export const NoteSchema = Type.Object({
 	name: Id,
 	description: Type.String(),
@@ -270,6 +277,10 @@ export const NoteSchema = Type.Object({
 	pending: Opt(Type.Boolean()),
 	/** Past the index the bot always sees (its newest notes): the bot finds it only by search. */
 	searchOnly: Opt(Type.Boolean()),
+	/** Its last day (YYYY-MM-DD): after it the bot no longer sees it. */
+	endsOn: Opt(Type.String()),
+	/** Let go: the bot no longer sees it; the owner can bring it back. */
+	letGo: Opt(NoteLetGoSchema),
 });
 export type Note = Static<typeof NoteSchema>;
 

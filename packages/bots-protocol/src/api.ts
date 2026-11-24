@@ -480,6 +480,7 @@ export const ROUTES = [
 	route("deleteNote", "DELETE", "/api/bots/:botId/notes/:name", Obj({ botId: Id, name: Id }), Ok),
 	/** Keeps a note written after outside text: the bot sees it from now on. */
 	route("approveNote", "POST", "/api/bots/:botId/notes/:name/approve", Obj({ botId: Id, name: Id }), Ok),
+	route("bringBackNote", "POST", "/api/bots/:botId/notes/:name/bring-back", Obj({ botId: Id, name: Id }), Ok),
 	route(
 		"shareNotes",
 		"POST",

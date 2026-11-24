@@ -766,3 +766,12 @@
 	padding-left: 18px;
 	color: var(--kb-color-text-secondary, inherit);
 }
+
+/* Notes the bot let go: folded under the notes in use, opened to bring one back. */
+.kb-memory__let-go {
+	margin-top: var(--kb-space-8);
+}
+.kb-memory__let-go > summary {
+	cursor: pointer;
+	margin-bottom: var(--kb-space-4);
+}

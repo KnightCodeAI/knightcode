@@ -61,21 +61,23 @@ export async function dream(
 	const deleted: string[] = [];
 	const merged: string[] = [];
 	const notes = await inBot(async (store) => {
+		// Notes past their last day leave first.
+		await store.letGoEnded(now);
 		// Relative dates first, so the model compares like with like.
-		for (const note of await store.active()) {
+		for (const note of await store.active(now)) {
 			const body = absoluteDates(note.body, note.updatedAt);
 			if (body !== note.body) await store.write({ ...note, body }, note.updatedAt);
 		}
 		// Exact duplicates keep the newest copy.
 		const seen = new Map<string, StoredNote>();
-		for (const note of await store.active()) {
+		for (const note of await store.active(now)) {
 			const key = note.body.trim().toLowerCase();
 			if (seen.has(key)) {
-				await store.delete(note.name);
+				await store.letGo(note.name, "duplicate", now);
 				deleted.push(note.name);
 			} else seen.set(key, note);
 		}
-		return store.active();
+		return store.active(now);
 	});
 	if (notes.length > 1) {
 		const plan = parsePlan(
@@ -95,19 +97,21 @@ export async function dream(
 				const sources = (await Promise.all(from.map((name) => store.get(name)))).filter((note) => note !== undefined);
 				if (sources.length === 0) continue;
 				const newest = Math.max(...sources.map((note) => note.updatedAt));
-				for (const name of from) if (name !== merge.name) await store.delete(name);
+				for (const name of from) if (name !== merge.name) await store.letGo(name, "merged", now);
 				await store.write({ name: merge.name, description: merge.description ?? merge.name, body: merge.body }, newest);
 				merged.push(merge.name);
 			}
 			for (const name of plan.delete ?? [])
 				if (names.has(name) && (await store.get(name))) {
-					await store.delete(name);
+					await store.letGo(name, "contradicted", now);
 					deleted.push(name);
 				}
 		});
 	}
-	await inBot((_notes, sql) =>
-		sql.query("UPDATE memory_dream_state SET last_at = $1, runs = 0 WHERE bot_id = $2", [now, bot.botId]),
-	);
+	await inBot(async (store, sql) => {
+		// What was let go is deleted once the owner had 30 days to bring it back.
+		await store.purgeLetGo(now);
+		await sql.query("UPDATE memory_dream_state SET last_at = $1, runs = 0 WHERE bot_id = $2", [now, bot.botId]);
+	});
 	return { ran: true, deleted, merged };
 }

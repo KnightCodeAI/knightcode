@@ -101,13 +101,22 @@ describe.skipIf(!testServerUrl)("memory", () => {
 			const out = (await forget.execute({ name } as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
 			return `${out.isError ? "ERROR " : ""}${out.output[0]!.text}`;
 		};
-		expect({ forgot: await run("n5"), again: await run("n5") }).toEqual({ forgot: "Forgot n5.", again: "ERROR No note called n5." });
+		expect({ forgot: await run("n5"), again: await run("n5") }).toEqual({
+			forgot: "Forgot n5. The owner can bring it back from Memory for 30 days.",
+			again: "ERROR No note called n5.",
+		});
 		const listed = async () => ((await (await client.get(`/api/bots/${bot.id}/notes`)).json()) as { notes: Note[] }).notes;
-		expect(await listed()).toHaveLength(INDEX_MAX_LINES);
+		// The forgotten note is let go: listed for the owner, out of the bot's index.
+		expect(await listed()).toHaveLength(INDEX_MAX_LINES + 1);
+		expect((await listed()).find((note) => note.name === "n5")?.letGo).toMatchObject({ reason: "forgotten" });
 		expect((await listed()).filter((note) => note.searchOnly)).toEqual([]);
 		await notes((store) => store.write({ name: "newest", description: "Newest", body: "y" }, 5_000));
 		// 201 kept notes: the oldest is past the index.
 		expect((await listed()).filter((note) => note.searchOnly).map((note) => note.name)).toEqual(["n0"]);
+		// The owner brings it back.
+		expect((await client.post(`/api/bots/${bot.id}/notes/n5/bring-back`, {})).status).toBe(200);
+		expect((await listed()).find((note) => note.name === "n5")?.letGo).toBeUndefined();
+		expect((await client.post(`/api/bots/${bot.id}/notes/missing/bring-back`, {})).status).toBe(404);
 	}, 60_000);
 
 	it("keeps or deletes a waiting note, and manages open work, through the routes", async () => {

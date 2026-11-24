@@ -1,5 +1,6 @@
 // What a bot remembers: its notes (read, download, delete, share with all bots), its open work, and the facts every
-// bot shares. Notes older than a day show their age, since they may be out of date.
+// bot shares. Notes older than a day show their age, since they may be out of date. Notes the bot let go (forgotten,
+// merged, contradicted, duplicated or past their last day) are listed apart, to bring back or delete for good.
 import type { Bot, Note } from "@knightcode/bots-protocol";
 import { Download, Trash2 } from "../icons/index.ts";
 import { useState } from "react";
@@ -18,6 +19,20 @@ export function noteAge(updatedAt: number, now = Date.now()): string | undefined
 	return days === 1 ? "1 day ago" : `${days} days ago`;
 }
 
+const LET_GO: Record<NonNullable<Note["letGo"]>["reason"], string> = {
+	forgotten: "Forgotten by the bot",
+	merged: "Merged into another note",
+	contradicted: "A newer note said otherwise",
+	duplicate: "Same as another note",
+	ended: "Past its last day",
+};
+
+/** Why a note was let go, and until when it can be brought back. */
+export function letGoLine(letGo: NonNullable<Note["letGo"]>, now = Date.now()): string {
+	const left = Math.max(0, Math.ceil((letGo.at + 30 * DAY - now) / DAY));
+	return `${LET_GO[letGo.reason]} · deleted in ${left === 1 ? "1 day" : `${left} days`}`;
+}
+
 /** The memory panel in a bot's details pane. */
 export function MemoryViewer({ bot }: { bot: Bot }) {
 	const store = useStore();
@@ -27,12 +42,19 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 	const { data: shared } = useResource("memory:shared", (api) => api.getSharedMemory({}));
 	const [chosen, setChosen] = useState<string[]>([]);
 	const [open, setOpen] = useState<string>();
-	// Notes waiting for the owner's OK come first.
-	const notes = [...(data?.notes ?? [])].sort((a, b) => Number(b.pending ?? false) - Number(a.pending ?? false));
+	// Notes waiting for the owner's OK come first; notes let go are listed apart.
+	const notes = [...(data?.notes ?? [])]
+		.filter((note) => !note.letGo)
+		.sort((a, b) => Number(b.pending ?? false) - Number(a.pending ?? false));
+	const letGo = (data?.notes ?? []).filter((note) => note.letGo);
 	const waiting = notes.filter((note) => note.pending).length;
 	const searchOnly = notes.filter((note) => note.searchOnly).length;
 	const keep = async (name: string) => {
 		await store.api.approveNote({ botId: bot.id, name });
+		store.reload(key);
+	};
+	const bringBack = async (name: string) => {
+		await store.api.bringBackNote({ botId: bot.id, name });
 		store.reload(key);
 	};
 	const share = async () => {
@@ -95,6 +117,7 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 										{note.type}
 										{note.pending ? " · waits for your OK" : note.outside && " · from outside text"}
 										{note.searchOnly && " · found by search only"}
+										{note.endsOn && ` · until ${note.endsOn}`}
 										{noteAge(note.updatedAt) && ` · ${noteAge(note.updatedAt)}, check before relying on it`}
 									</span>
 								</button>
@@ -126,6 +149,44 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 						</li>
 					))}
 				</ul>
+				{letGo.length > 0 && (
+					<details className="kb-memory__let-go">
+						<summary className="kb-memory__meta">
+							Let go ({letGo.length}): the bot no longer sees {letGo.length === 1 ? "it" : "these"}
+						</summary>
+						<ul className="kb-memory__list">
+							{letGo.map((note) => (
+								<li key={note.name} className="kb-memory__note">
+									<div className="kb-memory__row">
+										<button
+											type="button"
+											className="kb-memory__open"
+											aria-expanded={open === note.name}
+											onClick={() => setOpen(open === note.name ? undefined : note.name)}
+										>
+											<span className="kb-memory__description">{note.description}</span>
+											<span className="kb-memory__meta">{letGoLine(note.letGo!)}</span>
+										</button>
+										<Button variant="subtle" size="sm" onClick={() => void bringBack(note.name)}>
+											Bring back
+										</Button>
+										<button
+											type="button"
+											className="kb-hover-actions__button"
+											aria-label={`Delete ${note.name} for good`}
+											onClick={() =>
+												void store.api.deleteNote({ botId: bot.id, name: note.name }).then(() => store.reload(key))
+											}
+										>
+											<Trash2 size={14} />
+										</button>
+									</div>
+									{open === note.name && <p className="kb-memory__body">{note.body}</p>}
+								</li>
+							))}
+						</ul>
+					</details>
+				)}
 			</section>
 			<section className="kb-memory__section" aria-labelledby="memory-open-work">
 				<h3 id="memory-open-work" className="kb-memory__title">

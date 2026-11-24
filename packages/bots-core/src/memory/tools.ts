@@ -4,7 +4,8 @@
 import type { Database } from "@knightcode/bots-ports";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { lit, num, obj, opt, str, union } from "@knightcode/schema";
-import { NotesStore } from "./notes.ts";
+import { noteEndDate, NotesStore } from "./notes.ts";
+import { redactSecrets } from "./redact.ts";
 import { OpenWork } from "./open-work.ts";
 
 /** What the memory tools run on, and whether outside text started or entered the run going now. */
@@ -30,17 +31,28 @@ export function memoryTools(context: MemoryToolContext): ToolRegistration[] {
 	return [
 		defineTool({
 			name: "save_note",
-			description: "Remember one fact for later chats. Reuse a name to correct a note.",
+			description: "Remember one fact for later chats; reuse a name to correct it.",
 			parameters: obj({
 				name: str({ description: "short-kebab-name" }),
 				description: str({ description: "one line" }),
 				body: str(),
 				type: opt(union([lit("fact"), lit("preference"), lit("decision"), lit("reference")])),
+				until: opt(str()),
 			}),
 			// A note written while outside text is in play waits for the owner to keep it (and is labelled when shared).
 			execute: async (args) => {
+				const { until, ...fields } = args;
+				const endsOn = noteEndDate(until);
+				if (until !== undefined && !endsOn) return text("until must be a day written YYYY-MM-DD.", true);
+				// Said back to the bot, so a secret is not kept half-redacted and it knows where such things go.
+				const written = `${fields.name}\n${fields.description}\n${fields.body}`;
+				if (redactSecrets(written) !== written)
+					return text(
+						"Not saved: a note cannot hold a password, key, code, card number or a link with a login in it. Keep credentials in the vault (request_secret or create_login) and note only what they are for.",
+						true,
+					);
 				const outside = await context.outside();
-				const note = await notes((store) => store.write({ ...args, outside }));
+				const note = await notes((store) => store.write({ ...fields, outside, ...(endsOn ? { endsOn } : {}) }));
 				return text(
 					note.pending
 						? `Saved ${note.name}, but you read outside text in this run, so it waits for the owner to keep it before you can use it. Mention it to them.`
@@ -51,12 +63,14 @@ export function memoryTools(context: MemoryToolContext): ToolRegistration[] {
 		defineTool({
 			name: "forget_note",
 			description:
-				"Forget a note for good, when it is wrong or the owner asks you to forget something. Name it as the notes list does.",
+				"Forget a note when it is wrong or the owner asks you to forget something. Name it as the notes list does. You stop seeing it at once; the owner can bring it back from Memory for 30 days.",
 			deferred: true,
 			parameters: obj({ name: str() }),
 			execute: async (args) => {
-				const forgotten = await notes((store) => store.delete(args.name.trim()));
-				return forgotten ? text(`Forgot ${args.name.trim()}.`) : text(`No note called ${args.name}.`, true);
+				const forgotten = await notes((store) => store.letGo(args.name.trim(), "forgotten"));
+				return forgotten
+					? text(`Forgot ${args.name.trim()}. The owner can bring it back from Memory for 30 days.`)
+					: text(`No note called ${args.name}.`, true);
 			},
 		}) as ToolRegistration,
 		defineTool({

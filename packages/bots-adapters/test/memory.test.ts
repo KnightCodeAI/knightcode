@@ -11,7 +11,9 @@ import {
 	extractAfterRun,
 	HistoryIndex,
 	historyTools,
+	LET_GO_KEPT_MS,
 	memoryText,
+	memoryTools,
 	type NoteInput,
 	NotesStore,
 	OpenWork,
@@ -49,7 +51,7 @@ describe.skipIf(!testServerUrl)("memory", () => {
 		const owner = new pg.Client({ connectionString: database.ownerUrl });
 		await owner.connect();
 		await owner.query("INSERT INTO accounts (id, workspace_id, created_at) VALUES ($1, $1, 0)", [ACCOUNT]);
-		for (const bot of ["b1", "b2", "dreamer", "reviewer", "eval-100", "eval-1000", "eval-10000"])
+		for (const bot of ["b1", "b2", "dreamer", "reviewer", "ender", "forgetter", "eval-100", "eval-1000", "eval-10000"])
 			await owner.query("INSERT INTO bots (id, account_id, name, purpose, created_at) VALUES ($1, $2, 'Bot', '', 0)", [
 				bot,
 				ACCOUNT,
@@ -194,10 +196,89 @@ describe.skipIf(!testServerUrl)("memory", () => {
 		const ran = await dream(bot, { minHours: 24, minRuns: 5, now });
 		expect(early.ran).toBe(false);
 		expect(ran.ran).toBe(true);
-		expect((await inBot("dreamer", (notes) => notes.list())).map((note) => note.name).sort()).toEqual(["db", "trip"]);
+		expect((await inBot("dreamer", (notes) => notes.active(now))).map((note) => note.name).sort()).toEqual([
+			"db",
+			"trip",
+		]);
+		// What the pass dropped is let go, not deleted: the owner can bring it back.
+		const letGo = (await inBot("dreamer", (notes) => notes.list())).filter((note) => note.letGo);
+		expect(Object.fromEntries(letGo.map((note) => [note.name, note.letGo!.reason]))).toEqual({
+			"db-old": "contradicted",
+			"trip-copy": "duplicate",
+		});
 		expect((await inBot("dreamer", (notes) => notes.get("trip")))?.body).toBe(
 			`Flying out on ${new Date(now - 9 * DAY).toISOString().slice(0, 10)}`,
 		);
+	});
+
+	it("hides a note after its last day, lets it go as ended, and brings it back without the date", async () => {
+		const now = Date.UTC(2026, 11, 3, 12);
+		await writeNote("ender", {
+			name: "trip",
+			description: "in Lisbon",
+			body: "In Lisbon all week",
+			endsOn: "2026-12-05",
+		});
+		await writeNote("ender", { name: "home", description: "lives in Pune", body: "Lives in Pune" });
+		expect(await inBot("ender", (notes) => notes.indexText())).toContain("- trip: in Lisbon (until 2026-12-05)");
+		// The last day counts until it is over everywhere.
+		expect((await inBot("ender", (notes) => notes.active(Date.UTC(2026, 11, 6, 6)))).map((n) => n.name)).toContain(
+			"trip",
+		);
+		const later = Date.UTC(2026, 11, 7, 0);
+		expect((await inBot("ender", (notes) => notes.active(later))).map((n) => n.name)).toEqual(["home"]);
+		expect(await inBot("ender", (notes) => notes.letGoEnded(now))).toEqual([]);
+		expect(await inBot("ender", (notes) => notes.letGoEnded(later))).toEqual(["trip"]);
+		expect((await inBot("ender", (notes) => notes.get("trip")))?.letGo?.reason).toBe("ended");
+		const back = await inBot("ender", (notes) => notes.bringBack("trip"));
+		expect(back?.letGo).toBeUndefined();
+		expect(back?.endsOn).toBeUndefined();
+		expect((await inBot("ender", (notes) => notes.active(later))).map((n) => n.name).sort()).toEqual(["home", "trip"]);
+	});
+
+	it("lets a forgotten note go for 30 days, out of the bot's search, then deletes it", async () => {
+		const tools = memoryTools({ database: db, accountId: ACCOUNT, botId: "forgetter", outside: async () => false });
+		const call = (name: string, args: Record<string, unknown>) =>
+			(
+				tools.find((tool) => tool.name === name)!.execute as unknown as (
+					args: unknown,
+				) => Promise<{ output: { text: string }[]; isError?: boolean }>
+			)(args);
+		await writeNote("forgetter", { name: "gym", description: "gym days", body: "Goes to the gym on Mondays" });
+		const forgot = await call("forget_note", { name: "gym" });
+		expect(forgot.output[0]!.text).toContain("bring it back");
+		expect(await inBot("forgetter", (notes) => notes.keywordMatches("gym Mondays", 5))).toEqual([]);
+		expect(await inBot("forgetter", (notes) => notes.indexText())).not.toContain("gym");
+		const at = (await inBot("forgetter", (notes) => notes.get("gym")))!.letGo!.at;
+		expect(await inBot("forgetter", (notes) => notes.purgeLetGo(at + LET_GO_KEPT_MS - 1))).toBe(0);
+		expect(await inBot("forgetter", (notes) => notes.purgeLetGo(at + LET_GO_KEPT_MS + 1))).toBe(1);
+		expect(await inBot("forgetter", (notes) => notes.get("gym"))).toBeUndefined();
+		// Saving the name again starts a note in use.
+		await call("save_note", { name: "gym", description: "gym days", body: "Gym on Tuesdays now", until: "2099-01-01" });
+		expect((await inBot("forgetter", (notes) => notes.get("gym")))?.endsOn).toBe("2099-01-01");
+		expect((await call("save_note", { name: "x", description: "x", body: "x", until: "next week" })).isError).toBe(
+			true,
+		);
+	});
+
+	it("keeps secrets out of notes: the bot is told no, and anything else that writes one has it cut out", async () => {
+		const tools = memoryTools({ database: db, accountId: ACCOUNT, botId: "forgetter", outside: async () => false });
+		const save = tools.find((tool) => tool.name === "save_note")!.execute as unknown as (
+			args: unknown,
+		) => Promise<{ isError?: boolean }>;
+		expect(
+			(await save({ name: "deploy", description: "deploy key", body: "key is sk-ant-abcdefghijklmnopqrstuvwx" }))
+				.isError,
+		).toBe(true);
+		expect(await inBot("forgetter", (notes) => notes.get("deploy"))).toBeUndefined();
+		// Extraction, consolidation and imports write through the store, which cuts the secret out.
+		const stored = await writeNote("forgetter", {
+			name: "wifi",
+			description: "home wifi",
+			body: "Router password: hunter2 at home",
+		});
+		expect(stored.body).not.toContain("hunter2");
+		expect(stored.body).toContain("Router password: [redacted]");
 	});
 
 	it("shares only notes that do not look private, and asks before sharing outside-written ones", async () => {

@@ -4,10 +4,35 @@
 // account's scope and Postgres full-text search (the `search` column of `notes`). Keyword scores are ts_rank, higher
 // better, where FTS5's bm25 was lower better; search turns either into the best match's share.
 // A note waiting for the owner's OK has an item in their inbox until it is kept or deleted.
-import type { Note } from "@knightcode/bots-protocol";
+// A note can end on a date (its last day), after which the bot no longer sees it. A note the bot forgets, or that the
+// daily consolidation merges, finds contradicted or finds ended, is let go: kept out of the bot's sight for 30 days,
+// so the owner can bring it back, then deleted. Secrets never reach a note. Learned from the reference project's archive ("Let go") and
+// expiring notes, and the reference project's saved and ending dates.
+import type { Note, NoteLetGo } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { SettingsStore } from "../bots/settings.ts";
 import { Inbox } from "../inbox/inbox.ts";
+import { redactSecrets } from "./redact.ts";
+
+/** Why a note was let go. */
+export type LetGoReason = NoteLetGo["reason"];
+
+/** How long a let-go note waits for the owner to bring it back. */
+export const LET_GO_KEPT_MS = 30 * 86_400_000;
+
+/** A note's last day, as YYYY-MM-DD, or undefined when `value` is not one. */
+export function noteEndDate(value: string | undefined): string | undefined {
+	const day = value?.trim();
+	return day && /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) ? day : undefined;
+}
+
+/** The day that has begun everywhere last: a note ending on it has ended only once it is over for every owner. */
+export function lastDayEverywhere(now = Date.now()): string {
+	return new Date(now - 12 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** The notes the bot sees: not waiting for the owner, not let go, not past their last day (`$today`). */
+const VISIBLE = "NOT pending AND archived_at IS NULL AND (ends_on IS NULL OR ends_on >= $today)";
 
 export type NoteType = Note["type"];
 
@@ -22,6 +47,8 @@ export interface NoteInput {
 	outside?: boolean;
 	/** Waits for the owner's OK before the bot sees it; defaults to `outside` (spec section 24). */
 	pending?: boolean;
+	/** Its last day (YYYY-MM-DD): after it the bot no longer sees the note. */
+	endsOn?: string;
 }
 
 export interface StoredNote extends Note {
@@ -29,6 +56,9 @@ export interface StoredNote extends Note {
 	evergreen: boolean;
 	createdAt: number;
 	pending: boolean;
+	endsOn?: string;
+	/** Let go: out of the bot's sight until the owner brings it back. */
+	letGo?: NoteLetGo;
 }
 
 type Row = {
@@ -40,11 +70,15 @@ type Row = {
 	evergreen: boolean;
 	outside: boolean;
 	pending: boolean;
+	ends_on: string | null;
+	archived_at: string | null;
+	archived_reason: LetGoReason | null;
 	created_at: string;
 	updated_at: string;
 };
 
-const COLUMNS = "name, description, type, body, version, evergreen, outside, pending, created_at, updated_at";
+const COLUMNS =
+	"name, description, type, body, version, evergreen, outside, pending, ends_on, archived_at, archived_reason, created_at, updated_at";
 
 const toNote = (row: Row): StoredNote => ({
 	name: row.name,
@@ -56,6 +90,8 @@ const toNote = (row: Row): StoredNote => ({
 	outside: row.outside,
 	pending: row.pending,
 	shared: false,
+	...(row.ends_on ? { endsOn: row.ends_on } : {}),
+	...(row.archived_at ? { letGo: { at: Number(row.archived_at), reason: row.archived_reason ?? "forgotten" } } : {}),
 	createdAt: Number(row.created_at),
 	updatedAt: Number(row.updated_at),
 });
@@ -89,7 +125,8 @@ export class NotesStore {
 	 * for the whole bot, so a note deleted and written again never reuses a version still in a prompt.
 	 */
 	async write(note: NoteInput, at = Date.now()): Promise<StoredNote> {
-		const name = oneLine(note.name);
+		// Secrets never reach a note: a pasted key, password or card number is cut out whatever wrote it.
+		const name = oneLine(redactSecrets(note.name));
 		if (!name) throw new Error("a note needs a name");
 		const pending = note.pending ?? note.outside ?? false;
 		const { rows } = await this.#sql.query<{ version: string }>(
@@ -97,27 +134,28 @@ export class NotesStore {
 			[this.#botId, this.#accountId],
 		);
 		const stored = await this.#sql.query<Row>(
-			`INSERT INTO notes (account_id, bot_id, name, description, type, body, version, evergreen, outside, pending, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+			`INSERT INTO notes (account_id, bot_id, name, description, type, body, version, evergreen, outside, pending, ends_on, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $12, $11, $11)
 			 ON CONFLICT (bot_id, name) DO UPDATE SET description = excluded.description, type = excluded.type, body = excluded.body,
 			   version = excluded.version, evergreen = excluded.evergreen, outside = excluded.outside, pending = excluded.pending,
-			   updated_at = excluded.updated_at
+			   ends_on = excluded.ends_on, archived_at = NULL, archived_reason = NULL, updated_at = excluded.updated_at
 			 RETURNING ${COLUMNS}`,
 			[
 				this.#accountId,
 				this.#botId,
 				name,
-				oneLine(note.description),
+				oneLine(redactSecrets(note.description)),
 				note.type ?? "fact",
-				note.body,
+				redactSecrets(note.body),
 				Number(rows[0]!.version),
 				note.evergreen === true,
 				note.outside === true,
 				pending,
 				at,
+				noteEndDate(note.endsOn) ?? null,
 			],
 		);
-		if (pending) await this.#waiting(name, oneLine(note.description));
+		if (pending) await this.#waiting(name, oneLine(redactSecrets(note.description)));
 		return toNote(stored.rows[0]!);
 	}
 
@@ -148,13 +186,55 @@ export class NotesStore {
 		return rows[0] && toNote(rows[0]);
 	}
 
-	/** The notes the bot sees: all but those waiting for the owner's OK, newest first. */
-	async active(): Promise<StoredNote[]> {
+	/** The notes the bot sees (not waiting for the owner, let go or ended), newest first. */
+	async active(now = Date.now()): Promise<StoredNote[]> {
 		const { rows } = await this.#sql.query<Row>(
-			`SELECT ${COLUMNS} FROM notes WHERE bot_id = $1 AND NOT pending ORDER BY updated_at DESC`,
-			[this.#botId],
+			`SELECT ${COLUMNS} FROM notes WHERE bot_id = $1 AND ${VISIBLE.replace("$today", "$2")} ORDER BY updated_at DESC`,
+			[this.#botId, lastDayEverywhere(now)],
 		);
 		return rows.map(toNote);
+	}
+
+	/**
+	 * Lets a note go: the bot no longer sees it, and the owner can bring it back for 30 days. Whether there was such a
+	 * note still in use.
+	 */
+	async letGo(name: string, reason: LetGoReason, at = Date.now()): Promise<boolean> {
+		const { rows } = await this.#sql.query<{ pending: boolean }>(
+			"UPDATE notes SET archived_at = $3, archived_reason = $4 WHERE bot_id = $1 AND name = $2 AND archived_at IS NULL RETURNING pending",
+			[this.#botId, name, at, reason],
+		);
+		if (rows[0]?.pending) await new Inbox(this.#sql, this.#accountId).resolveEntry(pendingNoteEntry(this.#botId, name));
+		return rows.length > 0;
+	}
+
+	/** The owner brings a let-go or ended note back: the bot sees it again, without its end date. */
+	async bringBack(name: string): Promise<StoredNote | undefined> {
+		const { rows } = await this.#sql.query<Row>(
+			`UPDATE notes SET archived_at = NULL, archived_reason = NULL, ends_on = NULL, pending = false WHERE bot_id = $1 AND name = $2 RETURNING ${COLUMNS}`,
+			[this.#botId, name],
+		);
+		return rows[0] && toNote(rows[0]);
+	}
+
+	/** Lets go every note past its last day; their names. */
+	async letGoEnded(now = Date.now()): Promise<string[]> {
+		const { rows } = await this.#sql.query<{ name: string }>(
+			"UPDATE notes SET archived_at = $2, archived_reason = 'ended' WHERE bot_id = $1 AND archived_at IS NULL AND ends_on < $3 RETURNING name",
+			[this.#botId, now, lastDayEverywhere(now)],
+		);
+		return rows.map((row) => row.name);
+	}
+
+	/** Deletes the notes let go more than 30 days ago; how many. */
+	async purgeLetGo(now = Date.now()): Promise<number> {
+		const { rows } = await this.#sql.query<{ name: string }>(
+			"DELETE FROM notes WHERE bot_id = $1 AND archived_at < $2 RETURNING name",
+			[this.#botId, now - LET_GO_KEPT_MS],
+		);
+		for (const row of rows)
+			await this.#sql.query("DELETE FROM note_vectors WHERE bot_id = $1 AND name = $2", [this.#botId, row.name]);
+		return rows.length;
 	}
 
 	async get(name: string): Promise<StoredNote | undefined> {
@@ -184,9 +264,11 @@ export class NotesStore {
 		return rows[0] && { wasPending: rows[0].pending };
 	}
 
-	/** The index the bot always sees: one line per note, name and description, never the content. */
+	/** The index the bot always sees: one line per note, name and description (and its last day), never the content. */
 	async indexText(): Promise<string> {
-		return (await this.active()).map((note) => `- ${note.name}: ${note.description}`).join("\n");
+		return (await this.active())
+			.map((note) => `- ${note.name}: ${note.description}${note.endsOn ? ` (until ${note.endsOn})` : ""}`)
+			.join("\n");
 	}
 
 	/** Full-text matches for `query`'s words among the notes the bot sees, best first, with their score (higher is better). */
@@ -194,8 +276,8 @@ export class NotesStore {
 		const words = anyWord(query);
 		if (!words) return [];
 		const { rows } = await this.#sql.query<{ name: string; rank: number }>(
-			"SELECT name, ts_rank(search, to_tsquery('simple', $2)) AS rank FROM notes WHERE bot_id = $1 AND NOT pending AND search @@ to_tsquery('simple', $2) ORDER BY rank DESC LIMIT $3",
-			[this.#botId, words, limit],
+			`SELECT name, ts_rank(search, to_tsquery('simple', $2)) AS rank FROM notes WHERE bot_id = $1 AND ${VISIBLE.replace("$today", "$4")} AND search @@ to_tsquery('simple', $2) ORDER BY rank DESC LIMIT $3`,
+			[this.#botId, words, limit, lastDayEverywhere()],
 		);
 		return rows.map((row) => ({ name: row.name, rank: Number(row.rank) }));
 	}

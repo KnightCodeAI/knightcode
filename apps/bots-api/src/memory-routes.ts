@@ -6,7 +6,7 @@ import { SHARED_MEMORY, emptyShared, type SharedMemory } from "@knightcode/bots-
 import { readDoc, updateDoc } from "@knightcode/bots-core/account";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { BotError, ownedBot } from "@knightcode/bots-core/bots";
-import { INDEX_MAX_LINES, NotesStore, OpenWork } from "@knightcode/bots-core/memory";
+import { INDEX_MAX_LINES, lastDayEverywhere, NotesStore, OpenWork } from "@knightcode/bots-core/memory";
 import type { Sql } from "@knightcode/bots-ports";
 import type { Note } from "@knightcode/bots-protocol";
 import type { Handlers, RouteDependencies } from "./routes.ts";
@@ -37,7 +37,17 @@ async function clientNotes(notes: NotesStore): Promise<Note[]> {
 		updatedAt: note.updatedAt,
 		shared: false,
 		outside: note.outside ?? false,
-		...(note.pending ? { pending: true } : !indexed.has(note.name) ? { searchOnly: true } : {}),
+		...(note.endsOn ? { endsOn: note.endsOn } : {}),
+		// A note past its last day is let go as ended, even before the daily pass marks it.
+		...(note.letGo
+			? { letGo: note.letGo }
+			: note.endsOn && note.endsOn < lastDayEverywhere()
+				? { letGo: { at: Date.parse(`${note.endsOn}T23:59:59Z`), reason: "ended" as const } }
+				: note.pending
+					? { pending: true }
+					: !indexed.has(note.name)
+						? { searchOnly: true }
+						: {}),
 	}));
 }
 
@@ -52,6 +62,11 @@ export const MEMORY_HANDLERS: Handlers = {
 		await inBot(deps, principal, botId, (notes) => notes.delete(name));
 		return { ok: true };
 	},
+	/** The owner brings back a note the bot let go, or one past its last day. */
+	bringBackNote: async (deps, principal, { botId, name }) => {
+		if (!(await inBot(deps, principal, botId, (notes) => notes.bringBack(name)))) throw notFound(`note ${name}`);
+		return { ok: true };
+	},
 	/** The owner keeps a note written after outside text. */
 	approveNote: async (deps, principal, { botId, name }) => {
 		if (!(await inBot(deps, principal, botId, (notes) => notes.approve(name)))) throw notFound(`note ${name}`);
@@ -60,7 +75,7 @@ export const MEMORY_HANDLERS: Handlers = {
 	/** Moves notes to shared memory; ones that look private, or that outside text wrote, stay with the bot. */
 	shareNotes: async (deps, principal, { botId, names }) =>
 		inBot(deps, principal, botId, async (notes, _work, sql) => {
-			const all = (await clientNotes(notes)).filter((note) => names.includes(note.name));
+			const all = (await clientNotes(notes)).filter((note) => names.includes(note.name) && !note.letGo);
 			const keep = all.filter((note) => note.outside || /password|salary|address|phone|health/i.test(note.body));
 			const move = all.filter((note) => !keep.includes(note));
 			for (const note of move) await notes.delete(note.name);

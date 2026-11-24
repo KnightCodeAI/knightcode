@@ -33,7 +33,8 @@ export async function shareNotes(input: {
 	const result = { shared: [] as string[], keptBack: 0, needsApproval: [] as string[] };
 	for (const name of input.names) {
 		const note = await input.notes.get(name);
-		if (!note) continue;
+		// A note the bot let go is not one to hand every bot.
+		if (!note || note.letGo) continue;
 		if (looksPrivate(note)) {
 			result.keptBack++;
 			continue;

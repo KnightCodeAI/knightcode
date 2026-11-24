@@ -1,7 +1,7 @@
 import type { Recipe } from "@knightcode/bots-protocol";
 import { describe, expect, it } from "vitest";
 import { extractJson } from "../src/bot/ImportAgent.tsx";
-import { noteAge } from "../src/bot/MemoryViewer.tsx";
+import { letGoLine, noteAge } from "../src/bot/MemoryViewer.tsx";
 import { cleanRecipe, defaultSelection, memoryBlocked, redactCredentials } from "../src/bot/RecipePreview.tsx";
 import { TEMPLATE_AREAS, TEMPLATES } from "../src/bot/templates-data.ts";
 
@@ -58,5 +58,18 @@ describe("noteAge", () => {
 		expect(noteAge(now - 3_600_000, now)).toBeUndefined();
 		expect(noteAge(now - 86_400_000, now)).toBe("1 day ago");
 		expect(noteAge(now - 47 * 86_400_000, now)).toBe("47 days ago");
+	});
+});
+
+describe("letGoLine", () => {
+	it("says why the bot let a note go and how long the owner has to bring it back", () => {
+		const now = Date.UTC(2026, 10, 30);
+		expect(letGoLine({ at: now - 86_400_000, reason: "forgotten" }, now)).toBe(
+			"Forgotten by the bot · deleted in 29 days",
+		);
+		expect(letGoLine({ at: now - 29 * 86_400_000 - 1, reason: "contradicted" }, now)).toBe(
+			"A newer note said otherwise · deleted in 1 day",
+		);
+		expect(letGoLine({ at: now, reason: "ended" }, now)).toBe("Past its last day · deleted in 30 days");
 	});
 });

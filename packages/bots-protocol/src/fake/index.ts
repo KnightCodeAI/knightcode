@@ -729,6 +729,14 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			if (note) delete note.pending;
 			return { ok: true };
 		},
+		bringBackNote: ({ botId, name }) => {
+			const note = (state.notes[botId] ?? []).find((n) => n.name === name);
+			if (!note) throw new FakeHttpError(404, "not_found", `no note ${name}`);
+			delete note.letGo;
+			delete note.endsOn;
+			delete note.pending;
+			return { ok: true };
+		},
 		shareNotes: ({ botId, names }) => {
 			const notes = (state.notes[botId] ?? []).filter((n) => names.includes(n.name));
 			// Notes that look private, or that outside text wrote, stay with the bot.
