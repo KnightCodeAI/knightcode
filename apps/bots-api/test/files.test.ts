@@ -9,6 +9,7 @@ import { testServerUrl } from "@knightcode/bots-db/testing";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { accountDataKey, importKek, open, seal } from "@knightcode/bots-core/vault";
 import type { FileRef } from "@knightcode/bots-protocol";
+import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
 
@@ -70,6 +71,26 @@ describe.skipIf(!testServerUrl)("files", () => {
 		expect(((await (await client.get("/api/files")).json()) as { files: FileRef[] }).files).toEqual([]);
 		expect(harness.storage.keys().some((key) => key.endsWith(file.id))).toBe(false);
 		expect((await client.get(`/api/files/${file.id}/content`)).status).toBe(404);
+	});
+
+	it("refuses a request body over 100 MB before reading it", async () => {
+		// Only the headers are sent: the server must answer from the declared length alone.
+		const url = new URL("/api/files", base);
+		const answer = await new Promise<string>((resolve, reject) => {
+			const socket = connect(Number(url.port), url.hostname, () =>
+				socket.write(`POST /api/files HTTP/1.1\r\nHost: ${url.host}\r\nContent-Type: application/json\r\nContent-Length: ${101 * 1024 * 1024}\r\n\r\n{`),
+			);
+			let received = "";
+			socket.on("data", (chunk) => {
+				received += chunk.toString();
+				if (received.includes("\r\n\r\n")) {
+					socket.destroy();
+					resolve(received);
+				}
+			});
+			socket.on("error", reject);
+		});
+		expect(answer).toMatch(/^HTTP\/1\.1 413/);
 	});
 
 	it("stores and serves a file larger than a Worker RPC value may be (a whole-account export)", async () => {

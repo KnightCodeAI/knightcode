@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted, recordSecurityEvent, revokeIntegrations } from "@knightcode/bots-core/account";
 import {
@@ -130,10 +131,22 @@ export interface AppDependencies {
 	};
 }
 
+/** The largest request body the API reads. */
+export const REQUEST_BODY_MAX = 100 * 1024 * 1024;
+
 /** Builds the app; `main` serves it, tests call `app.request`. */
 export function createApp(dependencies: AppDependencies): Hono {
 	const app = new Hono();
 	const routes = dependencies.routes;
+	// Every body is read whole (JSON, a file as base64): one larger than this is refused before it is read, as the
+	// Worker platform refused any request over 100 MB.
+	app.use(
+		"*",
+		bodyLimit({
+			maxSize: REQUEST_BODY_MAX,
+			onError: (c) => c.json({ error: "too_large", message: "That is more than 100 MB; send something smaller." }, 413),
+		}),
+	);
 	// The sandbox origin serves app panels and nothing else: no API, no session, no app, no health.
 	if (routes) app.use("*", async (c, next) => (isSandboxRequest(new URL(c.req.url), routes.connectorRoutes.sandboxOrigin) ? servePanel(c, routes) : next()));
 	app.get("/healthz", (c) => c.json({ ok: true }));
