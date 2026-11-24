@@ -36,7 +36,7 @@ import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
 import { availableImageModels, botKnowledge, botOutput, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
-import { gate, isOutside } from "@knightcode/bots-core/approvals";
+import { gate, isOutside, siteChecker } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
 import { billingState, planCovered, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
@@ -335,6 +335,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				...(config.searchKey ? { searchKey: config.searchKey } : {}),
 				// Web text in the run: the outside mark, as any page the bot reads.
 				entered: () => database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web")),
+				// After outside text, an address on a site the owner did not name is checked before it is fetched.
+				checkSite: siteChecker(gateContext(actions, accountId, botId)),
 			},
 			disabled: settings.disabledTools ?? [],
 			knowledge: botKnowledge(files, accountId, botId),

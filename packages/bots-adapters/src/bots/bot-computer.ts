@@ -4,7 +4,14 @@
 // grant or the owner's yes (one `computer.use` card, however many calls ask at once). Copied from the Worker's
 // BotObject (#holdComputer, #releaseComputer, #computerEnvFor, #computerAccess, #computerAllowed, #askForComputer, the
 // computer.use adapter) and tools/catalog.ts (the computer's tools and guardComputerTool).
-import { APPROVAL_TTL_MS, botApprovals, gate, isOutside, markOutside } from "@knightcode/bots-core/approvals";
+import {
+	APPROVAL_TTL_MS,
+	botApprovals,
+	gate,
+	isOutside,
+	markOutside,
+	siteChecker,
+} from "@knightcode/bots-core/approvals";
 import { END_TURN, type WriteAdapter } from "@knightcode/bots-core/actions";
 import { SettingsStore } from "@knightcode/bots-core/bots";
 import {
@@ -137,6 +144,8 @@ export async function botComputer(
 	const save = botOutput({ database, storage: files.storage, kek: actions.kek }, accountId, botId);
 	const post = postFiles(actions, accountId, botId);
 	const access: ComputerAccess = {
+		// After outside text, an address on a site the owner did not name is checked before the browser opens it.
+		checkSite: siteChecker(gateContext(actions, accountId, botId)),
 		browser: async (request) => {
 			await hold();
 			// A page the bot reads is outside text.

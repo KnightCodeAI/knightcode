@@ -46,6 +46,8 @@ export interface ComputerAccess {
 	fillLogin(ref: string, item: string, field: string): Promise<BrowserResult>;
 	/** Posts the screen in the bot's chat with a caption; resolves with the saved file's name. */
 	showScreen(caption: string): Promise<string>;
+	/** Whether an address may be opened now (the site check after outside text): undefined, or why not. */
+	checkSite?(url: string): Promise<string | undefined>;
 }
 
 const text = (value: unknown, isError = false) => ({
@@ -81,7 +83,11 @@ export function computerTools(computer: ComputerAccess) {
 			name: "browser_navigate",
 			description: 'Open a URL in your browser ("back" goes back).',
 			parameters: obj({ url: str() }),
-			execute: async ({ url }) => browserOutput(await computer.browser({ action: "navigate", url })),
+			execute: async ({ url }) => {
+				const refused = url === "back" ? undefined : await computer.checkSite?.(url);
+				if (refused) return text(refused, true);
+				return browserOutput(await computer.browser({ action: "navigate", url }));
+			},
 		}),
 		defineTool({
 			name: "browser_act",

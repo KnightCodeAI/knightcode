@@ -32,6 +32,7 @@ import {
 	pendingApprovalFor,
 } from "./approvals.ts";
 import { decideWhy, modelReviewer } from "./policy.ts";
+import { decideSite, modelSiteReview } from "./site-check.ts";
 import { approvalSettings, updateApprovalSettings } from "./settings.ts";
 
 /** What deciding and delivering one bot's actions runs on. */
@@ -237,4 +238,33 @@ export async function deliverAction(context: GateContext, actionId: string): Pro
 			.catch((failure: unknown) => console.error("action failed note", failure));
 	}
 	return state;
+}
+
+/**
+ * The site check for one run's web fetches and browser opens: undefined when an address may open, else what the bot is
+ * told. Addresses it passed are remembered for the life of the checker (one run's tools).
+ */
+export function siteChecker(context: GateContext): (url: string) => Promise<string | undefined> {
+	const passed = new Set<string>();
+	return async (url) => {
+		const outside = await context.outside();
+		if (!outside) return undefined;
+		const { database, accountId, botId } = context;
+		const reviewer = await context.reviewer?.();
+		const rules = await database.account(accountId, (sql) => approvalSettings(sql, accountId));
+		return decideSite(url, {
+			outside,
+			passed,
+			words: () => database.account(accountId, (sql) => ownerWords(sql, botId)),
+			...(reviewer
+				? {
+						review: modelSiteReview(
+							reviewer.models,
+							rules.reviewer ?? reviewer.model,
+							rules.reviewerBackup ?? undefined,
+						),
+					}
+				: {}),
+		});
+	};
 }

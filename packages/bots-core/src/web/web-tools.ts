@@ -13,6 +13,8 @@ export interface WebAccess {
 	fetch?: typeof fetch;
 	/** The operator's Exa key (EXA_API_KEY); without it search is keyless and rate limited. */
 	searchKey?: string;
+	/** Whether an address may be opened now (the site check after outside text): undefined, or why not. */
+	checkSite?(url: string): Promise<string | undefined>;
 }
 
 const MAX_BYTES = 1_000_000;
@@ -237,7 +239,11 @@ export const webTools = (entered: () => Promise<void> = async () => {}, computer
 			name: "web_fetch",
 			description: "Read a public web page as text (bounded).",
 			parameters: obj({ url: str() }),
-			execute: async ({ url }) => webFetch(url, access).then(outside, failure),
+			execute: async ({ url }) => {
+				const refused = await access.checkSite?.(url);
+				if (refused) return failure(refused);
+				return webFetch(url, access).then(outside, failure);
+			},
 		}),
 	];
 };
