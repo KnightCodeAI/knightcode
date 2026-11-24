@@ -70,6 +70,30 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		socket.ws.close();
 	}, 60_000);
 
+	it("changes the owner's rules from chat only through a card that shows them before and after, in every mode", async () => {
+		const { client, bot } = await accountWithBot(front, "Ruler");
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		await client.patch("/api/settings/approvals", { rules: "Ask before paying anyone." });
+		const rules = "Ask before paying anyone." + String.fromCharCode(10) + "Always ask before emailing outside Acme.";
+		await harness.script([{ tool: "tool_search", args: { query: "my_rules" } }, { tool: "my_rules", args: { action: "change", rules } }], undefined, true);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "From now on always ask before emailing outside Acme", requestId: "r-rules" });
+		// Even in Never ask, the owner sees the whole change first.
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "approval"), { timeout: 20_000 })
+			.toMatchObject({
+				card: { approval: { state: "pending", action: { tool: "approvals.rules", change: { before: "Ask before paying anyone.", after: rules } }, why: { kind: "always" } } },
+			});
+		const settings = async () => (await (await client.get("/api/settings/approvals")).json()) as ApprovalSettings;
+		expect((await settings()).rules).toBe("Ask before paying anyone.");
+		const [approval] = await approvalsOf(client, bot.id);
+		expect(((await (await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json()) as { result: string }).result).toBe("ok");
+		expect((await settings()).rules).toBe(rules);
+		socket.ws.close();
+	}, 60_000);
+
 	it("the owner's Block list stops an action in every mode, and the Allow list skips the card", async () => {
 		sent.length = 0;
 		const { client, bot } = await accountWithBot(front, "Rules");

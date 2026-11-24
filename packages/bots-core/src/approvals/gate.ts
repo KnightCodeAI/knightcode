@@ -98,7 +98,9 @@ export async function gate(
 	const ownerRules = rules.rules?.trim() || undefined;
 	// The owner's rules hold in every mode: Auto-Review reads them, and an action that would run without it is checked
 	// against them alone.
-	const reviewer = mode === "auto" || ownerRules ? await context.reviewer?.() : undefined;
+	// An action that always asks the owner needs neither: it shows them the whole change anyway.
+	const checked = !options.alwaysAsk;
+	const reviewer = checked && (mode === "auto" || ownerRules) ? await context.reviewer?.() : undefined;
 	const decided = await decideWhy({
 		action: intent,
 		mode,
@@ -116,7 +118,7 @@ export async function gate(
 					),
 				}
 			: {}),
-		...(ownerRules
+		...(ownerRules && checked
 			? {
 					rules: reviewer
 						? modelRulesCheck(
@@ -137,7 +139,7 @@ export async function gate(
 		// What the card says: a purchase always needs the owner, then why the policy asked, then the action's own rule.
 		const why: ApprovalWhy = intent.spend
 			? { kind: "spend" }
-			: decided.decision === "ask"
+			: decided.decision === "ask" && (!options.alwaysAsk || decided.why.kind === "outside")
 				? decided.why
 				: { kind: "always" };
 		const approval = await database.account(accountId, async (sql) => {

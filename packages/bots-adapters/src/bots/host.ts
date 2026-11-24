@@ -36,7 +36,15 @@ import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
 import { availableImageModels, botKnowledge, botOutput, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
-import { computerChecker, gate, isOutside, noteChecker, siteChecker } from "@knightcode/bots-core/approvals";
+import {
+	approvalSettings,
+	computerChecker,
+	gate,
+	isOutside,
+	noteChecker,
+	rulesTool,
+	siteChecker,
+} from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
 import { billingState, planCovered, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
@@ -346,6 +354,11 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			memory: memory.memory,
 			skills: skills.section,
 			tools: [
+				// The owner's rules, read and changed from chat; a change always shows them before and after.
+				rulesTool({
+					gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
+					read: () => database.account(accountId, async (sql) => (await approvalSettings(sql, accountId)).rules ?? ""),
+				}),
 				updateBotTool((input) =>
 					updateOwnSettings(
 						{

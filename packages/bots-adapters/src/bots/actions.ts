@@ -7,11 +7,14 @@ import type { Approval } from "@knightcode/bots-protocol";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import {
 	APPROVAL_TTL_MS,
+	approvalSettings,
 	botApprovals,
 	clientApproval,
 	type GateContext,
 	clearOutside,
 	isOutside,
+	RULES_ACTION,
+	updateApprovalSettings,
 } from "@knightcode/bots-core/approvals";
 import { accountModels, botModel, meta, type ModelsConfig, noteOwnerRequest } from "@knightcode/bots-core/bots";
 import type { PostFiles } from "@knightcode/bots-core/files";
@@ -96,6 +99,7 @@ export function adapterFor(
 	if (tool === "github.comment" && config.githubApp)
 		return githubCommentAdapter(config.database, config.githubApp, accountId);
 	if (tool === "computer.use") return computerUseAdapter(config, accountId, botId);
+	if (tool === RULES_ACTION) return rulesAdapter(config, accountId);
 	if (tool === "vault.call") return vaultCallAdapter(config, accountId, botId);
 	if (tool === "coding.run" && config.coding) return codingRunAdapter(config.coding, accountId, botId);
 	if (tool === "payments.purchase" && config.payments)
@@ -105,6 +109,36 @@ export function adapterFor(
 	const reason = NOT_SET_UP[tool];
 	if (reason) return { id: tool, kind: "neither", send: async () => ({ ok: false, error: reason, retryable: false }) };
 	return config.connectors ? connectorAdapter(config.connectors, config, accountId, botId, tool) : undefined;
+}
+
+/**
+ * A change to the owner's rules they allowed: written only while the rules are still what the card showed as before
+ * (a change made in between is not overwritten). Sending it again once written finds it written.
+ */
+function rulesAdapter(config: BotActionsConfig, accountId: string): WriteAdapter {
+	return {
+		id: RULES_ACTION,
+		kind: "idempotent",
+		send: async (action) => {
+			const args = action.intent.args as { before: string; rules: string };
+			try {
+				return await config.database.account(accountId, async (sql) => {
+					const current = ((await approvalSettings(sql, accountId)).rules ?? "").trim();
+					if (current === args.rules) return { ok: true as const };
+					if (current !== args.before)
+						return {
+							ok: false as const,
+							error: "The rules changed after this was proposed; ask the owner again with the rules as they are now.",
+							retryable: false,
+						};
+					await updateApprovalSettings(sql, accountId, { rules: args.rules });
+					return { ok: true as const };
+				});
+			} catch (error) {
+				return { ok: false, error: error instanceof Error ? error.message : String(error) };
+			}
+		},
+	};
 }
 
 /** github.comment's delivery: a comment either lands or it does not, and one with an unknown outcome is never posted twice. */

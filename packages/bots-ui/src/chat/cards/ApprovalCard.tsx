@@ -30,6 +30,7 @@ const KINDS: [RegExp, Kind][] = [
 	[/computer/i, { label: "Computer", verb: "use the computer", icon: Laptop }],
 	[/vault/i, { label: "Vault", verb: "use a saved key", icon: KeyRound }],
 	[/fleet/i, { label: "Team", verb: "change another bot", icon: Users }],
+	[/^approvals\.rules$/, { label: "Rules", verb: "change your approval rules", icon: ShieldCheck }],
 	[/payment|purchase/i, PURCHASE],
 ];
 

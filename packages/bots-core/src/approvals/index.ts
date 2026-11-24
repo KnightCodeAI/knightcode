@@ -54,3 +54,4 @@ export {
 } from "./policy.ts";
 export { clearOutside, inherit, isOutside, markOutside, type OutsideSource } from "./provenance.ts";
 export { approvalSettings, updateApprovalSettings } from "./settings.ts";
+export { RULES_ACTION, RULES_MAX, rulesTool } from "./rules-tool.ts";
