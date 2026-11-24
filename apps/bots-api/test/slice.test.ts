@@ -50,6 +50,12 @@ describe.skipIf(!testServerUrl)("the first working slice", () => {
 		}
 		expect((await (await client.get(`/api/bots/${bot.id}`)).json()) as { model: { modelId: string } }).toMatchObject({ model: { modelId: "fake-model" } });
 		expect((await client.patch(`/api/bots/${bot.id}`, { model: { provider: "fake", modelId: "fake-model" } })).status).toBe(200);
+		// A bot moves only into a section the sidebar has.
+		const missing = await client.patch(`/api/bots/${bot.id}`, { sectionId: "no-such-section" });
+		expect(missing.status).toBe(404);
+		expect(((await missing.json()) as { message: string }).message).toBe("That section does not exist.");
+		await client.put("/api/sections", { sections: [{ id: "work", name: "Work", itemIds: [] }] });
+		expect(((await (await client.patch(`/api/bots/${bot.id}`, { sectionId: "work" })).json()) as { sectionId?: string }).sectionId).toBe("work");
 		const list = (await (await client.get("/api/bots")).json()) as { bots: { id: string }[] };
 		expect(list.bots.map((b) => b.id)).toEqual([bot.id]);
 		// Another account's bot is no bot at all.

@@ -227,6 +227,10 @@ export async function updateBot(sql: Sql, accountId: string, botId: string, patc
 			"name_taken",
 			`You already have a bot called ${settings.name.trim()}. Give this one another name.`,
 		);
+	const state = new AccountState(sql, accountId);
+	// Into a section the sidebar has, or the bot would be listed in none while saying it is in one.
+	if (sectionId !== undefined && !(await state.sidebar()).sections.some((section) => section.id === sectionId))
+		throw new BotError(404, "not_found", "That section does not exist.");
 	const changes = fromClient(settings);
 	if (Object.keys(changes).length > 0) {
 		const store = new SettingsStore(sql, accountId, botId);
@@ -241,7 +245,7 @@ export async function updateBot(sql: Sql, accountId: string, botId: string, patc
 		await register(sql, accountId, botId);
 	}
 	const flags = defined({ pinned, archived, sectionId, unread, needsYou });
-	if (Object.keys(flags).length > 0) await new AccountState(sql, accountId).setBotFlags(botId, flags);
+	if (Object.keys(flags).length > 0) await state.setBotFlags(botId, flags);
 	return botEntity(sql, accountId, botId);
 }
 
