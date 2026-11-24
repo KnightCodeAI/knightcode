@@ -206,10 +206,13 @@ export async function deliverAction(context: GateContext, actionId: string): Pro
 	const adapter = context.adapterFor(before.intent.tool);
 	if (!adapter) return before.state;
 	const state = await dispatch(context.database, context.accountId, actionId, adapter);
-	// A send that threw may or may not have gone; it is not sent again by itself, so its error is logged here.
-	if (state === "unknown" && adapter.kind === "neither") {
+	// A send that failed (it is tried again later) or threw (it may or may not have gone): its error is logged here.
+	if (state === "pending" || (state === "unknown" && adapter.kind === "neither")) {
 		const error = (await context.database.account(context.accountId, (sql) => getAction(sql, actionId)))?.error;
-		if (error) console.error(`action ${actionId} (${before.intent.tool}): outcome unknown: ${error}`);
+		if (error)
+			console.error(
+				`action ${actionId} (${before.intent.tool}): ${state === "pending" ? "not sent yet" : "outcome unknown"}: ${error}`,
+			);
 	}
 	// Sent, confirmed, failed or unknown with an adapter that never resends: nothing more to deliver.
 	if (state !== "pending" && (state !== "unknown" || adapter.kind === "neither")) await context.settled?.(actionId);
