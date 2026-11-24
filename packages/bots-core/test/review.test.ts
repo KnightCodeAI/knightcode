@@ -135,3 +135,53 @@ describe("decideWhy", () => {
 		});
 	});
 });
+
+describe("the owner's rules", () => {
+	const base = { action: send, allow: [], block: [], outside: false };
+	const asks = async () => ({ decision: "ask" as const, reason: "Your rule says ask before emailing outside Acme." });
+	it("hold in Never ask and in a routine's grant: a rule to ask first asks, with its reason", async () => {
+		const { decideWhy, RULES_FAILED } = await import("../src/approvals/policy.ts");
+		expect(await decideWhy({ ...base, mode: "never", rules: asks })).toEqual({
+			decision: "ask",
+			why: { kind: "rule", reason: "Your rule says ask before emailing outside Acme." },
+		});
+		expect(await decideWhy({ ...base, mode: "never", rules: async () => ({ decision: "pass" }) })).toEqual({
+			decision: "run",
+		});
+		expect(
+			await decideWhy({
+				...base,
+				mode: "never",
+				rules: async () => {
+					throw new Error("down");
+				},
+			}),
+		).toEqual({ decision: "ask", why: { kind: "rule", reason: RULES_FAILED } });
+		const grant = { actions: [send.tool], targets: [send.target!], limits: {} };
+		expect(await decideWhy({ ...base, mode: "never", outside: true, grant, rules: asks })).toMatchObject({
+			decision: "ask",
+			why: { kind: "rule" },
+		});
+		// No rules: Never ask runs as before.
+		expect(await decideWhy({ ...base, mode: "never" })).toEqual({ decision: "run" });
+		// A Block still refuses first, and Always allow still runs.
+		expect(
+			await decideWhy({ ...base, mode: "never", block: [{ id: "r", kind: "tool", value: send.tool }], rules: asks }),
+		).toEqual({
+			decision: "refuse",
+		});
+	});
+
+	it("reach Auto-Review beside the owner's words, and the rules-only check with the action", async () => {
+		const { reviewInput, rulesInput, REVIEW_INSTRUCTIONS } = await import("../src/approvals/policy.ts");
+		expect(reviewInput(send, { ...words, rules: "Ask before emailing outside Acme." })).toContain(
+			'<owner_rules>\n"Ask before emailing outside Acme."\n</owner_rules>',
+		);
+		expect(reviewInput(send, words)).not.toContain("owner_rules");
+		expect(REVIEW_INSTRUCTIONS).toContain("A rule to ask first or not to act means ask");
+		const input = rulesInput(send, "Ask before emailing outside Acme.")!;
+		expect(input).toContain("<owner_rules>");
+		expect(input).toContain('"to":"lena@example.com"');
+		expect(input).not.toContain("sk-live-123");
+	});
+});

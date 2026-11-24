@@ -32,7 +32,7 @@ import {
 	pendingApprovalFor,
 } from "./approvals.ts";
 import { COMPUTER_CHECK_INSTRUCTIONS, computerActionShown, decideComputerAction } from "./computer-check.ts";
-import { decideWhy, modelReviewer, reviewerCall } from "./policy.ts";
+import { decideWhy, modelReviewer, modelRulesCheck, reviewerCall } from "./policy.ts";
 import { decideSite, modelSiteReview } from "./site-check.ts";
 import { approvalSettings, updateApprovalSettings } from "./settings.ts";
 
@@ -93,7 +93,10 @@ export async function gate(
 		};
 	});
 	const run = await context.runGrant();
-	const reviewer = mode === "auto" ? await context.reviewer?.() : undefined;
+	const ownerRules = rules.rules?.trim() || undefined;
+	// The owner's rules hold in every mode: Auto-Review reads them, and an action that would run without it is checked
+	// against them alone.
+	const reviewer = mode === "auto" || ownerRules ? await context.reviewer?.() : undefined;
 	const decided = await decideWhy({
 		action: intent,
 		mode,
@@ -101,14 +104,28 @@ export async function gate(
 		block: rules.block,
 		outside: await context.outside(),
 		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
-		...(reviewer
+		...(reviewer && mode === "auto"
 			? {
 					reviewer: modelReviewer(
 						reviewer.models,
 						rules.reviewer ?? reviewer.model,
-						{ ...words, bot },
+						{ ...words, bot, ...(ownerRules ? { rules: ownerRules } : {}) },
 						rules.reviewerBackup ?? undefined,
 					),
+				}
+			: {}),
+		...(ownerRules
+			? {
+					rules: reviewer
+						? modelRulesCheck(
+								reviewer.models,
+								rules.reviewer ?? reviewer.model,
+								ownerRules,
+								rules.reviewerBackup ?? undefined,
+							)
+						: async () => {
+								throw new Error("no reviewer model");
+							},
 				}
 			: {}),
 	});

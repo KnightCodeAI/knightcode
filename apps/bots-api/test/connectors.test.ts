@@ -348,6 +348,31 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect((await approvalsOf(client, bot.id)).map((approval) => approval.action.tool)).toEqual(["gmail.GMAIL_GET_PROFILE"]);
 	}, 60_000);
 
+	it("holds the owner's rules in Never ask: a rule to ask first puts up a card that says so", async () => {
+		const { client, bot } = await gmailBot("Ruled", "never");
+		await client.patch("/api/settings/approvals", {
+			reviewer: { provider: "fake", modelId: "fake-model" },
+			rules: "Always ask before reading my Gmail profile.",
+		});
+		expect(((await (await client.get("/api/settings/approvals")).json()) as { rules?: string }).rules).toBe(
+			"Always ask before reading my Gmail profile.",
+		);
+		const checked = async () =>
+			((await (await fetch(models("/__requests"))).json()) as { requests: { bot?: string; user: string }[] }).requests.filter(
+				(request) => request.bot === undefined && request.user.startsWith("<owner_rules>"),
+			);
+		const asked = await turn(client, bot.id, "What address does my Gmail use?", "GMAIL_GET_PROFILE", { user_id: "me" }, {
+			others: ['{"decision":"ask","reason":"Your rule says to ask before reading the Gmail profile."}'],
+			waits: true,
+		});
+		const [check] = await checked();
+		expect(check?.user).toContain("Always ask before reading my Gmail profile.");
+		expect(check?.user).toContain("GMAIL_GET_PROFILE");
+		expect(asked.card).toMatchObject({
+			card: { approval: { state: "pending", why: { kind: "rule", reason: "Your rule says to ask before reading the Gmail profile." } } },
+		});
+	}, 60_000);
+
 	it("rechecks the connector's blocked tools, and the bot's app access, instead of trusting what was offered", async () => {
 		const { client, bot } = await gmailBot("Rechecks");
 		await client.patch("/api/connections/gmail", { permissions: { reads: "auto", writes: "approval", tools: { GMAIL_GET_PROFILE: "blocked" } } });

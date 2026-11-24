@@ -623,7 +623,7 @@ export type ApprovalState = Static<typeof ApprovalStateSchema>;
  * change shown in full), or it spends money.
  */
 export const ApprovalWhySchema = Type.Object({
-	kind: Lit(["mode", "review", "outside", "always", "spend"] as const),
+	kind: Lit(["mode", "review", "outside", "always", "spend", "rule"] as const),
 	reason: Opt(Type.String()),
 });
 export type ApprovalWhy = Static<typeof ApprovalWhySchema>;
@@ -665,6 +665,11 @@ export const ApprovalSettingsSchema = Type.Object({
 	reviewer: Opt(ModelRefSchema),
 	/** Asked when the reviewer model errors (an outage, a rate limit); without it, such an action asks the owner. */
 	reviewerBackup: Opt(Type.Union([ModelRefSchema, Type.Null()])),
+	/**
+	 * The owner's lasting rules in their own words ("always ask before emailing anyone outside my company"), for every
+	 * bot, chat and routine: a rule to ask first or not to act holds in every mode.
+	 */
+	rules: Opt(Type.String({ maxLength: 4000 })),
 });
 export type ApprovalSettings = Static<typeof ApprovalSettingsSchema>;
 

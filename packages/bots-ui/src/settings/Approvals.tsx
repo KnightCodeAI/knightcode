@@ -5,7 +5,7 @@ import { Plus, X } from "../icons/index.ts";
 import { useState } from "react";
 import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
-import { Input } from "../primitives/Input.tsx";
+import { Input, Textarea } from "../primitives/Input.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
@@ -32,6 +32,7 @@ export function Approvals() {
 	const { data } = useResource("approval-settings", (api) => api.getApprovalSettings({}));
 	const models = useModels();
 	const [preview, setPreview] = useState("");
+	const [rules, setRules] = useState<string>();
 	const save = (patch: Partial<ApprovalSettings>) =>
 		void store.api.updateApprovalSettings(patch).then(() => store.reload("approval-settings"));
 	if (!data) return null;
@@ -52,6 +53,32 @@ export function Approvals() {
 							/>
 						}
 					/>
+				</SettingsCard>
+			</SettingsSection>
+			<SettingsSection
+				title="Your rules"
+				hint="In your own words, for every bot, chat and routine. A rule to ask first holds even in Never ask."
+			>
+				<SettingsCard>
+					<div className="kb-set-pad">
+						<Textarea
+							aria-label="Your rules"
+							rows={4}
+							maxLength={4000}
+							placeholder={
+								"Always ask before emailing anyone outside my company.\nNever spend more than $50 without asking."
+							}
+							value={rules ?? data.rules ?? ""}
+							onChange={(e) => setRules(e.target.value)}
+						/>
+						{rules !== undefined && rules !== (data.rules ?? "") && (
+							<div className="kb-set-inline">
+								<Button variant="primary" size="sm" onClick={() => void save({ rules: rules.trim() })}>
+									Save rules
+								</Button>
+							</div>
+						)}
+					</div>
 				</SettingsCard>
 			</SettingsSection>
 			<RuleList

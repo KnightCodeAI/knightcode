@@ -37,6 +37,8 @@ export async function updateApprovalSettings(
 	const log = (text: string) => recordSecurityEvent(sql, accountId, { kind: "approvals", text });
 	if (after.mode !== before.mode)
 		await log(`Approval mode changed from ${MODE_NAME[before.mode]} to ${MODE_NAME[after.mode]}`);
+	if ((after.rules ?? "").trim() !== (before.rules ?? "").trim())
+		await log(after.rules?.trim() ? "Approval rules changed" : "Approval rules removed");
 	for (const [list, label] of [
 		["allow", "Always allow"],
 		["block", "Block"],

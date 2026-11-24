@@ -62,6 +62,10 @@ export function whyText(approval: Approval): { text: string; long: boolean } {
 				: { text: "Auto-Review wasn't sure", long: false };
 		case "outside":
 			return { text: "This work read a page, an email or someone else's message", long: true };
+		case "rule":
+			return why.reason
+				? { text: `Your rules: ${why.reason}`, long: true }
+				: { text: "One of your rules asks first", long: false };
 		case "always":
 			return { text: "This action always asks you", long: false };
 		default:
