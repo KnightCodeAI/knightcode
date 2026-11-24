@@ -65,6 +65,14 @@ describe.skipIf(!testServerUrl)("coding", () => {
 			if (url.href.startsWith(GITHUB)) {
 				const path = url.href.slice(GITHUB.length);
 				if (path === "/repos/ada/site/installation") return Response.json({ id: 77 });
+				// The app's installations: one on the owner's GitHub account, one on an organization of theirs, one someone else's.
+				if (path.startsWith("/app/installations?"))
+					return Response.json([
+						{ id: 88, account: { id: 9001, login: "ada", type: "User" } },
+						{ id: 89, account: { id: 9001, login: "ada-org", type: "Organization" } },
+						{ id: 90, account: { id: 5555, login: "bea", type: "User" } },
+					]);
+				if (path === "/app/installations/88") return Response.json({ account: { login: "ada", type: "User" }, repository_selection: "selected" });
 				if (path === "/app/installations/77/access_tokens") {
 					seen.tokenBodies.push(await request.json());
 					return Response.json({ token: "ghs_test" });
@@ -187,6 +195,20 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		const chosen = (await (await client.put("/api/settings/coding/model", { model: { provider: "anthropic", modelId: anthropic.modelId } })).json()) as CodingSettings;
 		expect(chosen.model).toEqual({ provider: "anthropic", modelId: anthropic.modelId });
 		expect(((await (await client.put("/api/settings/coding/model", { model: null })).json()) as CodingSettings).model).toBeUndefined();
+	}, 60_000);
+
+	it("finds the app installed on the owner's own GitHub account before they linked their GitHub sign-in", async () => {
+		fakeServices();
+		const { client, accountId } = await accountWithBot(front, "Linker");
+		const installed = async () => (await harness.database.query<{ installation_id: string }>("SELECT installation_id FROM source_control_installations WHERE account_id = $1 ORDER BY installation_id", [accountId])).rows.map((row) => row.installation_id);
+		// Not linked yet: nothing is looked up.
+		expect(((await (await client.get("/api/settings/coding")).json()) as CodingSettings).installations).toEqual([]);
+		expect(await installed()).toEqual([]);
+		// Linked now: the installation on their own account is theirs; an organization's or another person's is not.
+		await harness.database.query("INSERT INTO identities (provider, subject, account_id, email, created_at) VALUES ('github', '9001', $1, NULL, $2)", [accountId, Date.now()]);
+		const settings = (await (await client.get("/api/settings/coding")).json()) as CodingSettings;
+		expect(settings).toMatchObject({ githubLinked: true, installations: [{ id: "88", account: "ada", organization: false }] });
+		expect(await installed()).toEqual(["88"]);
 	}, 60_000);
 
 	it("records a failed run's reason, and the owner's Stop ends a live one", async () => {

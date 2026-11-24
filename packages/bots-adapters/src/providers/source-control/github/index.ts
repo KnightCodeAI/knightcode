@@ -116,6 +116,21 @@ export async function installationDetails(app: GithubAppConfig | undefined, id: 
 	};
 }
 
+/**
+ * The app's installations on the personal GitHub account `githubUserId` (a GitHub sign-in's subject), for an owner who
+ * installed the app before linking that sign-in, when the installation's own event could not name their account. An
+ * organization's installation is never matched this way: a sign-in does not show who manages the organization.
+ */
+export async function userInstallations(app: GithubAppConfig | undefined, githubUserId: string): Promise<string[]> {
+	if (!app) return [];
+	const response = await fetch(`${apiOf(app)}/app/installations?per_page=100`, { headers: await asApp(app) });
+	if (!response.ok) return [];
+	const list = (await response.json()) as { id: number; account?: { id?: number; type?: string } }[];
+	return list
+		.filter((item) => item.account?.type === "User" && String(item.account.id) === githubUserId)
+		.map((item) => String(item.id));
+}
+
 /** The app's installation on `repo`, when `owns` says it is this account's; refused otherwise. */
 export async function installationFor(
 	app: GithubAppConfig | undefined,

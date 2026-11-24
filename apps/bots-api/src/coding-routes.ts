@@ -4,7 +4,7 @@
 // object's codingSettings; their edges changed to bots-core's runs, the account's credential store and the GitHub
 // provider.
 import { type BotCodingConfig, stopCodingRun } from "@knightcode/bots-adapters";
-import { appUrl, installationDetails } from "@knightcode/bots-adapters/providers/source-control/github";
+import { appUrl, installationDetails, userInstallations } from "@knightcode/bots-adapters/providers/source-control/github";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { listModels, ownedBot } from "@knightcode/bots-core/bots";
 import { codingModel, codingSignIn, setCodingModel, signedInProviders } from "@knightcode/bots-core/runs";
@@ -22,11 +22,25 @@ async function codingSettings(deps: RouteDependencies, principal: Principal): Pr
 	const { accountId } = principal;
 	const app = deps.codingRoutes.config.githubApp;
 	const signedIn = await signedInProviders(deps.credentials(accountId));
-	const { model, linked, installations } = await deps.database.account(accountId, async (sql) => ({
-		model: await codingModel(sql, accountId),
-		linked: (await sql.query("SELECT 1 FROM identities WHERE provider = 'github'")).rows.length > 0,
-		installations: (await sql.query<{ installation_id: string }>("SELECT installation_id FROM source_control_installations")).rows,
-	}));
+	const read = () =>
+		deps.database.account(accountId, async (sql) => ({
+			model: await codingModel(sql, accountId),
+			subjects: (await sql.query<{ subject: string }>("SELECT subject FROM identities WHERE provider = 'github'")).rows.map((row) => row.subject),
+			installations: (await sql.query<{ installation_id: string }>("SELECT installation_id FROM source_control_installations")).rows,
+		}));
+	let { model, subjects, installations } = await read();
+	// Installed before the owner linked their GitHub sign-in: its event named no account here, so it is found now.
+	if (installations.length === 0 && subjects.length > 0 && app) {
+		const found = (await Promise.all(subjects.map((subject) => userInstallations(app, subject).catch(() => [])))).flat();
+		if (found.length > 0) {
+			await deps.database.account(accountId, async (sql) => {
+				for (const id of found)
+					await sql.query("INSERT INTO source_control_installations (installation_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, accountId]);
+			});
+			({ model, subjects, installations } = await read());
+		}
+	}
+	const linked = subjects.length > 0;
 	const details = await Promise.all(installations.map((row) => installationDetails(app, row.installation_id).catch(() => undefined)));
 	const page = await appUrl(app).catch(() => undefined);
 	return {
