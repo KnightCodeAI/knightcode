@@ -101,6 +101,7 @@ const MINIMUM_CHECK = 15 * MINUTE;
 const BATCH_LEAD = 15 * MINUTE;
 const DEADLINE_LEAD = 120 * MINUTE;
 const HORIZON_DAYS = 30;
+const HEARTBEAT = 5 * MINUTE;
 const EVENT_LIMIT = 10;
 const EVENT_LENGTH = 4000;
 const SCREEN_BYTES = 96_000;
@@ -1247,18 +1248,12 @@ export function nudgeEngine(deps: EngineDeps) {
 		return { ...(result ? { checkId: result } : {}), next: await nextWake() };
 	}
 
-	/** When this bot's preparation should look again: the next poll, matter check or quiet-hours end, 5 to 30 minutes out. */
+	/**
+	 * When this bot's preparation looks again: every five minutes, as the reference project's heartbeat does. A quiet look costs no model
+	 * call; change tokens are rate limited by their sources' own intervals, and a new saved task is seen at the next one.
+	 */
 	async function nextWake(): Promise<Date> {
-		const soonest = await database.account(accountId, async (sql) => {
-			const { rows } = await sql.query<{ at: Date | null }>(
-				`SELECT LEAST((SELECT min(next_poll) FROM nudge_sources WHERE bot_id=$1),
-				  (SELECT min(next_check) FROM nudge_matters WHERE bot_id=$1 AND state IN ('open','offered'))) AS at`,
-				[botId],
-			);
-			return rows[0]?.at?.getTime() ?? Number.POSITIVE_INFINITY;
-		});
-		const now = Date.now();
-		return new Date(Math.min(Math.max(soonest, now + 5 * MINUTE), now + CHECK_INTERVAL));
+		return new Date(Date.now() + HEARTBEAT);
 	}
 
 	/** A check ended: its status decides whether its scans and claims stand. */
