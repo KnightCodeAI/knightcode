@@ -11,6 +11,7 @@ const ERRORS: Record<string, string> = {
 	state: "That sign-in expired. Try again.",
 	denied: "Sign-in was cancelled.",
 	profile: "We could not read your profile. Try again.",
+	signups_closed: "Registration is closed.",
 };
 
 export function SignIn() {
@@ -24,7 +25,9 @@ export function SignIn() {
 		event.preventDefault();
 		const response = await post("/auth/email", { email });
 		if (response.ok) setSent(true);
-		else setError(response.status === 429 ? "Too many codes; wait a little." : "We could not send a code to that address.");
+		else if (response.status === 429) setError("Too many codes; wait a little.");
+		else if (response.status === 403) setError(ERRORS.signups_closed!);
+		else setError("We could not send a code to that address.");
 	};
 	const verify = async (event: FormEvent) => {
 		event.preventDefault();
