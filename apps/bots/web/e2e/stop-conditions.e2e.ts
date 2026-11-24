@@ -666,7 +666,7 @@ test("With home routing on, a site the bot opens sees the user's home address (f
 		await script(context.request, { [bot.name]: [{ tool: "browser_navigate", args: { url: siteUrl } }, "The site saw your home connection."] });
 		await page.goto(`/bots/${bot.id}`);
 		await send("Open the whoami page");
-		await expect(page.getByText("The site saw your home connection.")).toBeVisible({ timeout: 60_000 });
+		await expect(page.getByRole("log").getByText("The site saw your home connection.")).toBeVisible({ timeout: 60_000 });
 		expect(seen).toEqual(["127.0.0.2"]);
 		const opened = (await modelRequests(context.request)).filter((request) => request.bot === bot.name && request.tool !== undefined).at(-1);
 		expect(opened?.tool).toContain("Title: Seen from 127.0.0.2");
@@ -674,7 +674,7 @@ test("With home routing on, a site the bot opens sees the user's home address (f
 		link.close();
 		await script(context.request, { [bot.name]: [{ tool: "browser_navigate", args: { url: siteUrl } }, "Stopped, as you asked."] });
 		await send("Open it again");
-		await expect(page.getByText("Stopped, as you asked.")).toBeVisible({ timeout: 60_000 });
+		await expect(page.getByRole("log").getByText("Stopped, as you asked.")).toBeVisible({ timeout: 60_000 });
 		expect((await modelRequests(context.request)).filter((request) => request.bot === bot.name && request.tool !== undefined).at(-1)?.tool).toContain("traffic is stopped");
 		expect(seen).toEqual(["127.0.0.2"]);
 	} finally {
