@@ -46,6 +46,8 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 		test("mouse dismissal of a chat menu restores focus without a ring", async ({ page }) => {
 			await page.goto("/bots/reviewer?pane=closed");
+			// The history button is enabled once the chat's messages have loaded; before that Tab skips it.
+			await expect(page.getByRole("button", { name: "Your messages", exact: true })).toBeEnabled();
 			const trigger = page.getByRole("button", { name: "Composer actions", exact: true });
 			const field = (await page.getByRole("textbox", { name: "Message", exact: true }).boundingBox())!;
 			await trigger.click();
