@@ -11,6 +11,19 @@ import { type BotActionsConfig, cardsChanged } from "./actions.ts";
 import { type BotComputersConfig, computerBrowser, computerDesktop } from "./computers.ts";
 import { type BotMemoryConfig, helperOf } from "./memory.ts";
 
+/** Each bot's recording still under way in this process: the latest of its queued steps, which settles after the rest. */
+const recording = new Map<string, Promise<void>>();
+/** How long a stop waits for steps still being recorded. */
+const SETTLE_MS = 15_000;
+
+/** Notes `work`, the newest queued recording for `botId`; a stop waits for it. */
+export function noteTeachingWork(botId: string, work: Promise<void>): void {
+	recording.set(botId, work);
+	void work.finally(() => {
+		if (recording.get(botId) === work) recording.delete(botId);
+	});
+}
+
 /** Stops the bot's session and posts the skill drafted from it in the chat. */
 export async function stopTeaching(
 	config: BotMemoryConfig & Pick<BotActionsConfig, "pool">,
@@ -20,6 +33,9 @@ export async function stopTeaching(
 ): Promise<SkillDraft> {
 	const helper = await helperOf(config, accountId, botId);
 	if (!helper) throw new Error("The bot has no model to draft with.");
+	// The owner's last steps may still be recording (a screenshot and the page each): they are part of what was shown.
+	const pending = recording.get(botId);
+	if (pending) await Promise.race([pending, new Promise((resolve) => setTimeout(resolve, SETTLE_MS))]);
 	const shown = await config.database.account(accountId, (sql) => new Teaching(sql, accountId, botId).stop(sessionId));
 	const draft = await draftFromDemonstration(shown, helper);
 	await config.database.account(accountId, (sql) =>

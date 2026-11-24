@@ -537,6 +537,28 @@ describe.skipIf(!testServerUrl)("computer screens and maintenance", () => {
 			expect((await harness.database.query("SELECT 1 FROM teach_sessions WHERE bot_id = $1", [bot.id])).rowCount).toBe(0);
 		}, 60_000);
 
+		it("a stop right after the owner's last input still drafts from every step they showed", async () => {
+			const { client, accountId: computer, bot } = await account("Quick Teacher", 1_000);
+			const screen = await openScreen(computer, bot.id, "control");
+			const { sessionId } = (await (await client.post(`/api/bots/${bot.id}/teach`, { goal: "export the list" })).json()) as { sessionId: string };
+			const send = (bytes: number[]) => screen.session.message(new Uint8Array(bytes));
+			send([...rfb("RFB 003.008\n")]);
+			send([1]);
+			send([1]);
+			send([5, 1, 1, 44, 0, 80, 5, 0, 1, 44, 0, 80]);
+			for (const char of "Q3") send([4, 1, 0, 0, 0, 0, 0, char.charCodeAt(0)]);
+			send([4, 1, 0, 0, 0, 0, 0xff, 0x0d]);
+			// Stopped at once: the steps still being recorded are part of the draft.
+			await harness.script(['{"name": "Export", "description": "weekly", "content": "1. Export"}']);
+			expect((await client.post(`/api/bots/${bot.id}/teach/${sessionId}/stop`, {})).status).toBe(200);
+			const { requests } = (await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { user: string }[] };
+			const asked = requests.findLast((request) => request.user.includes("export the list"))!.user;
+			expect(asked).toContain("click at 300,80");
+			expect(asked).toContain('type "Q3"');
+			expect(asked).toContain("press Enter");
+			screen.session.closed();
+		}, 60_000);
+
 		it("never stores protected input, and a discarded recording is gone without a draft", async () => {
 			const { client, accountId, bot } = await account("Shower", 0);
 			const { sessionId } = (await (await client.post(`/api/bots/${bot.id}/teach`, { goal: "sign in" })).json()) as { sessionId: string };

@@ -34,7 +34,7 @@ import {
 	heartbeatHold,
 	releaseHold,
 } from "./computers.ts";
-import { recordTeaching } from "./teaching.ts";
+import { noteTeachingWork, recordTeaching } from "./teaching.ts";
 
 /** What the screens run on: the computers, the signing secret and site for their URLs, and the process's fanout. */
 export interface ScreensConfig {
@@ -302,6 +302,7 @@ function attachScreen(
 				teaching = teaching
 					.then(() => recordTeaching(computers, computer, grant.botId, events, typing))
 					.catch((error: unknown) => console.error("teaching step", error));
+				noteTeachingWork(grant.botId, teaching);
 			}
 			vnc.send(allowed);
 		},
