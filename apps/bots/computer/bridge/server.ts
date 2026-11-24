@@ -4,8 +4,8 @@
 // the workspace, and runs the owner's setup script.
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { timingSafeEqual } from "node:crypto";
-import { hostsBlock, netguardConfig } from "../../src/computer/abuse.ts";
-import { isScreenModule } from "../../src/computer/screen-assets.ts";
+import { hostsBlock, netguardConfig } from "../../../../packages/bots-core/src/computers/abuse.ts";
+import { isScreenModule } from "../../../../packages/bots-core/src/computers/screen-assets.ts";
 import { browserAction, type BrowserRequest, ensureChrome, quiesceBrowsers } from "./browser.ts";
 import { BOT_USER, desktopAction, type DesktopRequest, ensureSession, knownSessions, run, RUNUSER } from "./desktop.ts";
 

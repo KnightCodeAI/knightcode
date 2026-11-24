@@ -13,9 +13,9 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateKeyPairSync } from "node:crypto";
 import { createEmulator } from "emulate";
-import { TEST_OAUTH } from "../../emulate.config.ts";
-import { emulatorBindings, stopEmulators } from "../../test/emulators.ts";
-import { FAKE_MODELS, startFakeModelServer } from "../../test/fake-model-server.ts";
+import { TEST_OAUTH } from "./support/emulate.config.ts";
+import { emulatorBindings, stopEmulators } from "./support/emulators.ts";
+import { FAKE_MODELS, startFakeModelServer } from "./support/fake-model-server.ts";
 
 export const WEB_ORIGIN = "http://localhost:5190";
 export const WORKER_PORT = 8799;

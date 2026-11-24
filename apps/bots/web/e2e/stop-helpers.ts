@@ -5,7 +5,7 @@ import { createHmac } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { type ApiClient, createApiClient } from "@knightcode/bots-protocol";
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
-import type { Reply } from "../../test/fake-model-server.ts";
+import type { Reply } from "./support/fake-model-server.ts";
 
 export const WEB = "http://localhost:5190";
 

@@ -1,7 +1,7 @@
 // Starts the emulated services once per test run (in Node, from the Vitest config) and stops them from the global
 // teardown. The two load this file separately, so the running set lives on a global symbol.
 import { createEmulator, type Emulator, type ServiceName } from "emulate";
-import config, { TEST_OAUTH } from "../emulate.config.ts";
+import config, { TEST_OAUTH } from "./emulate.config.ts";
 import { COMPOSIO_TEST_KEY, startComposio } from "./emulators/composio.ts";
 import { startMcpServer } from "./emulators/mcp-server.ts";
 import { PLAID_TEST, startPlaid } from "./emulators/plaid.ts";

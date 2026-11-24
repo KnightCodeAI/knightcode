@@ -1,6 +1,3 @@
-.dev.vars
-.prod.vars
-.wrangler/
 web/dist/
 .emulate*
 web/test-results/

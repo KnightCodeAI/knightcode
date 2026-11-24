@@ -1,7 +1,7 @@
 # The user's computer (spec section 7): Ubuntu with the knightcode-env daemon (built here from packages/env/daemon),
 # Xvfb, an XFCE desktop (panel, files, terminal), Chrome, VNC, git, gh, Node, Python with uv, and document tools. The
-# same image is the E2B template and the Cloudflare container, so it stays single-stage (E2B builds no multi-stage
-# Dockerfiles). The build context is the repository root (wrangler's image_build_context); Dockerfile.dockerignore keeps
+# same image is the E2B template and the Docker computer, so it stays single-stage (E2B builds no multi-stage
+# Dockerfiles). The build context is the repository root; Dockerfile.dockerignore keeps
 # it to the files used below, and the daemon's files are copied one by one so its local target/ never ships.
 FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
@@ -33,7 +33,7 @@ RUN curl -fsSL https://github.com/astral-sh/uv/releases/download/0.8.22/uv-x86_6
 	&& bun build /usr/share/novnc/core/rfb.js --outfile /usr/share/novnc/core/rfb-bundle.js --format esm --minify
 # (The screen viewer loads noVNC as that one bundle: one fetch through the Worker instead of dozens of small modules.)
 # Coding runs: Node 24 (Ubuntu's is too old for KnightCode) and KnightCode itself, pinned and checksummed, at the paths
-# the run script looks in first (apps/bots/src/coding/run-script.ts keeps the same versions). Not on PATH: only runs use
+# the run script looks in first (packages/bots-core/src/runs/run-script.ts keeps the same versions). Not on PATH: only runs use
 # them.
 RUN curl -fsSL -o /tmp/node.tar.xz https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-x64.tar.xz \
 	&& echo "6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6  /tmp/node.tar.xz" | sha256sum -c - \
@@ -56,9 +56,10 @@ RUN export RUSTUP_HOME=/tmp/rustup CARGO_HOME=/tmp/cargo CARGO_BUILD_JOBS=4 \
 RUN echo /usr/local/lib/libnetguard.so > /etc/ld.so.preload \
 	&& groupadd botshare && mkdir -p /home/shared /var/lib/kb && chgrp botshare /home/shared && chmod 2775 /home/shared
 
-# The bridge keeps the repository's relative layout, so it imports the abuse rules from the Worker's source.
-COPY apps/bots/src/computer/abuse.ts /opt/src/computer/abuse.ts
-COPY apps/bots/src/computer/screen-assets.ts /opt/src/computer/screen-assets.ts
+# The bridge imports the abuse rules and the screen's assets from packages/bots-core by their repository path; from
+# /opt/computer/bridge that path resolves to /packages/bots-core, so the two files are copied there.
+COPY packages/bots-core/src/computers/abuse.ts /packages/bots-core/src/computers/abuse.ts
+COPY packages/bots-core/src/computers/screen-assets.ts /packages/bots-core/src/computers/screen-assets.ts
 COPY apps/bots/computer/bridge /opt/computer/bridge
 COPY apps/bots/computer/desktop /opt/computer/desktop
 COPY apps/bots/computer/setup.sh /opt/computer/setup.sh
