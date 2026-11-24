@@ -321,20 +321,30 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await client.patch("/api/settings/approvals", { reviewer: { provider: "fake", modelId: "fake-model" } });
 		const reviewed = async () =>
 			((await (await fetch(models("/__requests"))).json()) as { requests: { bot?: string; user: string }[] }).requests.filter(
-				(request) => request.bot === undefined && request.user.startsWith("Owner's request:"),
+				(request) => request.bot === undefined && request.user.startsWith("<owner_request>"),
 			);
 		const words = "Please check which address my Gmail uses";
-		const passed = await turn(client, bot.id, words, "GMAIL_GET_PROFILE", { user_id: "me" }, { others: ["PASS"] });
+		const passed = await turn(client, bot.id, words, "GMAIL_GET_PROFILE", { user_id: "me" }, {
+			others: ['{"decision":"pass","reason":"The owner asked which address their Gmail uses."}'],
+		});
 		const [review] = await reviewed();
 		expect(review?.user).toContain(words);
 		expect(review?.user).toContain("GMAIL_GET_PROFILE");
+		// The bot's role comes along, so its job counts as well as the words.
+		expect(review?.user).toContain("<bot>");
 		expect(passed.result).toContain("owner@example.com");
 		expect(await approvalsOf(client, bot.id)).toEqual([]);
 
 		// The reviewer unsure: the owner is asked instead.
-		const asked = await turn(client, bot.id, "And once more", "GMAIL_GET_PROFILE", { user_id: "me" }, { others: ["ASK"], waits: true });
+		const asked = await turn(client, bot.id, "And once more", "GMAIL_GET_PROFILE", { user_id: "me" }, { others: ['{"decision":"ask","reason":"Unsure."}'], waits: true });
 		expect(await reviewed()).toHaveLength(1);
-		expect(asked.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "gmail.GMAIL_GET_PROFILE" } } } });
+		// "And once more" is judged with what came before it: the owner's first message and the bot's answer to it.
+		const [again] = await reviewed();
+		expect(again?.user).toContain(`<owner_earlier_messages>\n[${JSON.stringify(words)}]`);
+		expect(again?.user).toContain('<bot_message_answered>\n"ok"');
+		expect(asked.card).toMatchObject({
+			card: { approval: { state: "pending", action: { tool: "gmail.GMAIL_GET_PROFILE" }, why: { kind: "review", reason: "Unsure." } } },
+		});
 		expect((await approvalsOf(client, bot.id)).map((approval) => approval.action.tool)).toEqual(["gmail.GMAIL_GET_PROFILE"]);
 	}, 60_000);
 

@@ -1961,6 +1961,11 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+/* A sentence (Auto-Review's reason) wraps instead of being cut. */
+.kb-approval__rule--long {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
 .kb-approval__outcome {
 	margin: 0;
 	color: var(--kb-color-text-secondary);

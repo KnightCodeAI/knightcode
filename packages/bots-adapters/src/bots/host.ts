@@ -18,6 +18,7 @@ import {
 	type ModelsConfig,
 	accountModels,
 	noteActivity,
+	noteBotSaid,
 	noteCurrentTime,
 	setBotStatus,
 	setMeta,
@@ -630,9 +631,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const bySomeBot = reply !== undefined && (await chainHop(database, accountId, botId)) > 0;
 			const preview = reply && !bySomeBot ? previewLine(reply) : undefined;
 			if (entry && !wake.active) entry.lastReply = undefined;
-			if (preview) {
+			if (preview && reply) {
 				const at = Date.now();
-				await database.account(accountId, (sql) => noteActivity(sql, accountId, botId, preview, at));
+				await database.account(accountId, async (sql) => {
+					await noteActivity(sql, accountId, botId, preview, at);
+					// What the owner's next message answers, for Auto-Review: a bare "yes" means what this proposed.
+					await noteBotSaid(sql, accountId, botId, reply);
+				});
 				await appendAccountEvent(pool, accountId, { kind: "bot-activity", botId, preview, at });
 			}
 			// The alarm: stored so any process can arm it again, and armed now from it and the routines' deadlines.

@@ -604,6 +604,17 @@ export type CatchUp = Static<typeof CatchUpSchema>;
 export const ApprovalStateSchema = Lit(["pending", "allowed", "denied", "expired"] as const);
 export type ApprovalState = Static<typeof ApprovalStateSchema>;
 
+/**
+ * Why an action waits for the owner: their approval mode asks, Auto-Review asked (with its one-sentence reason),
+ * outside text (a page, an email, another person) reached the work, the action always asks (an app tool set to ask, a
+ * change shown in full), or it spends money.
+ */
+export const ApprovalWhySchema = Type.Object({
+	kind: Lit(["mode", "review", "outside", "always", "spend"] as const),
+	reason: Opt(Type.String()),
+});
+export type ApprovalWhy = Static<typeof ApprovalWhySchema>;
+
 /** A pending decision on one exact action, consumed once (spec section 24). */
 export const ApprovalSchema = Type.Object({
 	id: Id,
@@ -622,6 +633,7 @@ export const ApprovalSchema = Type.Object({
 	}),
 	expiresAt: Time,
 	state: ApprovalStateSchema,
+	why: Opt(ApprovalWhySchema),
 });
 export type Approval = Static<typeof ApprovalSchema>;
 

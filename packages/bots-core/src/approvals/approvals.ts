@@ -3,7 +3,7 @@
 // revoked permission invalidates it. Copied from the Worker's bot/approvals.ts. There consumption was one synchronous
 // read-and-update in the object's SQLite; here the row is locked (`FOR UPDATE`) in the consuming transaction, so two
 // devices answering together, in any processes, get "ok" once.
-import type { Approval } from "@knightcode/bots-protocol";
+import type { Approval, ApprovalWhy } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import type { ActionIntent } from "../actions/actions.ts";
 
@@ -39,6 +39,7 @@ type Row = {
 	policy_version: number;
 	expires_at: string;
 	state: Approval["state"];
+	why: ApprovalWhy | null;
 	created_at: string;
 };
 
@@ -62,6 +63,7 @@ const toApproval = (row: Row): StoredApproval => {
 		},
 		expiresAt,
 		state: expiresAt <= Date.now() && row.state === "pending" ? "expired" : row.state,
+		...(row.why ? { why: row.why } : {}),
 		createdAt: Number(row.created_at),
 	};
 };
@@ -82,12 +84,14 @@ export async function createApproval(
 		action: ActionIntent;
 		policyVersion: number;
 		ttlMs: number;
+		/** Why it waits for the owner, which the card says. */
+		why?: ApprovalWhy;
 	},
 ): Promise<StoredApproval> {
 	const id = `apr_${crypto.randomUUID()}`;
 	const now = Date.now();
 	await sql.query(
-		"INSERT INTO approvals (id, account_id, bot_id, action_id, digest, action, policy_version, expires_at, state, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)",
+		"INSERT INTO approvals (id, account_id, bot_id, action_id, digest, action, policy_version, expires_at, state, created_at, why) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10)",
 		[
 			id,
 			input.accountId,
@@ -98,6 +102,7 @@ export async function createApproval(
 			input.policyVersion,
 			now + input.ttlMs,
 			now,
+			input.why ? JSON.stringify(input.why) : null,
 		],
 	);
 	await sql.query("UPDATE actions SET approval_id = $1 WHERE id = $2", [id, input.actionId]);

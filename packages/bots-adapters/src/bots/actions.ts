@@ -134,7 +134,7 @@ function githubCommentAdapter(database: Database, app: GithubAppConfig, accountI
 	};
 }
 
-/** The gate's context for one bot; `ownerRequest` reads what the owner asked last from the bot's meta. */
+/** The gate's context for one bot. */
 export function gateContext(config: BotActionsConfig, accountId: string, botId: string): GateContext {
 	const { database } = config;
 	return {
@@ -152,12 +152,6 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 			return (
 				model && { models: accountModels(config.models, accountCredentials(database, config.kek, accountId)), model }
 			);
-		},
-		ownerRequest: async () => {
-			const { rows } = await database.account(accountId, (sql) =>
-				sql.query<{ value: string }>("SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'owner_request'", [botId]),
-			);
-			return rows[0]?.value;
 		},
 		adapterFor: (tool) => adapterFor(config, accountId, botId, tool),
 		...(config.payments
@@ -201,9 +195,16 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
  * The owner's own words reached the bot (the app, or their own chat): what Auto-Review checks against, and a run they
  * start while the bot is idle starts clean of an earlier run's outside mark.
  */
-export async function ownerSpoke(database: Database, accountId: string, botId: string, text: string): Promise<void> {
+export async function ownerSpoke(
+	database: Database,
+	accountId: string,
+	botId: string,
+	text: string,
+	/** The bot's message the owner replied to, when they chose one. */
+	answered?: string,
+): Promise<void> {
 	await database.account(accountId, async (sql) => {
-		await noteOwnerRequest(sql, accountId, botId, text);
+		await noteOwnerRequest(sql, accountId, botId, text, answered);
 		// A person's message starts a new chain of bot messages, even when it steers a run a bot started.
 		await sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key = 'chain_hop'", [botId]);
 		const { rows } = await sql.query<{ value: string }>(

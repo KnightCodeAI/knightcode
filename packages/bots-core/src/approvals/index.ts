@@ -15,6 +15,19 @@ export {
 } from "./approvals.ts";
 export { answerApproval, answerClientApproval, deliverAction, gate, type GateContext } from "./gate.ts";
 export { withinGrant } from "./grants.ts";
-export { decide, modelReviewer, type Reviewer, ruleMatches } from "./policy.ts";
+export {
+	decide,
+	decideWhy,
+	modelReviewer,
+	parseVerdict,
+	REVIEW_INSTRUCTIONS,
+	type ReviewContext,
+	type Reviewer,
+	REVIEW_FAILED,
+	reviewInput,
+	ruleMatches,
+	TOO_LONG_TO_REVIEW,
+	type Verdict,
+} from "./policy.ts";
 export { clearOutside, inherit, isOutside, markOutside, type OutsideSource } from "./provenance.ts";
 export { approvalSettings, updateApprovalSettings } from "./settings.ts";

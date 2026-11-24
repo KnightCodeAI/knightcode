@@ -52,6 +52,34 @@ it("names a mail app's read by the app, and only a send as sending an email", as
 	});
 });
 
+it("says on the card why the action waits: Auto-Review's reason, outside text, a purchase, or the mode", async () => {
+	const { whyText } = await import("../src/chat/cards/ApprovalCard.tsx");
+	const card = (extra: object) =>
+		({
+			id: "apr_1",
+			botId: "b",
+			digest: "d",
+			action: { tool: "gmail.GMAIL_SEND_EMAIL", title: "Gmail: Send email" },
+			expiresAt: 0,
+			state: "pending",
+			...extra,
+		}) as never;
+	expect(whyText(card({ why: { kind: "review", reason: "Nobody named this recipient." } }))).toEqual({
+		text: "Auto-Review: Nobody named this recipient.",
+		long: true,
+	});
+	expect(whyText(card({ why: { kind: "review" } })).text).toBe("Auto-Review wasn't sure");
+	expect(whyText(card({ why: { kind: "outside" } })).text).toMatch(/read a page, an email/);
+	expect(whyText(card({ why: { kind: "always" } })).text).toBe("This action always asks you");
+	// A purchase says so whatever else asked; a card from before reasons were kept reads as it always did.
+	expect(
+		whyText(
+			card({ action: { tool: "buy", title: "Buy", spend: { merchant: "m", amount: 1, currency: "USD", item: "i" } } }),
+		).text,
+	).toBe("Purchases always need you");
+	expect(whyText(card({})).text).toBe("Ask before changes");
+});
+
 it("previews only a bare link: a labelled one already shows inline with its icon", async () => {
 	const { firstLink } = await import("../src/chat/LinkPreview.tsx");
 	expect(

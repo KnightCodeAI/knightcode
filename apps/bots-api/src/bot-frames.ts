@@ -41,13 +41,13 @@ export async function botFrame(
 	const { accountId } = principal;
 	await work.database.account(accountId, (sql) => ownedBot(sql, botId));
 	if (frame.type === "submit") {
-		await ownerSpoke(work.database, accountId, botId, frame.text);
-		// A typed reply answers a question still open (one without choices can only be answered so).
-		await answerOpenQuestions(work.cards, accountId, botId, frame.text);
 		// What the person answered travels with the message, so the model reads it and the transcript shows it.
 		const replied = frame.replyTo
 			? viewOfFrames(await framesSince(work.pool, accountId, botId, undefined)).entries.find((entry) => entry.id === frame.replyTo)
 			: undefined;
+		await ownerSpoke(work.database, accountId, botId, frame.text, replied?.kind === "message" ? replied.text : undefined);
+		// A typed reply answers a question still open (one without choices can only be answered so).
+		await answerOpenQuestions(work.cards, accountId, botId, frame.text);
 		const typed = withReplyContext(frame.text, {
 			...(frame.replyTo ? { replyTo: frame.replyTo } : {}),
 			...(frame.quote !== undefined ? { quote: frame.quote } : {}),

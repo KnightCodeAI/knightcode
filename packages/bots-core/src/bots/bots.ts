@@ -372,7 +372,84 @@ function defined<T extends object>(value: T): Partial<T> {
 	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as Partial<T>;
 }
 
-/** What the owner asked for last (their message), which Auto-Review checks an action against. */
-export async function noteOwnerRequest(sql: Sql, accountId: string, botId: string, text: string): Promise<void> {
-	await setMeta(sql, accountId, botId, "owner_request", text.slice(0, 4000));
+/** How many of the owner's messages are kept for Auto-Review, and how much of each. */
+const OWNER_WORDS_KEPT = 5;
+const OWNER_TEXT_MAX = 4000;
+const ANSWERED_MAX = 1000;
+/** Only messages from the same stretch of chat count: a request from days ago is no permission for what runs now. */
+export const OWNER_WORDS_WINDOW_MS = 2 * 60 * 60 * 1000;
+/** How many earlier messages Auto-Review sees beside the latest one. */
+const EARLIER_SHOWN = 3;
+
+interface OwnerWord {
+	text: string;
+	at: number;
+	/** The bot's message this one answered. */
+	answered?: string;
+}
+
+/** The owner's words an action is reviewed against. */
+export interface OwnerWords {
+	/** Their latest message, or the routine's prompt in a routine's run. */
+	request?: string;
+	/** Their earlier messages in this stretch of chat, oldest first (none in a routine's run). */
+	earlier: string[];
+	/** The bot's message the latest one answered: a bare "yes" means what that message proposed. */
+	answered?: string;
+}
+
+/**
+ * What the owner asked for last (their message), which Auto-Review checks an action against, kept with their few
+ * messages before it and the bot's message it answered: `answered` when they replied to one, else the bot's last
+ * words, which only the first message after them answers.
+ */
+export async function noteOwnerRequest(
+	sql: Sql,
+	accountId: string,
+	botId: string,
+	text: string,
+	answered?: string,
+): Promise<void> {
+	const request = text.slice(0, OWNER_TEXT_MAX);
+	await setMeta(sql, accountId, botId, "owner_request", request);
+	const said = answered ?? (await meta(sql, botId, "bot_said"));
+	if (said) await setMeta(sql, accountId, botId, "bot_said", "");
+	const words = [
+		...ownerWordList(await meta(sql, botId, "owner_words")),
+		{ text: request, at: Date.now(), ...(said ? { answered: said.slice(0, ANSWERED_MAX) } : {}) },
+	].slice(-OWNER_WORDS_KEPT);
+	await setMeta(sql, accountId, botId, "owner_words", JSON.stringify(words));
+}
+
+/** The bot's last words to the owner, which their next message may answer. */
+export async function noteBotSaid(sql: Sql, accountId: string, botId: string, text: string): Promise<void> {
+	await setMeta(sql, accountId, botId, "bot_said", text.slice(0, ANSWERED_MAX));
+}
+
+/**
+ * The owner's words for Auto-Review. In a routine's run the request is the routine's prompt and their chat does not
+ * count: it is known by the latest request not being their latest message.
+ */
+export async function ownerWords(sql: Sql, botId: string, now = Date.now()): Promise<OwnerWords> {
+	const request = await meta(sql, botId, "owner_request");
+	const words = ownerWordList(await meta(sql, botId, "owner_words"));
+	const latest = words.at(-1);
+	if (!request || latest?.text !== request) return { ...(request ? { request } : {}), earlier: [] };
+	const earlier = words
+		.slice(0, -1)
+		.filter((word) => now - word.at <= OWNER_WORDS_WINDOW_MS)
+		.slice(-EARLIER_SHOWN)
+		.map((word) => word.text);
+	return { request, earlier, ...(latest.answered ? { answered: latest.answered } : {}) };
+}
+
+function ownerWordList(stored: string | undefined): OwnerWord[] {
+	try {
+		const parsed = JSON.parse(stored || "[]") as unknown;
+		return Array.isArray(parsed)
+			? parsed.filter((word): word is OwnerWord => typeof word?.text === "string" && typeof word?.at === "number")
+			: [];
+	} catch {
+		return [];
+	}
 }

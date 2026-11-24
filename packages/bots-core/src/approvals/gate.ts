@@ -5,7 +5,7 @@
 // answerClientApproval and deliverAction; their edges changed from the object's SQLite to the account's Postgres scope
 // and from object state to `GateContext`, which the bot host builds for whichever process holds the bot.
 import type { Models } from "@knightcode/ai";
-import type { Approval, Grant, ModelRef } from "@knightcode/bots-protocol";
+import type { Approval, ApprovalWhy, Grant, ModelRef } from "@knightcode/bots-protocol";
 import type { Database } from "@knightcode/bots-ports";
 import {
 	type ActionIntent,
@@ -18,6 +18,7 @@ import {
 	type WriteAdapter,
 } from "../actions/actions.ts";
 import type { GateResult } from "../actions/action-tools.ts";
+import { ownerWords } from "../bots/bots.ts";
 import { SettingsStore } from "../bots/settings.ts";
 import {
 	APPROVAL_TTL_MS,
@@ -30,7 +31,7 @@ import {
 	getApproval,
 	pendingApprovalFor,
 } from "./approvals.ts";
-import { decide, modelReviewer } from "./policy.ts";
+import { decideWhy, modelReviewer } from "./policy.ts";
 import { approvalSettings, updateApprovalSettings } from "./settings.ts";
 
 /** What deciding and delivering one bot's actions runs on. */
@@ -44,8 +45,6 @@ export interface GateContext {
 	runGrant(): Promise<{ grant: Grant; since: number } | undefined>;
 	/** The bot's model and the account's models, for Auto-Review; undefined leaves Auto-Review to ask. */
 	reviewer?(): Promise<{ models: Models; model: ModelRef } | undefined>;
-	/** What the owner asked for last, which Auto-Review checks the action against. */
-	ownerRequest(): Promise<string | undefined>;
 	/** The adapter that delivers actions of `tool`, or undefined when nothing can. */
 	adapterFor(tool: string): WriteAdapter | undefined;
 	/** A card now waits for the owner: the live view shows it, and their devices hear of it. */
@@ -75,15 +74,22 @@ export async function gate(
 	options: { alwaysAsk?: boolean } = {},
 ): Promise<GateResult> {
 	const { database, accountId, botId } = context;
-	const { rules, mode } = await database.account(accountId, async (sql) => {
+	const { rules, mode, bot, words } = await database.account(accountId, async (sql) => {
 		const settings = await new SettingsStore(sql, accountId, botId).read();
 		const rules = await approvalSettings(sql, accountId);
 		// A bot on Default follows the account's mode.
-		return { rules, mode: settings.approvals === "default" ? rules.mode : settings.approvals };
+		const mode = settings.approvals === "default" ? rules.mode : settings.approvals;
+		return {
+			rules,
+			mode,
+			bot: { name: settings.name, ...(settings.purpose ? { purpose: settings.purpose } : {}) },
+			// What Auto-Review checks the action against: the owner's own words.
+			words: mode === "auto" ? await ownerWords(sql, botId) : { earlier: [] },
+		};
 	});
 	const run = await context.runGrant();
 	const reviewer = mode === "auto" ? await context.reviewer?.() : undefined;
-	const decision = await decide({
+	const decided = await decideWhy({
 		action: intent,
 		mode,
 		allow: rules.allow,
@@ -95,16 +101,21 @@ export async function gate(
 					reviewer: modelReviewer(
 						reviewer.models,
 						rules.reviewer ?? reviewer.model,
-						(await context.ownerRequest()) ?? "(no request from the owner)",
+						{ ...words, bot },
 						rules.reviewerBackup ?? undefined,
 					),
 				}
 			: {}),
 	});
-	if (decision === "refuse") return { decision, reason: "a block rule covers this action." };
+	if (decided.decision === "refuse") return { decision: "refuse", reason: "a block rule covers this action." };
 	// Some changes always show the owner the full change, even in the most permissive mode.
-	const effective = options.alwaysAsk ? "ask" : decision;
-	if (effective === "ask") {
+	if (decided.decision === "ask" || options.alwaysAsk) {
+		// What the card says: a purchase always needs the owner, then why the policy asked, then the action's own rule.
+		const why: ApprovalWhy = intent.spend
+			? { kind: "spend" }
+			: decided.decision === "ask"
+				? decided.why
+				: { kind: "always" };
 		const approval = await database.account(accountId, async (sql) => {
 			// The same action already waiting on the owner: wait on that card instead of showing a second one.
 			const waiting = await pendingApprovalFor(sql, botId, intent);
@@ -117,6 +128,7 @@ export async function gate(
 				action: intent,
 				policyVersion: POLICY_VERSION,
 				ttlMs: APPROVAL_TTL_MS,
+				why,
 			});
 		});
 		await context.waiting(intent.title, clientApproval(approval));

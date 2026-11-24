@@ -23,7 +23,9 @@ import {
 	isOutside,
 	markOutside,
 	modelReviewer,
+	type ReviewContext,
 } from "@knightcode/bots-core/approvals";
+import { noteBotSaid, noteOwnerRequest, ownerWords } from "@knightcode/bots-core/bots";
 import type { Grant, Rule } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { scopedDatabase } from "@knightcode/bots-db";
@@ -69,7 +71,6 @@ describe.skipIf(!testServerUrl)("actions and approvals", () => {
 		botId: BOT,
 		outside: async () => false,
 		runGrant: async () => undefined,
-		ownerRequest: async () => undefined,
 		adapterFor: () => adapter,
 		waiting: async () => undefined,
 	});
@@ -267,14 +268,55 @@ describe.skipIf(!testServerUrl)("actions and approvals", () => {
 		const models = {
 			getModel: (provider: string, modelId: string) => ({ provider, id: modelId }),
 			completeSimple: async (model: { id: string }) =>
-				model.id === "down" ? { stopReason: "error", errorMessage: "503", content: [] } : reply("PASS"),
+				model.id === "down"
+					? { stopReason: "error", errorMessage: "503", content: [] }
+					: reply('{"decision":"pass","reason":"The owner asked for this review."}'),
 		} as never;
 		const ref = (modelId: string) => ({ provider: "fake", modelId });
+		const words: ReviewContext = { request: "post the review", earlier: [], bot: { name: "Bot" } };
 		const ask = (reviewer: ReturnType<typeof modelReviewer>) =>
 			decide({ action: post, mode: "auto", allow: [], block: [], outside: false, reviewer });
-		expect(await ask(modelReviewer(models, ref("down"), "post the review"))).toBe("ask");
-		expect(await ask(modelReviewer(models, ref("down"), "post the review", ref("up")))).toBe("run");
-		expect(await ask(modelReviewer(models, ref("down"), "post the review", ref("down")))).toBe("ask");
+		expect(await ask(modelReviewer(models, ref("down"), words))).toBe("ask");
+		expect(await ask(modelReviewer(models, ref("down"), words, ref("up")))).toBe("run");
+		expect(await ask(modelReviewer(models, ref("down"), words, ref("down")))).toBe("ask");
+	});
+
+	it("keeps the owner's recent words for Auto-Review, and the bot message a reply answered", async () => {
+		const bot = BOT;
+		await withSql(async (sql) => {
+			await noteBotSaid(sql, ACCOUNT, bot, "Shall I email Lena the report?");
+			await noteOwnerRequest(sql, ACCOUNT, bot, "yes");
+		});
+		// A bare yes means what the bot proposed, which only the first message after it answers.
+		expect(await withSql((sql) => ownerWords(sql, bot))).toEqual({
+			request: "yes",
+			earlier: [],
+			answered: "Shall I email Lena the report?",
+		});
+		await withSql((sql) => noteOwnerRequest(sql, ACCOUNT, bot, "and cc me"));
+		expect(await withSql((sql) => ownerWords(sql, bot))).toEqual({ request: "and cc me", earlier: ["yes"] });
+		// A message the owner replied to wins over the bot's last words.
+		await withSql(async (sql) => {
+			await noteBotSaid(sql, ACCOUNT, bot, "Done.");
+			await noteOwnerRequest(sql, ACCOUNT, bot, "send that one too", "Here is the March invoice.");
+		});
+		const now = Date.now();
+		expect((await withSql((sql) => ownerWords(sql, bot, now))).answered).toBe("Here is the March invoice.");
+		// Earlier messages count only within the same stretch of chat, at most three of them.
+		for (const text of ["one", "two", "three"]) await withSql((sql) => noteOwnerRequest(sql, ACCOUNT, bot, text));
+		expect((await withSql((sql) => ownerWords(sql, bot))).earlier).toEqual(["send that one too", "one", "two"]);
+		expect((await withSql((sql) => ownerWords(sql, bot, now + 3 * 60 * 60 * 1000))).earlier).toEqual([]);
+		// A routine's run is judged on its prompt alone: the owner's chat is not what started it.
+		await withSql((sql) =>
+			sql.query("UPDATE bot_meta SET value = $1 WHERE bot_id = $2 AND key = 'owner_request'", [
+				'Routine "Digest": summarise my inbox',
+				bot,
+			]),
+		);
+		expect(await withSql((sql) => ownerWords(sql, bot))).toEqual({
+			request: 'Routine "Digest": summarise my inbox',
+			earlier: [],
+		});
 	});
 
 	it("keeps the outside mark through a helper and a bot message", async () => {
@@ -315,7 +357,7 @@ const commentOnPr = (repo: string): ActionIntent => ({
 
 const rule = (action: ActionIntent): Rule => ({ id: "rule-1", kind: "tool", value: action.tool });
 const grantFor = (action: ActionIntent): Grant => ({ actions: [action.tool], targets: [action.target!], limits: {} });
-const failingReviewer = () => async (): Promise<"pass" | "ask"> => {
+const failingReviewer = () => async (): Promise<{ decision: "pass" | "ask" }> => {
 	throw new Error("reviewer down");
 };
 

@@ -51,6 +51,24 @@ const SUMMARY: Record<Approval["state"], string> = {
 	expired: "Expired",
 };
 
+/** Why the action waits for the owner, in the card's own words; Auto-Review's reason when it gave one. */
+export function whyText(approval: Approval): { text: string; long: boolean } {
+	const why = approval.why;
+	if (approval.action.spend || why?.kind === "spend") return { text: "Purchases always need you", long: false };
+	switch (why?.kind) {
+		case "review":
+			return why.reason
+				? { text: `Auto-Review: ${why.reason}`, long: true }
+				: { text: "Auto-Review wasn't sure", long: false };
+		case "outside":
+			return { text: "This work read a page, an email or someone else's message", long: true };
+		case "always":
+			return { text: "This action always asks you", long: false };
+		default:
+			return { text: "Ask before changes", long: false };
+	}
+}
+
 const HEADLINE: Record<Exclude<Approval["state"], "pending">, string> = {
 	allowed: "Action allowed",
 	denied: "Action denied",
@@ -85,6 +103,7 @@ export function ApprovalCard({
 	const kind = spend ? PURCHASE : kindOf(action.tool, action.title);
 	const Icon = kind.icon;
 	const open = pending || expanded;
+	const why = whyText(approval);
 	const detail = spend
 		? `${formatMoney(spend.amount, spend.currency)} at ${spend.merchant} · ${spend.item}`
 		: action.target;
@@ -154,9 +173,7 @@ export function ApprovalCard({
 										</span>
 										Paused by your approval settings
 									</span>
-									<span className="kb-approval__rule">
-										{spend ? "Purchases always need you" : "Ask before changes"}
-									</span>
+									<span className={`kb-approval__rule${why.long ? " kb-approval__rule--long" : ""}`}>{why.text}</span>
 								</div>
 								{pending && approvalDecisions(approval).includes("always") ? (
 									<Button disabled={busy} onClick={() => void answer("always")}>
