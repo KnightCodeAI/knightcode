@@ -67,7 +67,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 	const passing = new Set<string>();
 	/** Every chat request's body, as sent. */
 	const bodies: string[] = [];
-	const requests: { bot?: string; model: string; user: string; recent: string; tool?: string; tools: string[]; start: number; end?: number }[] = [];
+	const requests: { bot?: string; model: string; user: string; recent: string; tool?: string; tools: string[]; toolBytes: number; start: number; end?: number }[] = [];
 	const server = createServer(async (request, response) => {
 		const url = new URL(request.url ?? "/", "http://fake");
 		const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -94,13 +94,13 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") return json(404, { error: { message: "not found" } });
 		const raw = await read(request);
 		bodies.push(raw);
-		const body = JSON.parse(raw) as { model: string; messages: Message[]; stream?: boolean; tools?: { function?: { name?: string } }[] };
+		const body = JSON.parse(raw) as { model: string; messages: Message[]; stream?: boolean; tools?: { function?: { name?: string; description?: string; parameters?: unknown } }[] };
 		const lastUser = [...body.messages].reverse().find((message) => message.role === "user");
 		const last = body.messages.at(-1);
 		const system = body.messages.filter((message) => message.role === "system" || message.role === "developer").map(textOf).join("\n");
 		const names = new Set([...forBot.keys(), ...byBot.keys(), ...passing]);
 		const bot = [...names].find((name) => system.includes(`You are ${name}`));
-		const logged: (typeof requests)[number] = { ...(bot ? { bot } : {}), model: body.model, user: textOf(lastUser).slice(0, 2_000), recent: body.messages.slice(-6).map(textOf).join("\n").slice(0, 8_000), ...(last?.role === "tool" ? { tool: textOf(last) } : {}), tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), start: Date.now() };
+		const logged: (typeof requests)[number] = { ...(bot ? { bot } : {}), model: body.model, user: textOf(lastUser).slice(0, 2_000), recent: body.messages.slice(-6).map(textOf).join("\n").slice(0, 8_000), ...(last?.role === "tool" ? { tool: textOf(last) } : {}), tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), toolBytes: toolBytes(body.tools ?? []), start: Date.now() };
 		requests.push(logged);
 		response.on("finish", () => (logged.end = Date.now()));
 		const inGroup = system.includes("You are in the group chat");
@@ -157,4 +157,10 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 if (import.meta.main) {
 	const running = await startFakeModelServer(Number(process.argv[2] ?? 0));
 	console.log(`fake model server at ${running.url}`);
+}
+
+/** The size of the tool definitions a request carried (name, description, parameters): what every request pays for. */
+function toolBytes(tools: readonly { function?: { name?: string; description?: string; parameters?: unknown } }[]): number {
+	const definitions = tools.map((tool) => ({ name: tool.function?.name, description: tool.function?.description, parameters: tool.function?.parameters }));
+	return new TextEncoder().encode(JSON.stringify(definitions)).length;
 }

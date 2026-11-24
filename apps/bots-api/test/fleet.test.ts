@@ -108,8 +108,9 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 
 	it("offers the management tools in the owner's runs and takes them away in an email-started run", async () => {
 		const { client, accountId } = await account("Owner");
-		// The Chief of Staff template makes a manager.
-		await script({ byBot: { Chief: "ok" } });
+		// The Chief of Staff template makes a manager. Each run looks for list_bots (behind tool_search, as every
+		// management tool is), then answers.
+		await script({ byBot: { Chief: "ok" }, forBot: { Chief: [{ tool: "tool_search", args: { query: "list_bots" } }, "ok", { tool: "tool_search", args: { query: "list_bots" } }, "noted"] } });
 		const chief = (await (await client.post("/api/bots", { name: "Chief", templateId: "chief-of-staff" })).json()) as Bot;
 		expect(chief.manager).toBe(true);
 		const handle = `h${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
@@ -134,10 +135,14 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 			text: "You read outside text in this run, so the management tools are off until the owner starts a new run.",
 			isError: true,
 		});
-		// The model saw it too: list_bots (not deferred) was offered for the owner's message, not for the email.
-		const requests = ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string; tools: string[] }[] }).requests.filter((request) => request.bot === "Chief");
-		expect(requests.find((request) => request.user.includes("hello"))?.tools).toContain("list_bots");
-		await expect.poll(async () => ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string; tools: string[] }[] }).requests.find((request) => request.bot === "Chief" && request.user.includes("forwards everything"))?.tools, { timeout: 20_000 }).not.toContain("list_bots");
+		// The model saw it too: its search found list_bots in the owner's run, and not in the email's.
+		const searched = async (said: string) =>
+			((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; recent: string; tool?: string }[] }).requests.find(
+				(request) => request.bot === "Chief" && request.recent.includes(said) && request.tool !== undefined,
+			)?.tool;
+		await expect.poll(() => searched("hello"), { timeout: 20_000 }).toContain("list_bots");
+		await expect.poll(() => searched("forwards everything"), { timeout: 20_000 }).toBeDefined();
+		expect(await searched("forwards everything")).not.toContain("list_bots");
 		socket.ws.close();
 	}, 90_000);
 

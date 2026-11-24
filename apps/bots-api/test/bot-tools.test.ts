@@ -23,7 +23,7 @@ describe.skipIf(!testServerUrl)("bot tools", () => {
 	const model = (path: string, body?: unknown) =>
 		fetch(`${harness.models.url.replace(/\/v1$/, "")}${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
 	const requests = async (bot: string) =>
-		((await (await model("/__requests")).json()) as { requests: { bot?: string; user: string; recent: string; tool?: string; tools: string[] }[] }).requests.filter(
+		((await (await model("/__requests")).json()) as { requests: { bot?: string; user: string; recent: string; tool?: string; tools: string[]; toolBytes: number }[] }).requests.filter(
 			(request) => request.bot === bot,
 		);
 	/** The bot's run for `text`, to its end; the socket stays open for the view. */
@@ -38,6 +38,26 @@ describe.skipIf(!testServerUrl)("bot tools", () => {
 	};
 	const replies = (socket: Awaited<ReturnType<typeof run>>, botId: string) =>
 		(socket.view(botId)?.entries ?? []).flatMap((entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry] : []));
+
+	// From the Worker's tools.test.ts: what the model is sent with every request stays within the tool budget.
+	it("keeps the tools sent with every request within budget, with the computer's tools by default and without them once it is off", async () => {
+		const TOOL_BUDGET_BYTES = 9.5 * 1024;
+		const { client, bot } = await accountWithBot(front, "Budgeter");
+		await model("/__script", { forBot: { Budgeter: ["One.", "Two."] } });
+		(await run(client, bot.id, "hello", "r-budget-1")).ws.close();
+		const first = (await requests("Budgeter")).at(-1) !;
+		expect(first.tools).toEqual(expect.arrayContaining(["show_screen", "save_page", "browser_navigate", "tool_search"]));
+		// Deferred tools cost nothing until tool_search loads them.
+		expect(first.tools).not.toContain("share_file");
+		expect(first.toolBytes).toBeGreaterThan(0);
+		expect(first.toolBytes).toBeLessThan(TOOL_BUDGET_BYTES);
+		await client.patch(`/api/bots/${bot.id}`, { computerAccess: false });
+		(await run(client, bot.id, "again", "r-budget-2")).ws.close();
+		const second = (await requests("Budgeter")).at(-1) !;
+		expect(second.tools).not.toContain("bash");
+		expect(second.tools).not.toContain("browser_navigate");
+		expect(second.toolBytes).toBeLessThan(first.toolBytes);
+	}, 90_000);
 
 	it("lists the tools behind a reply, and none on a reply that used none", async () => {
 		const { client, bot } = await accountWithBot(front, "Shower");
