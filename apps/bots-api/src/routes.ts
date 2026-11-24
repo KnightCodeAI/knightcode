@@ -75,6 +75,18 @@ export const localModelsConfig = (deps: RouteDependencies): LocalModelsConfig =>
 	...(deps.desktop ? { relay: deps.desktop } : {}),
 });
 
+/**
+ * A bot's model is one a catalog has: built in, the account's own servers, or its local ones. Saved, an id no catalog
+ * knows fails only later, in a run or the memory work after it.
+ */
+async function refuseUnknownModel(deps: RouteDependencies, principal: Principal, model: Bot["model"] | undefined): Promise<void> {
+	if (!model) return;
+	const models = await accountModelsWithLocal(localModelsConfig(deps), principal.accountId);
+	if (models.getModel(model.provider, model.modelId)) return;
+	if ((await models.getAvailable()).some((item) => item.provider === model.provider && item.id === model.modelId)) return;
+	throw new HttpError(400, "invalid", "Unknown model for that provider.");
+}
+
 /** What the handlers run on. */
 export interface RouteDependencies {
 	pool: pg.Pool;
@@ -194,6 +206,7 @@ export async function newBot(deps: RouteDependencies, principal: Principal, { te
 	if (templateId && !template) throw notFound(`template ${templateId}`);
 	if (await inAccount(deps, principal, (sql) => nameTaken(sql, fields.name)))
 		throw new HttpError(409, "name_taken", `You already have a bot called ${fields.name.trim()}. Give this one another name.`);
+	await refuseUnknownModel(deps, principal, fields.model);
 	// Without an account default, the first connected provider with a listed default model gives one.
 	const model = fields.model ?? (await fillDefaultModel(providerAccess(deps, principal)));
 	const bot = await botCall(() =>
@@ -353,6 +366,7 @@ export const HANDLERS: Handlers = {
 	getBot: async (deps, principal, { botId }) =>
 		botCall(() => inAccount(deps, principal, async (sql) => botEntity(sql, principal.accountId, await ownedBot(sql, botId)))),
 	updateBot: async (deps, principal, { botId, ...patch }) => {
+		await refuseUnknownModel(deps, principal, patch.model);
 		const bot = await botCall(() =>
 			inAccount(deps, principal, async (sql) => {
 				const before = patch.name !== undefined ? (await botEntity(sql, principal.accountId, await ownedBot(sql, botId))).name : undefined;

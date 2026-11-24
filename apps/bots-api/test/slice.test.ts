@@ -42,6 +42,14 @@ describe.skipIf(!testServerUrl)("the first working slice", () => {
 
 		const bot = (await (await client.post("/api/bots", { name: "Echo" })).json()) as { id: string; name: string; main?: boolean; model: { modelId: string } };
 		expect(bot).toMatchObject({ name: "Echo", main: true, model: { modelId: "fake-model" } });
+		// A model no catalog has is refused when it is saved, not later in a run: the bot keeps its model.
+		const unknown = { provider: "fake", modelId: "no-such-model" };
+		for (const refused of [await client.patch(`/api/bots/${bot.id}`, { model: unknown }), await client.post("/api/bots", { name: "Nomodel", model: unknown })]) {
+			expect(refused.status).toBe(400);
+			expect(await refused.json()).toEqual({ error: "invalid", message: "Unknown model for that provider." });
+		}
+		expect((await (await client.get(`/api/bots/${bot.id}`)).json()) as { model: { modelId: string } }).toMatchObject({ model: { modelId: "fake-model" } });
+		expect((await client.patch(`/api/bots/${bot.id}`, { model: { provider: "fake", modelId: "fake-model" } })).status).toBe(200);
 		const list = (await (await client.get("/api/bots")).json()) as { bots: { id: string }[] };
 		expect(list.bots.map((b) => b.id)).toEqual([bot.id]);
 		// Another account's bot is no bot at all.
