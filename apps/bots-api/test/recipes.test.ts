@@ -104,4 +104,18 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 		expect(data.skills.map((skill) => skill.name)).toContain("Owner skill");
 		expect(Array.isArray(data.files)).toBe(true);
 	}, 60_000);
+
+	it("logs an export in the security log and leaves earlier exports out of the next", async () => {
+		const { client } = await accountWithBot(front, "Repeater");
+		await json(await client.post("/api/files", { name: "notes.txt", mime: "text/plain", kind: "attachment", data: Buffer.from("keep me").toString("base64") }));
+		const exportOf = async () => {
+			const { fileId } = await json<{ fileId: string }>(await client.post("/api/account/export", {}));
+			return JSON.parse(await (await client.get(`/api/files/${fileId}/content`)).text()) as { files: { ref: { name: string } }[] };
+		};
+		await exportOf();
+		const second = await exportOf();
+		expect(second.files.map((file) => file.ref.name)).toEqual(["notes.txt"]);
+		const events = (await json<{ events: { text: string }[] }>(await client.get("/api/security-events"))).events.map((event) => event.text);
+		expect(events.filter((text) => text === "Exported the account's data")).toHaveLength(2);
+	}, 60_000);
 });

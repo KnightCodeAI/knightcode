@@ -25,7 +25,7 @@ import type { Bot, Recipe } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { putFile } from "@knightcode/bots-core/files";
 import { type Handlers, HttpError, newBot, type RouteDependencies } from "./routes.ts";
-import { updateDoc } from "@knightcode/bots-core/account";
+import { recordSecurityEvent, updateDoc } from "@knightcode/bots-core/account";
 import { emptyShared, SHARED_MEMORY, type SharedMemory } from "@knightcode/bots-adapters";
 
 export const RECIPE_HANDLERS: Handlers = {
@@ -105,7 +105,10 @@ export const RECIPE_HANDLERS: Handlers = {
 					"SELECT g.id AS id, g.name AS name, m.author AS author, m.text AS text, m.at AS at FROM bot_groups g LEFT JOIN group_messages m ON m.group_id = g.id ORDER BY g.id, m.seq",
 				)
 			).rows.map((row) => ({ ...row, at: row.at === null ? null : Number(row.at) }));
-			return { pages, fileRefs: await listFiles(sql, {}), skills, groups };
+			await recordSecurityEvent(sql, accountId, { kind: "data", text: "Exported the account's data" });
+			// Earlier exports are the account's files too: carried along, each export would hold every one before it.
+			const fileRefs = (await listFiles(sql, {})).filter((ref) => !isAccountExport(ref.name, ref.botId));
+			return { pages, fileRefs, skills, groups };
 		});
 		const files = [];
 		for (const ref of fileRefs) {
@@ -125,12 +128,16 @@ export const RECIPE_HANDLERS: Handlers = {
 		const file = await putFile(
 			deps.files,
 			accountId,
-			{ name: `knightcode-bots-export-${data.exportedAt.slice(0, 10)}.json`, kind: "bot-output", mime: "application/json" },
+			{ name: `${EXPORT_PREFIX}${data.exportedAt.slice(0, 10)}.json`, kind: "bot-output", mime: "application/json" },
 			JSON.stringify(data),
 		);
 		return { fileId: file.id };
 	},
 };
+
+const EXPORT_PREFIX = "knightcode-bots-export-";
+/** An account export saved earlier: the account's own file, with no bot, named as exports are. */
+const isAccountExport = (name: string, botId: string | undefined) => !botId && name.startsWith(EXPORT_PREFIX) && name.endsWith(".json");
 
 /** One bot as the export carries it: its chat, its notes, and its recipe. */
 async function botExport(deps: RouteDependencies, principal: Principal, botId: string) {
