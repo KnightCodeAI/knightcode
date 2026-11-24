@@ -9,7 +9,7 @@ import { HelperCard } from "./HelperCard.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
 import { DraftSkillCard } from "../../skills/DraftSkillCard.tsx";
 import { RunSetupCard, SecretRequestCard, SettingsChangeCard } from "./SmallCards.tsx";
-import { SuggestionCard } from "./SuggestionCard.tsx";
+import { NudgeCard, type PreparedActions } from "./NudgeCard.tsx";
 import { TakeoverCard } from "./TakeoverCard.tsx";
 
 /** What cards can do; the chat view wires these to the socket and the API. */
@@ -24,7 +24,8 @@ export interface CardActions {
 	takeControl: (entryId: string) => void;
 	/** Opens the bot's computer to watch (a finished takeover's "Open computer"). */
 	openComputer: () => void;
-	answerSuggestion: (suggestionId: string, accept: boolean) => void;
+	/** Prepared work behind a nudge: its full result and the owner's answers. */
+	prepared: PreparedActions;
 	undoSettings: (entryId: string) => void;
 	saveSkillDraft: (entryId: string, draft: SkillDraft) => void;
 	discardSkillDraft: (entryId: string) => void;
@@ -78,8 +79,8 @@ export function CardView({
 			);
 		case "coding":
 			return <CodingCard card={card} onStop={() => actions.stopCoding(card.runId)} />;
-		case "suggestion":
-			return <SuggestionCard card={card} onAnswer={(accept) => actions.answerSuggestion(card.suggestionId, accept)} />;
+		case "nudge":
+			return <NudgeCard card={card} actions={actions.prepared} />;
 		case "helper":
 			return <HelperCard card={card} />;
 		case "skill-draft":

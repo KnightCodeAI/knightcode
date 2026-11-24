@@ -190,7 +190,14 @@ export function Thread({
 		takeControl: (entryId) =>
 			botId && navigate(`/bots/${encodeURIComponent(botId)}/computer?control=1&handoff=${encodeURIComponent(entryId)}`),
 		openComputer: () => botId && navigate(`/bots/${encodeURIComponent(botId)}/computer`),
-		answerSuggestion: (id, accept) => void store.api.answerSuggestion({ id, accept }),
+		prepared: {
+			load: (id) => store.api.getPrepared({ id }),
+			control: async (id, action, minutes) => {
+				const work = await store.api.controlPrepared({ id, action, ...(minutes !== undefined ? { minutes } : {}) });
+				store.reload(INBOX);
+				return work;
+			},
+		},
 		undoSettings: (entryId) => botId && void store.api.undoSettingsChange({ botId, entryId }).then(refreshBots),
 		saveSkillDraft: (entryId, draft) =>
 			botId &&

@@ -10,6 +10,7 @@ export type SettingsSection =
 	| "account"
 	| "providers"
 	| "approvals"
+	| "preparation"
 	| "vault"
 	| "payments"
 	| "channels"
@@ -37,6 +38,7 @@ const SECTIONS = new Set<string>([
 	"account",
 	"providers",
 	"approvals",
+	"preparation",
 	"vault",
 	"payments",
 	"channels",

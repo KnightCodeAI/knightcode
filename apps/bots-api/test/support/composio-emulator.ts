@@ -26,6 +26,7 @@ const KEY_FIELDS: Record<string, { name: string; displayName: string }[]> = {
 const TOOLS = [
 	{ slug: "WORKDAY_LIST_WORKERS", name: "List Workers", description: "List the connected Workday account's workers.", toolkit: { slug: "workday" }, input_parameters: { type: "object", properties: { limit: { type: "integer" } } }, tags: ["readOnlyHint"], version: "test-version" },
 	{ slug: "GMAIL_GET_PROFILE", name: "Get Profile", description: "Read the connected Gmail user's profile.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { user_id: { type: "string" } } }, tags: ["readOnlyHint"], version: "test-version" },
+	{ slug: "GMAIL_FETCH_MESSAGE_BY_THREAD_ID", name: "Fetch Thread", description: "Read one conversation's messages.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { thread_id: { type: "string" } } }, tags: ["readOnlyHint"], version: "test-version" },
 	{ slug: "GMAIL_FETCH_EMAILS", name: "Fetch Emails", description: "List emails in the mailbox.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { query: { type: "string" }, max_results: { type: "integer" } } }, tags: ["readOnlyHint"], version: "test-version" },
 	{ slug: "GMAIL_SEND_EMAIL", name: "Send Email", description: "Send an email through Gmail.", toolkit: { slug: "gmail" }, input_parameters: { type: "object", properties: { to: { type: "string" } } }, tags: [], version: "test-version" },
 ];
@@ -65,6 +66,7 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 	};
 	/** Tools run, for tests (GET /api/v3/__executed). */
 	const executed: { tool: string; connected_account_id: string; arguments: Record<string, unknown> }[] = [];
+	let receivedLabels = ["INBOX", "UNREAD"];
 	const origin = () => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 	const server = createServer(async (request, response) => {
 		const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -83,6 +85,11 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 		}
 		if (request.headers["x-api-key"] !== COMPOSIO_TEST_KEY) return json(401, { error: "bad key" });
 		if (request.method === "GET" && url.pathname === "/api/v3/__executed") return json(200, { executed });
+		// The received conversation's labels, which its version follows (POST /api/v3/__received {labelIds}).
+		if (request.method === "POST" && url.pathname === "/api/v3/__received") {
+			receivedLabels = (JSON.parse(await read(request)) as { labelIds: string[] }).labelIds;
+			return json(200, { ok: true });
+		}
 		if (request.method === "GET" && url.pathname === "/api/v3/toolkits") {
 			// Two pages, to exercise the cursor.
 			const second = url.searchParams.get("cursor") === "page-2";
@@ -189,6 +196,12 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 			const definition = TOOLS.find((candidate) => candidate.slug === tool[1]);
 			if (definition && body.version !== definition.version) return json(200, { data: null, successful: false, error: "tool version is required" });
 			executed.push({ tool: decodeURIComponent(tool[1]!), connected_account_id: body.connected_account_id, arguments: body.arguments });
+			// The mailbox's one received conversation: an overdue invoice a client wrote about.
+			const received = { messageId: "m-204", threadId: "t-204", sender: "ana@client.example", to: "owner@acme.com", subject: "Invoice INV-204", messageTimestamp: "2026-11-20T09:00:00Z", messageText: "Hi, invoice INV-204 for EUR 1,400 is now 14 days overdue. Could you confirm when it will be paid?", labelIds: receivedLabels };
+			if (tool[1] === "GMAIL_FETCH_MESSAGE_BY_THREAD_ID")
+				return json(200, { data: { messages: body.arguments.thread_id === "t-204" ? [received] : [] }, successful: true, error: null });
+			if (tool[1] === "GMAIL_FETCH_EMAILS" && !String(body.arguments.query ?? "").includes("in:sent"))
+				return json(200, { data: { messages: [received] }, successful: true, error: null });
 			// The owner's sent mail: one written by them with a quoted reply, and a newsletter.
 			if (tool[1] === "GMAIL_FETCH_EMAILS")
 				return json(200, { data: { messages: [

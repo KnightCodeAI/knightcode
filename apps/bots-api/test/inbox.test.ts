@@ -1,12 +1,12 @@
 // The inbox and pushes on Node (node-runtime.md section 11.9), against a real Postgres (skipped without
-// BOTS_TEST_DATABASE_URL): an approval's item and the bot's needs-you, suggestions (the cap, the card, its answers), an
+// BOTS_TEST_DATABASE_URL): an approval's item and the bot's needs-you, an
 // expired approval, a note waiting for the owner, tasks and the catch-up through the routes, and pushes held while the
 // owner is active. From the Worker's inbox.test.ts (its first three cases and the last) and push.test.ts (its first
 // three cases); the user object's calls became the routes, the inbox store and the inbox's edges.
 import type { ActionRecord, WriteAdapter } from "@knightcode/bots-core/actions";
 import { type BotInboxConfig, flushPushes, notifyOwner, ownerPresence } from "@knightcode/bots-adapters";
 import { base64url, fromBase64url } from "@knightcode/bots-core/auth";
-import { ACTIVE_MS, addSubscription, Inbox, maySuggest, recordDismissal, recordSuggestion, setPreviewsAllowed, setPushTransport, SUGGESTIONS_PER_DAY, suggestTool } from "@knightcode/bots-core/inbox";
+import { ACTIVE_MS, addSubscription, Inbox, setPreviewsAllowed, setPushTransport } from "@knightcode/bots-core/inbox";
 import { NotesStore } from "@knightcode/bots-core/memory";
 import { hostEntries } from "@knightcode/bots-core/threads";
 import { scopedDatabase } from "@knightcode/bots-db";
@@ -97,68 +97,6 @@ describe.skipIf(!testServerUrl)("inbox", () => {
 		expect(await inbox(accountId)((store) => store.list())).toEqual([]);
 		expect((await botOf(client, bot.id)).needsYou).toBe(false);
 	}, 60_000);
-
-	it("keeps suggestions silent until enabled and stops at the daily cap", async () => {
-		const { client, bot, accountId } = await accountWithBot(front, "Suggester");
-		const scope = { accountId, botId: bot.id };
-		await db().account(accountId, async (sql) => {
-			const now = Date.UTC(2026, 10, 2, 12);
-			expect(await maySuggest(sql, scope, { enabled: false, kind: "invoices", now })).toMatchObject({ ok: false, reason: expect.stringMatching(/off/) });
-			for (let i = 0; i < SUGGESTIONS_PER_DAY; i++) {
-				expect((await maySuggest(sql, scope, { enabled: true, kind: "invoices", now })).ok).toBe(true);
-				await recordSuggestion(sql, scope, { kind: "invoices", title: `chase ${i}`, now });
-			}
-			expect(await maySuggest(sql, scope, { enabled: true, kind: "invoices", now })).toMatchObject({ ok: false, reason: expect.stringMatching(/a day/) });
-			// A dismissed kind waits before coming back, longer each time.
-			const tomorrow = now + 86_400_000 + 1;
-			await recordDismissal(sql, scope, "renewals", tomorrow);
-			expect((await maySuggest(sql, scope, { enabled: true, kind: "renewals", now: tomorrow + 1_000 })).ok).toBe(false);
-			expect((await maySuggest(sql, scope, { enabled: true, kind: "renewals", now: tomorrow + 86_400_000 + 1 })).ok).toBe(true);
-		});
-		// Through the bot's tool: off by default, so nothing reaches the inbox.
-		let shown = 0;
-		const tool = suggestTool({ database: db(), accountId, botId: bot.id, suggested: async () => void shown++ });
-		const result = (await tool.execute({ title: "Chase overdue invoices", kind: "invoices" } as never, undefined as never, undefined as never)) as { output: { text: string }[] };
-		expect(result.output[0]!.text).toMatch(/Not shown/);
-		expect(shown).toBe(0);
-		expect((await itemsOf(client)).items.filter((item) => item.kind === "suggestion")).toEqual([]);
-	}, 60_000);
-
-	it("a suggestion is a card with Do it / Not now: accepting starts the bot on it, dismissing makes that kind rarer", async () => {
-		await forBot({ byBot: { Proposer: "ok" } });
-		const { client, bot, accountId } = await accountWithBot(front, "Proposer");
-		await client.patch(`/api/bots/${bot.id}`, { suggestions: true });
-		const suggest = (title: string, kind: string) =>
-			forBot({ forBot: { Proposer: [{ tool: "tool_search", args: { query: "suggest_work" } }, { tool: "suggest_work", args: { title, kind } }, "Suggested."] } });
-		const cards = async () =>
-			(await db().account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) =>
-				entry.kind === "card" && entry.card.type === "suggestion" ? [{ entryId: entry.id, ...entry.card }] : [],
-			);
-		await suggest("Daily inbox digest", "digest");
-		const socket = await say(client, bot.id, "Anything I should do?", "r-suggest-1");
-		await expect.poll(cards, { timeout: 20_000 }).toHaveLength(1);
-		const [card] = await cards();
-		expect(card).toMatchObject({ text: "Daily inbox digest", state: "open" });
-		expect((await itemsOf(client)).items.find((item) => item.entryId === card!.entryId)).toMatchObject({ kind: "suggestion", done: false });
-		await expect.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text === "Suggested."), { timeout: 20_000 }).toBe(true);
-		await forBot({ forBot: { Proposer: ["On it."] } });
-		expect((await client.post(`/api/suggestions/${card!.suggestionId}`, { accept: true })).status).toBe(200);
-		expect((await cards())[0]).toMatchObject({ state: "accepted" });
-		expect((await itemsOf(client)).items.find((item) => item.entryId === card!.entryId)).toMatchObject({ done: true });
-		await expect.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text === "On it."), { timeout: 20_000 }).toBe(true);
-		// The note telling the bot is not shown as a message from the owner.
-		expect(socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text.includes("accepted your suggestion"))).toBe(false);
-		// Dismissed: the same kind is not suggested again straight away.
-		await suggest("Weekly report", "report");
-		socket.send({ type: "submit", botId: bot.id, text: "Anything else?", requestId: "r-suggest-2" });
-		await expect.poll(async () => (await cards()).find((c) => c.text === "Weekly report"), { timeout: 20_000 }).toBeDefined();
-		const report = (await cards()).find((c) => c.text === "Weekly report")!;
-		await client.post(`/api/suggestions/${report.suggestionId}`, { accept: false });
-		expect((await cards()).find((c) => c.text === "Weekly report")).toMatchObject({ state: "dismissed" });
-		await db().account(accountId, async (sql) => expect((await maySuggest(sql, { accountId, botId: bot.id }, { enabled: true, kind: "report" })).ok).toBe(false));
-		expect((await client.post("/api/suggestions/sug_missing", { accept: true })).status).toBe(404);
-		socket.ws.close();
-	}, 90_000);
 
 	it("tells the owner about a note waiting for their OK until they keep or delete it", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Rememberer");

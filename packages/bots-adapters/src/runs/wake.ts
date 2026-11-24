@@ -34,7 +34,11 @@ export type BotInput =
 	/** The owner changed the bot's model or thinking level: the next request uses it. */
 	| { kind: "configure"; requestId: string; change: Pick<AgentChange, "model" | "thinkingLevel"> }
 	/** The owner cleared the chat: the model's context starts again (the old entries stay as searchable history). */
-	| { kind: "clear"; requestId: string };
+	| { kind: "clear"; requestId: string }
+	/** A note for the model only, written into the chat's transcript without starting a run (a nudge it sent). */
+	| { kind: "note"; requestId: string; entryKind: string; text: string }
+	/** An automatic preparation check: run in the bot's separate observer conversation (`requestId` is the check's id). */
+	| { kind: "observe"; requestId: string; prompt: string };
 
 /** Commits `input` for the bot, then wakes the bot here or tells the process running it. */
 export async function wakeRun(
@@ -76,6 +80,8 @@ export async function wakeBot(pool: pg.Pool, runner: BotRunner, accountId: strin
 export interface InputHooks {
 	beforeSubmit?(bot: RunningBot, input: Extract<BotInput, { content: unknown }>): Promise<void>;
 	onAdmitted?(bot: RunningBot, input: BotInput, submissionId: string): Promise<void>;
+	/** An automatic preparation check to start in the observer conversation; it returns once the check is under way. */
+	observe?(bot: RunningBot, input: Extract<BotInput, { kind: "observe" }>): Promise<void>;
 }
 
 /**
@@ -95,6 +101,16 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 		if (input.kind === "stop") await root.abort(context);
 		else if (input.kind === "configure") await root.configure(input.change, context);
 		else if (input.kind === "clear") await root.reset(undefined, context);
+		else if (input.kind === "note")
+			await root.submit(
+				{
+					type: "write",
+					requestId: input.requestId,
+					entry: { kind: input.entryKind, model: [{ role: "user", content: input.text, timestamp: Date.now() }] },
+				},
+				context,
+			);
+		else if (input.kind === "observe") await hooks?.observe?.(bot, input);
 		else {
 			await hooks?.beforeSubmit?.(bot, input);
 			// Admission is idempotent by request id: an input taken again after a crash finds its submission.

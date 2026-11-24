@@ -1,10 +1,10 @@
-// The inbox routes (spec sections 15 and 20): the inbox and tasks, the catch-up after time away, Web Push
-// subscriptions, and a suggestion card's answer. Copied from the Worker's api/work.ts (listInbox to updateTask),
-// api/account.ts (getCatchUp), worker.ts (the push routes) and the bot object's answerSuggestion; their edges changed to
+// The inbox routes (spec sections 15 and 20): the inbox and tasks, the catch-up after time away and Web Push
+// subscriptions. Copied from the Worker's api/work.ts (listInbox to updateTask), api/account.ts (getCatchUp) and
+// worker.ts (the push routes); their edges changed to
 // bots-core's inbox in the account's scope and the inbox's edges (needs-you events, the owner's pushes).
 import type { Principal } from "@knightcode/bots-core/auth";
 import { touch } from "@knightcode/bots-core/account";
-import { addSubscription, AWAY_MS, Inbox, type PushSubscription, recordDismissal, removeSubscription, suggestionKind } from "@knightcode/bots-core/inbox";
+import { addSubscription, AWAY_MS, Inbox, type PushSubscription, removeSubscription } from "@knightcode/bots-core/inbox";
 import { cardAnswerNote, findCard, patchCard } from "@knightcode/bots-core/threads";
 import { needsYouChanged, resolveInboxItem } from "@knightcode/bots-adapters";
 import { appendAccountEvent } from "@knightcode/bots-db";
@@ -69,36 +69,6 @@ export const INBOX_HANDLERS: Handlers = {
 	},
 	unsubscribePush: async (deps, principal, { endpoint }) => {
 		await deps.database.account(principal.accountId, (sql) => removeSubscription(sql, endpoint));
-		return { ok: true };
-	},
-	/** A suggestion card's answer: accepted, the bot starts on it; dismissed, that kind comes less often. */
-	answerSuggestion: async (deps, principal, { id, accept }) => {
-		const answered = await deps.database.account(principal.accountId, async (sql) => {
-			const { rows } = await sql.query<{ bot_id: string }>("SELECT bot_id FROM suggestions_made WHERE id = $1", [id]);
-			const botId = rows[0]?.bot_id;
-			const found = botId ? await findCard(sql, botId, (card) => card.type === "suggestion" && card.suggestionId === id) : undefined;
-			if (!botId || found?.card.type !== "suggestion") return undefined;
-			const card = found.card;
-			if (card.state !== "open") return { botId, entryId: found.id, text: card.text, changed: false };
-			await patchCard(sql, botId, found.id, () => ({ ...card, state: accept ? "accepted" : "dismissed" }));
-			if (!accept) {
-				const kind = await suggestionKind(sql, botId, id);
-				if (kind) await recordDismissal(sql, { accountId: principal.accountId, botId }, kind);
-			}
-			return { botId, entryId: found.id, text: card.text, changed: true };
-		});
-		if (!answered) throw notFound(`suggestion ${id}`);
-		if (!answered.changed) return { ok: true };
-		await resolveInboxItem(deps.inbox, principal.accountId, { entryId: answered.entryId });
-		await deps.cardsChanged(principal.accountId, answered.botId);
-		// For the model only: the card itself shows the owner's answer.
-		if (accept)
-			await deps.tellBot(
-				principal.accountId,
-				answered.botId,
-				cardAnswerNote(`The owner accepted your suggestion: "${answered.text}". Do it now.`),
-				`suggestion-accepted:${id}`,
-			);
 		return { ok: true };
 	},
 };

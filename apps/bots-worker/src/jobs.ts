@@ -4,7 +4,7 @@
 // The plugin index reads the official marketplaces once a day; a connector revoke the provider did not answer is tried
 // again until it goes through, and so are app events the provider did not register or remove. The bank renewal pays
 // the account's bank links that are due and arms itself for the next; a computer's alarm settles its time, sleeps it
-// when idle and arms the next.
+// when idle and arms the next. A bot's nudges heartbeat runs its automatic preparation and arms its next.
 import {
 	type BotActionsConfig,
 	type BotRoutinesConfig,
@@ -13,12 +13,14 @@ import {
 	checkCoding,
 	checkStuck,
 	type BotComputersConfig,
+	type BotNudgesConfig,
 	computerAlarm,
 	DELIVERY_BACKUP_MS,
 	fireDue,
 	flushPushes,
 	gateContext,
 	rearmBot,
+	runNudges,
 } from "@knightcode/bots-adapters";
 import type { JobHandlers } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { getAction } from "@knightcode/bots-core/actions";
@@ -55,6 +57,7 @@ export function jobHandlers(
 	routines?: BotRoutinesConfig,
 	finance?: FinanceConfig,
 	computers?: BotComputersConfig,
+	nudges?: BotNudgesConfig,
 ): JobHandlers {
 	return {
 		"no-op": async ({ note }) => {
@@ -119,6 +122,13 @@ export function jobHandlers(
 			if (await actions.database.system("bank renewal: deleted?", (sql) => isDeleted(sql, accountId))) return record.ran("bank-renewal");
 			await armBankRenewal(finance, actions.jobs, accountId, await renewBankLinks(finance, accountId));
 			record.ran("bank-renewal");
+		},
+		nudges: async ({ botId, accountId }) => {
+			if (!nudges) throw new Error("nudges needs the preparation configuration");
+			// A deleted account's bots prepare nothing.
+			if (await nudges.database.system("nudges: deleted?", (sql) => isDeleted(sql, accountId))) return record.ran("nudges");
+			await runNudges(nudges, accountId, botId);
+			record.ran("nudges");
 		},
 		"computer-alarm": async ({ computer }) => {
 			if (!computers) throw new Error("computer-alarm needs the computers");

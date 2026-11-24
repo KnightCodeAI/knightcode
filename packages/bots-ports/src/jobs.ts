@@ -46,6 +46,11 @@ export interface JobPayloads {
 	 * (job key `computer-alarm:<computer>`).
 	 */
 	"computer-alarm": { computer: string };
+	/**
+	 * A bot's automatic preparation heartbeat: tidies its prepared work, queues an observer check when sources or
+	 * matters are due, and comes back at the next due time (job key `nudges:<botId>`). Only while preparation is on.
+	 */
+	nudges: { botId: string; accountId: string };
 }
 
 export type JobName = keyof JobPayloads;
@@ -61,6 +66,7 @@ export const JOB_NAMES = Object.keys({
 	"push-flush": true,
 	"bank-renewal": true,
 	"computer-alarm": true,
+	nudges: true,
 } satisfies Record<JobName, true>) as JobName[];
 
 /** Job keys: one pending job per key; adding a job with a key replaces the pending one. */
@@ -72,4 +78,5 @@ export const jobKeys = {
 	pushFlush: (accountId: string) => `push-flush:${accountId}`,
 	bankRenewal: (accountId: string) => `bank-renewal:${accountId}`,
 	computerAlarm: (computer: string) => `computer-alarm:${computer}`,
+	nudges: (botId: string) => `nudges:${botId}`,
 };

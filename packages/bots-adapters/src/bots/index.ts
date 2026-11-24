@@ -33,6 +33,19 @@ export {
 } from "./routines.ts";
 export { type BotMemoryConfig, emptyShared, SHARED_MEMORY, type SharedMemory } from "./memory.ts";
 export {
+	armNudges,
+	type BotNudgesConfig,
+	botNudges,
+	controlPrepared,
+	forgetAppNudges,
+	getPrepared,
+	nudgeAppEvent,
+	NUDGE_ENTRY,
+	preparationChanged,
+	preparedView,
+	runNudges,
+} from "./nudges.ts";
+export {
 	addInboxItem,
 	type BotInboxConfig,
 	flushPushes,

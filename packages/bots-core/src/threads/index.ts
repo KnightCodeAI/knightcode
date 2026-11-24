@@ -5,6 +5,7 @@ export { addCard, addHostEntry, findCard, hostEntries, hostEntry, patchCard } fr
 export {
 	botMessageInput,
 	cardAnswerNote,
+	preparedTaskNote,
 	codingResultNote,
 	COMPUTER_ALLOWED_NOTE,
 	COMPUTER_DENIED_NOTE,

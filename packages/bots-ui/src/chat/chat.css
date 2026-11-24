@@ -2256,3 +2256,16 @@
 	opacity: 0.4;
 	cursor: default;
 }
+/* Prepared work behind a nudge: the full draft as written, wrapped. */
+.kb-prepared__draft {
+	margin: var(--kb-space-12) 0;
+	padding: var(--kb-space-12);
+	border-radius: var(--kb-radius-8, 8px);
+	background: var(--kb-color-surface-secondary, rgba(127, 127, 127, 0.08));
+	white-space: pre-wrap;
+	word-break: break-word;
+	font: inherit;
+}
+.kb-prepared__hint {
+	color: var(--kb-color-text-tertiary);
+}

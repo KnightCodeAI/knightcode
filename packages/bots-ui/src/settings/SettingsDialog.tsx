@@ -5,6 +5,7 @@ import {
 	BarChart3,
 	GitPullRequest,
 	KeyRound,
+	Lightbulb,
 	MessageCircle,
 	Monitor,
 	Settings,
@@ -27,6 +28,7 @@ import { ConnectProviders } from "./ConnectProviders.tsx";
 import { LocalModels } from "./LocalModels.tsx";
 import { HomeRouting } from "./HomeRouting.tsx";
 import { Payments } from "./Payments.tsx";
+import { Preparation } from "./Preparation.tsx";
 import { Tailscale } from "./Tailscale.tsx";
 import { ThisComputer } from "./ThisComputer.tsx";
 import { NewVaultItem, Vault } from "./Vault.tsx";
@@ -46,6 +48,7 @@ export const SETTINGS_NAV: {
 	{ id: "account", label: "General", icon: <Settings size={15} />, page: () => <Account /> },
 	{ id: "computer", label: "Computer", icon: <Monitor size={15} />, page: () => <ComputerSettings /> },
 	{ id: "approvals", label: "Approvals", icon: <ShieldCheck size={15} />, page: () => <Approvals /> },
+	{ id: "preparation", label: "Preparation", icon: <Lightbulb size={15} />, page: () => <Preparation /> },
 	{ id: "vault", label: "Vault", icon: <KeyRound size={15} />, page: () => <Vault />, action: () => <NewVaultItem /> },
 	{
 		id: "usage",

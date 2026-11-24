@@ -46,7 +46,6 @@ import {
 	siteChecker,
 } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
-import { suggestTool } from "@knightcode/bots-core/inbox";
 import { billingState, planCovered, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
 import {
 	bankAccounts,
@@ -96,7 +95,21 @@ import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
 import { type BotComputer, botComputer, checkedComputerTool, computerAllowed } from "./bot-computer.ts";
 import type { BotComputersConfig } from "./computers.ts";
-import { type BotRoutinesConfig, rearmBot, routineInputAdmitted, routineOutcome, storeWake } from "./routines.ts";
+import {
+	type BotRoutinesConfig,
+	rearmBot,
+	routineInputAdmitted,
+	routineOutcome,
+	runGrant,
+	storeWake,
+} from "./routines.ts";
+import {
+	type BotNudgesConfig,
+	botPreparedTools,
+	observerExtension,
+	resumeObserverCheck,
+	startObserverCheck,
+} from "./nudges.ts";
 
 const context = BACKGROUND_CONTEXT;
 /** At most one progress line every 20 seconds, so long work says where it is without flooding the chat. */
@@ -206,6 +219,18 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			: {}),
 	};
 	const memoryConfig: BotMemoryConfig = { database, models: config.models, kek: config.kek };
+	const nudges: BotNudgesConfig = {
+		pool,
+		database,
+		models: config.models,
+		kek: config.kek,
+		jobs: config.jobs,
+		runner: config.runner,
+		...(connectors ? { connectors } : {}),
+		...(config.push ? { push: config.push } : {}),
+	};
+	// Each bot's observer extension, as last built: the observer conversation resolves it by name.
+	const observers = new Map<string, Extension>();
 	const messages: BotMessagesConfig = {
 		pool,
 		database,
@@ -404,15 +429,12 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 								: undefined,
 						),
 				}) as ToolRegistration,
-				suggestTool({
-					database,
-					accountId,
-					botId,
-					// The card shows in the chat, and the owner's open apps hear the bot waits on them.
-					suggested: async () => {
-						await needsYouChanged(actions, accountId, [botId]);
-						await cardsChanged(pool, botId);
-					},
+				// Work it prepared on its own: shown in the chat, and answered only in a run the owner's message started.
+				...botPreparedTools(nudges, accountId, botId, async () => {
+					if (await outside()) return false;
+					if ((await chainHop(database, accountId, botId)) > 0) return false;
+					const harness = config.runner().held(botId)?.harness;
+					return !harness || !(await runGrant(database, harness, accountId, botId));
 				}),
 				...pageTools({
 					database,
@@ -496,6 +518,23 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		);
 		const { core, toolSearch } = botExtensions(agent);
 		ownTools = core.tools ?? [];
+		// The observer: who the bot is and what it remembers, and nothing of the chat's tools.
+		observers.set(
+			botId,
+			observerExtension(nudges, accountId, botId, {
+				identity: async () => {
+					const current = await settingsOf(botId, accountId);
+					return [
+						`You are ${current.name}${current.purpose ? `, ${current.purpose}` : ""}.`,
+						...(current.instructions ? ["", current.instructions] : []),
+					].join("\n");
+				},
+				shared: memory.memory.shared,
+				own: memory.memory.own,
+				// Recorded when the bot's work ends, with the chat's.
+				onResponse: (message) => hosted.get(botId)?.responses.push(message),
+			}),
+		);
 		return [core, toolSearch];
 	};
 
@@ -526,6 +565,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				await offerFleet(actions, bot, input);
 				await recallBeforeInput(memoryConfig, bot, input);
 			},
+			observe: async (bot, input) => {
+				if (!observers.has(bot.botId)) await extensionsOf(bot.botId, bot.accountId);
+				await startObserverCheck(nudges, bot, input, observers.get(bot.botId)!);
+			},
 			onAdmitted: async (bot, input, id) => {
 				await channelInputAdmitted(database, bot, input, id);
 				await routineInputAdmitted(database, bot, input, id);
@@ -536,6 +579,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const registry = createRegistry();
 			const extensions = await extensionsOf(botId, accountId);
 			for (const extension of extensions) registry.install(extension);
+			// The observer conversation's extension, which the chat's agent never takes.
+			registry.install(observers.get(botId)!);
 			opening.set(botId, { extensions, registry });
 			const localConfig = {
 				pool,
@@ -574,6 +619,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const { botId, accountId, harness } = bot;
 			const { extensions, registry } = opening.get(botId)!;
 			opening.delete(botId);
+			// A preparation check that outlived the process that started it is followed here.
+			void resumeObserverCheck(nudges, bot).catch((error: unknown) =>
+				console.error(`bot ${botId}: preparation check`, error),
+			);
 			const model = await database.account(accountId, (sql) => botModel(sql, botId));
 			const settings = await settingsOf(botId, accountId);
 			// Created on the bot's first open with its model; afterwards the stored agent stands and changes arrive as

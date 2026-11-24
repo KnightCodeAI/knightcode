@@ -220,7 +220,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			approvals: "default",
 			computerAccess: true,
 			notify: "input",
-			suggestions: false,
+			preparation: false,
 			showTools: false,
 			appIds: [],
 			status: "idle",
@@ -645,16 +645,35 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			if (value && !once) state.vault.push({ id: newId("v"), kind, name, origin, createdAt: now() });
 			return { ok: true };
 		},
-		answerSuggestion: ({ id, accept }) => {
-			hub.patchCards(
-				(e) => e.kind === "card" && e.card.type === "suggestion" && e.card.suggestionId === id,
-				(index) => [["s", ["entries", index, "card", "state"], accept ? "accepted" : "dismissed"]],
-			);
-			settleInbox(
-				(item) =>
-					item.kind === "suggestion" && item.entryId !== undefined && cardEntry(item.entryId)?.suggestionId === id,
-			);
-			return { ok: true };
+		getPreparationSettings: () => ({ settings: state.preparation, spentUsd: 0.42 }),
+		updatePreparationSettings: (patch) => Object.assign(state.preparation, defined(patch)),
+		listPrepared: ({ botId }) => ({
+			items: state.prepared.filter((item) => item.botId === botId),
+			coverage: bot(botId).appIds.map((appId) => ({
+				sourceId: `apps:${appId}`,
+				label: appId,
+				status: "ready" as const,
+			})),
+		}),
+		getPrepared: ({ id }) => find(state.prepared, id, "prepared work"),
+		controlPrepared: ({ id, action, minutes }) => {
+			const item = find(state.prepared, id, "prepared work");
+			if (action === "dismiss") item.state = "dismissed";
+			else if (action === "handled") item.state = "resolved";
+			else if (action === "snooze") item.snoozedUntil = new Date(now() + (minutes ?? 60) * 60_000).toISOString();
+			else item.feedback = action;
+			item.updatedAt = new Date(now()).toISOString();
+			if (item.state === "dismissed" || item.state === "resolved") {
+				const state = item.state;
+				hub.patchCards(
+					(e) => e.kind === "card" && e.card.type === "nudge" && e.card.matterId === id,
+					(index) => [["s", ["entries", index, "card", "state"], state]],
+				);
+				settleInbox(
+					(entry) => entry.kind === "nudge" && entry.entryId !== undefined && cardEntry(entry.entryId)?.matterId === id,
+				);
+			}
+			return item;
 		},
 		undoSettingsChange: ({ botId, entryId }) => {
 			hub.patchCards(
@@ -1377,11 +1396,11 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		return startRun(routine.botId, routine.name, routine.id).id;
 	}
 
-	function cardEntry(entryId: string): { suggestionId?: string } | undefined {
+	function cardEntry(entryId: string): { matterId?: string } | undefined {
 		for (const b of state.bots)
 			for (const entry of threadView(`bot:${b.id}`).entries)
-				if (entry.id === entryId && entry.kind === "card" && entry.card.type === "suggestion")
-					return { suggestionId: entry.card.suggestionId };
+				if (entry.id === entryId && entry.kind === "card" && entry.card.type === "nudge")
+					return { matterId: entry.card.matterId };
 		return undefined;
 	}
 

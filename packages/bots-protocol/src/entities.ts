@@ -183,7 +183,8 @@ export const BotSchema = Type.Object({
 	approvals: Type.Union([ApprovalModeSchema, Type.Literal("default")]),
 	computerAccess: Type.Boolean(),
 	notify: NotifySchema,
-	suggestions: Type.Boolean(),
+	/** Automatic preparation: the bot reads its sources on its own and nudges the owner with prepared work. */
+	preparation: Type.Boolean(),
 	showTools: Type.Boolean(),
 	appIds: Type.Array(Id),
 	/** Tools the owner turned off for this bot, by name. */
@@ -566,15 +567,7 @@ export type Page = Static<typeof PageSchema>;
 
 // ─── Inbox and tasks ────────────────────────────────────────────────────────
 
-export const InboxKindSchema = Lit([
-	"approval",
-	"question",
-	"takeover",
-	"review",
-	"failure",
-	"task",
-	"suggestion",
-] as const);
+export const InboxKindSchema = Lit(["approval", "question", "takeover", "review", "failure", "task", "nudge"] as const);
 export type InboxKind = Static<typeof InboxKindSchema>;
 
 export const InboxItemSchema = Type.Object({
@@ -674,6 +667,74 @@ export const ApprovalSettingsSchema = Type.Object({
 	rules: Opt(Type.String({ maxLength: 4000 })),
 });
 export type ApprovalSettings = Static<typeof ApprovalSettingsSchema>;
+
+// ─── Automatic preparation (nudges) ─────────────────────────────────────────
+
+/** The account's automatic preparation settings: pause, the notification rule, quiet hours and the monthly allowance. */
+export const PreparationSettingsSchema = Type.Object({
+	/** "Pause preparation": no source checks, nudges or new checks while true. */
+	paused: Type.Boolean(),
+	/** What the owner asked their bots to watch for, in their words. */
+	rule: Type.String({ maxLength: 2000 }),
+	quietHours: Type.Object({
+		enabled: Type.Boolean(),
+		/** HH:MM in the account's time zone. */
+		start: Type.String({ pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }),
+		end: Type.String({ pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }),
+	}),
+	/** US dollars a month automatic preparation may spend. */
+	allowanceUsd: Type.Number({ minimum: 0, maximum: 1000 }),
+});
+export type PreparationSettings = Static<typeof PreparationSettingsSchema>;
+
+/** A record prepared work rests on, as it was read. */
+export const PreparedSourceSchema = Type.Object({
+	sourceId: Type.String(),
+	id: Type.String(),
+	version: Type.String(),
+	label: Type.String(),
+	url: Opt(Type.String()),
+	checkedAt: Type.String(),
+});
+
+/** One matter of work a bot prepared on its own. */
+export const PreparedWorkSchema = Type.Object({
+	id: Id,
+	botId: Id,
+	matterKey: Type.String(),
+	category: Type.String(),
+	title: Type.String(),
+	summary: Type.String(),
+	benefit: Type.String(),
+	delayCost: Type.String(),
+	draft: Type.String(),
+	unknowns: Type.Array(Type.String()),
+	sources: Type.Array(PreparedSourceSchema),
+	state: Lit(["open", "offered", "resolved", "dismissed"] as const),
+	impact: Lit(["low", "medium", "high"] as const),
+	deadline: Type.Union([Type.String(), Type.Null()]),
+	nextCheck: Type.Union([Type.String(), Type.Null()]),
+	snoozedUntil: Type.Union([Type.String(), Type.Null()]),
+	notifiedAt: Type.Union([Type.String(), Type.Null()]),
+	feedback: Type.Union([Lit(["useful", "not_useful"] as const), Type.Null()]),
+	updatedAt: Type.String(),
+});
+export type PreparedWork = Static<typeof PreparedWorkSchema>;
+
+/** How far a bot's preparation can read each of its sources now. */
+export const SourceCoverageSchema = Type.Object({
+	sourceId: Type.String(),
+	label: Type.String(),
+	status: Lit(["pending", "ready", "partial", "unavailable", "blocked", "paused"] as const),
+});
+export type SourceCoverage = Static<typeof SourceCoverageSchema>;
+
+/** The owner's answer to prepared work, from a button or their words in chat. */
+export const PreparedControlSchema = Type.Union([
+	Type.Object({ action: Lit(["dismiss", "handled", "useful", "not_useful"] as const) }),
+	Type.Object({ action: Type.Literal("snooze"), minutes: Type.Integer({ minimum: 15, maximum: 10080 }) }),
+]);
+export type PreparedControl = Static<typeof PreparedControlSchema>;
 
 // ─── Vault, usage, computer, channels ───────────────────────────────────────
 
@@ -912,10 +973,12 @@ export const CardSchema = Type.Union([
 		state: Lit(["requested", "active", "released", "skipped"] as const),
 	}),
 	Type.Object({
-		type: Type.Literal("suggestion"),
-		suggestionId: Id,
-		text: Type.String(),
-		state: Lit(["open", "accepted", "dismissed"] as const),
+		/** Work the bot prepared on its own, worth the owner's attention now; the full result is behind its link. */
+		type: Type.Literal("nudge"),
+		matterId: Id,
+		title: Type.String(),
+		summary: Type.String(),
+		state: Lit(["offered", "resolved", "dismissed"] as const),
 	}),
 	Type.Object({
 		type: Type.Literal("helper"),

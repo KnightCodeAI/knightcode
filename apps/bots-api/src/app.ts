@@ -16,6 +16,7 @@ import {
 	codingRunLive,
 	codingStatus,
 	finishPasskey,
+	nudgeAppEvent,
 	publicOnlyFetch,
 	revokeBilling,
 } from "@knightcode/bots-adapters";
@@ -422,6 +423,10 @@ function mountHooks(app: Hono, routes: Routes): void {
 			text: asOutsideText(owner.appId, readableEvent(delivery.data)),
 			fields: { event: delivery.slug },
 		};
+		// Bots preparing from this app hear that it changed; a failure here never stops its routines.
+		await nudgeAppEvent(routes.nudges, owner.accountId, owner.appId.toLowerCase(), `${event.title}: ${readableEvent(delivery.data)}`.slice(0, 3_900)).catch((error: unknown) =>
+			console.error("app event: preparation", error),
+		);
 		return c.json({ ok: true, fired: await routes.routines.dispatch(event) });
 	});
 	// A routine's webhook: the secret in the URL is checked against the stored hash before the body is read.

@@ -56,12 +56,13 @@ import { BILLING_HANDLERS, type BillingRoutes } from "./billing-routes.ts";
 import { CODING_HANDLERS, type CodingRoutes } from "./coding-routes.ts";
 import { COMPUTER_HANDLERS, type ComputerRoutes } from "./computer-routes.ts";
 import { MEMORY_HANDLERS } from "./memory-routes.ts";
+import { NUDGE_HANDLERS } from "./nudge-routes.ts";
 import { PAGE_HANDLERS } from "./page-routes.ts";
 import { SKILL_HANDLERS } from "./skill-routes.ts";
 import { ROUTINE_HANDLERS, type RoutineRoutes } from "./routine-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
 import { RECIPE_HANDLERS } from "./recipe-routes.ts";
-import { accountModelsWithLocal, type DesktopRelay, type LocalModelsConfig } from "@knightcode/bots-adapters";
+import { accountModelsWithLocal, type BotNudgesConfig, type DesktopRelay, type LocalModelsConfig, preparationChanged } from "@knightcode/bots-adapters";
 import { ACCOUNT_HANDLERS } from "./account-routes.ts";
 import { THREAD_HANDLERS } from "./thread-routes.ts";
 import { SETTINGS_HANDLERS } from "./settings-routes.ts";
@@ -127,6 +128,8 @@ export interface RouteDependencies {
 	computerRoutes: ComputerRoutes;
 	/** The owner's desktop app, through the relay: local models and the desktop's view of home routing. */
 	desktop?: DesktopRelay;
+	/** Automatic preparation: the bots' prepared work and their nudges heartbeat. */
+	nudges: BotNudgesConfig;
 	/** The bot's tools for its settings screen, each on or off. */
 	toolChoices(accountId: string, botId: string): Promise<{ name: string; description: string; enabled: boolean }[]>;
 	/** Website sign-ins: the login runs where the page's begin landed; any replica reads and answers it. */
@@ -381,6 +384,8 @@ export const HANDLERS: Handlers = {
 		// Its tools follow its powers and the owner's switches, from its next request.
 		if (patch.computerAccess !== undefined || patch.disabledTools !== undefined || patch.approvals !== undefined)
 			await deps.connectorRoutes.toolsChanged(botId);
+		// Automatic preparation turned on starts its heartbeat now; turned off stops it.
+		if (patch.preparation !== undefined) await preparationChanged(deps.nudges, principal.accountId, botId, patch.preparation);
 		return changed(deps, principal, bot);
 	},
 	listBotTools: async (deps, principal, { botId }) => {
@@ -440,6 +445,7 @@ export const HANDLERS: Handlers = {
 	...CHANNEL_HANDLERS,
 	...ROUTINE_HANDLERS,
 	...MEMORY_HANDLERS,
+	...NUDGE_HANDLERS,
 	...SKILL_HANDLERS,
 	...PAGE_HANDLERS,
 	...INBOX_HANDLERS,

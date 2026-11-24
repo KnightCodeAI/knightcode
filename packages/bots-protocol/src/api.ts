@@ -36,6 +36,8 @@ import {
 	PageSummarySchema,
 	PasskeySchema,
 	PaymentsSchema,
+	PreparationSettingsSchema,
+	PreparedWorkSchema,
 	ProviderConnectionSchema,
 	RoutineSchema,
 	ServerAuthSchema,
@@ -52,6 +54,7 @@ import {
 	SkillFileUploadSchema,
 	SkillSchema,
 	SkillScopeSchema,
+	SourceCoverageSchema,
 	SpendLimitSchema,
 	TailscaleSchema,
 	TaskSchema,
@@ -99,7 +102,7 @@ const BotFields = Type.Partial(
 		"approvals",
 		"computerAccess",
 		"notify",
-		"suggestions",
+		"preparation",
 		"showTools",
 		"disabledTools",
 		"privateComputer",
@@ -378,7 +381,6 @@ export const ROUTES = [
 		Obj({ botId: Id, entryId: Id, emoji: Type.String() }),
 		Ok,
 	),
-	route("answerSuggestion", "POST", "/api/suggestions/:id", Obj({ id: Id, accept: Type.Boolean() }), Ok),
 	route(
 		"undoSettingsChange",
 		"POST",
@@ -865,6 +867,45 @@ export const ROUTES = [
 		"/api/settings/approvals",
 		Type.Partial(ApprovalSettingsSchema),
 		ApprovalSettingsSchema,
+	),
+	// Automatic preparation: the account's settings, a bot's prepared work and its sources, and the owner's answers.
+	route(
+		"getPreparationSettings",
+		"GET",
+		"/api/settings/preparation",
+		None,
+		Type.Object({
+			settings: PreparationSettingsSchema,
+			/** What preparation spent and reserved this month, in US dollars. */
+			spentUsd: Type.Number(),
+		}),
+	),
+	route(
+		"updatePreparationSettings",
+		"PATCH",
+		"/api/settings/preparation",
+		Type.Partial(PreparationSettingsSchema),
+		PreparationSettingsSchema,
+	),
+	route(
+		"listPrepared",
+		"GET",
+		"/api/bots/:botId/prepared",
+		Obj({ botId: Id }),
+		Obj({ items: Type.Array(PreparedWorkSchema), coverage: Type.Array(SourceCoverageSchema) }),
+	),
+	route("getPrepared", "GET", "/api/prepared/:id", Obj({ id: Id }), PreparedWorkSchema),
+	route(
+		"controlPrepared",
+		"POST",
+		"/api/prepared/:id",
+		Obj({
+			id: Id,
+			action: Type.Union(["dismiss", "handled", "useful", "not_useful", "snooze"].map((value) => Type.Literal(value))),
+			/** For snooze: how long, 15 minutes to a week. */
+			minutes: Opt(Type.Integer({ minimum: 15, maximum: 10080 })),
+		}),
+		PreparedWorkSchema,
 	),
 	/** Models every bot falls back to, in this order, when its own model does not answer; each may set its own thinking level. */
 	route(

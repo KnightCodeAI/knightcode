@@ -28,7 +28,7 @@ type Patch = Partial<
 		| "avatar"
 		| "notify"
 		| "showTools"
-		| "suggestions"
+		| "preparation"
 		| "computerAccess"
 		| "privateComputer"
 		| "appIds"
@@ -179,11 +179,14 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 						]}
 					/>
 				</Field>
-				<Field label="Suggestions" hint="Let it propose work it noticed.">
+				<Field
+					label="Automatic preparation"
+					hint="It reads its apps on its own, prepares drafts for things that need you, and nudges you when one is worth it."
+				>
 					<Toggle
-						label="Suggestions"
-						checked={bot.suggestions}
-						onCheckedChange={(suggestions) => void update({ suggestions })}
+						label="Automatic preparation"
+						checked={bot.preparation}
+						onCheckedChange={(preparation) => void update({ preparation })}
 					/>
 				</Field>
 				<Field label="Show tools used" hint="List the tools behind each reply.">

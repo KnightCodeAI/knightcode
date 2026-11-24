@@ -50,6 +50,10 @@ export const COMPUTER_DENIED_NOTE =
 export function cardAnswerNote(text: string): string {
 	return `<card-answer>${text.replaceAll("</card-answer>", "")}</card-answer>`;
 }
+/** A task automatic preparation started in the chat: for the model only; the owner sees the bot's work and answer. */
+export function preparedTaskNote(text: string): string {
+	return `<prepared-task>${text.replaceAll("</prepared-task>", "")}</prepared-task>`;
+}
 /** How a finished coding run reaches the bot: for the model only, the card shows the outcome. */
 export function codingResultNote(text: string): string {
 	return `<coding-result>${text.replaceAll("</coding-result>", "")}</coding-result>`;
@@ -83,6 +87,7 @@ const isHostNote = (text: string) =>
 	text === COMPUTER_DENIED_NOTE ||
 	/^<card-answer>[\s\S]*<\/card-answer>$/.test(text) ||
 	/^<coding-result>[\s\S]*<\/coding-result>$/.test(text) ||
+	/^<prepared-task>[\s\S]*<\/prepared-task>$/.test(text) ||
 	// An approved app tool's result, handed to the bot: the owner sees the card and the bot's answer, not the raw data.
 	/^The approved tool \S+ completed\. [\s\S]*~~~\s*$/.test(text);
 

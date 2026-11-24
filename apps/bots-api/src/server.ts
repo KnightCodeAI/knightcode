@@ -12,6 +12,7 @@ import {
 	computerProviders,
 	createDesktopRelay,
 	createScreens,
+	type BotNudgesConfig,
 	type BotRoutinesConfig,
 	dispatchEvent,
 	type BotRunner,
@@ -57,6 +58,8 @@ export interface ApiServer {
 	runner: BotRunner;
 	/** An account's connectors as this process reaches them (what the worker's connector jobs call, in tests). */
 	connectors(accountId: string): AccountConnectors;
+	/** Automatic preparation as this process runs it (what the worker's nudges job calls, in tests). */
+	nudges: BotNudgesConfig;
 	/** Stops taking requests and sockets, hands the bots back once their current step is stored. */
 	stop(): Promise<void>;
 }
@@ -81,6 +84,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const botChannels = { senders: channels.senders, appOrigin: composition.appOrigin, mailDomain: composition.channels.mailDomain };
 	const push = composition.push ? { push: composition.push } : {};
 	const routines: BotRoutinesConfig = { pool, database, runner: () => runnerRef!, jobs: composition.jobs, ...push };
+	// Automatic preparation: set after the connectors below, which its app sources read.
+	let nudges: BotNudgesConfig;
 	const { sandboxOrigin, panelAncestors, ...connectorEdges } = composition.connectors;
 	const connectorConfig = {
 		...connectorEdges,
@@ -130,6 +135,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		mailDomain: composition.channels.mailDomain,
 	};
 	const finance = composition.payments.bank ? { database, kek: composition.kek, bank: composition.payments.bank } : undefined;
+	nudges = { pool, database, models: composition.models, kek: composition.kek, jobs: composition.jobs, runner: () => runnerRef!, connectors, ...push };
 	const actions: BotActionsConfig = {
 		pool,
 		database,
@@ -211,6 +217,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			models: composition.models,
 			files,
 			modelChanged: (principal, botId, model) => botModelChanged(work, principal.accountId, botId, model),
+			nudges,
 			credentials,
 			kek: composition.kek,
 			devVaultOrigins: composition.devVaultOrigins,
@@ -382,6 +389,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		port: (server.address() as AddressInfo).port,
 		runner,
 		connectors: (accountId) => accountConnectors(connectors, composition.kek, accountId),
+		nudges,
 		async stop() {
 			closeSockets();
 			hub.close();

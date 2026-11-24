@@ -8,6 +8,7 @@ import { accountBotIds, botEntity, ownedBot, updateBot } from "@knightcode/bots-
 import { appendAccountEvent } from "@knightcode/bots-db";
 import { PANEL_LINK_TTL_MS, panelToken, type AccountConnectors } from "@knightcode/bots-core/connectors";
 import { hostEntry } from "@knightcode/bots-core/threads";
+import { forgetAppNudges } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
 import type { Handlers, RouteDependencies } from "./routes.ts";
 import { HttpError } from "./routes.ts";
@@ -52,6 +53,8 @@ export const CONNECTOR_HANDLERS: Handlers = {
 	},
 	disconnectApp: async (deps, principal, { appId }) => {
 		await connectorsOf(deps, principal).disconnectApp(appId);
+		// What preparation read from it goes too.
+		await forgetAppNudges(deps.nudges, principal.accountId, appId);
 		return { ok: true };
 	},
 	updateConnection: async (deps, principal, { appId, usageNote, permissions }) =>

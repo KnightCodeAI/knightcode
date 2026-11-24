@@ -20,8 +20,8 @@ export interface BotSettings {
 	disabledTools?: string[];
 	/** The bot has a computer of its own (billed like another computer) instead of a user on the shared one. */
 	privateComputer?: boolean;
-	/** Proactive suggestions: off until the owner turns them on. */
-	suggestions?: boolean;
+	/** Automatic preparation (nudges): off until the owner turns it on. */
+	preparation?: boolean;
 	/** A Chief of Staff, made from that template: its avatar wears a star. Every bot has the management tools. */
 	manager?: boolean;
 	/** Who made the newest change, when another bot did ("Updated by <bot>"). */

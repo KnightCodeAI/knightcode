@@ -47,7 +47,7 @@ export const RECIPE_HANDLERS: Handlers = {
 			approvals: source.approvals,
 			computerAccess: source.computerAccess,
 			notify: source.notify,
-			suggestions: source.suggestions,
+			preparation: source.preparation,
 			showTools: source.showTools,
 			appIds: source.appIds,
 			...(source.disabledTools ? { disabledTools: source.disabledTools } : {}),

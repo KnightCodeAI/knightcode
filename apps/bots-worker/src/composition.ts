@@ -10,6 +10,7 @@ import {
 	computerSettingsFrom,
 	type BotRunner,
 	type CodingStartConfig,
+	type BotNudgesConfig,
 	type BotRoutinesConfig,
 	channelSettingsFrom,
 	connectorSettingsFrom,
@@ -57,6 +58,8 @@ export interface WorkerComposition {
 	finance?: FinanceConfig;
 	/** The computers, for their alarms. */
 	computers: BotComputersConfig;
+	/** Automatic preparation, for each bot's nudges heartbeat. */
+	nudges: BotNudgesConfig;
 	close(): Promise<void>;
 }
 
@@ -130,6 +133,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 		connectors: (accountId) => accountConnectors(connectors, kek, accountId),
 		...(bank ? { finance: { database: scoped, kek, bank } } : {}),
 		computers,
+		nudges: { pool: database.pool, database: scoped, models: modelsConfigFrom(env), kek, jobs, runner: () => runner.current!, connectors, ...(push ? { push } : {}) },
 		useRunner: (bots) => void (runner.current = bots),
 		inputs: inputHooks(database.pool, fanout, host.inputHooks),
 		async close() {

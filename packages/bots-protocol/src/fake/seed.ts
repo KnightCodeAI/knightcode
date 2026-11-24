@@ -25,6 +25,8 @@ import type {
 	Page,
 	Passkey,
 	Payments,
+	PreparationSettings,
+	PreparedWork,
 	ProviderConnection,
 	Routine,
 	Run,
@@ -62,6 +64,8 @@ export interface FakeSeed {
 	files: FileRef[];
 	approvals: Approval[];
 	approvalSettings: ApprovalSettings;
+	preparation: PreparationSettings;
+	prepared: PreparedWork[];
 	routines: Routine[];
 	runs: Run[];
 	usage: UsageRow[];
@@ -99,7 +103,7 @@ function bot(fields: Pick<Bot, "id" | "name" | "purpose" | "instructions" | "ava
 		approvals: "default",
 		computerAccess: true,
 		notify: "input",
-		suggestions: false,
+		preparation: false,
 		showTools: false,
 		appIds: [],
 		status: "idle",
@@ -206,7 +210,7 @@ export function defaultSeed(): FakeSeed {
 			avatar: { shape: "shield", color: "green" },
 			appIds: ["slack", "notion"],
 			email: "chief-of-staff.raghav@bots.knightcode.dev",
-			suggestions: true,
+			preparation: true,
 			lastActivityAt: hours(1),
 		}),
 		bot({
@@ -326,10 +330,11 @@ export function defaultSeed(): FakeSeed {
 			id: "c3",
 			createdAt: minutes(50),
 			card: {
-				type: "suggestion",
-				suggestionId: "sug-invoices",
-				text: "Three invoices are overdue. Want me to ask Inbox to chase them?",
-				state: "open",
+				type: "nudge",
+				matterId: "prep-invoices",
+				title: "Chase three overdue invoices",
+				summary: "Three invoices are 14 days overdue. I drafted a polite reminder to each client. Want to see them?",
+				state: "offered",
 			},
 		},
 	];
@@ -391,7 +396,7 @@ export function defaultSeed(): FakeSeed {
 			detail: "Buffer returned 401",
 		}),
 		inboxItem("in-task", "task", "chief", "Confirm the launch date with design", hours(6)),
-		inboxItem("in-suggestion", "suggestion", "chief", "Chase three overdue invoices", minutes(50), { entryId: "c3" }),
+		inboxItem("in-nudge", "nudge", "chief", "Chase three overdue invoices", minutes(50), { entryId: "c3" }),
 	];
 	const schedule = (cron: string) => ({ kind: "schedule" as const, cron, timeZone: "Asia/Kolkata" });
 	const grant = (actions: string[], targets: string[], perDay?: number) => ({
@@ -733,6 +738,52 @@ export function defaultSeed(): FakeSeed {
 			block: [{ id: "rule-bank", kind: "site", value: "https://bank.example.com" }],
 			reviewer: FAKE_MODEL,
 		},
+		preparation: {
+			paused: false,
+			rule: "",
+			quietHours: { enabled: false, start: "22:00", end: "07:00" },
+			allowanceUsd: 5,
+		},
+		prepared: [
+			{
+				id: "prep-invoices",
+				botId: "chief",
+				matterKey: "overdue-invoices",
+				category: "Overdue invoices",
+				title: "Chase three overdue invoices",
+				summary: "Three invoices are 14 days overdue. I drafted a polite reminder to each client. Want to see them?",
+				benefit: "Gets EUR 4,200 paid sooner.",
+				delayCost: "Each week late pushes payment into next month's close.",
+				draft: [
+					"Subject: Invoice INV-204 is overdue",
+					"",
+					"Hello Ana,",
+					"",
+					"Invoice INV-204 for EUR 1,400 was due on 3 November. Could you let me know when it will be paid?",
+					"",
+					"Thank you,",
+					"Raghav",
+				].join("\n"),
+				unknowns: ["Whether a payment is already on its way."],
+				sources: [
+					{
+						sourceId: "apps:gmail",
+						id: "thread-204",
+						version: "v1",
+						label: "Gmail",
+						checkedAt: new Date(minutes(51)).toISOString(),
+					},
+				],
+				state: "offered",
+				impact: "medium",
+				deadline: null,
+				nextCheck: null,
+				snoozedUntil: null,
+				notifiedAt: new Date(minutes(50)).toISOString(),
+				feedback: null,
+				updatedAt: new Date(minutes(50)).toISOString(),
+			},
+		],
 		routines,
 		runs: [
 			run("run-1", "reviewer", "Review new pull requests", "succeeded", hours(2.95), {

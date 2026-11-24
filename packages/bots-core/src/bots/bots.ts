@@ -105,7 +105,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		approvals: settings.approvals,
 		computerAccess: settings.computerAccess,
 		notify: settings.notify ?? "input",
-		suggestions: settings.suggestions ?? false,
+		preparation: settings.preparation ?? false,
 		showTools: settings.showTools ?? false,
 		appIds: settings.appIds ?? [],
 		...(settings.disabledTools?.length ? { disabledTools: settings.disabledTools } : {}),
@@ -153,7 +153,7 @@ function fromClient(patch: Partial<Bot>): Partial<BotSettings> {
 	if (patch.approvals !== undefined) out.approvals = patch.approvals;
 	if (patch.computerAccess !== undefined) out.computerAccess = patch.computerAccess;
 	if (patch.notify !== undefined) out.notify = patch.notify;
-	if (patch.suggestions !== undefined) out.suggestions = patch.suggestions;
+	if (patch.preparation !== undefined) out.preparation = patch.preparation;
 	if (patch.showTools !== undefined) out.showTools = patch.showTools;
 	if (patch.appIds !== undefined) out.appIds = patch.appIds;
 	if (patch.disabledTools !== undefined) out.disabledTools = [...new Set(patch.disabledTools)].slice(0, 200);
