@@ -18,12 +18,12 @@ import {
 	type ModelsConfig,
 	accountModels,
 	noteActivity,
+	noteCurrentTime,
 	setBotStatus,
 	setMeta,
 	SettingsStore,
 	updateBotTool,
 } from "@knightcode/bots-core/bots";
-import { readAccount } from "@knightcode/bots-core/account";
 import { progressLine } from "@knightcode/bots-core/channels";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { publicOnlyFetch } from "../network/public-fetch.ts";
@@ -329,7 +329,6 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			...(apps ? { apps } : {}),
 			settings: () => settingsOf(botId, accountId),
 			computer: settings.computerAccess && config.computers !== undefined,
-			timeZone: () => database.account(accountId, async (sql) => (await readAccount(sql, accountId)).timeZone),
 			web: {
 				transport: publicOnlyFetch(),
 				...(config.searchKey ? { searchKey: config.searchKey } : {}),
@@ -483,6 +482,18 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		},
 		inputHooks: {
 			beforeSubmit: async (bot, input) => {
+				// The present moment, ahead of the input (it changes every turn, so it stays out of the cached prompt).
+				await noteCurrentTime(database, bot, input.requestId, async (note) => {
+					const root = await bot.harness.root(context);
+					await root.submit(
+						{
+							type: "write",
+							requestId: note.requestId,
+							entry: { kind: note.kind, model: [{ role: "user", content: note.text, timestamp: Date.now() }] },
+						},
+						context,
+					);
+				});
 				// A run starting on an idle bot starts on its own model, not a backup an earlier run fell back to.
 				if (!bot.harness.wake().active) await returnToOwnModel(fallBackConfig, bot);
 				await offerFleet(actions, bot, input);

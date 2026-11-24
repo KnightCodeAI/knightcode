@@ -23,7 +23,7 @@ describe.skipIf(!testServerUrl)("bot tools", () => {
 	const model = (path: string, body?: unknown) =>
 		fetch(`${harness.models.url.replace(/\/v1$/, "")}${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
 	const requests = async (bot: string) =>
-		((await (await model("/__requests")).json()) as { requests: { bot?: string; user: string; tool?: string; tools: string[] }[] }).requests.filter(
+		((await (await model("/__requests")).json()) as { requests: { bot?: string; user: string; recent: string; tool?: string; tools: string[] }[] }).requests.filter(
 			(request) => request.bot === bot,
 		);
 	/** The bot's run for `text`, to its end; the socket stays open for the view. */
@@ -49,6 +49,9 @@ describe.skipIf(!testServerUrl)("bot tools", () => {
 		const [checked, talked] = replies(socket, bot.id);
 		expect(checked).toMatchObject({ tools: ["set_status"] });
 		expect(talked!.tools).toBeUndefined();
+		// Each input came with the present moment for the model, which the chat does not show.
+		expect((await requests("Shower")).at(-1)!.recent).toContain("Current date and time");
+		expect(JSON.stringify(socket.view(bot.id)!.entries)).not.toContain("Current date and time");
 		socket.ws.close();
 	}, 90_000);
 

@@ -9,10 +9,10 @@ import {
 	REPEAT_LIMIT,
 	RepeatGuard,
 	type SettingsStore,
-	todayText,
 	updateBotFromChat,
 	WidensPowers,
 } from "../src/bots/index.ts";
+import { currentTimeText } from "../src/bots/index.ts";
 import { isQuiet } from "../src/threads/index.ts";
 import {
 	clip,
@@ -24,11 +24,22 @@ import {
 	webTools,
 } from "../src/web/index.ts";
 
-it("gives the owner's date, not UTC's, and falls back to UTC for an unknown zone", () => {
+it("states the owner's date and time, not UTC's, falls back to UTC for an unknown zone, and says when the chat paused", () => {
 	// 23:53 UTC on 18 November is already 19 November in India.
 	const now = new Date("2026-11-18T23:53:00Z");
-	expect(todayText("Asia/Kolkata", now)).toContain("Asia/Kolkata; today there is Thursday, 19 November 2026");
-	expect(todayText("Not/AZone", now)).toContain("UTC; today there is Wednesday, 18 November 2026");
+	const india = currentTimeText(now, "Asia/Kolkata");
+	expect(india).toContain(
+		"Current date and time for the owner: Thursday, 2026-11-19 05:23 (UTC+05:30) (Asia/Kolkata). That is 2026-11-18T23:53:00Z (UTC).",
+	);
+	expect(india).toContain("pass Asia/Kolkata as timeZone when you schedule");
+	expect(currentTimeText(now, "Not/AZone")).toMatch(
+		/^Current date and time: Wednesday, 2026-11-18T23:53:00Z \(UTC\)\./,
+	);
+	// Within the hour nothing is said about the last message; after a pause, when it came.
+	expect(currentTimeText(now, "Asia/Kolkata", new Date(now.getTime() - 30 * 60_000))).not.toContain("previous message");
+	expect(currentTimeText(now, "Asia/Kolkata", new Date(now.getTime() - 5 * 3_600_000))).toContain(
+		"The previous message in this chat was sent Thursday, 2026-11-19 00:23 (UTC+05:30), 5 hours earlier.",
+	);
 });
 
 function counted(answer: () => string) {

@@ -53,8 +53,6 @@ export interface BotAgent {
 	memory?: { shared(): Promise<string | undefined>; own(): Promise<string | undefined> };
 	/** Whether the bot has its computer (the abilities section says what it can do with it). */
 	computer?: boolean;
-	/** The owner's IANA time zone, when the account has one. */
-	timeZone?(): Promise<string | undefined>;
 	/** How the web tools reach the web; `entered` runs when web text enters the run (the outside mark). */
 	web?: WebAccess & { entered(): Promise<void> };
 	/** Tools the owner turned off for this bot (update_bot stays on). */
@@ -98,27 +96,6 @@ function offeredTools(agent: BotAgent): ToolRegistration[] {
 	return [...allTools(agent), ...((agent.apps?.tools ?? []) as ToolRegistration[])]
 		.filter((tool) => !off.has(tool.name))
 		.map((tool) => repeats.wrap(tool));
-}
-
-/** Today's date where the owner is, and their time zone for anything the bot schedules. */
-export function todayText(zone: string, now = new Date()): string {
-	// A zone the runtime does not know reads as UTC rather than dropping the section.
-	const timeZone = (() => {
-		try {
-			new Intl.DateTimeFormat("en", { timeZone: zone });
-			return zone;
-		} catch {
-			return "UTC";
-		}
-	})();
-	const day = new Intl.DateTimeFormat("en-GB", {
-		timeZone,
-		weekday: "long",
-		day: "numeric",
-		month: "long",
-		year: "numeric",
-	}).format(now);
-	return `The owner's time zone is ${timeZone}; today there is ${day}. Give dates and times in it, and pass it as timeZone when you schedule.`;
 }
 
 /** What the bot can do beyond chat, said once in the prompt so it reaches for the right tool instead of replying in text. */
@@ -190,8 +167,6 @@ function botExtension(agent: BotAgent): Extension {
 			section("shared", () => agent.memory?.shared() ?? Promise.resolve(undefined)),
 			// Last: it changes the most, and the provider's cached prefix ends before it.
 			section("memory", () => agent.memory?.own() ?? Promise.resolve(undefined)),
-			// After memory: it changes once a day. Without it the bot guesses the date and schedules in UTC.
-			section("today", async () => todayText((await agent.timeZone?.().catch(() => undefined)) || "UTC")),
 		],
 	});
 }

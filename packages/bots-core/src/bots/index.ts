@@ -21,15 +21,8 @@ export {
 	setMeta,
 	updateBot,
 } from "./bots.ts";
-export {
-	abilitiesText,
-	ALWAYS_ON,
-	BOT_EXTENSION,
-	type BotAgent,
-	botExtensions,
-	choosableTools,
-	todayText,
-} from "./agent.ts";
+export { abilitiesText, ALWAYS_ON, BOT_EXTENSION, type BotAgent, botExtensions, choosableTools } from "./agent.ts";
+export { currentTimeText, noteCurrentTime, TIME_ENTRY } from "./current-time.ts";
 export { RepeatGuard, REPEAT_LIMIT } from "./repeat-guard.ts";
 export { localProvider, localProviderId, withLocalModels } from "./local-models.ts";
 export { type BotSnapshot, exportRecipe, type ImportPlan, importRecipe, type PlanItem } from "./recipes.ts";
