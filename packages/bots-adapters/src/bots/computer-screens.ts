@@ -189,7 +189,13 @@ async function openScreen(config: ScreensConfig, check: Screens["check"], token:
 		await releaseHold(computers, computer, held.holdId);
 		return { status: 502, reason: "screen unavailable" };
 	}
-	return { attach: (client) => attachScreen(config, grant, computer, held.holdId, vnc, client) };
+	// Who holds the screen now, so input sent the moment the screen opens is not dropped as a viewer's.
+	const { accountId } = parseComputerName(computer);
+	const controllers = JSON.parse(
+		(await computers.database.account(accountId, (sql) => computerMeta(sql, computer, "controllers"))) ?? "{}",
+	) as Record<string, string>;
+	const controlled = controllers[grant.botId] === "user";
+	return { attach: (client) => attachScreen(config, grant, computer, held.holdId, vnc, client, controlled) };
 }
 
 /** The open screen: VNC bytes both ways, its hold kept while in view, closed when its grant or computer goes. */
@@ -200,6 +206,7 @@ function attachScreen(
 	firstHold: string,
 	vnc: VncChannel,
 	client: ScreenClient,
+	controlledAtOpen = false,
 ): ScreenSession {
 	const { computers } = config;
 	const { accountId } = parseComputerName(computer);
@@ -207,7 +214,7 @@ function attachScreen(
 	const filter = grant.mode === "view" ? new ViewOnlyFilter() : undefined;
 	// A view grant (only ever the owner's) takes input while the owner holds this bot's screen, so taking and handing
 	// back control flips it on one live connection instead of opening another. Re-read when the computer signals.
-	let controlled = false;
+	let controlled = controlledAtOpen;
 	let holdId: string | undefined = firstHold;
 	let visible = true;
 	let closed = false;
