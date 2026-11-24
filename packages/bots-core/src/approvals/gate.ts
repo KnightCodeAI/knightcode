@@ -18,7 +18,9 @@ import {
 	type WriteAdapter,
 } from "../actions/actions.ts";
 import type { GateResult } from "../actions/action-tools.ts";
-import { ownerWords } from "../bots/bots.ts";
+import { ownerTexts, ownerWords } from "../bots/bots.ts";
+import { NOTE_REVIEW_INSTRUCTIONS, noteReviewInput, quoteFound } from "../memory/note-review.ts";
+import type { NoteCheck } from "../memory/tools.ts";
 import { SettingsStore } from "../bots/settings.ts";
 import {
 	APPROVAL_TTL_MS,
@@ -334,5 +336,33 @@ export function computerChecker(
 					}
 				: {}),
 		});
+	};
+}
+
+/**
+ * The note check for one bot: a note's quote is kept only when the owner really wrote it, and a note written after
+ * outside text is used at once only when the reviewer passes it, judged on the owner's own words; otherwise it waits
+ * for the owner's OK.
+ */
+export function noteChecker(context: GateContext): NoteCheck {
+	return async (note, outside) => {
+		const { database, accountId, botId } = context;
+		const { texts, words } = await database.account(accountId, async (sql) => ({
+			texts: await ownerTexts(sql, botId),
+			words: await ownerWords(sql, botId),
+		}));
+		const quote = quoteFound(note.quote, texts);
+		if (!outside) return { ...(quote ? { quote } : {}), pending: false };
+		const reviewer = await context.reviewer?.();
+		if (!reviewer) return { ...(quote ? { quote } : {}), pending: true };
+		const rules = await database.account(accountId, (sql) => approvalSettings(sql, accountId));
+		const ask = reviewerCall(
+			reviewer.models,
+			rules.reviewer ?? reviewer.model,
+			rules.reviewerBackup ?? undefined,
+			NOTE_REVIEW_INSTRUCTIONS,
+		);
+		const verdict = await ask(noteReviewInput(note, words, quote)).catch(() => undefined);
+		return { ...(quote ? { quote } : {}), pending: verdict?.decision !== "pass" };
 	};
 }

@@ -2,6 +2,7 @@
 // already wrote notes itself. Notes from a run outside text started or entered are marked so. Copied from the
 // Worker's memory/extract.ts; the store's index became async.
 import { type NoteInput, noteEndDate, type NotesStore } from "./notes.ts";
+import type { NoteCheck } from "./tools.ts";
 import type { Helper } from "./recall.ts";
 
 const TYPES = new Set(["fact", "preference", "decision", "reference"]);
@@ -20,7 +21,7 @@ export function parseNotes(reply: string): NoteInput[] {
 	if (!Array.isArray(value)) return [];
 	return value.flatMap((item) => {
 		if (!item || typeof item !== "object") return [];
-		const { name, description, body, type, until } = item as Record<string, unknown>;
+		const { name, description, body, type, until, quote } = item as Record<string, unknown>;
 		if (typeof name !== "string" || typeof description !== "string" || typeof body !== "string" || !name.trim())
 			return [];
 		const endsOn = noteEndDate(typeof until === "string" ? until : undefined);
@@ -31,6 +32,7 @@ export function parseNotes(reply: string): NoteInput[] {
 				body,
 				type: TYPES.has(type as string) ? (type as NoteInput["type"]) : "fact",
 				...(endsOn ? { endsOn } : {}),
+				...(typeof quote === "string" && quote.trim() ? { quote: quote.trim() } : {}),
 			},
 		];
 	});
@@ -39,7 +41,8 @@ export function parseNotes(reply: string): NoteInput[] {
 export const NOTE_FORMAT =
 	'Reply with a JSON array of notes, one fact each: [{"name": "short-kebab-name", "description": "one line", ' +
 	'"body": "the fact, with absolute dates", "type": "fact|preference|decision|reference", "until": "YYYY-MM-DD, only for a ' +
-	'fact that stops being true on a known day"}]. Never save passwords, keys, codes or card numbers. Reply [] when there is nothing.';
+	'fact that stops being true on a known day", "quote": "the owner\'s own words it rests on, copied exactly, when it comes ' +
+	'from them"}]. Never save passwords, keys, codes or card numbers. Reply [] when there is nothing.';
 
 export async function extractAfterRun(run: {
 	notes: Pick<NotesStore, "indexText" | "write">;
@@ -50,6 +53,8 @@ export async function extractAfterRun(run: {
 	wroteNotes: boolean;
 	outside: boolean;
 	now?: number;
+	/** Checks each note's quote, and whether a note from a run outside text reached waits for the owner. */
+	check?: NoteCheck;
 }): Promise<string[]> {
 	if (run.wroteNotes || !run.transcript.trim()) return [];
 	const existing = await run.notes.indexText();
@@ -60,7 +65,22 @@ export async function extractAfterRun(run: {
 		`Existing notes:\n${existing || "(none)"}\n\nConversation:\n${run.transcript}`,
 	);
 	const saved: string[] = [];
-	for (const note of parseNotes(reply))
-		saved.push((await run.notes.write({ ...note, outside: run.outside }, run.now)).name);
+	for (const note of parseNotes(reply)) {
+		const { quote, ...fields } = note;
+		const checked = (await run.check?.(note, run.outside)) ?? { pending: run.outside };
+		saved.push(
+			(
+				await run.notes.write(
+					{
+						...fields,
+						outside: run.outside,
+						pending: checked.pending,
+						...(checked.quote ? { quote: checked.quote } : {}),
+					},
+					run.now,
+				)
+			).name,
+		);
+	}
 	return saved;
 }

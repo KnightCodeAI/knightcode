@@ -19,6 +19,7 @@ export {
 	type NoteType,
 	type StoredNote,
 } from "./notes.ts";
+export { foldQuote, NOTE_REVIEW_INSTRUCTIONS, noteReviewInput, quoteFound } from "./note-review.ts";
 export { OpenWork } from "./open-work.ts";
 export {
 	ageLabel,
@@ -33,4 +34,4 @@ export {
 export { REDACTED, redactSecrets } from "./redact.ts";
 export { type Embedder, type NoteHit, openAiCompatibleEmbedder, searchNotes } from "./search.ts";
 export { looksPrivate, type SharedNotes, shareNotes } from "./shared.ts";
-export { type MemoryToolContext, memoryTools } from "./tools.ts";
+export { type MemoryToolContext, memoryTools, type NoteCheck } from "./tools.ts";

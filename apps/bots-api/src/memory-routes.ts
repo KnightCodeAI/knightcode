@@ -38,6 +38,7 @@ async function clientNotes(notes: NotesStore): Promise<Note[]> {
 		shared: false,
 		outside: note.outside ?? false,
 		...(note.endsOn ? { endsOn: note.endsOn } : {}),
+		...(note.quote ? { quote: note.quote } : {}),
 		// A note past its last day is let go as ended, even before the daily pass marks it.
 		...(note.letGo
 			? { letGo: note.letGo }

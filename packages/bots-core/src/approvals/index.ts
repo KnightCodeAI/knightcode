@@ -20,6 +20,7 @@ export {
 	deliverAction,
 	gate,
 	type GateContext,
+	noteChecker,
 	siteChecker,
 } from "./gate.ts";
 export {

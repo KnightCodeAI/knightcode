@@ -261,6 +261,33 @@ describe.skipIf(!testServerUrl)("memory", () => {
 		);
 	});
 
+	it("save_note keeps the quote the check found and uses a note written after outside text when the check passes it", async () => {
+		const seen: { quote?: string; outside: boolean }[] = [];
+		const tools = memoryTools({
+			database: db,
+			accountId: ACCOUNT,
+			botId: "forgetter",
+			outside: async () => true,
+			checkNote: async (note, outside) => {
+				seen.push({ ...(note.quote ? { quote: note.quote } : {}), outside });
+				return { quote: "my sister Ana lives in Porto", pending: false };
+			},
+		});
+		const save = tools.find((tool) => tool.name === "save_note")!.execute as unknown as (
+			args: unknown,
+		) => Promise<{ output: { text: string }[] }>;
+		const out = await save({
+			name: "sister",
+			description: "Ana's city",
+			body: "Ana lives in Porto",
+			quote: "my sister Ana lives in Porto",
+		});
+		expect(out.output[0]!.text).toBe("Saved sister.");
+		expect(seen).toEqual([{ quote: "my sister Ana lives in Porto", outside: true }]);
+		const stored = await inBot("forgetter", (notes) => notes.get("sister"));
+		expect(stored).toMatchObject({ quote: "my sister Ana lives in Porto", pending: false, outside: true });
+	});
+
 	it("keeps secrets out of notes: the bot is told no, and anything else that writes one has it cut out", async () => {
 		const tools = memoryTools({ database: db, accountId: ACCOUNT, botId: "forgetter", outside: async () => false });
 		const save = tools.find((tool) => tool.name === "save_note")!.execute as unknown as (

@@ -36,7 +36,7 @@ import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
 import { availableImageModels, botKnowledge, botOutput, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
-import { computerChecker, gate, isOutside, siteChecker } from "@knightcode/bots-core/approvals";
+import { computerChecker, gate, isOutside, noteChecker, siteChecker } from "@knightcode/bots-core/approvals";
 import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
 import { suggestTool } from "@knightcode/bots-core/inbox";
 import { billingState, planCovered, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
@@ -255,6 +255,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			botId,
 			() => config.runner().held(botId)!.harness.root(context),
 			outside,
+			// A note's quote is kept only when the owner wrote it; one written after outside text waits unless reviewed.
+			noteChecker(gateContext(actions, accountId, botId)),
 		);
 		const settings = await settingsOf(botId, accountId);
 		const skills = skillTools({
@@ -726,7 +728,12 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.catch((error: unknown) => console.error(`bot ${botId}: bot results`, error))
 				// Memory learns from the run (once per run, however many wakes end it).
 				.then(async () =>
-					learnFromRun(memoryConfig, bot, await database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY))),
+					learnFromRun(
+						memoryConfig,
+						bot,
+						await database.account(accountId, (sql) => isOutside(sql, botId, RUN_KEY)),
+						noteChecker(gateContext(actions, accountId, botId)),
+					),
 				)
 				.catch((error: unknown) => console.error(`bot ${botId}: after run`, error));
 			delivering.set(botId, next);

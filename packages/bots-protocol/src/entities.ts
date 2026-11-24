@@ -281,6 +281,8 @@ export const NoteSchema = Type.Object({
 	endsOn: Opt(Type.String()),
 	/** Let go: the bot no longer sees it; the owner can bring it back. */
 	letGo: Opt(NoteLetGoSchema),
+	/** The owner's own words the note rests on, as they wrote them. */
+	quote: Opt(Type.String()),
 });
 export type Note = Static<typeof NoteSchema>;
 

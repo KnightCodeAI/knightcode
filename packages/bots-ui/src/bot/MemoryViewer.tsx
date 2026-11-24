@@ -146,6 +146,9 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 								</button>
 							</div>
 							{open === note.name && <p className="kb-memory__body">{note.body}</p>}
+							{open === note.name && note.quote && (
+								<p className="kb-memory__meta">You said: &ldquo;{note.quote}&rdquo;</p>
+							)}
 						</li>
 					))}
 				</ul>

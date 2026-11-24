@@ -443,6 +443,16 @@ export async function ownerWords(sql: Sql, botId: string, now = Date.now()): Pro
 	return { request, earlier, ...(latest.answered ? { answered: latest.answered } : {}) };
 }
 
+/** How long the owner's messages count as recent for checking a note's quote. */
+const QUOTE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The owner's recent messages (the last five, from the past day), for checking that they wrote a note's quote. */
+export async function ownerTexts(sql: Sql, botId: string, now = Date.now()): Promise<string[]> {
+	return ownerWordList(await meta(sql, botId, "owner_words"))
+		.filter((word) => now - word.at <= QUOTE_WINDOW_MS)
+		.map((word) => word.text);
+}
+
 function ownerWordList(stored: string | undefined): OwnerWord[] {
 	try {
 		const parsed = JSON.parse(stored || "[]") as unknown;

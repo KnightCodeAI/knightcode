@@ -49,6 +49,8 @@ export interface NoteInput {
 	pending?: boolean;
 	/** Its last day (YYYY-MM-DD): after it the bot no longer sees the note. */
 	endsOn?: string;
+	/** The owner's own words it rests on, already checked against what they wrote. */
+	quote?: string;
 }
 
 export interface StoredNote extends Note {
@@ -59,6 +61,7 @@ export interface StoredNote extends Note {
 	endsOn?: string;
 	/** Let go: out of the bot's sight until the owner brings it back. */
 	letGo?: NoteLetGo;
+	quote?: string;
 }
 
 type Row = {
@@ -73,12 +76,13 @@ type Row = {
 	ends_on: string | null;
 	archived_at: string | null;
 	archived_reason: LetGoReason | null;
+	quote: string | null;
 	created_at: string;
 	updated_at: string;
 };
 
 const COLUMNS =
-	"name, description, type, body, version, evergreen, outside, pending, ends_on, archived_at, archived_reason, created_at, updated_at";
+	"name, description, type, body, version, evergreen, outside, pending, ends_on, archived_at, archived_reason, quote, created_at, updated_at";
 
 const toNote = (row: Row): StoredNote => ({
 	name: row.name,
@@ -92,6 +96,7 @@ const toNote = (row: Row): StoredNote => ({
 	shared: false,
 	...(row.ends_on ? { endsOn: row.ends_on } : {}),
 	...(row.archived_at ? { letGo: { at: Number(row.archived_at), reason: row.archived_reason ?? "forgotten" } } : {}),
+	...(row.quote ? { quote: row.quote } : {}),
 	createdAt: Number(row.created_at),
 	updatedAt: Number(row.updated_at),
 });
@@ -134,11 +139,11 @@ export class NotesStore {
 			[this.#botId, this.#accountId],
 		);
 		const stored = await this.#sql.query<Row>(
-			`INSERT INTO notes (account_id, bot_id, name, description, type, body, version, evergreen, outside, pending, ends_on, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $12, $11, $11)
+			`INSERT INTO notes (account_id, bot_id, name, description, type, body, version, evergreen, outside, pending, ends_on, quote, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $12, $13, $11, $11)
 			 ON CONFLICT (bot_id, name) DO UPDATE SET description = excluded.description, type = excluded.type, body = excluded.body,
 			   version = excluded.version, evergreen = excluded.evergreen, outside = excluded.outside, pending = excluded.pending,
-			   ends_on = excluded.ends_on, archived_at = NULL, archived_reason = NULL, updated_at = excluded.updated_at
+			   ends_on = excluded.ends_on, quote = excluded.quote, archived_at = NULL, archived_reason = NULL, updated_at = excluded.updated_at
 			 RETURNING ${COLUMNS}`,
 			[
 				this.#accountId,
@@ -153,6 +158,7 @@ export class NotesStore {
 				pending,
 				at,
 				noteEndDate(note.endsOn) ?? null,
+				note.quote ? redactSecrets(note.quote).slice(0, 400) : null,
 			],
 		);
 		if (pending) await this.#waiting(name, oneLine(redactSecrets(note.description)));

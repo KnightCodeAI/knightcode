@@ -16,6 +16,7 @@ import {
 	memoryText,
 	memoryTools,
 	modelHelper,
+	type NoteCheck,
 	NotesStore,
 	OpenWork,
 	recallNotes,
@@ -58,6 +59,7 @@ export function memoryAgent(
 	botId: string,
 	conversation: () => Promise<Conversation>,
 	outside: () => Promise<boolean>,
+	checkNote?: NoteCheck,
 ): {
 	tools: ToolRegistration[];
 	memory: { shared(): Promise<string | undefined>; own(): Promise<string | undefined> };
@@ -65,7 +67,7 @@ export function memoryAgent(
 	const { database } = config;
 	return {
 		tools: [
-			...memoryTools({ database, accountId, botId, outside }),
+			...memoryTools({ database, accountId, botId, outside, ...(checkNote ? { checkNote } : {}) }),
 			...(historyTools(new HistoryIndex(database, accountId, botId, conversation)) as ToolRegistration[]),
 		],
 		memory: {
@@ -117,7 +119,12 @@ export async function recallBeforeInput(
  * after enough runs. The entries already read are tracked in `bot_meta`, so each run is handled once, even across
  * restarts and processes.
  */
-export async function learnFromRun(config: BotMemoryConfig, bot: RunningBot, outside: boolean): Promise<void> {
+export async function learnFromRun(
+	config: BotMemoryConfig,
+	bot: RunningBot,
+	outside: boolean,
+	check?: NoteCheck,
+): Promise<void> {
 	const { database } = config;
 	const { accountId, botId } = bot;
 	const helper = await helperOf(config, accountId, botId);
@@ -169,6 +176,7 @@ export async function learnFromRun(config: BotMemoryConfig, bot: RunningBot, out
 		transcript,
 		wroteNotes,
 		outside,
+		...(check ? { check } : {}),
 	});
 	await database.account(accountId, async (sql) => {
 		await setMeta(sql, accountId, botId, "extracted_through", String(Number(page.items.at(-1)!.id)));

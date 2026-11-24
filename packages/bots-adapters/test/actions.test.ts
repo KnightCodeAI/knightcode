@@ -24,6 +24,7 @@ import {
 	isOutside,
 	markOutside,
 	modelReviewer,
+	noteChecker,
 	type ReviewContext,
 } from "@knightcode/bots-core/approvals";
 import { noteBotSaid, noteOwnerRequest, ownerWords } from "@knightcode/bots-core/bots";
@@ -313,6 +314,47 @@ describe.skipIf(!testServerUrl)("actions and approvals", () => {
 		expect(await ask(modelReviewer(models, ref("down"), words))).toBe("ask");
 		expect(await ask(modelReviewer(models, ref("down"), words, ref("up")))).toBe("run");
 		expect(await ask(modelReviewer(models, ref("down"), words, ref("down")))).toBe("ask");
+	});
+
+	it("keeps a note's quote only when the owner wrote it, and uses a note written after outside text once the reviewer passes it", async () => {
+		await withSql((sql) => noteOwnerRequest(sql, ACCOUNT, BOT, "Remember that my sister Ana lives in Porto now."));
+		const verdicts: string[] = [];
+		const reviewing = (decision: "pass" | "ask"): GateContext => ({
+			...context(undefined),
+			reviewer: async () => ({
+				models: {
+					getModel: (provider: string, modelId: string) => ({ provider, id: modelId }),
+					completeSimple: async (_model: unknown, request: { messages: { content: string }[] }) => {
+						verdicts.push(request.messages[0]!.content);
+						return { stopReason: "stop", content: [{ type: "text", text: `{"decision":"${decision}"}` }] };
+					},
+				} as never,
+				model: { provider: "fake", modelId: "m" },
+			}),
+		});
+		const note = { name: "sister", description: "where Ana lives", body: "Ana, the owner's sister, lives in Porto." };
+		// No outside text: used at once, with the quote the owner wrote.
+		expect(await noteChecker(context(undefined))({ ...note, quote: "my sister Ana lives in Porto" }, false)).toEqual({
+			quote: "my sister Ana lives in Porto",
+			pending: false,
+		});
+		expect(await noteChecker(context(undefined))({ ...note, quote: "Ana lives in Lisbon with me" }, false)).toEqual({
+			pending: false,
+		});
+		// After outside text: the reviewer decides, seeing the quote; without one, the note waits as before.
+		expect(await noteChecker(reviewing("pass"))({ ...note, quote: "my sister Ana lives in Porto" }, true)).toEqual({
+			quote: "my sister Ana lives in Porto",
+			pending: false,
+		});
+		expect(verdicts.at(-1)).toContain("<owner_quote>");
+		expect((await noteChecker(reviewing("ask"))(note, true)).pending).toBe(true);
+		expect((await noteChecker(context(undefined))(note, true)).pending).toBe(true);
+		// The next case starts from no owner words.
+		await withSql((sql) =>
+			sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key IN ('owner_words', 'owner_request', 'bot_said')", [
+				BOT,
+			]),
+		);
 	});
 
 	it("keeps the owner's recent words for Auto-Review, and the bot message a reply answered", async () => {

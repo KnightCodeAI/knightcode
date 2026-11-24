@@ -14,7 +14,18 @@ export interface MemoryToolContext {
 	accountId: string;
 	botId: string;
 	outside(): Promise<boolean>;
+	/** Checks a note's quote against the owner's words, and whether a note written after outside text waits. */
+	checkNote?: NoteCheck;
 }
+
+/**
+ * The quote kept (only when the owner wrote it), and whether the note waits for the owner: without a check, a note
+ * written after outside text always waits.
+ */
+export type NoteCheck = (
+	note: { name: string; description: string; body: string; quote?: string },
+	outside: boolean,
+) => Promise<{ quote?: string; pending: boolean }>;
 
 const text = (value: string, isError = false) => ({
 	output: [{ type: "text" as const, text: value }],
@@ -31,17 +42,18 @@ export function memoryTools(context: MemoryToolContext): ToolRegistration[] {
 	return [
 		defineTool({
 			name: "save_note",
-			description: "Remember one fact for later chats; reuse a name to correct it.",
+			description: "Remember one fact; reuse a name to correct it.",
 			parameters: obj({
 				name: str({ description: "short-kebab-name" }),
-				description: str({ description: "one line" }),
+				description: str(),
 				body: str(),
 				type: opt(union([lit("fact"), lit("preference"), lit("decision"), lit("reference")])),
 				until: opt(str()),
+				quote: opt(str()),
 			}),
 			// A note written while outside text is in play waits for the owner to keep it (and is labelled when shared).
 			execute: async (args) => {
-				const { until, ...fields } = args;
+				const { until, quote, ...fields } = args;
 				const endsOn = noteEndDate(until);
 				if (until !== undefined && !endsOn) return text("until must be a day written YYYY-MM-DD.", true);
 				// Said back to the bot, so a secret is not kept half-redacted and it knows where such things go.
@@ -52,7 +64,18 @@ export function memoryTools(context: MemoryToolContext): ToolRegistration[] {
 						true,
 					);
 				const outside = await context.outside();
-				const note = await notes((store) => store.write({ ...fields, outside, ...(endsOn ? { endsOn } : {}) }));
+				const checked = (await context.checkNote?.({ ...fields, ...(quote ? { quote } : {}) }, outside)) ?? {
+					pending: outside,
+				};
+				const note = await notes((store) =>
+					store.write({
+						...fields,
+						outside,
+						pending: checked.pending,
+						...(endsOn ? { endsOn } : {}),
+						...(checked.quote ? { quote: checked.quote } : {}),
+					}),
+				);
 				return text(
 					note.pending
 						? `Saved ${note.name}, but you read outside text in this run, so it waits for the owner to keep it before you can use it. Mention it to them.`

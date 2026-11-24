@@ -16,6 +16,7 @@ export {
 	noteBotSaid,
 	noteOwnerRequest,
 	ownedBot,
+	ownerTexts,
 	type OwnerWords,
 	ownerWords,
 	setBotFlags,
