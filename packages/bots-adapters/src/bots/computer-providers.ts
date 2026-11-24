@@ -13,10 +13,12 @@ import {
 import type { Database } from "@knightcode/bots-ports";
 import { DockerComputerProvider } from "../providers/computer/docker/index.ts";
 import { type E2BHandle, E2BComputerProvider } from "../providers/computer/e2b/index.ts";
+import { FakeComputerProvider } from "../testing/fake-computer.ts";
 
 /** The computers' settings. */
 export interface ComputerSettings {
-	provider: "e2b" | "docker";
+	/** fake: development servers and the browser tests only (BOTS_DEV_SEED), an in-memory computer per process. */
+	provider: "e2b" | "docker" | "fake";
 	e2b: { apiKey?: string; template: string; apiUrl?: string };
 	/** The computer supervisor, for Docker computers. */
 	supervisor?: { url: string; token: string };
@@ -32,7 +34,12 @@ export function computerSettingsFrom(env: Readonly<Record<string, string | undef
 	const supervisorUrl = env.COMPUTER_SUPERVISOR_URL?.trim();
 	const supervisorToken = env.COMPUTER_SUPERVISOR_TOKEN?.trim();
 	return {
-		provider: env.COMPUTER_PROVIDER?.trim() === "docker" ? "docker" : "e2b",
+		provider:
+			env.COMPUTER_PROVIDER?.trim() === "docker"
+				? "docker"
+				: env.COMPUTER_PROVIDER?.trim() === "fake" && env.BOTS_DEV_SEED === "1"
+					? "fake"
+					: "e2b",
 		e2b: {
 			template: env.E2B_TEMPLATE?.trim() || "knightcode-computer",
 			...(apiKey ? { apiKey } : {}),
@@ -50,7 +57,13 @@ export function computerProviders(
 	settings: ComputerSettings,
 	database: Database,
 ): (computer: string) => ComputerProvider {
+	const fakes = new Map<string, FakeComputerProvider>();
 	return (computer) => {
+		if (settings.provider === "fake") {
+			const fake = fakes.get(computer) ?? new FakeComputerProvider();
+			fakes.set(computer, fake);
+			return fake;
+		}
 		const { accountId } = parseComputerName(computer);
 		const bridgeToken = () =>
 			database.account(accountId, async (sql) => {
