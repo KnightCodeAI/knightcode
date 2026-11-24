@@ -474,6 +474,8 @@ export const SkillSchema = Type.Object({
 	appId: Opt(Id),
 	/** The skill's other files, sorted by path; absent when it is only its steps. */
 	files: Opt(Type.Array(SkillFileSchema)),
+	/** A bot's skill the owner edited: the bot no longer changes it without asking. */
+	ownerEdited: Opt(Type.Boolean()),
 	updatedAt: Time,
 });
 export type Skill = Static<typeof SkillSchema>;

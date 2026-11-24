@@ -12,6 +12,7 @@ import { END_TURN } from "../actions/action-tools.ts";
 import type { ComputerRefusal } from "../computers/browser-tools.ts";
 import { addHostEntry } from "../threads/host-entries.ts";
 import { RoutineStore } from "../routines/store.ts";
+import { redactSecrets } from "../memory/redact.ts";
 import { textOf } from "./files.ts";
 import { SkillLibrary } from "./library.ts";
 
@@ -36,6 +37,8 @@ export interface AbilitiesContext {
 }
 
 const KNOWLEDGE_MAX = 40_000;
+/** How many skills of its own a bot keeps. */
+export const MAX_OWN_SKILLS = 50;
 const text = (value: string, isError = false) => ({
 	output: [{ type: "text" as const, text: value }],
 	...(isError ? { isError } : {}),
@@ -222,10 +225,12 @@ export function skillTools(context: AbilitiesContext): {
 				const routines = await database.account(accountId, (sql) => new RoutineStore(sql, accountId, botId).list());
 				const apps = await context.apps();
 				const presets = await context.presets();
-				const owner = (skill: { scope: string; botId?: string }) =>
+				const owner = (skill: { scope: string; botId?: string; ownerEdited?: boolean }) =>
 					skill.scope === "bot"
 						? skill.botId === botId
-							? "yours, you may change it"
+							? skill.ownerEdited
+								? "yours, edited by the owner: ask before changing it"
+								: "yours, you may change it"
 							: "another bot's"
 						: skill.scope === "app"
 							? "an app's"
@@ -261,13 +266,17 @@ export function skillTools(context: AbilitiesContext): {
 		defineTool({
 			name: "save_skill",
 			description:
-				"Create one of your own skills, or update it (same name): when to use it in one line, then the steps. Only your own skills can be changed. " +
+				"Create one of your own skills, or update it (same name): when to use it in one line, then the steps. Only your own skills can be changed, and not once the owner edited one. " +
+				"Write a reusable procedure: the site or app, the steps in order, where controls are, the gotchas and what to check at the end. Leave out personal details (names, addresses, account, order or booking numbers, amounts, message content): write placeholders such as <order number>. Never write passwords, keys or codes. " +
+				"To fix one passage of a skill you have, give `old` (copied exactly, found once) and `new` instead of `content`. " +
 				"`files` keeps text files with it (a script in scripts/, notes in references/); a file with the same path is replaced, and `remove` deletes files by path.",
 			deferred: true,
 			parameters: obj({
 				name: str(),
-				description: str(),
-				content: str(),
+				description: opt(str({ description: "When to use it, in one line; required for a new skill" })),
+				content: opt(str({ description: "All the steps; required for a new skill" })),
+				old: opt(str({ description: "A passage of the current steps, copied exactly" })),
+				new: opt(str({ description: "What replaces `old`" })),
 				files: opt(arr(obj({ path: str({ description: "relative, e.g. scripts/export.py" }), content: str() }))),
 				remove: opt(arr(str())),
 			}),
@@ -279,7 +288,7 @@ export function skillTools(context: AbilitiesContext): {
 						true,
 					);
 				const name = args.name.trim().slice(0, 80);
-				if (!name || !args.content.trim()) return text("A skill needs a name and its steps.", true);
+				if (!name) return text("A skill needs a name.", true);
 				const existing = await mine(name);
 				const taken = !existing && (await usable()).some((skill) => skill.name.toLowerCase() === name.toLowerCase());
 				if (taken)
@@ -287,12 +296,44 @@ export function skillTools(context: AbilitiesContext): {
 						`"${name}" is the owner's (or an app's) skill; it is changed in the skills library, not from chat.`,
 						true,
 					);
-				const fields = {
-					name,
-					description: args.description.replace(/\s+/g, " ").trim().slice(0, 300),
-					content: args.content.trim().slice(0, 20_000),
-				};
+				if (existing?.ownerEdited)
+					return text(
+						`The owner edited "${name}", so you cannot change it. Ask them first, or save your version under another name.`,
+						true,
+					);
+				// A patch replaces one passage, found exactly once, of the steps the skill has now.
+				let content = args.content?.trim();
+				if (args.old !== undefined) {
+					if (!existing) return text(`You have no skill named "${name}" to change; save it with content.`, true);
+					const at = existing.content.indexOf(args.old);
+					if (!args.old || at < 0 || existing.content.includes(args.old, at + 1))
+						return text(
+							"`old` must match exactly one passage of the skill. Read it with read_skill and copy it.",
+							true,
+						);
+					content =
+						`${existing.content.slice(0, at)}${args.new ?? ""}${existing.content.slice(at + args.old.length)}`.trim();
+				}
+				content ??= existing?.content;
+				const description = (args.description ?? existing?.description ?? "").replace(/\s+/g, " ").trim();
+				if (!content || !description) return text("A new skill needs a one-line description and its steps.", true);
+				const fields = { name, description: description.slice(0, 300), content: content.slice(0, 20_000) };
 				const files = args.files ?? [];
+				// Secrets never reach a skill: every later run reads it.
+				const written = [fields.description, fields.content, ...files.map((file) => file.content)];
+				if (written.some((part) => redactSecrets(part) !== part))
+					return text(
+						"Not saved: a skill cannot hold a password, key, code, card number or a link with a login in it. Use the vault, and name the credential in the steps instead.",
+						true,
+					);
+				if (
+					!existing &&
+					(await usable()).filter((skill) => skill.scope === "bot" && skill.botId === botId).length >= MAX_OWN_SKILLS
+				)
+					return text(
+						`You have ${MAX_OWN_SKILLS} skills of your own. Update or delete one (delete_skill) before saving another.`,
+						true,
+					);
 				const withFiles = files.length ? ` with ${files.length === 1 ? "1 file" : `${files.length} files`}` : "";
 				try {
 					// The skill and its files are saved together or not at all.
@@ -320,6 +361,8 @@ export function skillTools(context: AbilitiesContext): {
 				const skill = await mine(args.name);
 				if (!skill)
 					return text(`You have no skill of your own named "${args.name}". list_abilities shows what you have.`, true);
+				if (skill.ownerEdited)
+					return text(`The owner edited "${skill.name}", so it is theirs to delete. Ask them.`, true);
 				await library((skills) => skills.delete(skill.id));
 				await note(`Deleted its skill "${skill.name}"`);
 				return text(`Deleted your skill "${skill.name}".`);

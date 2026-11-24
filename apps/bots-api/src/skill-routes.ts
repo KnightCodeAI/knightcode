@@ -45,14 +45,17 @@ export const SKILL_HANDLERS: Handlers = {
 			if (botId) await ownedBot(sql, botId);
 			return skills.add({ ...fields, scope: botId ? "bot" : "user", ...(botId ? { botId } : {}) });
 		}),
+	// The owner's edit of a bot's skill stands: the bot no longer changes it without asking.
 	updateSkill: async (deps, principal, { id, ...patch }) =>
-		inLibrary(deps, principal, (skills) =>
-			skills.update(id, {
+		inLibrary(deps, principal, async (skills) => {
+			await skills.update(id, {
 				...(patch.name !== undefined ? { name: patch.name } : {}),
 				...(patch.description !== undefined ? { description: patch.description } : {}),
 				...(patch.content !== undefined ? { content: patch.content } : {}),
-			}),
-		),
+			});
+			await skills.markOwnerEdited(id);
+			return (await skills.get(id))!;
+		}),
 	deleteSkill: async (deps, principal, { id }) => {
 		await inLibrary(deps, principal, (skills) => skills.delete(id));
 		return { ok: true };
@@ -64,8 +67,18 @@ export const SKILL_HANDLERS: Handlers = {
 		const text = textOf(body);
 		return { path, size: body.byteLength, ...(text === undefined ? { base64: toBase64(body) } : { text }) };
 	},
-	putSkillFile: async (deps, principal, { id, file }) => inLibrary(deps, principal, (skills) => skills.putFiles(id, [file])),
-	deleteSkillFile: async (deps, principal, { id, path }) => inLibrary(deps, principal, (skills) => skills.deleteFile(id, path)),
+	putSkillFile: async (deps, principal, { id, file }) =>
+		inLibrary(deps, principal, async (skills) => {
+			await skills.putFiles(id, [file]);
+			await skills.markOwnerEdited(id);
+			return (await skills.get(id))!;
+		}),
+	deleteSkillFile: async (deps, principal, { id, path }) =>
+		inLibrary(deps, principal, async (skills) => {
+			await skills.deleteFile(id, path);
+			await skills.markOwnerEdited(id);
+			return (await skills.get(id))!;
+		}),
 	previewGitHubSkills: async (_deps, _principal, { url }) => {
 		try {
 			return { skills: previewDrafts(await importFromGitHub(url)) };

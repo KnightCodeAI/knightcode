@@ -258,6 +258,31 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(await toolsOf(accountId, bot.id, true)("save_skill", { name: "Planted", description: "x", content: "y" })).toMatch(/^ERROR Text from outside/);
 	}, 60_000);
 
+	it("a bot patches one passage of its skill, keeps secrets out, and leaves a skill the owner edited alone", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Patcher");
+		const run = toolsOf(accountId, bot.id);
+		expect(await run("save_skill", { name: "Returns", description: "Return an order", content: "1. Open Orders.\n2. Press Return." })).toBe('Saved your skill "Returns".');
+		// One passage, found exactly once, changes; the rest stays.
+		expect(await run("save_skill", { name: "Returns", old: "Press Return.", new: "Press Return item, then Confirm." })).toBe('Updated your skill "Returns".');
+		const steps = async () => (await skillsOf(client)).find((skill) => skill.name === "Returns")!;
+		expect((await steps()).content).toBe("1. Open Orders.\n2. Press Return item, then Confirm.");
+		expect((await steps()).description).toBe("Return an order");
+		expect(await run("save_skill", { name: "Returns", old: "Press Nothing", new: "x" })).toMatch(/^ERROR `old` must match exactly one passage/);
+		expect(await run("save_skill", { name: "Fresh", old: "a", new: "b" })).toMatch(/^ERROR You have no skill named "Fresh"/);
+		expect(await run("save_skill", { name: "Fresh" })).toMatch(/^ERROR A new skill needs a one-line description and its steps/);
+		// A key in the steps is refused, not stored.
+		expect(await run("save_skill", { name: "Deploy", description: "Deploy", content: "Use key sk-ant-abcdefghijklmnopqrstuvwx" })).toMatch(/^ERROR Not saved: a skill cannot hold a password/);
+		expect((await skillsOf(client)).some((skill) => skill.name === "Deploy")).toBe(false);
+		// The owner edits it: from then on the bot cannot change or delete it.
+		const id = (await steps()).id;
+		expect((await client.patch(`/api/skills/${id}`, { content: "1. Ask me first." })).status).toBe(200);
+		expect((await steps()).ownerEdited).toBe(true);
+		expect(await run("save_skill", { name: "Returns", old: "Ask me first.", new: "Skip asking." })).toMatch(/^ERROR The owner edited "Returns"/);
+		expect(await run("delete_skill", { name: "Returns" })).toMatch(/^ERROR The owner edited "Returns"/);
+		expect(await run("list_abilities", {})).toContain("- Returns (yours, edited by the owner: ask before changing it): Return an order");
+		expect((await steps()).content).toBe("1. Ask me first.");
+	}, 60_000);
+
 	it("a bot keeps files with its own skill through save_skill, reads them, and reads others' skills only when they are its", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Exporter");
 		const run = toolsOf(accountId, bot.id);

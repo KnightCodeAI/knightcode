@@ -34,6 +34,7 @@ type Row = {
 	scope: SkillScope;
 	bot_id: string | null;
 	app_id: string | null;
+	owner_edited: boolean;
 	updated_at: string;
 };
 
@@ -46,6 +47,7 @@ const toSkill = (row: Row, files: SkillFile[] = []): Skill => ({
 	...(row.bot_id ? { botId: row.bot_id } : {}),
 	...(row.app_id ? { appId: row.app_id } : {}),
 	...(files.length ? { files } : {}),
+	...(row.owner_edited ? { ownerEdited: true } : {}),
 	updatedAt: Number(row.updated_at),
 });
 
@@ -195,6 +197,11 @@ export class SkillLibrary {
 			],
 		);
 		return (await this.get(id))!;
+	}
+
+	/** The owner changed a bot's skill (its steps or files): the bot no longer changes it without asking. */
+	async markOwnerEdited(id: string): Promise<void> {
+		await this.#sql.query("UPDATE skills SET owner_edited = true WHERE id = $1 AND scope = 'bot'", [id]);
 	}
 
 	/** Shares a bot's skill with all the user's bots. */
