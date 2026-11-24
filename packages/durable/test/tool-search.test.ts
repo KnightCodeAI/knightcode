@@ -213,6 +213,22 @@ describe("deferred tools and tool_search", () => {
 		await harness.close(context);
 	});
 
+	it("does not find a deferred tool the conversation's filter removed, so a search cannot bring it back", async () => {
+		const chat = setup();
+		chat.faux.setResponses([call("tool_search", { query: "github issue" }), DONE]);
+		const { harness, root } = await openChat(new MemoryStorage(), chat);
+		const [getIssue] = (await root.agent(context)).callable.filter((each) => each.name === "github_get_issue");
+		await root.configure({ modelTools: { remove: [getIssue!], add: [] } }, context);
+		await (await root.submit({ type: "input", content: "go" }, context)).wait(context);
+		const [result] = toolResultTexts(await allEntries(root));
+		expect(result).not.toContain("github_get_issue");
+		expect(await offered(root)).not.toContain("github_get_issue");
+		expect((await harness.snapshot(AgentDoc, root.id, context))?.modelTools).toMatchObject({
+			remove: ["github_get_issue"],
+		});
+		await harness.close(context);
+	});
+
 	it("finds nothing for an unrelated query and loads nothing", async () => {
 		const chat = setup();
 		chat.faux.setResponses([call("tool_search", { query: "weather forecast" }), DONE]);
