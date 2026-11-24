@@ -170,6 +170,34 @@ describe.skipIf(!testServerUrl)("nudges", () => {
 		await received(["INBOX", "UNREAD"]);
 	}, 120_000);
 
+	it("starts a task in the chat only for work the owner's notification rule asks for", async () => {
+		await received(["INBOX", "UNREAD"]);
+		const { client, bot, accountId } = await watcher("Tasker");
+		const startTask = { tool: "start_task", args: { key: "reply INV-204", brief: "Reply to Ana about INV-204 with a payment date." } };
+		const started = async () =>
+			((await (await fetch(models("/__requests"))).json()) as { requests: { bot?: string; recent: string }[] }).requests.some(
+				(request) => request.bot === "Tasker" && request.recent.includes("Your automatic preparation started this task"),
+			);
+		const checkWith = async (script: unknown[]) => {
+			const before = (await checks(bot.id)).rows.length;
+			await fetch(models("/__script"), { method: "POST", body: JSON.stringify({ reset: true, forBot: { Tasker: script } }) });
+			await runNudges(process().nudges, accountId, bot.id);
+			await expect.poll(async () => (await checks(bot.id)).rows.slice(before).map((row) => row.status), { timeout: 30_000 }).toEqual(["succeeded"]);
+		};
+		// No rule: refused, so nothing reaches the chat.
+		await checkWith([startTask, "Done."]);
+		await new Promise((resolve) => setTimeout(resolve, 1_500));
+		expect(await started()).toBe(false);
+		// The owner asked for it: the task starts in the chat, once per key.
+		await client.patch("/api/settings/preparation", { rule: "Reply to clients who ask about invoices." });
+		await received(["INBOX"]);
+		await nudgeAppEvent(process().nudges, accountId, "gmail", "New email from Ana");
+		await checkWith([startTask, "Done."]);
+		await expect.poll(started, { timeout: 30_000 }).toBe(true);
+		await client.patch("/api/settings/preparation", { rule: "" });
+		await received(["INBOX", "UNREAD"]);
+	}, 120_000);
+
 	it("holds routine checks during quiet hours without asking the model", async () => {
 		const { client, bot, accountId } = await watcher("Sleeper");
 		const hhmm = (offset: number) => new Date(Date.now() + offset).toISOString().slice(11, 16);

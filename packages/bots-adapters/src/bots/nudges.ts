@@ -727,9 +727,12 @@ async function startTask(
 	botId: string,
 	key: string,
 	brief: string,
-): Promise<"started" | "exists" | "quiet"> {
+): Promise<"started" | "exists" | "quiet" | "unauthorized"> {
 	const { database } = config;
 	const state = await database.account(accountId, (sql) => preparationState(sql, accountId));
+	// Only the owner's notification rule authorizes work preparation starts; without one, the matter is saved and the
+	// owner asks for any step themselves (a task in the chat would interrupt them past the delivery rules).
+	if (!state.rule.trim()) return "unauthorized";
 	if (isQuietTime(state)) return "quiet";
 	const marker = `nudge_task:${fingerprint(key).slice(0, 32)}`;
 	const started = await database.account(accountId, async (sql) => {

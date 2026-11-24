@@ -19,7 +19,7 @@ export interface ObserverToolDeps {
 	/** The check running now; undefined outside a check. */
 	check(): Promise<{ id: string; policy: string } | undefined>;
 	/** Starts the task in the bot's chat, once per key; says whether it was new. */
-	startTask(key: string, brief: string): Promise<"started" | "exists" | "quiet">;
+	startTask(key: string, brief: string): Promise<"started" | "exists" | "quiet" | "unauthorized">;
 }
 
 /** read_source, proactive_issue and start_task. */
@@ -59,7 +59,7 @@ export function observerTools(deps: ObserverToolDeps): ToolRegistration[] {
 		defineTool({
 			name: "start_task",
 			description:
-				"Start separate work in your chat with your normal tools, for an outside action, question, approval, sign-in or long wait. key is stable per source record and change: the same key never starts it twice. brief holds the checked facts and prepared work. Every outward step of it waits for the owner's approval.",
+				"Start separate work in your chat with your normal tools, only for work notificationRule explicitly asks for (an outside action, question, approval, sign-in or long wait). Without such a rule, save the matter instead: the owner asks for any step. key is stable per source record and change: the same key never starts it twice. brief holds the checked facts and prepared work. Every outward step of it waits for the owner's approval.",
 			parameters: obj({ key: str({ minLength: 1, maxLength: 200 }), brief: str({ minLength: 1, maxLength: 8000 }) }),
 			execute: async (args) => {
 				if (!(await deps.check())) return text("No preparation check is running.", true);
@@ -69,7 +69,9 @@ export function observerTools(deps: ObserverToolDeps): ToolRegistration[] {
 						? "Started in the chat."
 						: started === "exists"
 							? "A task with this key already exists."
-							: "Quiet hours: save the work as a matter now; start the task after they end.",
+							: started === "unauthorized"
+								? "Not started: no notification rule asks for this work. Save it as a matter; the owner decides."
+								: "Quiet hours: save the work as a matter now; start the task after they end.",
 				);
 			},
 		}) as ToolRegistration,
