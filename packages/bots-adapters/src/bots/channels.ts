@@ -126,7 +126,7 @@ export async function deliverReplies(database: Database, config: BotChannelsConf
 				...(row.subject ? { subject: row.subject } : {}),
 			})
 			.catch((error: unknown) => ({ ok: false as const, error: String(error), retryable: false }));
-		if (!sent.ok) console.error(`bot ${botId}: a ${row.link.channel} reply was not sent: ${sent.error}`);
+		if (!sent.ok) console.error(`bot ${botId}: the ${row.link.channel} reply was not sent: ${sent.error}`);
 	}
 	if (again) await deliverReplies(database, config, bot);
 }
