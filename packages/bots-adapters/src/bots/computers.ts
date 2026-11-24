@@ -416,6 +416,25 @@ export async function setComputerControl(
 	return computerClientState(config, computer);
 }
 
+/**
+ * A takeover is over (the owner answered its card, from the chat or the full view): the screen they took goes back to
+ * the bot, and their open apps hear of it. Nothing when the bot already has it.
+ */
+export async function handBackControl(config: BotComputersConfig, computer: string, botId: string): Promise<void> {
+	const { accountId } = parseComputerName(computer);
+	const handed = await inAccount(config, accountId, async (sql) => {
+		const controllers = JSON.parse((await computerMeta(sql, computer, "controllers")) ?? "{}") as Record<
+			string,
+			"bot" | "user"
+		>;
+		if (controllers[botId] !== "user") return false;
+		controllers[botId] = "bot";
+		await setComputerMeta(sql, accountId, computer, "controllers", JSON.stringify(controllers));
+		return true;
+	});
+	if (handed) await changed(config, computer);
+}
+
 /** Saves the workspace as a new generation, through the save coordinator. */
 export async function saveComputer(config: BotComputersConfig, computer: string, job: string): Promise<void> {
 	const coordinator = coordinatorOf(config, computer);

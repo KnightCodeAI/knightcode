@@ -332,6 +332,26 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		socket.ws.close();
 	}, 90_000);
 
+	it("gives the bot its screen back when the owner answers a takeover from the chat card", async () => {
+		const { client, bot, socket } = await asking(
+			"Hander",
+			[{ tool: "request_takeover", args: { reason: "Sign in to example.com" } }, "Signed in, going on."],
+			"sign me in",
+		);
+		const card = () => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "takeover");
+		const controller = async () =>
+			((await (await client.get(`/api/computer?botId=${bot.id}`)).json()) as { screens: { botId: string; controller: string }[] }).screens.find(
+				(screen) => screen.botId === bot.id,
+			)?.controller;
+		await expect.poll(card, { timeout: 30_000 }).toBeDefined();
+		expect((await client.post("/api/computer/control", { botId: bot.id, take: true })).status).toBe(200);
+		expect(await controller()).toBe("user");
+		socket.send({ type: "answer", botId: bot.id, entryId: card()!.id, requestId: "a-done", value: "done" });
+		await expect.poll(controller, { timeout: 10_000 }).toBe("bot");
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Signed in, going on.");
+		socket.ws.close();
+	}, 90_000);
+
 	it("after the bot reads a page, its next computer step asks the owner once; allowed, the run goes on", async () => {
 		const login = { id: "" };
 		const { client, accountId, bot, socket } = await (async () => {

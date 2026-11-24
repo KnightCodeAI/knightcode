@@ -13,7 +13,7 @@ import type { ToolRegistration } from "@knightcode/durable";
 import { type BotActionsConfig, cardsChanged } from "./actions.ts";
 import { botComputerName } from "./bot-computer.ts";
 import { tellWaitingChats } from "./channels.ts";
-import { acquireComputer, type BotComputersConfig, releaseHold } from "./computers.ts";
+import { acquireComputer, type BotComputersConfig, handBackControl, releaseHold } from "./computers.ts";
 import { type BotInboxConfig, needsYouChanged, notifyOwner, resolveInboxItem } from "./inbox.ts";
 
 /** How long a takeover request keeps the computer awake for the owner to come to it. */
@@ -113,8 +113,11 @@ export async function answerOwnerCard(
 		patchCard(sql, botId, entryId, (card) => answeredCard(card, value)),
 	);
 	if (!answered) return;
-	if (answered.type === "takeover" && config.computers)
+	if (answered.type === "takeover" && config.computers) {
 		await releaseTakeover(config.computers, config.database, accountId, botId);
+		// Answered from the chat card too, not only the full view's "I'm done": the bot gets its screen back.
+		await handBackControl(config.computers, await botComputerName(config.database, accountId, botId), botId);
+	}
 	await resolveInboxItem(config.inbox, accountId, { entryId });
 	await cardsChanged(config.inbox.pool, botId);
 	await config.tellBot(accountId, botId, cardAnswerNote(answerNote(answered)), `card:${crypto.randomUUID()}`);
