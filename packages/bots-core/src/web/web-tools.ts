@@ -1,15 +1,18 @@
 // Web search and fetch (spec section 5). Fetch goes through the guarded fetch (public addresses only, by what each hop
-// resolves to; at most 5 redirects) and returns bounded readable text. Search reads DuckDuckGo's HTML results, as the
-// CLI's search does without a key. Copied from the Worker's tools/web-fetch.ts; its edge changed: the transport is
-// given (bots-adapters' public-only fetch, which checks the address the connection itself resolves).
+// resolves to; at most 5 redirects) and returns bounded readable text. Search asks Exa's search service, keyless unless
+// the operator sets a key (DuckDuckGo's page answered datacenter addresses with its bot check). Copied from the
+// Worker's tools/web-fetch.ts; its edges changed: the transport is given (bots-adapters' public-only fetch, which checks
+// the address the connection itself resolves), and search moved to Exa.
 import { defineTool } from "@knightcode/durable";
 import { obj, str } from "@knightcode/schema";
 import { type FetchPolicy, guardedFetch } from "../connectors/guarded-fetch.ts";
 
-/** How the web tools reach the web: one hop of a guarded fetch, and plain fetch for the search page. */
+/** How the web tools reach the web: one hop of a guarded fetch, the search service's fetch, and its key if any. */
 export interface WebAccess {
 	transport?: FetchPolicy["fetch"];
 	fetch?: typeof fetch;
+	/** The operator's Exa key (EXA_API_KEY); without it search is keyless and rate limited. */
+	searchKey?: string;
 }
 
 const MAX_BYTES = 1_000_000;
@@ -116,54 +119,91 @@ export async function webFetch(
 
 export type SearchResult = { title: string; url: string; snippet: string };
 
-/** Results from DuckDuckGo's HTML page; its redirect links are unwrapped to the destination. */
-export function parseDuckDuckGo(html: string): SearchResult[] {
-	const results: SearchResult[] = [];
-	const anchors = [...html.matchAll(/<a\b([^>]*\bclass="result__a"[^>]*)>([\s\S]*?)<\/a>/g)];
-	anchors.forEach((anchor, index) => {
-		const href = /\bhref="([^"]+)"/.exec(anchor[1]!)?.[1];
-		if (!href) return;
-		let url = decodeEntities(href);
-		const wrapped = /[?&]uddg=([^&]+)/.exec(url);
-		if (wrapped) url = decodeURIComponent(wrapped[1]!);
-		if (url.startsWith("//")) url = `https:${url}`;
-		const chunk = html.slice(anchor.index, anchors[index + 1]?.index ?? html.length);
-		const snippet = /\bclass="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/.exec(chunk)?.[1] ?? "";
-		results.push({ title: htmlToText(anchor[2]!), url, snippet: htmlToText(snippet) });
+/** Exa's search service: keyless and rate limited, or with the operator's key (`?exaApiKey=`). */
+const EXA_ENDPOINT = "https://mcp.exa.ai/mcp";
+const SNIPPET_MAX = 600;
+
+/** Results from the text Exa answers with: blocks of "Title:", "URL:" and "Highlights:"/"Text:", split by "---". */
+export function parseExa(text: string): SearchResult[] {
+	return text.split(/\n\n---\n\n/).flatMap((block) => {
+		const url = /^URL:\s*(.+)$/m.exec(block)?.[1]?.trim();
+		if (!url) return [];
+		const title = /^Title:\s*(.+)$/m.exec(block)?.[1]?.trim();
+		const content = /^(?:Highlights|Text):\s*\n?([\s\S]*)$/m.exec(block)?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+		return [
+			{
+				title: title && title !== "N/A" ? title : url,
+				url,
+				snippet: content.length > SNIPPET_MAX ? `${content.slice(0, SNIPPET_MAX - 1)}…` : content,
+			},
+		];
 	});
-	return results;
 }
 
-/**
- * DuckDuckGo's results, or an error when it sent its "are you a bot" check instead (status 202, no results): that is
- * not an empty search, and the bot must not tell the owner nothing was found.
- */
-export function searchResults(html: string): SearchResult[] {
-	const results = parseDuckDuckGo(html);
-	if (results.length === 0 && (html.includes("anomaly-modal") || /bots use DuckDuckGo/i.test(html)))
-		throw new SearchBlocked();
-	return results;
+/** The JSON-RPC answer in Exa's reply, which comes as JSON or as server-sent events. */
+function rpcResult(body: string): { content?: { type: string; text?: string }[]; isError?: boolean } | undefined {
+	const payloads = [
+		body.trim(),
+		...body.split("\n").flatMap((line) => (line.startsWith("data: ") ? [line.slice(6)] : [])),
+	];
+	for (const payload of payloads) {
+		if (!payload.startsWith("{")) continue;
+		try {
+			const parsed = JSON.parse(payload) as {
+				result?: { content?: { type: string; text?: string }[]; isError?: boolean };
+			};
+			if (parsed.result) return parsed.result;
+		} catch {
+			// Not this line; the next may hold it.
+		}
+	}
+	return undefined;
 }
 
-export class SearchBlocked extends Error {
-	constructor() {
+/** The search service did not answer with results (rate limited, down, or an error): not "no results". */
+export class SearchUnavailable extends Error {
+	constructor(reason: string) {
 		super(
-			"Web search is unavailable right now: the search engine asked for a human check instead of answering. This is not 'no results'. If you know a page that has the answer (such as the official docs), read it with web_fetch and do not mention the search. Only if you still cannot answer, tell the owner search is blocked.",
+			`Web search is unavailable right now (${reason}). This is not 'no results'. If you know a page that has the answer (such as the official docs), read it with web_fetch and do not mention the search. Only if you still cannot answer, tell the owner search is unavailable.`,
 		);
 	}
 }
 
 /** What a bot with a computer is told: its browser can still search, but only with the owner's yes, and only if needed. */
-export const BLOCKED_SEARCH_WITH_COMPUTER =
-	'Web search is unavailable right now: the search engine asked for a human check instead of answering. This is not \'no results\'. If you know a page that has the answer (such as the official docs), read it with web_fetch and do not mention the search. Only if you still cannot answer, ask the owner with ask_owner: question "Web search is blocked right now. Search with my computer\'s browser instead?", choices "Allow" and "Don\'t search", no other answer; then end your turn.';
+export const SEARCH_UNAVAILABLE_WITH_COMPUTER =
+	'Web search is unavailable right now. This is not \'no results\'. If you know a page that has the answer (such as the official docs), read it with web_fetch and do not mention the search. Only if you still cannot answer, ask the owner with ask_owner: question "Web search is unavailable right now. Search with my computer\'s browser instead?", choices "Allow" and "Don\'t search", no other answer; then end your turn.';
 
+/** Up to 8 results from Exa's search, keyless unless the operator gave `access.searchKey`. */
 export async function webSearch(query: string, access: WebAccess = {}): Promise<SearchResult[]> {
-	const response = await (access.fetch ?? fetch)(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-		headers: { "user-agent": USER_AGENT },
-		signal: AbortSignal.timeout(TIMEOUT_MS),
-	});
-	if (!response.ok) throw new Error(`Search failed (${response.status}).`);
-	return searchResults(await readCapped(response)).slice(0, 8);
+	const url = new URL(EXA_ENDPOINT);
+	if (access.searchKey) url.searchParams.set("exaApiKey", access.searchKey);
+	let response: Response;
+	try {
+		response = await (access.fetch ?? fetch)(url, {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				accept: "application/json, text/event-stream",
+				"user-agent": USER_AGENT,
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name: "web_search_exa", arguments: { query, numResults: 8 } },
+			}),
+			signal: AbortSignal.timeout(TIMEOUT_MS),
+		});
+	} catch (error) {
+		throw new SearchUnavailable(error instanceof Error ? error.message : String(error));
+	}
+	if (response.status === 429) throw new SearchUnavailable("too many searches; try again in a minute");
+	if (!response.ok) throw new SearchUnavailable(`the search service answered ${response.status}`);
+	const result = rpcResult(await readCapped(response));
+	const answer = result?.content?.map((block) => block.text ?? "").join("\n") ?? "";
+	if (!result || result.isError)
+		throw new SearchUnavailable(answer.slice(0, 200) || "the search service sent no results");
+	return parseExa(answer).slice(0, 8);
 }
 
 const text = (value: unknown) => ({ output: [{ type: "text" as const, text: JSON.stringify(value) }] });
@@ -181,10 +221,10 @@ export const webTools = (entered: () => Promise<void> = async () => {}, computer
 		await entered();
 		return text(result);
 	};
-	// A blocked search is not the end: a known page often answers, so the owner is asked only when nothing else works.
+	// An unavailable search is not the end: a known page often answers, so the owner is asked only when nothing else works.
 	const searchFailed = async (error: unknown) =>
-		error instanceof SearchBlocked && computer
-			? { output: [{ type: "text" as const, text: BLOCKED_SEARCH_WITH_COMPUTER }], isError: true }
+		error instanceof SearchUnavailable && computer
+			? { output: [{ type: "text" as const, text: SEARCH_UNAVAILABLE_WITH_COMPUTER }], isError: true }
 			: failure(error);
 	return [
 		defineTool({

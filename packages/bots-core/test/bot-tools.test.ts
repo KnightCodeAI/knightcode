@@ -15,12 +15,12 @@ import {
 } from "../src/bots/index.ts";
 import { isQuiet } from "../src/threads/index.ts";
 import {
-	BLOCKED_SEARCH_WITH_COMPUTER,
 	clip,
 	decodeBody,
 	htmlToText,
-	SearchBlocked,
-	searchResults,
+	parseExa,
+	SEARCH_UNAVAILABLE_WITH_COMPUTER,
+	webSearch,
 	webTools,
 } from "../src/web/index.ts";
 
@@ -107,31 +107,50 @@ it("reads PASS as the bot staying quiet, and nothing else", () => {
 	]);
 });
 
-it("reports the search engine's bot check as an error, not as no results", () => {
-	const challenge = '<html><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div></html>';
-	expect(() => searchResults(challenge)).toThrow(SearchBlocked);
-	expect(searchResults("<html><p>No results.</p></html>")).toEqual([]);
-	const page =
-		'<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fbun.sh%2F">Bun</a><a class="result__snippet">Fast</a>';
-	expect(searchResults(page)).toEqual([{ title: "Bun", url: "https://bun.sh/", snippet: "Fast" }]);
+it("searches with Exa, keyless unless a key is set, and reads its answer whether JSON or server-sent events", async () => {
+	const answer =
+		"Title: Bun\nURL: https://bun.sh/\nPublished: N/A\nHighlights:\nFast all-in-one\nJavaScript runtime\n\n---\n\nTitle: N/A\nURL: https://example.com/\nText: Example page";
+	const sent: { url: string; body: unknown }[] = [];
+	const exa = (async (input: URL, init: RequestInit) => {
+		sent.push({ url: String(input), body: JSON.parse(String(init.body)) });
+		const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: answer }] } });
+		return new Response(`event: message\ndata: ${rpc}\n\n`, { headers: { "content-type": "text/event-stream" } });
+	}) as unknown as typeof fetch;
+	expect(await webSearch("bun", { fetch: exa })).toEqual([
+		{ title: "Bun", url: "https://bun.sh/", snippet: "Fast all-in-one JavaScript runtime" },
+		{ title: "https://example.com/", url: "https://example.com/", snippet: "Example page" },
+	]);
+	expect(sent[0]).toMatchObject({
+		url: "https://mcp.exa.ai/mcp",
+		body: { method: "tools/call", params: { name: "web_search_exa", arguments: { query: "bun", numResults: 8 } } },
+	});
+	await webSearch("bun", { fetch: exa, searchKey: "exa-key" });
+	expect(sent[1]!.url).toBe("https://mcp.exa.ai/mcp?exaApiKey=exa-key");
+	expect(parseExa("No results found.")).toEqual([]);
 });
 
-it("a blocked search points the bot at pages it knows first, and asks the owner about the browser only after that", async () => {
-	const challenge = '<html><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div></html>';
-	const blocked = (async () =>
-		new Response(challenge, { status: 202, headers: { "content-type": "text/html" } })) as unknown as typeof fetch;
+it("an unavailable search points the bot at pages it knows first, and asks the owner about the browser only after that", async () => {
+	const limited = (async () => new Response("Too Many Requests", { status: 429 })) as unknown as typeof fetch;
 	const run = async (computer: boolean) =>
 		call(
-			webTools(undefined, computer, { fetch: blocked }).find((tool) => tool.name === "web_search")! as ToolRegistration,
+			webTools(undefined, computer, { fetch: limited }).find((tool) => tool.name === "web_search")! as ToolRegistration,
 			{ query: "x" },
 		);
 	const withComputer = await run(true);
-	expect(withComputer.output[0]!.text).toBe(BLOCKED_SEARCH_WITH_COMPUTER);
+	expect(withComputer.output[0]!.text).toBe(SEARCH_UNAVAILABLE_WITH_COMPUTER);
 	const without = await run(false);
 	expect(without.isError).toBe(true);
 	expect(without.output[0]!.text).toMatch(
-		/web_fetch[\s\S]*Only if you still cannot answer, tell the owner search is blocked/,
+		/too many searches[\s\S]*web_fetch[\s\S]*Only if you still cannot answer, tell the owner search is unavailable/,
 	);
+	// An error answer from the service is not "no results" either.
+	const refused = (async () =>
+		Response.json({
+			jsonrpc: "2.0",
+			id: 1,
+			result: { isError: true, content: [{ type: "text", text: "quota exceeded" }] },
+		})) as unknown as typeof fetch;
+	await expect(webSearch("x", { fetch: refused })).rejects.toThrow(/quota exceeded/);
 });
 
 it("decodes the charset the page declares, drops HTML comments and never cuts a surrogate pair", () => {

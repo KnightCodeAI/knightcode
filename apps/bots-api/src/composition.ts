@@ -76,6 +76,8 @@ export interface ApiComposition {
 	devVaultOrigins: readonly string[];
 	/** The built web app, when this process serves it (BOTS_WEB_ROOT). */
 	webRoot?: string;
+	/** Web search's key (EXA_API_KEY); without it search is keyless and rate limited. */
+	searchKey?: string;
 	close(): Promise<void>;
 }
 
@@ -116,6 +118,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		devRoutes: env.BOTS_DEV_SEED === "1",
 		devVaultOrigins: devVaultOrigins(env),
 		...(env.BOTS_WEB_ROOT?.trim() ? { webRoot: env.BOTS_WEB_ROOT.trim() } : {}),
+		...(env.EXA_API_KEY?.trim() ? { searchKey: env.EXA_API_KEY.trim() } : {}),
 		async close() {
 			await jobs.close();
 			await fanout.close();

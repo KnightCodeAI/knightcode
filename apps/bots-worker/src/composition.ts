@@ -116,7 +116,7 @@ export async function composeWorker(env: Readonly<Record<string, string | undefi
 	const coding: CodingStartConfig | undefined = sessionSecret
 		? { pool: database.pool, database: scoped, kek, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), computers, sessionSecret, appOrigin, mailDomain: channelSettings.mailDomain }
 		: undefined;
-	const host = createBotHost(database.pool, { desktop, models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers, ...(coding ? { coding } : {}) });
+	const host = createBotHost(database.pool, { desktop, models: modelsConfigFrom(env), storage, kek, fanout, jobs, tellBot, connectors: connectorConfig, channels: botChannels, runner: () => runner.current!, ...(events.githubApp ? { githubApp: events.githubApp } : {}), ...(push ? { push } : {}), payments, computers, ...(coding ? { coding } : {}), ...(env.EXA_API_KEY?.trim() ? { searchKey: env.EXA_API_KEY.trim() } : {}) });
 	return {
 		host,
 		connectionString: urls.url,

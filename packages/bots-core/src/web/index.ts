@@ -1,11 +1,11 @@
 // The bot's web tools: search and readable pages, public addresses only.
 export {
-	BLOCKED_SEARCH_WITH_COMPUTER,
 	clip,
 	decodeBody,
 	htmlToText,
-	SearchBlocked,
-	searchResults,
+	parseExa,
+	SEARCH_UNAVAILABLE_WITH_COMPUTER,
+	SearchUnavailable,
 	type WebAccess,
 	webFetch,
 	webSearch,

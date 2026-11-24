@@ -151,6 +151,8 @@ export interface BotHostConfig {
 	devVaultOrigins?: readonly string[];
 	/** Coding runs on the bots' computers: start_coding_task for a bot with computer access. */
 	coding?: CodingStartConfig;
+	/** The operator's key for web search (EXA_API_KEY); without it search is keyless and rate limited. */
+	searchKey?: string;
 }
 
 /** The host over `pool`. */
@@ -330,6 +332,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			timeZone: () => database.account(accountId, async (sql) => (await readAccount(sql, accountId)).timeZone),
 			web: {
 				transport: publicOnlyFetch(),
+				...(config.searchKey ? { searchKey: config.searchKey } : {}),
 				// Web text in the run: the outside mark, as any page the bot reads.
 				entered: () => database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web")),
 			},
