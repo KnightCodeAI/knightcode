@@ -136,13 +136,13 @@ These would make the product a failure even if it technically works:
 
 | Question | Decision | Rejected, and why |
 |---|---|---|
-| Platform | Cloudflare: Workers, Durable Objects, D1, R2, Queues, Workflows, Containers, Email Routing and Email Service, Secrets Store | A Node service with Postgres on VMs (operations work for one maintainer; scaling and failover by hand) |
-| Where the agent runs | One Durable Object per bot runs `@knightcode/durable` | Inside the computer (the computer sleeps and costs money while awake; a chat should not wake it) |
-| Durability and retries | Durable Objects, alarms, Queues with a dead-letter queue, Workflows for multi-step jobs | trigger.dev (a second platform and bill; the same primitives already sit next to the data) |
-| Computer host | Cloudflare Containers, `durable_object` scheduling policy, one container per user | E2B now: about double the awake cost plus a $150/month plan; its memory snapshots are the planned upgrade, behind the provider layer in section 7 |
+| Platform | Two Node processes (`bots-api`, `bots-worker`) from one image, on PostgreSQL and an S3-compatible bucket; hosted on Railway, self-hosted with `docker compose`; Cloudflare for DNS and mail only (decided 2026-11-20) | Cloudflare Workers, Durable Objects, D1, R2 and Queues, the first platform (no self-hosting, chatgpt.com blocks Workers egress so ChatGPT sign-in models fail, and local Workers development was fragile) |
+| Where the agent runs | `@knightcode/durable` in whichever process holds the bot's Postgres lease (`bot:<id>`); its harness storage is Postgres | Inside the computer (the computer sleeps and costs money while awake; a chat should not wake it); one Durable Object per bot (Workers only) |
+| Durability and retries | Postgres: per-bot leases, a job queue (graphile-worker: bot alarms, action deliveries, retries) and LISTEN/NOTIFY to reach whichever process holds a bot | trigger.dev (a second platform and bill; the same primitives already sit next to the data); Durable Object alarms and Queues (Workers only) |
+| Computer host | E2B for the hosted service; Docker on the host through the computer supervisor for self-hosters; one computer per user, behind the provider layer in section 7 | Cloudflare Containers (removed with the Workers platform); running computers on the app's own servers (no isolation between users) |
 | Resume fidelity | Files, Chrome profile and open tabs survive sleep; pages reload | Memory snapshots (exact page state, half-filled forms): deferred until the cost is justified |
 | Carrying over accounts | "Connect to KnightCode Bots" runs a fresh sign-in per provider and sends those tokens to the cloud; API keys are copied | Uploading `auth.json` (refreshing a copied token kills the other copy, logging the CLI out) |
-| Credential storage | Envelope encryption: a per-user data key, wrapped by a key-encryption key in Secrets Store | One global key (one leak exposes everyone); a hosted vault vendor (an extra dependency for the same result) |
+| Credential storage | Envelope encryption: a per-user data key, wrapped by the key-encryption key in `ENCRYPTION_KEY` (kept outside the database and its backups) | One global key (one leak exposes everyone); a hosted vault vendor (an extra dependency for the same result) |
 | Connectors | One catalog from three sources: a curated list of app makers' own remote MCP servers, the KnightCode plugin catalogs, and Composio for the long tail; OAuth held in the cloud; no source branding shown | Plugins only (they cover mostly developer tools and miss Google Workspace, Microsoft 365, CRM, HR, finance and social apps); an in-house REST-to-MCP gateway (too much to build and maintain now); Composio for everything (per-call cost, lock-in, and every call through a third party even where the app maker runs its own server) |
 | Channels | Telegram, Slack and email, through one channel-adapter contract | SMS, iMessage, WhatsApp in the MVP (per-message or per-line costs too high for a $10 plan) |
 | Realtime protocol | Chord objects over WebSocket, contracts in `packages/bots-protocol` | Connect RPC with protobuf (a second schema system next to TypeBox); ad hoc JSON events (no shared contract for three clients) |
@@ -403,15 +403,15 @@ Boundaries and verification:
 
 ## 7. The computer
 
-Owns: the per-user container, sleep and resume, screens, takeover, the
+Owns: the per-user computer, sleep and resume, screens, takeover, the
 provider layer.
 
 - One computer per user, shared by all of that user's bots: same files,
   same installed tools. When several bots work at once, each gets its own X
   display and Chrome process with its own persistent profile. Profiles are
   never merged or cloned between bots.
-- Size to start: 2 vCPU, 6 GiB memory, 16 GB disk (Cloudflare's minimum is
-  3 GiB per vCPU). Adjust after measuring the beta.
+- Size to start: 2 vCPU, 6 GiB memory, 16 GB disk. Adjust after measuring
+  the beta.
 - No cap on bots per user. Simultaneous screens are bounded by the
   computer's memory; a bot that cannot get a screen waits for one, while its
   shell and file tools keep working (builder's call on the exact limit).
@@ -424,7 +424,8 @@ provider layer.
   per-bot permission, and its setting says so. Logins and card numbers filled
   into a bot's browser are hidden from the transcript, not from code that
   bot runs.
-- The Durable Object reaches the container over a container port through
+- The process holding the bot reaches the computer's bridge (over the
+  provider's port: E2B's, or the computer supervisor's for Docker) through
   `knightcode-env`. `RemoteExecutionEnv` currently takes a concrete
   child-process `Connection`, so a transport abstraction in `packages/env` is
   a prerequisite change in that package. It keeps the framing, cancellation,
@@ -441,30 +442,29 @@ provider layer.
   unrenewed (15 minutes). After two hours awake only a bot run or user control
   keeps the computer up. A provider deadline that work does not move (E2B's
   sandbox timeout, 10 minutes) is moved at every alarm while awake, so a
-  computer the object lost track of stops paying within 10 minutes; one the
+  computer the app lost track of stops paying within 10 minutes; one the
   provider stopped on its own is put to sleep at the next alarm.
 - Saves: one save coordinator per computer owns every save, holding an
   exclusive lease with a fencing generation, so a stale job cannot publish.
   It saves only when no bot run or user control holds the computer, and
   before sleep. It quiesces browsers, archives the workspace (home directory,
   including Chrome profiles) sealed with the user's data key (AES-256-GCM in
-  64 KiB segments), and uploads it to R2 as an immutable, numbered
+  64 KiB segments), and uploads it to the bucket as an immutable, numbered
   generation. A manifest records the segment count, order and a final
   authentication tag, so a truncated or reordered archive is rejected. A
-  container snapshot tagged with the same generation is the fast path.
-  Snapshots expire after 30 days without a restore, so R2 is the source of
-  truth. Work since the last completed save is lost if the computer dies;
+  provider that keeps a paused machine (E2B) resumes it as the fast path when
+  its generation matches. The bucket is the source of truth. Work since the last completed save is lost if the computer dies;
   excluded dependencies (`.venv`, `node_modules`) are rebuilt by the bot or
   the setup script.
 - Excluded from saves: caches, `node_modules`, `.venv`, build output, logs,
   and Chrome's transient caches and locks. Login state is kept.
 - On wake: restore the snapshot only if its generation matches the newest
-  completed save, else the R2 archive of that generation. Chrome
+  completed save, else the bucket's archive of that generation. Chrome
   reopens its last session, so tabs come back on the same pages, still
   signed in.
 - Screen: noVNC through a short-lived, revocable capability URL issued by the
-  Worker. View and control are separate capabilities. Chrome's debugging port
-  binds to the container's loopback only.
+  API. View and control are separate capabilities. Chrome's debugging port
+  binds to the computer's loopback only.
 - Takeover: the user can take exclusive control of a bot's screen (to sign in
   or solve a CAPTCHA); the bot can ask for it. Releasing control lets the bot
   continue.
@@ -487,9 +487,12 @@ provider layer.
 - Home connection routing (optional, off by default): the computer's web
   traffic leaves through the user's own internet connection, so sites see the
   user's home address. Two routes:
-  - through the desktop app: an egress proxy in the container (HTTP CONNECT
+  - through the desktop app: an egress proxy in the computer (HTTP CONNECT
     and WebSocket) forwards over the desktop app's existing outbound
-    connection (section 14);
+    connection (section 14). Built so far: the API fetches a plain-HTTP page
+    through the desktop link and fails closed; the computer's own browser and
+    HTTPS do not use the route yet (found in the 2026-11-24 staging run, the
+    same on the Workers platform);
   - through Tailscale: the computer uses one of the user's exit nodes, with
     Chrome pointed at tailscaled's local proxy (userspace networking, no TUN
     device needed).
@@ -503,11 +506,12 @@ provider layer.
   server, a private MCP server). The key lives in the vault, and the node
   leaves the tailnet when the computer stops.
 - Provider layer: a `ComputerProvider` interface (provision, reconnect, stop,
-  destroy, exec, files, screen, workspace export and import). Cloudflare is
-  the only MVP implementation. A second provider (E2B) must need only a new
-  implementation and a setting.
+  destroy, exec, files, screen, workspace export and import). E2B (hosted)
+  and Docker through the computer supervisor (self-hosted) are the
+  implementations; another provider needs only a new implementation and a
+  setting.
 - Stdio MCP servers from plugins run inside the user's computer, never in the
-  Worker.
+  API's processes.
 - Abuse controls: outbound SMTP (port 25) and known mining pools are blocked
   from computers, outbound connection rates are limited per computer, and a
   computer is suspended on confirmed abuse reports. The card required at
@@ -779,7 +783,7 @@ Owns: the web app, the desktop integration, the protocol package.
 - `packages/bots-ui`: React components for bots, chat, group chats,
   routines, files, computer screen, connectors, settings and billing. React
   19 and Vite, matching the desktop renderer.
-- Web app at `bots.knightcode.dev`, served as Worker static assets.
+- Web app at `bots.knightcode.dev`, served by `bots-api` from the same image.
   Phone-friendly layouts, installable to the home screen, Web Push for
   approvals, questions and replies.
 - Desktop app: the sidebar's product name becomes a switcher, "KnightCode" /
@@ -800,12 +804,13 @@ Owns: the web app, the desktop integration, the protocol package.
     authorization. Revoking a session closes its live connections.
 - Users can export their chats, notes, files, pages and bot recipes, and
   delete their account. Deletion follows an inventory of every data class:
-  D1 rows; every bot's and the user's Durable Object storage, including
-  transcripts and search indexes; R2 objects and container snapshots;
-  pending jobs, which are cancelled; Composio, Plaid, Stripe and 1Password
+  the account's Postgres rows, including every bot's harness storage,
+  transcripts and search indexes; bucket objects and computer saves; the
+  account's computers, which are stopped and destroyed; pending jobs, which are
+  cancelled; Composio, Plaid, Stripe and 1Password
   connections, which are revoked; and analytics records. A deletion
   tombstone stops recovery jobs from recreating the account. Destroying the
-  data key makes R2 objects unreadable at once; the other classes are
+  data key makes bucket objects unreadable at once; the other classes are
   deleted, not merely made unreadable.
 - Visual design: the UI is measured screen by screen from a reference app,
   and the measurements are kept outside the repository. It is built with
@@ -864,7 +869,7 @@ Owns: plans, metering, credits, limits.
 - Usage page: runs, tokens and model cost per bot, per routine and per model,
   from provider usage reports, even though the user pays the provider. Where a
   provider reports subscription limits, the page shows them.
-- Stripe for payments. An append-only billing journal in D1; balances are
+- Stripe for payments. An append-only billing journal in Postgres; balances are
   projections of it. Webhook replays never add credit twice; refunds reduce
   the balance.
 
@@ -875,24 +880,39 @@ Owns: retries, recovery, observability, deployment.
 - Bot runs commit progress after every step (`@knightcode/durable`); a crash
   or deploy resumes from the last step.
 - Model and connector failures retry with backoff, then report in chat.
-- Outward deliveries go through Queues with a dead-letter queue.
-- Multi-step background jobs (computer save and restore, memory
-  consolidation, billing settlement) are Workflows with per-step retries.
-- Observability: Workers logs and PostHog (existing project) for product
-  events and errors. No message content in telemetry.
+- Outward deliveries are recorded before they are sent, sent at once, and
+  retried by a backup job in the Postgres job queue; one with an unknown
+  outcome is never sent twice by an adapter that cannot check it.
+- Background work (bot alarms, routine retries, computer saves and restores,
+  memory consolidation, billing settlement) runs as jobs in the Postgres job
+  queue on `bots-worker`, each with its own retries; per-bot and per-computer
+  leases with fencing make sure one process acts at a time.
+- Observability: each process's logs (Railway keeps them per deployment),
+  `/healthz` and `/readyz`, and PostHog (existing project) for product events
+  and errors. No message content in telemetry.
 - Verification runs offline: Vercel Labs' `emulate` provides local, stateful
   GitHub, Google, Slack, Stripe, Microsoft, Resend, Linear and Twilio
   services. Custom emulators built with it cover Telegram, Composio and
   Plaid. A fake model server stands in for providers, so no test spends a
-  user's tokens. Cloudflare bindings run locally through the Workers test
-  pool and `wrangler dev`.
+  user's tokens. The server suites run against a throwaway Postgres database
+  per file (`BOTS_TEST_DATABASE_URL`) and an S3 server (`BOTS_TEST_S3_URL`);
+  the browser suite runs against the in-memory fake, or against both Node
+  processes with `BOTS_BACKEND=real`.
 - Layout:
-  - `apps/bots`: the Worker (API, Durable Objects, email and queue handlers,
-    static assets), its `wrangler.jsonc`, and `computer/` for the image.
-  - `packages/bots-protocol`, `packages/bots-ui`.
-  - `.github/workflows/deploy-bots.yml`: deploys from `main`.
-- Domain: `bots.knightcode.dev` as a Workers custom domain in the existing
-  `knightcode.dev` zone; Email Routing enabled on the subdomain.
+  - `apps/bots-api`, `apps/bots-worker`: the two processes, each with one
+    `composition.ts` that reads the environment.
+  - `packages/bots-core` (the product's logic), `packages/bots-adapters`
+    (providers and the runtime), `packages/bots-db` (Postgres, migrations,
+    leases), `packages/bots-ports`, `packages/bots-protocol`,
+    `packages/bots-ui`.
+  - `apps/bots/web`: the web app and its browser suites; `apps/bots/computer`:
+    the computer image.
+  - `infra/bots`: the Dockerfile, `docker compose`, the migration runner, the
+    computer supervisor, the inbound-mail forwarding Worker and the Railway
+    setup.
+- Domain: `bots.knightcode.dev` pointed at the `api` service, in the existing
+  `knightcode.dev` zone. Mail from the bots' own domain through Cloudflare
+  (`apps/bots/DEPLOYING.md`).
 
 ## 18. Skills
 
