@@ -182,7 +182,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 	}, 60_000);
 
 	it("adds a server with a token, lists its tools, and refuses a wrong token without saving anything", async () => {
-		const { client, accountId } = await accountWithBot(front, "Own server");
+		const { client, accountId, bot } = await accountWithBot(front, "Own server");
 		const wrong = await client.post("/api/connections", { name: "Issues", url: mcp.url, auth: { kind: "token", token: "wrong" } });
 		expect(wrong.status).toBe(400);
 		expect(((await wrong.json()) as { message: string }).message).toMatch(/refused the sign-in/);
@@ -205,8 +205,11 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect((await account.mcpCall("issues", "create_issue", { repo: "owner/repo", title: "T" }, "approved")).text).toContain('Opened "T"');
 		await client.patch("/api/connections/issues", { permissions: { reads: "blocked", writes: "approval", tools: {} } });
 		await expect(account.mcpCall("issues", "list_issues", { repo: "owner/repo" }, "automatic")).rejects.toThrow(/blocked/);
+		// The bot uses it beside another app; removing the server takes it out of the bot's apps, and only it.
+		expect((await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["issues", "notion"] })).status).toBe(200);
 		await client.delete("/api/servers/issues");
 		expect((await catalog(client)).some((candidate) => candidate.id === "issues")).toBe(false);
+		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { appIds: string[] }).appIds).toEqual(["notion"]);
 		expect(await account.mcpPermission("issues", "list_issues")).toBeUndefined();
 		// A shipped server is not the user's to remove.
 		const shipped = await client.delete("/api/servers/notion");

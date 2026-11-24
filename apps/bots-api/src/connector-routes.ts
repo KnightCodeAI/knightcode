@@ -2,9 +2,10 @@
 // servers, and a chat's MCP App panels (their link on the sandbox origin, and a panel's tool call through the bot's
 // approval gate). Copied from the Worker's api/workspace.ts (listCatalog to removeCustomServer, listHelperPresets) and
 // BotObject's panelUrl and appAction; their edges changed from the objects to the account's connectors.
-import type { Approval } from "@knightcode/bots-protocol";
+import type { Approval, Bot } from "@knightcode/bots-protocol";
 import { gate, getApproval } from "@knightcode/bots-core/approvals";
-import { ownedBot } from "@knightcode/bots-core/bots";
+import { accountBotIds, botEntity, ownedBot, updateBot } from "@knightcode/bots-core/bots";
+import { appendAccountEvent } from "@knightcode/bots-db";
 import { PANEL_LINK_TTL_MS, panelToken, type AccountConnectors } from "@knightcode/bots-core/connectors";
 import { hostEntry } from "@knightcode/bots-core/threads";
 import type { Principal } from "@knightcode/bots-core/auth";
@@ -65,6 +66,20 @@ export const CONNECTOR_HANDLERS: Handlers = {
 	checkConnection: async (deps, principal, { appId }) => said(connectorsOf(deps, principal).checkConnection(appId)),
 	removeCustomServer: async (deps, principal, { appId }) => {
 		await said(connectorsOf(deps, principal).removeCustomServer(appId));
+		// Its bots lose it too: a server added again later under the same name starts with no bot using it.
+		const bots = await deps.database.account(principal.accountId, async (sql) => {
+			const changed: Bot[] = [];
+			for (const botId of await accountBotIds(sql)) {
+				const appIds = (await botEntity(sql, principal.accountId, botId)).appIds ?? [];
+				if (appIds.includes(appId))
+					changed.push(await updateBot(sql, principal.accountId, botId, { appIds: appIds.filter((id) => id !== appId) }));
+			}
+			return changed;
+		});
+		for (const bot of bots) {
+			await deps.connectorRoutes.toolsChanged(bot.id);
+			await appendAccountEvent(deps.pool, principal.accountId, { kind: "bot", bot });
+		}
 		return { ok: true };
 	},
 	// Names and what each is for; a preset's instructions are for the helper, not the list.
