@@ -647,6 +647,11 @@ export const ApprovalSchema = Type.Object({
 	expiresAt: Time,
 	state: ApprovalStateSchema,
 	why: Opt(ApprovalWhySchema),
+	/**
+	 * What became of an allowed action: being sent, done, failed, or unknown (cut off mid-send by something that cannot
+	 * check whether it went through: it may have run, and is never sent again on its own).
+	 */
+	outcome: Opt(Lit(["sending", "done", "failed", "unknown"] as const)),
 });
 export type Approval = Static<typeof ApprovalSchema>;
 

@@ -170,12 +170,14 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 		// An allowed action that cannot be done: the card says Allowed, so the bot tells the owner it did not happen.
 		...(config.tellBot
 			? {
-					failed: (intent, error) =>
+					failed: (intent, error, outcome) =>
 						config.tellBot!(
 							accountId,
 							botId,
 							cardAnswerNote(
-								`"${intent.title}" was allowed but could not be done: ${error}. Tell the owner it did not happen.`,
+								outcome === "unknown"
+									? `"${intent.title}" was allowed, but it was cut off while being sent (${error}), and whether it went through is unknown. It will not be sent again on its own. Tell the owner it may have run, so they can check before asking again.`
+									: `"${intent.title}" was allowed but could not be done: ${error}. Tell the owner it did not happen.`,
 							),
 							`action-failed:${crypto.randomUUID()}`,
 						),

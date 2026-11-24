@@ -41,7 +41,15 @@ type Row = {
 	state: Approval["state"];
 	why: ApprovalWhy | null;
 	created_at: string;
+	/** The covered action's delivery state (joined). */
+	action_state?: "pending" | "sent" | "confirmed" | "unknown" | "failed" | null;
 };
+
+/** Approvals with their action's delivery state. */
+const WITH_STATE =
+	"SELECT approvals.*, actions.state AS action_state FROM approvals LEFT JOIN actions ON actions.id = approvals.action_id";
+
+const OUTCOMES = { pending: "sending", sent: "done", confirmed: "done", failed: "failed", unknown: "unknown" } as const;
 
 /** An approval as the client sees it, with the action it covers. */
 export type StoredApproval = Approval & { actionId: string; createdAt: number };
@@ -64,6 +72,7 @@ const toApproval = (row: Row): StoredApproval => {
 		expiresAt,
 		state: expiresAt <= Date.now() && row.state === "pending" ? "expired" : row.state,
 		...(row.why ? { why: row.why } : {}),
+		...(row.state === "allowed" && row.action_state ? { outcome: OUTCOMES[row.action_state] } : {}),
 		createdAt: Number(row.created_at),
 	};
 };
@@ -120,14 +129,14 @@ export async function pendingApprovalFor(sql: Sql, botId: string, action: Action
 
 /** The approval, or undefined. Runs in the account's scope. */
 export async function getApproval(sql: Sql, id: string): Promise<StoredApproval | undefined> {
-	const { rows } = await sql.query<Row>("SELECT * FROM approvals WHERE id = $1", [id]);
+	const { rows } = await sql.query<Row>(`${WITH_STATE} WHERE approvals.id = $1`, [id]);
 	return rows[0] && toApproval(rows[0]);
 }
 
 /** The bot's approvals, newest first (`pending` only, or all). Runs in the account's scope. */
 export async function botApprovals(sql: Sql, botId: string, only?: "pending"): Promise<StoredApproval[]> {
 	const { rows } = await sql.query<Row>(
-		`SELECT * FROM approvals WHERE bot_id = $1${only ? " AND state = 'pending' AND expires_at > $2" : ""} ORDER BY created_at DESC, id`,
+		`${WITH_STATE} WHERE approvals.bot_id = $1${only ? " AND approvals.state = 'pending' AND approvals.expires_at > $2" : ""} ORDER BY approvals.created_at DESC, approvals.id`,
 		only ? [botId, Date.now()] : [botId],
 	);
 	return rows.map(toApproval);

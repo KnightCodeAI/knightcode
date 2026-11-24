@@ -50,8 +50,11 @@ export interface GateContext {
 	adapterFor(tool: string): WriteAdapter | undefined;
 	/** A card now waits for the owner: the live view shows it, and their devices hear of it. */
 	waiting(title: string, approval: Approval): Promise<void>;
-	/** An allowed action could not be done: the bot is told, so it tells the owner. */
-	failed?(intent: ActionIntent, error: string): Promise<void>;
+	/**
+	 * An allowed action could not be done, or (`unknown`) was cut off mid-send by something that cannot check whether
+	 * it went through: the bot is told, so it tells the owner.
+	 */
+	failed?(intent: ActionIntent, error: string, outcome?: "unknown"): Promise<void>;
 	/**
 	 * Queues the backup delivery of an approved action (runtime rule 2), after the commit that approved it: if this
 	 * process dies before the direct delivery settles, the backup delivers it. `settled` removes it once it settled.
@@ -185,9 +188,18 @@ export async function answerApproval(
 	});
 	if (result === "ok") {
 		await context.queueDelivery?.(found.record.id);
-		await deliverAction(context, found.record.id).catch((error: unknown) =>
-			console.error(`action ${found.record.id}`, error),
-		);
+		const state = await deliverAction(context, found.record.id).catch((error: unknown) => {
+			console.error(`action ${found.record.id}`, error);
+			return undefined;
+		});
+		// Allowed, but it may or may not have gone, and nothing can check: the card says "May have run", and the bot
+		// tells the owner rather than saying it is done. It is never sent again on its own.
+		if (state === "unknown" && context.adapterFor(found.record.intent.tool)?.kind === "neither") {
+			const error = (await database.account(accountId, (sql) => getAction(sql, found.record.id)))?.error;
+			await context
+				.failed?.(found.record.intent, error ?? "the send was cut off", "unknown")
+				.catch((failure: unknown) => console.error("action outcome note", failure));
+		}
 	}
 	return result;
 }

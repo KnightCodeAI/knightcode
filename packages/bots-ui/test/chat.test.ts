@@ -80,6 +80,27 @@ it("says on the card why the action waits: Auto-Review's reason, outside text, a
 	expect(whyText(card({})).text).toBe("Ask before changes");
 });
 
+it("says what became of an allowed action: done, sending, failed, or may have run", async () => {
+	const { outcomeText, summaryOf } = await import("../src/chat/cards/ApprovalCard.tsx");
+	const card = (extra: object) =>
+		({
+			id: "a",
+			botId: "b",
+			digest: "d",
+			action: { tool: "t", title: "T" },
+			expiresAt: 0,
+			state: "allowed",
+			...extra,
+		}) as never;
+	expect(summaryOf(card({ outcome: "unknown" }))).toBe("May have run");
+	expect(outcomeText(card({ outcome: "unknown" }), "Ava")).toMatch(/may have run\. Check before asking again/);
+	expect(outcomeText(card({ outcome: "failed" }), "Ava")).toBe("It could not be done");
+	expect(outcomeText(card({ outcome: "done" }), "Ava")).toBe("Ava went ahead");
+	expect(outcomeText(card({}), "Ava")).toBe("Ava went ahead");
+	expect(summaryOf(card({ state: "denied" }))).toBe("Denied");
+	expect(outcomeText(card({ state: "denied" }), "Ava")).toBe("Ava won't do this");
+});
+
 it("previews only a bare link: a labelled one already shows inline with its icon", async () => {
 	const { firstLink } = await import("../src/chat/LinkPreview.tsx");
 	expect(

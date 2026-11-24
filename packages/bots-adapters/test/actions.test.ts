@@ -19,6 +19,7 @@ import {
 	deliverAction,
 	digestOf,
 	type GateContext,
+	getApproval,
 	inherit,
 	isOutside,
 	markOutside,
@@ -185,6 +186,39 @@ describe.skipIf(!testServerUrl)("actions and approvals", () => {
 		// The backup delivery, from another process.
 		expect(await deliverAction(context(adapter, second), approval.actionId)).toBe("confirmed");
 		expect(attempts).toBe(2);
+	});
+
+	it("shows an allowed action cut off mid-send as may have run, tells the bot, and never sends it again", async () => {
+		const adapter = flakyAdapter({ kind: "neither", failAfterSend: true });
+		const told: { title: string; outcome?: string }[] = [];
+		const withNote: GateContext = {
+			...context(adapter),
+			failed: async (intent, _error, outcome) =>
+				void told.push({ title: intent.title, ...(outcome ? { outcome } : {}) }),
+		};
+		const approval = await createTestApproval({
+			tool: "test.cutoff",
+			title: "Post the update",
+			target: "x",
+			args: { n: 2 },
+		});
+		expect(await answerApproval(withNote, approval.id, "allow")).toBe("ok");
+		expect(await withSql((sql) => getApproval(sql, approval.id))).toMatchObject({
+			state: "allowed",
+			outcome: "unknown",
+		});
+		expect(told).toEqual([{ title: "Post the update", outcome: "unknown" }]);
+		// Delivered again (the backup job, a restart): nothing more is sent.
+		expect(await deliverAction(withNote, approval.actionId)).toBe("unknown");
+		expect(adapter.sends).toBe(1);
+		// One that went through says so.
+		const fine = flakyAdapter({ kind: "neither", failAfterSend: false });
+		const done = await createTestApproval({ tool: "test.fine", title: "Post", target: "x", args: { n: 3 } });
+		await answerApproval(context(fine), done.id, "allow");
+		expect((await withSql((sql) => getApproval(sql, done.id)))?.outcome).toBe("done");
+		// Still waiting: no outcome.
+		const waiting = await createTestApproval({ tool: "test.fine", title: "Post", target: "x", args: { n: 4 } });
+		expect((await withSql((sql) => getApproval(sql, waiting.id)))?.outcome).toBeUndefined();
 	});
 
 	it("decides by mode, lists, grant and provenance", async () => {

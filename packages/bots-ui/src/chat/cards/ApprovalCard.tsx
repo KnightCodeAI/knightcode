@@ -69,6 +69,37 @@ export function whyText(approval: Approval): { text: string; long: boolean } {
 	}
 }
 
+/** The folded card's state: an allowed action says what became of it. */
+export function summaryOf(approval: Approval): string {
+	if (approval.state !== "allowed") return SUMMARY[approval.state];
+	switch (approval.outcome) {
+		case "unknown":
+			return "May have run";
+		case "failed":
+			return "Allowed, failed";
+		case "sending":
+			return "Allowed, sending";
+		default:
+			return SUMMARY.allowed;
+	}
+}
+
+/** The open card's last line, once answered. */
+export function outcomeText(approval: Approval, botName: string): string {
+	if (approval.state === "denied") return `${botName} won't do this`;
+	if (approval.state === "expired") return "This request ran out of time";
+	switch (approval.outcome) {
+		case "unknown":
+			return "It was cut off while being sent, so it may have run. Check before asking again; it won't be sent twice.";
+		case "failed":
+			return "It could not be done";
+		case "sending":
+			return "Sending…";
+		default:
+			return `${botName} went ahead`;
+	}
+}
+
 const HEADLINE: Record<Exclude<Approval["state"], "pending">, string> = {
 	allowed: "Action allowed",
 	denied: "Action denied",
@@ -116,7 +147,7 @@ export function ApprovalCard({
 				<span className="kb-card-kind__label">{kind.label}</span>
 				{!open && (
 					<span className="kb-card-kind__summary" data-state={state}>
-						<span data-testid="approval-state">{SUMMARY[state]}</span> · {action.title}
+						<span data-testid="approval-state">{summaryOf(approval)}</span> · {action.title}
 					</span>
 				)}
 			</span>
@@ -183,15 +214,7 @@ export function ApprovalCard({
 									<Button onClick={onSettings}>Edit rule</Button>
 								)}
 							</div>
-							{!pending && (
-								<p className="kb-approval__outcome">
-									{state === "denied"
-										? `${botName} won't do this`
-										: state === "allowed"
-											? `${botName} went ahead`
-											: "This request ran out of time"}
-								</p>
-							)}
+							{!pending && <p className="kb-approval__outcome">{outcomeText(approval, botName)}</p>}
 						</div>
 						<div className="kb-approval__actions">
 							{pending ? (
