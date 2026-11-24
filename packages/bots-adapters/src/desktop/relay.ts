@@ -76,7 +76,8 @@ export function createDesktopRelay(pool: pg.Pool, fanout: Fanout): DesktopRelay 
 					await publish(db, { topic: topics.desktop(accountId), detail: id });
 				});
 				const deadline = Date.now() + (options.timeoutMs ?? 5 * 60_000);
-				const silenceMs = options.silenceMs ?? 15_000;
+				// Checked at least once a second: a desktop that went away is known within a second, not after a long silence.
+				const silenceMs = Math.min(options.silenceMs ?? 15_000, 1_000);
 				let next = 0;
 				let lastHeard = Date.now();
 				while (true) {

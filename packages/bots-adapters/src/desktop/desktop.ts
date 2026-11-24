@@ -95,9 +95,10 @@ export async function desktopFetch(
 					: error instanceof Error
 						? error.message
 						: String(error);
-			// Before any answer the request failed as a whole; after it, the answer was cut short.
+			// Before any answer the request failed as a whole; after it, the answer was cut short. A desktop that went away
+			// stays a DesktopGone, so a caller can tell it from a refusal.
 			if (started) reader.closed(message);
-			else fail(new Error(message));
+			else fail(error instanceof DesktopGone ? new DesktopGone(message) : new Error(message));
 		}
 	})();
 	return answered;

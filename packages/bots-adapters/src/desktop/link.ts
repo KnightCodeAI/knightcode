@@ -74,8 +74,13 @@ export function desktopLink(
 	};
 	const answer = (request: DesktopRequest): AsyncIterable<string> =>
 		request.kind === "exec" ? execOnDesktop(request) : tunnelThroughDesktop(request);
+	/** Until its lease is let go the relay may still hand over a request; once the socket is gone it fails at once. */
+	const gone = () => {
+		if (!open) throw new Error(OFFLINE);
+	};
 
 	async function* execOnDesktop(request: Extract<DesktopRequest, { kind: "exec" }>): AsyncIterable<string> {
+		gone();
 		if (!(await stillSignedIn())) throw new Error(OFFLINE);
 		const id = crypto.randomUUID();
 		const result = await new Promise<ExecResult>((resolve) => {
@@ -102,6 +107,7 @@ export function desktopLink(
 
 	/** A raw connection the desktop makes: the request's bytes go down, the answer's come back as base64 pieces. */
 	async function* tunnelThroughDesktop(request: Extract<DesktopRequest, { kind: "tunnel" }>): AsyncIterable<string> {
+		gone();
 		if (!(await stillSignedIn())) throw new Error(OFFLINE);
 		const [host, port] = splitTarget(request.target);
 		const id = crypto.randomUUID();

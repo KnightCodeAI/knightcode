@@ -14,7 +14,7 @@ import type { Database } from "@knightcode/bots-ports";
 import type pg from "pg";
 import { BACKUP_MODELS } from "../bots/backup-models.ts";
 import { desktopFetch, desktopOnline } from "./desktop.ts";
-import type { DesktopRelay } from "./relay.ts";
+import { DesktopGone, type DesktopRelay } from "./relay.ts";
 
 const LOCAL_MODELS = "local-models";
 const LOCAL_PROBING = "local-probing";
@@ -293,10 +293,11 @@ export async function homeFetch(
 		return { ok: false, error: "That address is your local model server. Bots reach it only as a model." };
 	// ponytail: plain HTTP only here; HTTPS through the route needs the computer's CONNECT proxy (TLS in Chrome).
 	if (target.protocol !== "http:") return { ok: false, error: "Only http:// pages load through the home route here." };
-	if (!config.relay || !(await desktopOnline(config.pool, accountId)))
-		return routing.failClosed
-			? { ok: false, error: "Home routing is on and the desktop app is offline, so traffic is stopped." }
+	const offline = () =>
+		routing.failClosed
+			? { ok: false as const, error: "Home routing is on and the desktop app is offline, so traffic is stopped." }
 			: undefined;
+	if (!config.relay || !(await desktopOnline(config.pool, accountId))) return offline();
 	try {
 		const response = await desktopFetch(config.relay, accountId, target, {
 			method: "GET",
@@ -305,6 +306,8 @@ export async function homeFetch(
 		});
 		return { ok: true, status: response.status, body: await response.text() };
 	} catch (error) {
+		// The desktop app went away during the request: as if it had been offline from the start.
+		if (error instanceof DesktopGone) return offline();
 		return {
 			ok: false,
 			error: `The home route could not reach ${target.host} (${error instanceof Error ? error.message : String(error)}).`,
