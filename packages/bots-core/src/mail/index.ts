@@ -11,6 +11,7 @@ export {
 	DEFAULT_MAIL_DOMAIN,
 	refusal,
 } from "./addresses.ts";
+export { INBOX_DAILY_LIMIT, inboxTools, keepMail, mayStartBot, type StoredMail } from "./inbox.ts";
 export {
 	admitSend,
 	BOUNCE_RATE,

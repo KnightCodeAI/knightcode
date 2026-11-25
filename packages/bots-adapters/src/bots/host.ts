@@ -59,6 +59,7 @@ import {
 import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
+import { inboxTools } from "@knightcode/bots-core/mail";
 import { skillTools } from "@knightcode/bots-core/skills";
 import { isQuiet, LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
@@ -412,6 +413,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 						]
 					: []),
 				...memory.tools,
+				// Its mailbox, where a bot has mail at all.
+				...(config.channels?.mailDomain ? (inboxTools({ database, accountId, botId }) as ToolRegistration[]) : []),
 				...skills.tools,
 				messageBotTool({
 					directory: { bots: () => otherBots(database, accountId, botId) },

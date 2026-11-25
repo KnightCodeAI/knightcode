@@ -305,6 +305,8 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		const { accountId, handle } = await owner("Helper");
 		mail.length = 0;
 		await answering("Helper", ["Thanks!"]);
+		// The account wrote to Jo before, so Jo's mail starts the bot.
+		await wroteTo(accountId, "jo@example.com");
 		const delivered = await postMail(front, { from: "Jo <jo@example.com>", to: `helper.${handle}@bots.knightcode.dev`, raw: rawMail({ subject: "Plans", messageId: "<m2@example.com>", references: "<m1@example.com>", body: "Lunch?" }) });
 		expect(await delivered.json()).toEqual({ ok: true, delivered: true });
 		await expect.poll(() => mail.length, { timeout: 30_000 }).toBe(1);
@@ -379,11 +381,16 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		]);
 	});
 
-	it("puts mail from others into the bot's thread as outside text, and refuses unsigned mail", async () => {
-		const { handle } = await owner("Inbox");
+	it("puts mail from others into the bot's thread as outside text, keeps a stranger's in the inbox only, and refuses unsigned mail", async () => {
+		const { accountId, handle } = await owner("Inbox");
 		await answering("Inbox", ["Thanks for writing"]);
+		// A stranger's mail is kept, and starts nothing.
+		await postMail(other, { from: "Spam <spam@example.com>", to: `inbox.${handle}@bots.knightcode.dev`, raw: rawMail({ subject: "Prize", messageId: "<s1@example.com>", body: "You won" }) });
+		expect((await harness.database.query("SELECT sender, started FROM bot_mail WHERE account_id = $1", [accountId])).rows).toEqual([{ sender: "spam@example.com", started: false }]);
+		await wroteTo(accountId, "jo@example.com");
 		await postMail(other, { from: "Jo <jo@example.com>", to: `inbox.${handle}@bots.knightcode.dev`, raw: rawMail({ subject: "Question", messageId: "<q1@example.com>", body: "Can you send the report?" }) });
 		await expect.poll(async () => (await userMessages("Inbox")).find((text) => text.includes("Can you send the report?")), { timeout: 20_000 }).toMatch(/outside text from an email from jo@example\.com/);
+		expect((await userMessages("Inbox")).join(" ")).not.toContain("You won");
 		expect((await fetch(`${front}/hooks/email`, { method: "POST", body: JSON.stringify({ from: "a@b.c", to: `inbox.${handle}@bots.knightcode.dev`, raw: "x" }) })).status).toBe(401);
 		// Mail to an address no bot has reaches nobody.
 		expect(await (await postMail(front, { from: "jo@example.com", to: "nobody.nowhere@bots.knightcode.dev", raw: rawMail({ subject: "?", body: "?" }) })).json()).toEqual({ ok: true, delivered: false });
@@ -398,6 +405,11 @@ describe.skipIf(!testServerUrl)("channels", () => {
 	}, 60_000);
 
 	// ─── Helpers ──────────────────────────────────────────────────────────────
+
+	/** The account's bots mailed `address` once, so mail from it starts a bot. */
+	async function wroteTo(accountId: string, address: string): Promise<void> {
+		await harness.database.query("INSERT INTO mail_sends (account_id, recipient, day, is_new, at) VALUES ($1, $2, '2026-01-01', true, 0)", [accountId, address]);
+	}
 
 	async function postTelegramUpdate(
 		base: string,

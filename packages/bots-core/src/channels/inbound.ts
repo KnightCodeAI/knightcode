@@ -4,6 +4,7 @@
 import type { Database } from "@knightcode/bots-ports";
 import { markOnboarding } from "../account/account.ts";
 import { addressOwner } from "../mail/addresses.ts";
+import { keepMail, mayStartBot } from "../mail/inbox.ts";
 import { mailHeaders, mailText, recordBounce, recordCorrespondent } from "../mail/mail.ts";
 import type { ChannelLink, ChannelSender, InboundMessage } from "./contract.ts";
 import { consumeLinkCode, linkFor, slackInstaller } from "./linking.ts";
@@ -135,8 +136,10 @@ const addressOf = (value: string) => (/<([^>]+)>/.exec(value)?.[1] ?? value).tri
 
 /**
  * Mail to a bot's address. Bounce reports count against the account's sending health. The sender becomes a
- * correspondent (replies to them are not capped). Matching email routines fire; otherwise the mail goes to the bot's
- * thread as outside text, and the bot's answer is a reply. Whether it reached a bot.
+ * correspondent (replies to them are not capped). Every mail is kept in the bot's inbox. Matching email routines fire;
+ * otherwise mail from the owner or from someone the account's bots wrote to goes to the bot's thread as outside text,
+ * and the bot's answer is a reply. Anyone else's mail only waits in the inbox, so a stranger cannot start (and spend)
+ * a run. Whether it reached a bot.
  */
 export async function receiveMail(
 	routing: Pick<ChannelRouting, "database" | "toBot" | "mailRoutines">,
@@ -151,10 +154,23 @@ export async function receiveMail(
 		await database.account(bot.accountId, (sql) => recordBounce(sql, bot.accountId));
 		return true;
 	}
-	await database.account(bot.accountId, (sql) => recordCorrespondent(sql, bot.accountId, from));
-	// A matching email routine takes the mail; otherwise it goes to the bot's thread.
-	if (routing.mailRoutines && (await routing.mailRoutines(bot.botId, mail)) > 0) return true;
 	const messageId = headers.get("message-id");
+	// As the Worker's email handler: at most 2 MB of mail read, 200,000 characters of it kept.
+	const text = mailText(mail.raw.slice(0, 2_000_000)).slice(0, 200_000);
+	const subject = headers.get("subject") ?? "";
+	// Asked before the sender becomes a correspondent: writing first is not being written to.
+	const known = await database.account(bot.accountId, async (sql) => {
+		const known = await mayStartBot(sql, bot.accountId, from);
+		await recordCorrespondent(sql, bot.accountId, from);
+		return known;
+	});
+	// A matching email routine takes the mail; otherwise a known sender's goes to the bot's thread.
+	const routed = routing.mailRoutines ? (await routing.mailRoutines(bot.botId, mail)) > 0 : false;
+	const started = routed || known;
+	await database.account(bot.accountId, (sql) =>
+		keepMail(sql, bot.accountId, bot.botId, { from, subject, text, ...(messageId ? { messageId } : {}), started }),
+	);
+	if (!started || routed) return true;
 	const references = (headers.get("references") ?? "").split(/\s+/).filter(Boolean);
 	await routing.toBot(
 		{ channel: "email", externalChat: from, accountId: bot.accountId, botId: bot.botId, mode: "direct" },
@@ -162,11 +178,10 @@ export async function receiveMail(
 			channel: "email",
 			externalChat: from,
 			externalUser: from,
-			// As the Worker's email handler: at most 2 MB of mail read, 200,000 characters of it kept.
-			text: mailText(mail.raw.slice(0, 2_000_000)).slice(0, 200_000),
+			text,
 			...(messageId ? { messageId } : {}),
 			references,
-			subject: headers.get("subject") ?? "",
+			subject,
 		},
 		// Mail is always outside text: an envelope sender, even the owner's address, proves nothing about who wrote it.
 		{ outside: true },
