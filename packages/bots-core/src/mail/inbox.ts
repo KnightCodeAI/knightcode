@@ -1,7 +1,6 @@
 // A bot's mailbox: every mail to its address is kept, and the bot reads it with read_email (a list, one mail, or a wait
 // for one to arrive, such as a sign-up code) and removes it with delete_email. Mail is outside text: the tool's result is
-// fenced as data like any page. As Rakazo's inbox (read_email, delete_email): only mail that may start the bot does,
-// the rest waits here.
+// fenced as data like any page. Only mail that may start the bot does; the rest waits here.
 import { defineTool } from "@knightcode/durable";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { arr, num, obj, opt, str } from "@knightcode/schema";

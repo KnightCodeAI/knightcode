@@ -1,4 +1,4 @@
-// OpenAPI servers (as Rakazo's OpenAPI connections): an API described by an OpenAPI 3 document becomes a server whose
+// OpenAPI servers: an API described by an OpenAPI 3 document becomes a server whose
 // tools are its operations, one per operationId. GET and HEAD are reads; anything else is a write, so it asks first as
 // any app write does. A tool's input is its path and query parameters by name, and `body` for a JSON request body.
 // Header and cookie parameters are left out: the sign-in is the only header a call sets. JSON documents only.

@@ -1,4 +1,4 @@
-// The account's model for using the computer (as Rakazo's computer-use model role): while a bot works its computer's
+// The account's model for using the computer: while a bot works its computer's
 // screen, its requests run on this model, which reads screenshots well, and afterwards on the model it was on. The
 // bot's own model still decides to use the computer; the switch follows the calls it makes. The model a bot came from
 // is kept in its meta, so a run that ended on the computer model (a failure, a stop) is put back when the next starts.

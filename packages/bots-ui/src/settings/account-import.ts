@@ -1,4 +1,4 @@
-// Import an account export (Rakazo's account import, lighter): the export file is read on this device, then each bot in
+// Import an account export: the export file is read on this device, then each bot in
 // it is created again from its recipe (instructions, notes, its own skills, routines paused) as the owner's own, and
 // the owner's skills are added. Chats, files and pages stay in the export file, which the result says.
 import { parseRecipe, type Recipe, type SkillFileUpload } from "@knightcode/bots-protocol";

@@ -1,4 +1,4 @@
-// GraphQL servers (as Rakazo's GraphQL connections): an endpoint's schema, read by introspection, becomes a server
+// GraphQL servers: an endpoint's schema, read by introspection, becomes a server
 // whose tools are its root fields. A Query field is a read; a Mutation field is a write, so it asks first as any app
 // write does. A tool's input is the field's arguments; what it returns is a fixed selection of the result's scalar
 // fields, two levels deep, so a call never asks for the whole graph.
