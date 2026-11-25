@@ -17,6 +17,7 @@ import {
 	appsText,
 	appsView,
 	appTools,
+	CURATED,
 	type ConnectorsConfig,
 	executeAppTool,
 	mcpServerTools,
@@ -27,7 +28,7 @@ import {
 import { getFile } from "@knightcode/bots-core/files";
 import { learnWritingStyle, sentEmailsFrom, WRITING_STYLE_NOTE } from "@knightcode/bots-core/memory";
 import { readDoc, updateDoc } from "@knightcode/bots-core/account";
-import { addCard } from "@knightcode/bots-core/threads";
+import { addCard, cardAnswerNote } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { publish, topics } from "@knightcode/bots-db";
 import type pg from "pg";
@@ -158,6 +159,15 @@ export async function botApps(
 	};
 }
 
+/** Whether two server addresses are the same server: host and path, ignoring case and a trailing slash. */
+function sameServer(a: string, b: string): boolean {
+	const key = (url: string) => {
+		const parsed = URL.canParse(url) ? new URL(url) : undefined;
+		return parsed ? `${parsed.host}${parsed.pathname.replace(/\/+$/, "")}`.toLowerCase() : url;
+	};
+	return key(a) === key(b);
+}
+
 /** Turns an app on for the bot, under its settings row's lock so a change the owner makes meanwhile is not lost. */
 async function giveBotApp(
 	connectors: ConnectorsConfig,
@@ -204,18 +214,27 @@ export function connectorAdapter(
 			kind: "neither",
 			send: async (action) => {
 				const { name, url, auth } = action.intent.args as { name: string; url: string; auth: "none" | "oauth" };
-				const entry = await account()
-					.addCustomServer(name, url, { kind: auth })
-					.catch((error: unknown) => error as Error);
-				if (entry instanceof Error) return { ok: false, error: entry.message, retryable: false };
-				await giveBotApp(connectors, accountId, botId, entry.id);
+				const current = account();
+				// A server the catalog already ships is that app, connected the way Connect apps does, never a copy.
+				const official = CURATED.find((server) => sameServer(server.url, url));
+				const added = await (
+					official
+						? official.auth === "none"
+							? current.connectApp(official.id, { skills: false }).then(({ entry }) => entry)
+							: Promise.resolve({ ...official, connection: undefined })
+						: current.addCustomServer(name, url, { kind: auth })
+				).catch((error: unknown) => error as Error);
+				if (added instanceof Error) return { ok: false, error: added.message, retryable: false };
+				await giveBotApp(connectors, accountId, botId, added.id);
 				await toolsChanged(actions.pool, botId);
 				await actions.tellBot?.(
 					accountId,
 					botId,
-					auth === "oauth"
-						? `${entry.name} was added. The owner signs in to it from Connect apps; its tools load with tool_search after that.`
-						: `${entry.name} was added and turned on for you; load its tools with tool_search.`,
+					cardAnswerNote(
+						added.connection?.status === "connected"
+							? `${added.name} was added and turned on for you; load its tools with tool_search.`
+							: `${added.name} was added and turned on for you. The owner signs in to it from Connect apps; its tools load with tool_search after that.`,
+					),
 					`add-server:${action.id}`,
 				);
 				return { ok: true, confirmed: true };

@@ -45,6 +45,11 @@ it("names a mail app's read by the app, and only a send as sending an email", as
 	expect(kindOf("gmail.GMAIL_FETCH_EMAILS")).toMatchObject({ label: "Gmail", verb: "use Gmail" });
 	expect(kindOf("gmail.GMAIL_SEND_EMAIL")).toMatchObject({ label: "Email", verb: "send an email" });
 	expect(kindOf("email.send")).toMatchObject({ verb: "send an email" });
+	// A bot asking for an app, or to add a server, is asked about plainly, never "use Let Ada use Gmail".
+	expect(kindOf("bot.use_app", "Let Ada use Gmail")).toMatchObject({ verb: "use one of your apps" });
+	expect(kindOf("bot.add_server", "Add the MCP server DeepWiki (mcp.deepwiki.com)")).toMatchObject({
+		verb: "add an MCP server",
+	});
 	// The app's own name from the action's title, not its id.
 	expect(kindOf("t-context7.query-docs", "T-Context7: query-docs")).toMatchObject({
 		label: "T-Context7",

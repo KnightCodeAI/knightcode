@@ -31,6 +31,8 @@ const KINDS: [RegExp, Kind][] = [
 	[/vault/i, { label: "Vault", verb: "use a saved key", icon: KeyRound }],
 	[/fleet/i, { label: "Team", verb: "change another bot", icon: Users }],
 	[/^approvals\.rules$/, { label: "Rules", verb: "change your approval rules", icon: ShieldCheck }],
+	[/^bot\.add_server$/, { label: "Apps", verb: "add an MCP server", icon: Blocks }],
+	[/^bot\.use_app$/, { label: "Apps", verb: "use one of your apps", icon: Blocks }],
 	[/payment|purchase/i, PURCHASE],
 ];
 
