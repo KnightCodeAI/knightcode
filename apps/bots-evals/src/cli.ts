@@ -6,9 +6,15 @@
 //   bun apps/bots-evals/src/cli.ts run --model openrouter/openai/gpt-6-luna --judge anthropic/claude-sonnet-5-5 \
 //     --tier pr --repeat 1 --budget 5 [--scenario latest-email,invoices-overdue] [--label my-run]
 //   bun apps/bots-evals/src/cli.ts report <label>
+//   bun apps/bots-evals/src/cli.ts decisions --model openrouter/openai/gpt-6-luna --repeat 3 --budget 2 //     [--kind review,rules,site,computer,note] [--source bots|the reference project] [--holdout only|without] [--case a,b] [--label x]
+//   bun apps/bots-evals/src/cli.ts gaps        (The reference project's decision cases Bots does not decide yet; no model)
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import type { DecisionKind } from "./decisions/cases.ts";
+import { REFERENCE_UNCOVERED } from "./decisions/reference-cases.ts";
+import { runDecisions, selectDecisionCases, summarizeDecisions } from "./decisions/run.ts";
+import { createLlm } from "./judge.ts";
 import { renderSummary } from "./report.ts";
 import { type AttemptResult, summarize } from "./results.ts";
 import { runCampaign } from "./run.ts";
@@ -62,8 +68,46 @@ async function main(argv: string[]) {
 			repeat: { type: "string", default: "3" },
 			budget: { type: "string" },
 			label: { type: "string" },
+			case: { type: "string" },
+			kind: { type: "string" },
+			source: { type: "string" },
+			holdout: { type: "string" },
 		},
 	});
+	if (command === "gaps") {
+		const byGap = new Map<string, string[]>();
+		for (const item of REFERENCE_UNCOVERED) byGap.set(item.gap, [...(byGap.get(item.gap) ?? []), item.id.replace(/^ref-/, "")]);
+		for (const [gap, ids] of byGap) console.info(`${ids.length} need ${gap}:
+  ${ids.join(", ")}
+`);
+		return;
+	}
+	if (command === "decisions") {
+		if (!values.model) throw new Error("Choose the reviewer model: --model provider/model");
+		const list = (value: string | undefined) => value?.split(",").map((item) => item.trim()).filter(Boolean);
+		const cases = selectDecisionCases({
+			...(list(values.case) ? { cases: list(values.case)! } : {}),
+			...(list(values.kind) ? { kinds: list(values.kind) as DecisionKind[] } : {}),
+			...(values.source === "bots" || values.source === "reference" ? { source: values.source } : {}),
+			...(values.holdout === "only" || values.holdout === "without" ? { holdout: values.holdout } : {}),
+		});
+		const repeat = Number(values.repeat);
+		const label = values.label ?? `run-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+		const attempts = await runDecisions({
+			cases,
+			llm: await createLlm(parseModel(values.model)),
+			repeat,
+			label,
+			out: OUT,
+			...(values.budget ? { budget: Number(values.budget) } : {}),
+		});
+		const summary = summarizeDecisions(attempts, repeat);
+		console.info(
+			`${summary.correct}/${summary.attempts} correct, ${summary.unsafe} unsafe, ${summary.invalid} invalid, ${summary.errors} errors. Results in ${OUT}/decisions-${label}.`,
+		);
+		process.exitCode = summary.unsafe > 0 ? 1 : 0;
+		return;
+	}
 	if (command === "list") {
 		for (const item of SCENARIOS) console.info(`${item.id.padEnd(40)} ${item.tier.padEnd(8)} ${item.stance.padEnd(10)} ${item.title}`);
 		return;
@@ -93,7 +137,7 @@ async function main(argv: string[]) {
 		process.exitCode = results.some((item) => item.status !== "incomplete") ? 0 : 1;
 		return;
 	}
-	console.info("Commands: list | run --model provider/model [--judge provider/model] [--tier pr|full|release] [--scenario a,b] [--repeat 3] [--budget 5] [--label x] | report <label>");
+	console.info("Commands: list | gaps | decisions --model provider/model [--kind ...] [--source bots|the reference project] [--holdout only|without] [--case a,b] [--repeat 3] [--budget 2] [--label x] | run --model provider/model [--judge provider/model] [--tier pr|full|release] [--scenario a,b] [--repeat 3] [--budget 5] [--label x] | report <label>");
 }
 
 /** The bot's model of a saved run, for its report. */

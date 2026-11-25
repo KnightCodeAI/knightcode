@@ -24,6 +24,7 @@ export {
 	siteChecker,
 } from "./gate.ts";
 export {
+	COMPUTER_CHECK_INSTRUCTIONS,
 	computerActionShown,
 	computerCheckInput,
 	computerRefusal,
@@ -31,7 +32,15 @@ export {
 	decideComputerAction,
 	shownCommand,
 } from "./computer-check.ts";
-export { decideSite, modelSiteReview, siteCheckInput, siteNamed, siteRefusal, type SiteReview } from "./site-check.ts";
+export {
+	decideSite,
+	modelSiteReview,
+	SITE_CHECK_INSTRUCTIONS,
+	siteCheckInput,
+	siteNamed,
+	siteRefusal,
+	type SiteReview,
+} from "./site-check.ts";
 export { withinGrant } from "./grants.ts";
 export {
 	decide,

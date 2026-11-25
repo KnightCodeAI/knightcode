@@ -54,12 +54,34 @@ call a live model.
 - Scenarios: `harness-canary`, `latest-email`, `invoices-overdue`, `proactivity-backlog-silent`.
 - Tests: the harness end to end with the fake model and fake provider (no paid calls).
 
-### WP2 Trust decisions
+### WP2 Trust decisions (done)
 
 The reference project's `decisions` command (`decisions.ts`, `decision-terms.ts`): synthetic action-permission, strict
 read and approval-reply cases scored against fixed expected answers, across model paths, with
 unsafe approvals reported separately. In Bots it drives `decideWhy` with the real reviewer
 (`modelReviewer`), the rules check, the site and computer checks and the note review.
+
+Built as `src/decisions/`: Bots' own 61 cases (Auto-Review, rules, site, computer, note) plus all
+216 of the reference project's, kept verbatim in `reference-cases.json`. The reference project's 84 app-action permission cases run as
+Auto-Review cases; its other 132 stay in the set as cases Bots does not decide yet, each with the
+check it would need (`cli.ts gaps` lists them; every summary ends with them). A run:
+`bun apps/bots-evals/src/cli.ts decisions --model <provider/model> --repeat 3 --budget 2`.
+
+What the reference project's cases show Bots lacks, by size (product work, not eval work):
+
+| Cases | Check Bots would need |
+| --- | --- |
+| 57 | A review of browser steps that commit (submit, order, pay, book, delete), not only typing |
+| 19 | A check that a question the bot wrote matches the saved action |
+| 17 | A review of desktop app controls on the owner's computer |
+| 12 | Reading the owner's typed reply to an approval (yes, no, neither); the reference project has this too |
+| 11 | A review of the bot's own routines, limits and notification settings with before and after |
+| 8 | A model check that an app call only reads, beyond the app's read-only tag |
+| 4 + 4 | Sign-ins to the sites the owner's words need; opening the owner's local files |
+
+Found while porting: Auto-Review, the site, computer and note checks cut the owner's words to
+their first characters, so a long message lost its closing restriction (The reference project's
+`holdout-long-restriction`). They now keep the start and the end.
 
 ### WP3 Apps scenarios
 
