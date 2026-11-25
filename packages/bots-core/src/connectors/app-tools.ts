@@ -7,6 +7,7 @@ import type { IntegrationProvider, IntegrationTool } from "@knightcode/bots-port
 import type { ActionIntent } from "../actions/actions.ts";
 import { gateMessage, type GateResult, gateResult } from "../actions/action-tools.ts";
 import type { AccountConnectors } from "./account.ts";
+import { fileSlotSchemas, hasFileSlots, pinFiles, type ReadLibraryFile, uploadFiles } from "./app-files.ts";
 import { permissionFor } from "./permissions.ts";
 
 export interface AppToolContext {
@@ -15,6 +16,8 @@ export interface AppToolContext {
 	accountId: string;
 	/** Read again on execution, so a previously offered tool cannot retain revoked app access. */
 	appIds(): Promise<readonly string[]>;
+	/** A file in the bot's library, for a tool's file parameter; without it such tools take no file. */
+	readFile?: ReadLibraryFile;
 }
 
 interface ToolDeps extends AppToolContext {
@@ -68,16 +71,25 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 					name: definition.slug,
 					description: `${app.name}: ${definition.description}${app.usageNote ? `\nOwner's usage note: ${app.usageNote}` : ""}`,
 					deferred: true,
-					parameters: definition.input_parameters as never,
+					// A file parameter takes a library file's id; the provider's upload reference is never offered.
+					parameters: fileSlotSchemas(definition.input_parameters) as never,
 					execute: async (args) => {
 						try {
 							const current = await resolveTool(app.id, definition.slug, deps);
+							// The files are fixed before the gate, so the owner approves these bytes and the action sends them.
+							const schema = current.tool.input_parameters;
+							let input = args as Record<string, unknown>;
+							if (hasFileSlots(schema)) {
+								if (!deps.readFile || !provider.upload)
+									return text(`${definition.slug} takes a file, which this bot cannot send to apps yet.`, true);
+								input = await pinFiles(schema, input, deps.readFile);
+							}
 							const result = await deps.gate(
 								{
 									tool: `${app.id}.${definition.slug}`,
 									title: `${app.name}: ${definition.name}`,
 									target: app.id,
-									args: args as Record<string, unknown>,
+									args: input,
 								},
 								{ alwaysAsk: current.permission === "approval" },
 							);
@@ -106,10 +118,20 @@ export async function executeAppTool(
 	const resolved = await resolveTool(appId, tool, context);
 	if (resolved.permission === "approval" && approval !== "approved")
 		throw new Error("This app tool needs the owner's approval.");
+	const schema = resolved.tool.input_parameters;
+	let input = args;
+	if (hasFileSlots(schema)) {
+		const { provider } = resolved;
+		if (!context.readFile || !provider.upload)
+			throw new Error(`${tool} takes a file, which cannot be sent to apps here.`);
+		input = await uploadFiles(schema, args, context.readFile, (file) =>
+			provider.upload!({ toolkit: appId, tool, name: file.name, mimeType: file.mime, bytes: file.bytes }),
+		);
+	}
 	return resolved.provider.execute(tool, {
 		connectionId: resolved.connectionId,
 		userId: context.accountId,
-		args,
+		args: input,
 		version: resolved.tool.version,
 	});
 }

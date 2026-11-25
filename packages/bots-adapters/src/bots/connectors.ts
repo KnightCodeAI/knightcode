@@ -19,8 +19,10 @@ import {
 	executeAppTool,
 	mcpServerTools,
 	permissionFor,
+	type ReadLibraryFile,
 	useAppTool,
 } from "@knightcode/bots-core/connectors";
+import { getFile } from "@knightcode/bots-core/files";
 import { learnWritingStyle, sentEmailsFrom, WRITING_STYLE_NOTE } from "@knightcode/bots-core/memory";
 import { readDoc, updateDoc } from "@knightcode/bots-core/account";
 import { addCard } from "@knightcode/bots-core/threads";
@@ -92,6 +94,24 @@ const takeResult = (actionId: string) => {
 	return result;
 };
 
+/**
+ * A library file a bot may hand to an app tool: one the owner attached (in any chat of theirs) or one of the bot's own.
+ * Another bot's files are not its to send.
+ */
+function libraryFiles(connectors: ConnectorsConfig, kek: CryptoKey, accountId: string, botId: string): ReadLibraryFile {
+	return async (id) => {
+		const found = await getFile(
+			{ database: connectors.database, storage: connectors.storage, kek },
+			accountId,
+			id,
+		).catch(() => undefined);
+		if (!found) return undefined;
+		const { ref, body } = found;
+		if (ref.botId !== botId && !(ref.kind === "attachment" && !ref.botId)) return undefined;
+		return { id: ref.id, name: ref.name, mime: ref.mime, bytes: body };
+	};
+}
+
 /** The bot's app tools as its apps are now, with use_app, and the apps section of its prompt. */
 export async function botApps(
 	connectors: ConnectorsConfig,
@@ -116,6 +136,7 @@ export async function botApps(
 				connectors: account,
 				accountId,
 				appIds,
+				readFile: libraryFiles(connectors, actions.kek, accountId, botId),
 				gate: botGate,
 				takeResult,
 			})),
@@ -206,6 +227,7 @@ export function connectorAdapter(
 					connectors: current,
 					accountId,
 					appIds,
+					readFile: libraryFiles(connectors, actions.kek, accountId, botId),
 				});
 				result = JSON.stringify(data).slice(0, 40_000);
 			}

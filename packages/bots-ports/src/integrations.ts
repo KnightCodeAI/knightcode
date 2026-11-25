@@ -56,6 +56,17 @@ export interface IntegrationProvider {
 		tool: string,
 		input: { connectionId: string; userId: string; args: Record<string, unknown>; version?: string },
 	): Promise<unknown>;
+	/**
+	 * Uploads a file for one tool's file parameter (a parameter marked `file_uploadable`); the value the tool takes for
+	 * it. Without it, tools with a file parameter cannot be given a file.
+	 */
+	upload?(input: {
+		toolkit: string;
+		tool: string;
+		name: string;
+		mimeType: string;
+		bytes: Uint8Array;
+	}): Promise<Record<string, unknown>>;
 	/** The events an app offers. */
 	triggerTypes(toolkit: string): Promise<IntegrationTriggerType[]>;
 	/** The events registered for `userId`. */

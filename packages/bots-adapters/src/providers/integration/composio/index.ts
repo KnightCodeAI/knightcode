@@ -3,6 +3,7 @@
 // it with the user's connected account. Tokens stay with Composio, which the connect screen says in one line. Copied
 // from the Worker's connectors/composio.ts; it now implements the IntegrationProvider port. The v3 REST shapes used
 // here are confirmed against Composio's API before launch (a human task); tests run against the Composio emulator.
+import { createHash } from "node:crypto";
 import type { CatalogCategory, CatalogEntry } from "@knightcode/bots-protocol";
 import { DEFAULT_PERMISSIONS } from "@knightcode/bots-core/connectors";
 import type {
@@ -20,6 +21,11 @@ export interface ComposioOptions {
 	/** https://backend.composio.dev/api/v3 unless set (tests point it at the emulator). */
 	baseUrl?: string;
 	fetch?: typeof fetch;
+	/**
+	 * Puts a file's bytes at the address Composio's answer names. That address is not trusted, so the server passes a
+	 * fetch that reaches public addresses only (as Composio's SDK guards it); `fetch` otherwise.
+	 */
+	uploadFetch?: (url: URL, init: RequestInit) => Promise<Response>;
 }
 
 type Toolkit = {
@@ -336,5 +342,44 @@ export class ComposioClient implements IntegrationProvider {
 		);
 		if (!body.successful) throw new Error(body.error ?? "the Composio call failed");
 		return body.data;
+	}
+
+	/**
+	 * Stages a file for a tool's file parameter as Composio's SDK does: a presigned upload for the file's MD5, the bytes
+	 * put there, and `{ name, mimetype, s3key }` for the tool. Files API is on v3.1.
+	 */
+	async upload(input: {
+		toolkit: string;
+		tool: string;
+		name: string;
+		mimeType: string;
+		bytes: Uint8Array;
+	}): Promise<Record<string, unknown>> {
+		const base = this.#options.baseUrl ?? "https://backend.composio.dev/api/v3";
+		const response = await (this.#options.fetch ?? fetch)(`${base.replace(/\/v3$/, "/v3.1")}/files/upload/request`, {
+			method: "POST",
+			headers: { "x-api-key": this.#options.apiKey, "content-type": "application/json" },
+			body: JSON.stringify({
+				filename: input.name,
+				mimetype: input.mimeType,
+				md5: createHash("md5").update(input.bytes).digest("hex"),
+				tool_slug: input.tool,
+				toolkit_slug: input.toolkit,
+			}),
+		});
+		if (!response.ok) throw new Error(`Composio answered ${response.status} to the file upload`);
+		const staged = (await response.json()) as { key?: string; new_presigned_url?: string };
+		if (!staged.key || !staged.new_presigned_url) throw new Error("Composio gave no place to upload the file");
+		const target = new URL(staged.new_presigned_url);
+		// The bytes go only to an HTTPS address (an emulator on plain HTTP serves the API on plain HTTP too).
+		if (target.protocol !== "https:" && target.protocol !== new URL(base).protocol)
+			throw new Error("Composio gave an upload address that is not HTTPS");
+		const put = await (this.#options.uploadFetch ?? this.#options.fetch ?? fetch)(target, {
+			method: "PUT",
+			headers: { "content-type": input.mimeType },
+			body: input.bytes as Uint8Array<ArrayBuffer>,
+		});
+		if (!put.ok) throw new Error(`The file upload answered ${put.status}`);
+		return { name: input.name, mimetype: input.mimeType, s3key: staged.key };
 	}
 }

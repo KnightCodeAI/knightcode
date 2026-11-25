@@ -9,6 +9,15 @@ export {
 	REVOKE_RETRY_MS,
 } from "./account.ts";
 export { type AppToolContext, appTools, executeAppTool } from "./app-tools.ts";
+export {
+	APP_FILE_MAX,
+	fileSlotSchemas,
+	hasFileSlots,
+	type LibraryFile,
+	pinFiles,
+	type ReadLibraryFile,
+	uploadFiles,
+} from "./app-files.ts";
 export { appsText, type AppsView, appsView, useAppTool } from "./bot-apps.ts";
 export { appKey, CURATED, curatedEntries, mergeCatalog } from "./catalog.ts";
 export {

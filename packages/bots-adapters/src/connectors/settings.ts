@@ -44,7 +44,16 @@ export function connectorSettingsFrom(
 	const emulator = env.EMULATE_MCP_URL?.trim();
 	const allowPrivate = emulator ? [new URL(emulator).host] : [];
 	return {
-		...(key ? { integration: new ComposioClient({ apiKey: key, ...(baseUrl ? { baseUrl } : {}) }) } : {}),
+		...(key
+			? {
+					integration: new ComposioClient({
+						apiKey: key,
+						...(baseUrl ? { baseUrl } : {}),
+						// An emulator at COMPOSIO_BASE_URL names upload addresses on its own host.
+						uploadFetch: publicOnlyFetch(baseUrl ? [...allowPrivate, new URL(baseUrl).host] : allowPrivate),
+					}),
+				}
+			: {}),
 		allowPrivate,
 		transport: publicOnlyFetch(allowPrivate),
 		sandboxOrigin: panelOrigin(env.SANDBOX_ORIGIN?.trim(), appOrigin),
