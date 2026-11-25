@@ -3,7 +3,7 @@
 // becomes an approval card while the bot carries on; one allowed is delivered through its adapter. Copied from the
 // Worker's bot/action-tools.ts; `Gate` takes the options the Worker's #gate took.
 import { defineTool } from "@knightcode/durable";
-import { num, obj, str } from "@knightcode/schema";
+import { num, obj, opt, str } from "@knightcode/schema";
 import type { ActionIntent, ActionState } from "./actions.ts";
 import { APPROVAL_WAITING } from "../threads/model-reply.ts";
 
@@ -82,8 +82,13 @@ export function sendEmailTool(gate: Gate) {
 	return defineTool({
 		name: "send_email",
 		description:
-			"Send an email from your own address, never from the owner's mailbox: for mail from the owner's own account use their connected email app. The owner's approval rules apply.",
-		parameters: obj({ to: str(), subject: str(), body: str() }),
+			"Send an email from your own address, never from the owner's mailbox: for mail from the owner's own account use their connected email app. To answer a mail in your inbox, pass its read_email id as inReplyTo so the reply stays in its thread. The owner's approval rules apply.",
+		parameters: obj({
+			to: str(),
+			subject: str(),
+			body: str(),
+			inReplyTo: opt(str({ description: "The id of the inbox mail this answers" })),
+		}),
 		execute: async (args) => {
 			const result = await gate({
 				tool: "email.send",

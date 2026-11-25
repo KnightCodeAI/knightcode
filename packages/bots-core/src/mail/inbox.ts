@@ -24,7 +24,7 @@ export async function keepMail(
 	sql: Sql,
 	accountId: string,
 	botId: string,
-	mail: { from: string; subject: string; text: string; messageId?: string; started: boolean },
+	mail: { from: string; subject: string; text: string; messageId?: string; references?: string[]; started: boolean },
 	now = Date.now(),
 ): Promise<string | undefined> {
 	if (mail.messageId) {
@@ -43,8 +43,19 @@ export async function keepMail(
 	}
 	const id = `mail_${crypto.randomUUID()}`;
 	await sql.query(
-		"INSERT INTO bot_mail (id, account_id, bot_id, sender, subject, text, message_id, started, received_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (bot_id, message_id) DO NOTHING",
-		[id, accountId, botId, mail.from, mail.subject, mail.text, mail.messageId ?? null, mail.started, now],
+		"INSERT INTO bot_mail (id, account_id, bot_id, sender, subject, text, message_id, refs, started, received_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (bot_id, message_id) DO NOTHING",
+		[
+			id,
+			accountId,
+			botId,
+			mail.from,
+			mail.subject,
+			mail.text,
+			mail.messageId ?? null,
+			(mail.references ?? []).join(" "),
+			mail.started,
+			now,
+		],
 	);
 	return id;
 }
@@ -59,6 +70,26 @@ export async function mayStartBot(sql: Sql, accountId: string, sender: string): 
 		[accountId, sender.toLowerCase()],
 	);
 	return rows.length > 0;
+}
+
+/** What a reply to a kept mail needs: who wrote, its subject, and its Message-ID and References for the thread. */
+export async function mailThread(
+	sql: Sql,
+	botId: string,
+	id: string,
+): Promise<{ from: string; subject: string; messageId?: string; references: string[] } | undefined> {
+	const { rows } = await sql.query<{ sender: string; subject: string; message_id: string | null; refs: string }>(
+		"SELECT sender, subject, message_id, refs FROM bot_mail WHERE bot_id = $1 AND id = $2",
+		[botId, id],
+	);
+	const row = rows[0];
+	if (!row) return undefined;
+	return {
+		from: row.sender,
+		subject: row.subject,
+		...(row.message_id ? { messageId: row.message_id } : {}),
+		references: row.refs.split(" ").filter(Boolean),
+	};
 }
 
 type Row = { id: string; sender: string; subject: string; text: string; received_at: string };

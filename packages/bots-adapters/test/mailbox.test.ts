@@ -4,7 +4,9 @@ import { receiveMail } from "@knightcode/bots-core/channels";
 import { admitSend, INBOX_DAILY_LIMIT, inboxTools, keepMail } from "@knightcode/bots-core/mail";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { createTestDatabase, type TestDatabase, testServerUrl } from "@knightcode/bots-db/testing";
+import type { ChannelOutbound, ChannelSenders } from "@knightcode/bots-core/channels";
 import type { Database } from "@knightcode/bots-ports";
+import { emailWriteAdapter } from "../src/bots/channels.ts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -181,5 +183,38 @@ describe.skipIf(!testServerUrl)("mailbox", () => {
 			);
 		expect(await kept(false)).toBeUndefined();
 		expect(await kept(true)).toMatch(/^mail_/);
+	});
+
+	it("replies to an inbox mail in its thread, and refuses a reply to a mail that is not there", async () => {
+		await receiveMail(routing(), {
+			from: "jo@else.com",
+			to: "mb@bots.example",
+			raw: `From: jo@else.com
+Subject: Plans
+Message-ID: <m2@else.com>
+References: <m1@else.com>
+
+Lunch?`,
+		});
+		const id = JSON.parse((await call("mb", "read_email", { query: "lunch" })).text).mails[0].id as string;
+		const sent: ChannelOutbound[] = [];
+		const senders = {
+			email: { send: async (_link: unknown, message: ChannelOutbound) => (sent.push(message), { ok: true }) },
+		};
+		const adapter = emailWriteAdapter(senders as unknown as ChannelSenders, db, ACCOUNT, "mb");
+		const send = (args: Record<string, unknown>) => adapter.send({ intent: { args } } as never);
+		expect(await send({ to: "jo@else.com", subject: "Plans", body: "Yes", inReplyTo: id })).toEqual({ ok: true });
+		expect(sent[0]).toEqual({
+			text: "Yes",
+			subject: "Plans",
+			replyTo: "<m2@else.com>",
+			references: ["<m1@else.com>"],
+		});
+		// Another bot's mail is not one this bot can answer.
+		const other = emailWriteAdapter(senders as unknown as ChannelSenders, db, ACCOUNT, "other");
+		expect(
+			await other.send({ intent: { args: { to: "jo@else.com", subject: "x", body: "y", inReplyTo: id } } } as never),
+		).toMatchObject({ ok: false, retryable: false });
+		expect(sent).toHaveLength(1);
 	});
 });

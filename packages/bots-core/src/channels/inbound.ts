@@ -167,11 +167,18 @@ export async function receiveMail(
 	// A matching email routine takes the mail; otherwise a known sender's goes to the bot's thread.
 	const routed = routing.mailRoutines ? (await routing.mailRoutines(bot.botId, mail)) > 0 : false;
 	const started = routed || known;
+	const references = (headers.get("references") ?? "").split(/\s+/).filter(Boolean);
 	await database.account(bot.accountId, (sql) =>
-		keepMail(sql, bot.accountId, bot.botId, { from, subject, text, ...(messageId ? { messageId } : {}), started }),
+		keepMail(sql, bot.accountId, bot.botId, {
+			from,
+			subject,
+			text,
+			...(messageId ? { messageId } : {}),
+			references,
+			started,
+		}),
 	);
 	if (!started || routed) return true;
-	const references = (headers.get("references") ?? "").split(/\s+/).filter(Boolean);
 	await routing.toBot(
 		{ channel: "email", externalChat: from, accountId: bot.accountId, botId: bot.botId, mode: "direct" },
 		{

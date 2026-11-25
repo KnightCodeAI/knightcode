@@ -95,7 +95,8 @@ export function adapterFor(
 ): WriteAdapter | undefined {
 	const registered = config.adapters?.get(tool);
 	if (registered) return registered;
-	if (tool === "email.send" && config.channels) return emailWriteAdapter(config.channels.senders, accountId, botId);
+	if (tool === "email.send" && config.channels)
+		return emailWriteAdapter(config.channels.senders, config.database, accountId, botId);
 	if (tool === "github.comment" && config.githubApp)
 		return githubCommentAdapter(config.database, config.githubApp, accountId);
 	if (tool === "computer.use") return computerUseAdapter(config, accountId, botId);

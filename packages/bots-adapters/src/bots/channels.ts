@@ -30,6 +30,7 @@ import { isQuiet } from "@knightcode/bots-core/threads";
 import { meta, SettingsStore } from "@knightcode/bots-core/bots";
 import { botWaitingCount } from "@knightcode/bots-core/inbox";
 import { OpenWork } from "@knightcode/bots-core/memory";
+import { mailThread } from "@knightcode/bots-core/mail";
 import type { Database } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
@@ -205,15 +206,32 @@ export async function sendProgress(
 			.catch((error: unknown) => console.error(`bot ${botId}: progress`, error));
 }
 
-/** send_email's delivery: a "neither" adapter (a sent mail cannot be checked or deduplicated, so it is never resent). */
-export function emailWriteAdapter(senders: ChannelSenders, accountId: string, botId: string): WriteAdapter {
+/**
+ * send_email's delivery: a "neither" adapter (a sent mail cannot be checked or deduplicated, so it is never resent). A
+ * reply to an inbox mail carries its In-Reply-To and References, so it lands in that thread.
+ */
+export function emailWriteAdapter(
+	senders: ChannelSenders,
+	database: Database,
+	accountId: string,
+	botId: string,
+): WriteAdapter {
 	return {
 		id: "email.send",
 		kind: "neither",
 		send: async (action) => {
-			const args = action.intent.args as { to: string; subject: string; body: string };
+			const args = action.intent.args as { to: string; subject: string; body: string; inReplyTo?: string };
+			const thread = args.inReplyTo
+				? await database.account(accountId, (sql) => mailThread(sql, botId, args.inReplyTo!))
+				: undefined;
+			if (args.inReplyTo && !thread)
+				return { ok: false, error: `There is no mail ${args.inReplyTo} in the inbox to reply to.`, retryable: false };
 			const link: ChannelLink = { channel: "email", externalChat: args.to, accountId, botId, mode: "direct" };
-			const result = await senders.email.send(link, { text: args.body, subject: args.subject });
+			const result = await senders.email.send(link, {
+				text: args.body,
+				subject: args.subject,
+				...(thread?.messageId ? { replyTo: thread.messageId, references: thread.references } : {}),
+			});
 			return result.ok
 				? { ok: true }
 				: { ok: false, error: result.error, ...(result.retryable === false ? { retryable: false } : {}) };
