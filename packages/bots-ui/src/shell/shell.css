@@ -306,6 +306,13 @@
 		background-color var(--kb-duration-pane) var(--kb-ease-standard),
 		padding var(--kb-duration-pane) var(--kb-ease-standard);
 }
+/* The hover colour goes on the button itself rather than a wash layer under it: each logo's ring inherits the
+   button's background, so the rings change with it instead of staying the resting colour around the logos. */
+@media (hover: hover) {
+	.kb-connect-apps:hover {
+		background-color: color-mix(in srgb, var(--kb-color-text) 6%, var(--kb-color-surface));
+	}
+}
 .kb-app-logos {
 	display: flex;
 	background: inherit;

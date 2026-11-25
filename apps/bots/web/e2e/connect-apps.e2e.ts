@@ -34,7 +34,13 @@ for (const colorScheme of ["light", "dark"] as const) {
 				return end.x + end.width - start.x;
 			}).toBeGreaterThan(restWidth + 2);
 			expect(await label.boundingBox()).toEqual(restLabel);
+			// The rings around the logos take the button's hover colour, not its resting one.
+			const backgrounds = () =>
+				button.evaluate((el) => [el, ...el.querySelectorAll(".kb-app-logo")].map((n) => getComputedStyle(n).backgroundColor));
+			await expect.poll(async () => new Set(await backgrounds()).size).toBe(1);
+			const [hovered] = await backgrounds();
 			await page.mouse.move(400, 100);
+			await expect.poll(async () => (await backgrounds())[0]).not.toBe(hovered);
 			for (const logo of await logos.all()) await expect(logo).toHaveCSS("transform", "none");
 			await button.click();
 			await expect(page.getByRole("dialog", { name: "Connect Apps", exact: true })).toBeVisible();

@@ -429,7 +429,7 @@ function Footer({ onShowArchived }: { onShowArchived: () => void }) {
 				</Menu>
 				<button
 					type="button"
-					className="kb-connect-apps kb-hover-wash"
+					className="kb-connect-apps"
 					aria-label="Connect apps"
 					data-ref="connect-apps"
 					onClick={() => navigate({ name: "connectors" })}
