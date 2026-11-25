@@ -257,7 +257,7 @@ function LocalServerDialog({
 									{chosen.includes(model) && (
 										<label className="kb-local-models__vision">
 											<Checkbox
-												aria-label={`${model} reads images`}
+												ariaLabel={`${model} reads images`}
 												checked={seeing.includes(model)}
 												onCheckedChange={(checked) =>
 													setSeeing((current) => (checked ? [...current, model] : current.filter((m) => m !== model)))
