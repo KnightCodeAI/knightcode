@@ -301,6 +301,22 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect((await entryOf(client, added.id))!.connection).toBeUndefined();
 	}, 60_000);
 
+	it("adds a server the owner asks for in chat once they approve its card, and turns it on for that bot", async () => {
+		const { client, bot } = await accountWithBot(front, "Adder");
+		const url = `${oauth.origin}/mcp`;
+		const { card } = await turn(client, bot.id, "Add my Team hub server", "add_mcp_server", { name: "Team hub", url, auth: "oauth" }, { waits: true });
+		// Always asked, whatever the bot's mode: the card names the server and its host.
+		expect(card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "bot.add_server", target: new URL(url).host } } } });
+		expect((await catalog(client)).some((entry) => entry.custom)).toBe(false);
+		const [approval] = await approvalsOf(client, bot.id);
+		expect(((await (await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json()) as { result: string }).result).toBe("ok");
+		const added = (await catalog(client)).find((entry) => entry.custom);
+		expect(added).toMatchObject({ id: "team-hub", name: "Team hub", auth: "oauth" });
+		// Not connected until the owner signs in, but already this bot's.
+		expect(added!.connection).toBeUndefined();
+		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { appIds?: string[] }).appIds).toContain("team-hub");
+	}, 60_000);
+
 	it("tests a server before adding it, and takes the token in a named header", async () => {
 		const { client } = await accountWithBot(front, "Tester");
 		const test = async (url: string, auth: unknown) => (await (await client.post("/api/servers/test", { url, auth })).json()) as Record<string, unknown>;

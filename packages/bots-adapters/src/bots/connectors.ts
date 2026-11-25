@@ -12,6 +12,8 @@ import { gate, markOutside } from "@knightcode/bots-core/approvals";
 import { type BotSettings, SettingsStore } from "@knightcode/bots-core/bots";
 import {
 	AccountConnectors,
+	ADD_SERVER_ACTION,
+	addServerTool,
 	appsText,
 	appsView,
 	appTools,
@@ -131,6 +133,7 @@ export async function botApps(
 				botName: async () => (await settings()).name,
 				gate: botGate,
 			}),
+			addServerTool({ gate: botGate }),
 			...(await appTools({
 				provider: connectors.integration,
 				connectors: account,
@@ -155,7 +158,23 @@ export async function botApps(
 	};
 }
 
-/** The adapter for `<app>.<tool>` and `bot.use_app`, or undefined for any other tool. */
+/** Turns an app on for the bot, under its settings row's lock so a change the owner makes meanwhile is not lost. */
+async function giveBotApp(
+	connectors: ConnectorsConfig,
+	accountId: string,
+	botId: string,
+	appId: string,
+): Promise<void> {
+	await connectors.database.account(accountId, async (sql) => {
+		const store = new SettingsStore(sql, accountId, botId);
+		await sql.query("SELECT 1 FROM bot_settings WHERE bot_id = $1 FOR UPDATE", [botId]);
+		const before = await store.read();
+		if (!(before.appIds ?? []).includes(appId))
+			await store.write({ ...before, appIds: [...(before.appIds ?? []), appId] });
+	});
+}
+
+/** The adapter for `<app>.<tool>`, `bot.use_app` and `bot.add_server`, or undefined for any other tool. */
 export function connectorAdapter(
 	connectors: ConnectorsConfig,
 	actions: BotActionsConfig,
@@ -173,15 +192,32 @@ export function connectorAdapter(
 				const { appId } = action.intent.args as { appId: string };
 				if ((await account().connections())[appId]?.status !== "connected")
 					return { ok: false, error: "The app is no longer connected to the owner's account." };
-				await connectors.database.account(accountId, async (sql) => {
-					const store = new SettingsStore(sql, accountId, botId);
-					// Under the settings row's lock, so a change the owner makes meanwhile is not lost.
-					await sql.query("SELECT 1 FROM bot_settings WHERE bot_id = $1 FOR UPDATE", [botId]);
-					const before = await store.read();
-					if (!(before.appIds ?? []).includes(appId))
-						await store.write({ ...before, appIds: [...(before.appIds ?? []), appId] });
-				});
+				await giveBotApp(connectors, accountId, botId, appId);
 				await toolsChanged(actions.pool, botId);
+				return { ok: true, confirmed: true };
+			},
+		};
+	if (tool === ADD_SERVER_ACTION)
+		return {
+			id: tool,
+			// Adding again makes a second server: never sent twice.
+			kind: "neither",
+			send: async (action) => {
+				const { name, url, auth } = action.intent.args as { name: string; url: string; auth: "none" | "oauth" };
+				const entry = await account()
+					.addCustomServer(name, url, { kind: auth })
+					.catch((error: unknown) => error as Error);
+				if (entry instanceof Error) return { ok: false, error: entry.message, retryable: false };
+				await giveBotApp(connectors, accountId, botId, entry.id);
+				await toolsChanged(actions.pool, botId);
+				await actions.tellBot?.(
+					accountId,
+					botId,
+					auth === "oauth"
+						? `${entry.name} was added. The owner signs in to it from Connect apps; its tools load with tool_search after that.`
+						: `${entry.name} was added and turned on for you; load its tools with tool_search.`,
+					`add-server:${action.id}`,
+				);
 				return { ok: true, confirmed: true };
 			},
 		};

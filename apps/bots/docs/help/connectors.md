@@ -12,6 +12,10 @@ you; each bot chooses which of them it uses, and asks before using a new one.
 - A requested approval runs that exact call once. The bot resumes with the
   result after approval; a blocked tool never runs.
 - A usage note tells bots how to use an app ("Always draft, never send").
+- Ask a bot to add a remote MCP server by its address: it shows a card with
+  the address, and once you allow it the server is added and turned on for
+  that bot. A server that needs a key is added under Add your own instead, so
+  the key never goes through the chat.
 - Reads and writes each have a permission: automatic, needs approval, or off.
 - Some apps sign in through a service that holds their tokens; the connect
   screen says so.

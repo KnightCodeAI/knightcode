@@ -18,7 +18,7 @@ export {
 	type ReadLibraryFile,
 	uploadFiles,
 } from "./app-files.ts";
-export { appsText, type AppsView, appsView, useAppTool } from "./bot-apps.ts";
+export { ADD_SERVER_ACTION, addServerTool, appsText, type AppsView, appsView, useAppTool } from "./bot-apps.ts";
 export { appKey, CURATED, curatedEntries, mergeCatalog } from "./catalog.ts";
 export {
 	BlockedAddress,
