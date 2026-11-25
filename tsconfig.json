@@ -69,6 +69,6 @@
       "typebox": ["./node_modules/typebox"]
     }
   },
-  "include": ["scripts/model-catalog-protocol.ts", "scripts/model-catalog-protocol.test.ts", "packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*", "packages/evals/evals/**/*", "apps/bots-api/src/**/*", "apps/bots-api/test/**/*", "apps/bots-worker/src/**/*", "apps/bots-worker/test/**/*", "infra/bots/src/**/*", "infra/bots/test/**/*", "infra/bots/build.ts"],
+  "include": ["scripts/model-catalog-protocol.ts", "scripts/model-catalog-protocol.test.ts", "packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*", "packages/evals/evals/**/*", "apps/bots-api/src/**/*", "apps/bots-api/test/**/*", "apps/bots-worker/src/**/*", "apps/bots-worker/test/**/*", "apps/bots-evals/src/**/*", "apps/bots-evals/test/**/*", "infra/bots/src/**/*", "infra/bots/test/**/*", "infra/bots/build.ts"],
   "exclude": ["**/dist/**", "**/node_modules/**", "packages/bots-ui/**"]
 }

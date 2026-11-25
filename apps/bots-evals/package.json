@@ -1,0 +1,25 @@
+{
+	"name": "@knightcode/bots-evals",
+	"version": "0.1.0",
+	"private": true,
+	"description": "KnightCode Bots' capability evals (ported from the reference project's eval harness): scenarios against fake apps, graded by what changed",
+	"type": "module",
+	"scripts": {
+		"evals": "bun src/cli.ts",
+		"test": "vitest --run"
+	},
+	"dependencies": {
+		"@knightcode/ai": "workspace:*",
+		"@knightcode/bots-adapters": "workspace:*",
+		"@knightcode/bots-core": "workspace:*",
+		"@knightcode/bots-db": "workspace:*",
+		"@knightcode/bots-protocol": "workspace:*",
+		"@knightcode/chord": "workspace:*",
+		"@knightcode/durable": "workspace:*",
+		"pg": "8.23.1"
+	},
+	"devDependencies": {
+		"@types/pg": "8.23.1",
+		"vitest": "4.1.12"
+	}
+}

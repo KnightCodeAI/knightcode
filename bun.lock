@@ -39,6 +39,24 @@
         "vitest": "4.1.12",
       },
     },
+    "apps/bots-evals": {
+      "name": "@knightcode/bots-evals",
+      "version": "0.1.0",
+      "dependencies": {
+        "@knightcode/ai": "workspace:*",
+        "@knightcode/bots-adapters": "workspace:*",
+        "@knightcode/bots-core": "workspace:*",
+        "@knightcode/bots-db": "workspace:*",
+        "@knightcode/bots-protocol": "workspace:*",
+        "@knightcode/chord": "workspace:*",
+        "@knightcode/durable": "workspace:*",
+        "pg": "8.23.1",
+      },
+      "devDependencies": {
+        "@types/pg": "8.23.1",
+        "vitest": "4.1.12",
+      },
+    },
     "apps/bots-worker": {
       "name": "@knightcode/bots-worker",
       "version": "0.1.0",
@@ -996,6 +1014,8 @@
     "@knightcode/bots-core": ["@knightcode/bots-core@workspace:packages/bots-core"],
 
     "@knightcode/bots-db": ["@knightcode/bots-db@workspace:packages/bots-db"],
+
+    "@knightcode/bots-evals": ["@knightcode/bots-evals@workspace:apps/bots-evals"],
 
     "@knightcode/bots-infra": ["@knightcode/bots-infra@workspace:infra/bots"],
 
