@@ -35,24 +35,33 @@ function entity(raw: string): { headers: Map<string, string>; body: string } {
 	return { headers, body: cut ? raw.slice(cut.index + cut[0].length) : "" };
 }
 
+/** A part's bytes with its transfer encoding undone; undefined when it has none (the body is the text itself). */
+function transferBytes(headers: Map<string, string>, body: string): Uint8Array | undefined {
+	const encoding = (headers.get("content-transfer-encoding") ?? "").toLowerCase();
+	if (encoding === "base64") {
+		try {
+			return Uint8Array.from(atob(body.replace(/[^A-Za-z0-9+/=]/g, "")), (c) => c.charCodeAt(0));
+		} catch {
+			return new Uint8Array();
+		}
+	}
+	if (encoding !== "quoted-printable") return undefined;
+	const flat = body.replace(/=\r?\n/g, "");
+	const out: number[] = [];
+	for (let i = 0; i < flat.length; i++) {
+		const hex = flat[i] === "=" ? /^[0-9A-Fa-f]{2}$/.exec(flat.slice(i + 1, i + 3)) : null;
+		if (hex) {
+			out.push(parseInt(hex[0], 16));
+			i += 2;
+		} else out.push(flat.charCodeAt(i) & 0xff);
+	}
+	return Uint8Array.from(out);
+}
+
 /** A part's body with its transfer encoding undone, read in its charset. */
 function decodeBody(headers: Map<string, string>, body: string): string {
-	const encoding = (headers.get("content-transfer-encoding") ?? "").toLowerCase();
 	const charset = /charset="?([^";\s]+)/i.exec(headers.get("content-type") ?? "")?.[1] ?? "utf-8";
-	let bytes: Uint8Array | undefined;
-	if (encoding === "base64") bytes = Uint8Array.from(atob(body.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
-	else if (encoding === "quoted-printable") {
-		const flat = body.replace(/=\r?\n/g, "");
-		const out: number[] = [];
-		for (let i = 0; i < flat.length; i++) {
-			const hex = flat[i] === "=" ? /^[0-9A-Fa-f]{2}$/.exec(flat.slice(i + 1, i + 3)) : null;
-			if (hex) {
-				out.push(parseInt(hex[0], 16));
-				i += 2;
-			} else out.push(flat.charCodeAt(i) & 0xff);
-		}
-		bytes = Uint8Array.from(out);
-	}
+	const bytes = transferBytes(headers, body);
 	if (!bytes) return body;
 	try {
 		return new TextDecoder(charset).decode(bytes);
@@ -110,6 +119,72 @@ export function mailText(raw: string): string {
 		return undefined;
 	};
 	return (find(raw)?.text ?? "").trim();
+}
+
+/** A file attached to a mail. */
+export interface MailAttachment {
+	name: string;
+	mime: string;
+	bytes: Uint8Array;
+}
+
+/** `=?utf-8?B?…?=` and `=?utf-8?Q?…?=` words in a header value, decoded. */
+const decodeWords = (value: string) =>
+	value.replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (whole, charset: string, kind: string, text: string) => {
+		try {
+			const binary =
+				kind.toUpperCase() === "B"
+					? atob(text)
+					: text
+							.replace(/_/g, " ")
+							.replace(/=([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+			return new TextDecoder(charset).decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+		} catch {
+			return whole;
+		}
+	});
+
+/** A part's file name: `filename*=utf-8''…` (RFC 2231), `filename="…"`, or the type's `name="…"`. */
+function fileName(headers: Map<string, string>): string | undefined {
+	const disposition = headers.get("content-disposition") ?? "";
+	const extended = /filename\*=(?:[^']*'[^']*')?("?)([^;"]+)\1/i.exec(disposition)?.[2];
+	if (extended) {
+		try {
+			return decodeURIComponent(extended.trim());
+		} catch {
+			return extended.trim();
+		}
+	}
+	const plain =
+		/filename="([^"]*)"|filename=([^;\s]+)/i.exec(disposition) ??
+		/\bname="([^"]*)"|\bname=([^;\s]+)/i.exec(headers.get("content-type") ?? "");
+	const name = plain?.[1] ?? plain?.[2];
+	return name ? decodeWords(name).trim() : undefined;
+}
+
+/** The files a mail carries: every part with a file name, its transfer encoding undone. Nested parts are walked. */
+export function mailAttachments(raw: string): MailAttachment[] {
+	const found: MailAttachment[] = [];
+	const walk = (part: string, depth: number) => {
+		const { headers, body } = entity(part);
+		const contentType = headers.get("content-type") ?? "text/plain";
+		const boundary = /boundary="?([^";]+)"?/i.exec(contentType)?.[1];
+		if (/^multipart\//i.test(contentType) && boundary && depth < 5) {
+			for (const piece of body.split(`--${boundary}`).slice(1))
+				// The line break before a boundary belongs to the boundary (RFC 2046), not to the part.
+				if (!piece.startsWith("--")) walk(piece.replace(/^\r?\n/, "").replace(/\r?\n$/, ""), depth + 1);
+			return;
+		}
+		const name = fileName(headers);
+		if (!name) return;
+		found.push({
+			name: name.replace(/[\\/]/g, "_").slice(0, 200),
+			mime: contentType.split(";")[0]!.trim().toLowerCase(),
+			bytes: transferBytes(headers, body) ?? new TextEncoder().encode(body),
+		});
+	};
+	walk(raw, 0);
+	return found;
 }
 
 /** The headers of a raw mail (lower-case names), for an inbound mail's subject, Message-ID and References. */

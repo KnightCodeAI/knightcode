@@ -291,6 +291,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 					slack: channels.senders.slack,
 					slackChannelName: (accountId, externalChat) => channels.slack.channelName(accountId, externalChat),
 					mailRoutines: (botId, mail) => dispatchEvent(routines, mailEvent(mail, botId)),
+					files: { database, storage: composition.storage, kek: composition.kek },
 				},
 				...(channels.telegram ? { telegram: channels.telegram } : {}),
 				...(composition.channels.slack.signingSecret ? { slackSigningSecret: composition.channels.slack.signingSecret } : {}),

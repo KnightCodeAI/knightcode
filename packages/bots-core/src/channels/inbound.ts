@@ -4,8 +4,9 @@
 import type { Database } from "@knightcode/bots-ports";
 import { markOnboarding } from "../account/account.ts";
 import { addressOwner } from "../mail/addresses.ts";
-import { keepMail, mayStartBot } from "../mail/inbox.ts";
-import { mailHeaders, mailText, recordBounce, recordCorrespondent } from "../mail/mail.ts";
+import { type FileStore, putFile } from "../files/files.ts";
+import { keepMail, mailKept, type MailFile, mayStartBot } from "../mail/inbox.ts";
+import { mailAttachments, mailHeaders, mailText, recordBounce, recordCorrespondent } from "../mail/mail.ts";
 import type { ChannelLink, ChannelSender, InboundMessage } from "./contract.ts";
 import { consumeLinkCode, linkFor, slackInstaller } from "./linking.ts";
 import { setChannelTitle } from "./settings.ts";
@@ -23,6 +24,8 @@ export interface ChannelRouting {
 	slackChannelName(accountId: string, externalChat: string): Promise<string | undefined>;
 	/** Fires the bot's email routines a mail matches; how many fired. Without it mail always goes to the thread. */
 	mailRoutines?(botId: string, mail: InboundMail): Promise<number>;
+	/** Where a mail's attachments are kept, as library files; without it they are only named. */
+	files?: FileStore;
 }
 
 /** One Telegram update's messages: a link code links the chat; a linked chat's message goes to its bot. */
@@ -142,7 +145,7 @@ const addressOf = (value: string) => (/<([^>]+)>/.exec(value)?.[1] ?? value).tri
  * a run. Whether it reached a bot.
  */
 export async function receiveMail(
-	routing: Pick<ChannelRouting, "database" | "toBot" | "mailRoutines">,
+	routing: Pick<ChannelRouting, "database" | "toBot" | "mailRoutines" | "files">,
 	mail: InboundMail,
 ): Promise<boolean> {
 	const { database } = routing;
@@ -155,6 +158,8 @@ export async function receiveMail(
 		return true;
 	}
 	const messageId = headers.get("message-id");
+	// A redelivered mail is the same mail: kept once, and it starts nothing twice.
+	if (messageId && (await database.account(bot.accountId, (sql) => mailKept(sql, bot.botId, messageId)))) return true;
 	// As the Worker's email handler: at most 2 MB of mail read, 200,000 characters of it kept.
 	const text = mailText(mail.raw.slice(0, 2_000_000)).slice(0, 200_000);
 	const subject = headers.get("subject") ?? "";
@@ -168,6 +173,7 @@ export async function receiveMail(
 	const routed = routing.mailRoutines ? (await routing.mailRoutines(bot.botId, mail)) > 0 : false;
 	const started = routed || known;
 	const references = (headers.get("references") ?? "").split(/\s+/).filter(Boolean);
+	const files = await keepAttachments(routing.files, bot, mail.raw, started);
 	await database.account(bot.accountId, (sql) =>
 		keepMail(sql, bot.accountId, bot.botId, {
 			from,
@@ -175,6 +181,7 @@ export async function receiveMail(
 			text,
 			...(messageId ? { messageId } : {}),
 			references,
+			files,
 			started,
 		}),
 	);
@@ -185,7 +192,7 @@ export async function receiveMail(
 			channel: "email",
 			externalChat: from,
 			externalUser: from,
-			text,
+			text: withFileList(text, files),
 			...(messageId ? { messageId } : {}),
 			references,
 			subject,
@@ -195,3 +202,52 @@ export async function receiveMail(
 	);
 	return true;
 }
+
+/** A mail keeps at most this many files, each at most this large (what an app tool can take). */
+const MAIL_FILES_MAX = 10;
+const MAIL_FILE_MAX = 15 * 1024 * 1024;
+
+/**
+ * A mail's attachments as the inbox records them. Files cost the owner storage, so only mail that starts the bot (the
+ * owner's, a known correspondent's, a routine's) has them kept, as library files of the bot; anyone else's are named.
+ */
+async function keepAttachments(
+	store: FileStore | undefined,
+	bot: { accountId: string; botId: string },
+	raw: string,
+	started: boolean,
+): Promise<MailFile[]> {
+	const files: MailFile[] = [];
+	for (const [index, attachment] of mailAttachments(raw).entries()) {
+		const named = { name: attachment.name, mime: attachment.mime, size: attachment.bytes.byteLength };
+		const notKept = !started
+			? "only mail that starts the bot keeps its files"
+			: !store
+				? "files are not kept here"
+				: index >= MAIL_FILES_MAX
+					? `a mail keeps at most ${MAIL_FILES_MAX} files`
+					: named.size === 0 || named.size > MAIL_FILE_MAX
+						? "files go up to 15 MB"
+						: undefined;
+		if (notKept || !store) {
+			files.push({ ...named, notKept: notKept ?? "files are not kept here" });
+			continue;
+		}
+		const ref = await putFile(
+			store,
+			bot.accountId,
+			{ name: attachment.name, kind: "attachment", botId: bot.botId, mime: attachment.mime },
+			attachment.bytes,
+		);
+		files.push({ ...named, file: ref.id });
+	}
+	return files;
+}
+
+/** The mail's text with its kept files listed by library id, so the bot can hand them to its tools. */
+const withFileList = (text: string, files: MailFile[]) => {
+	const kept = files.filter((file) => file.file);
+	return kept.length
+		? `${text}\n\nAttached files (library ids): ${kept.map((file) => `${file.name} (${file.file})`).join(", ")}`
+		: text;
+};

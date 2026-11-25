@@ -7,6 +7,9 @@ import { createTestDatabase, type TestDatabase, testServerUrl } from "@knightcod
 import type { ChannelOutbound, ChannelSenders } from "@knightcode/bots-core/channels";
 import type { Database } from "@knightcode/bots-ports";
 import { emailWriteAdapter } from "../src/bots/channels.ts";
+import { getFile } from "@knightcode/bots-core/files";
+import { importKek } from "@knightcode/bots-core/vault";
+import { memoryObjectStorage } from "../src/testing/object-storage.ts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -216,5 +219,51 @@ Lunch?`,
 			await other.send({ intent: { args: { to: "jo@else.com", subject: "x", body: "y", inReplyTo: id } } } as never),
 		).toMatchObject({ ok: false, retryable: false });
 		expect(sent).toHaveLength(1);
+	});
+
+	it("keeps the files of mail that starts the bot as its library files, and only names a stranger's", async () => {
+		const kek = await importKek(btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))));
+		const files = { database: db, storage: memoryObjectStorage(), kek };
+		const withFile = (from: string, subject: string) =>
+			[
+				`From: ${from}`,
+				`Subject: ${subject}`,
+				`Message-ID: <${crypto.randomUUID()}@x>`,
+				'Content-Type: multipart/mixed; boundary="b"',
+				"",
+				"--b",
+				"Content-Type: text/plain",
+				"",
+				"Here it is.",
+				"--b",
+				'Content-Type: text/plain; name="notes.txt"',
+				'Content-Disposition: attachment; filename="notes.txt"',
+				"Content-Transfer-Encoding: base64",
+				"",
+				btoa("hello notes"),
+				"--b--",
+			].join("\r\n");
+		woken.length = 0;
+		await receiveMail({ ...routing(), files }, { from: OWNER, to: "mb@bots.example", raw: withFile(OWNER, "Notes") });
+		const listed = JSON.parse((await call("mb", "read_email", { query: "notes" })).text).mails;
+		expect(listed[0].files).toEqual(["notes.txt"]);
+		const full = JSON.parse((await call("mb", "read_email", { id: listed[0].id })).text);
+		const fileId = full.files[0].file as string;
+		expect(full.files).toEqual([{ name: "notes.txt", mime: "text/plain", size: 11, file: fileId }]);
+		const stored = await getFile(files, ACCOUNT, fileId);
+		expect(new TextDecoder().decode(stored!.body)).toBe("hello notes");
+		expect(stored!.ref).toMatchObject({ kind: "attachment", botId: "mb" });
+		// The bot is told the file's library id with the mail.
+		expect(woken.at(-1)).toContain(`notes.txt (${fileId})`);
+
+		await receiveMail(
+			{ ...routing(), files },
+			{ from: "x@else.com", to: "mb@bots.example", raw: withFile("x@else.com", "Spam file") },
+		);
+		const spam = JSON.parse((await call("mb", "read_email", { query: "spam file" })).text).mails[0];
+		const spamFull = JSON.parse((await call("mb", "read_email", { id: spam.id })).text);
+		expect(spamFull.files).toEqual([
+			{ name: "notes.txt", mime: "text/plain", size: 11, notKept: "only mail that starts the bot keeps its files" },
+		]);
 	});
 });

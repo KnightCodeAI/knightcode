@@ -1,7 +1,7 @@
 // The forwarding Worker for inbound bot mail (node-runtime.md 7.1). Cloudflare Email Routing's catch-all on MAIL_DOMAIN
 // hands every message to this Worker, which posts it to the Node API's /hooks/email, signed as verifyInboundMail
 // (bots-core/src/mail/mail.ts) checks: HMAC-SHA256 hex of `<timestamp>.<body>` with INBOUND_MAIL_SECRET. Mail to
-// another domain is refused, and mail over 2 MB is cut there (the API reads no more of it).
+// another domain is refused. Mail goes whole up to 25 MB, Email Routing's own limit, so attachments arrive intact.
 
 interface Env {
 	/** The Node API's hook, for example https://bots.example.com/hooks/email. */
@@ -17,7 +17,7 @@ interface ForwardableEmailMessage {
 	setReject(reason: string): void;
 }
 
-const MAX_BYTES = 2_000_000;
+const MAX_BYTES = 25 * 1024 * 1024;
 
 async function hmacHex(secret: string, message: string): Promise<string> {
 	const key = await crypto.subtle.importKey(
@@ -37,7 +37,7 @@ export default {
 			message.setReject("Unknown address");
 			return;
 		}
-		// The raw stream reads once: buffered, then cut to what the API keeps.
+		// The raw stream reads once: buffered, then cut to the most the API takes.
 		const raw = new TextDecoder().decode(await new Response(message.raw).arrayBuffer()).slice(0, MAX_BYTES);
 		const body = JSON.stringify({ from: message.from, to: message.to, raw });
 		const timestamp = String(Math.floor(Date.now() / 1000));
