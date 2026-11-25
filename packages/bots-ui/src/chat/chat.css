@@ -88,6 +88,10 @@
 	letter-spacing: var(--kb-tracking-base);
 	overflow-wrap: anywhere;
 }
+/* A message that is only files (a generated picture): the files show below, with no empty bubble above them. */
+.kb-bubble-row:has(> .kb-bubble > .kb-prose:empty):not(:has(.kb-reactions, .kb-bubble__quote, .kb-typing)) {
+	display: none;
+}
 .kb-bubble--first {
 	border-radius: 18px 18px 18px 6px;
 }

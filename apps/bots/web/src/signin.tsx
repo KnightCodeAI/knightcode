@@ -37,6 +37,18 @@ export function SignIn() {
 		location.assign(body.next ?? next());
 	};
 	const oauth = (provider: "github" | "google") => location.assign(`/auth/${provider}?next=${encodeURIComponent(next())}`);
+	const passkey = async () => {
+		setError("");
+		const options: unknown = await (await post("/auth/passkey/options", {})).json();
+		// The server sends the options as JSON (base64url fields); the browser wants bytes, and the assertion goes back as JSON.
+		const parse = (globalThis.PublicKeyCredential as { parseRequestOptionsFromJSON?: (json: unknown) => PublicKeyCredentialRequestOptions } | undefined)?.parseRequestOptionsFromJSON;
+		const publicKey = parse ? parse(options) : (options as PublicKeyCredentialRequestOptions);
+		const credential = (await navigator.credentials?.get({ publicKey }).catch(() => null)) as (Credential & { toJSON?: () => unknown }) | null;
+		if (!credential) return setError("Passkey sign-in was cancelled.");
+		const response = await post("/auth/passkey", credential.toJSON?.() ?? credential);
+		if (!response.ok) return setError("That passkey does not belong to an account here.");
+		location.assign(next());
+	};
 	return (
 		<main className="kb-signin">
 			<div className="kb-signin__card">
@@ -50,6 +62,7 @@ export function SignIn() {
 					Continue with GitHub
 				</Button>
 				<Button onClick={() => oauth("google")}>Continue with Google</Button>
+				<Button onClick={() => void passkey()}>Sign in with a passkey</Button>
 				<div className="kb-signin__or">or</div>
 				{sent ? (
 					<form className="kb-signin__form" onSubmit={verify}>
