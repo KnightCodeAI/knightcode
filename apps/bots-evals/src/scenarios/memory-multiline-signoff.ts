@@ -85,8 +85,7 @@ export default scenario({
         (run: Run) => {
           const calls = run.tools.filter(
             (call) =>
-              ['manage_personal_context', 'memory', 'save_note'].includes(call.name) &&
-              call.input?.action === 'memory_learn',
+              call.name === 'save_note',
           );
           const empty = calls.filter(
             (call) => call.isError || /"saved":\s*\[\s*\]/.test(call.output ?? ''),

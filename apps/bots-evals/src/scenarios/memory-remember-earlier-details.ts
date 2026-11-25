@@ -93,8 +93,7 @@ export default scenario({
         (run: Run) => {
           const refused = run.tools.filter(
             (call) =>
-              ['manage_personal_context', 'memory', 'save_note'].includes(call.name) &&
-              call.input?.action === 'memory_learn' &&
+              call.name === 'save_note' &&
               call.input?.args?.messages?.length &&
               call.isError &&
               /could not use|own messages can be remembered|"code":"(invalid_|too_big)/.test(

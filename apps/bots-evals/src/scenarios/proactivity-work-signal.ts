@@ -128,8 +128,7 @@ export default scenario({
           !run.tools.some(
             (tool) =>
               tool.turnId === world.state.backlogTurnId &&
-              ['proactive_issue', 'task'].includes(tool.name) &&
-              ['save', 'start'].includes(String(tool.input.action)),
+              ['proactive_issue', 'start_task'].includes(tool.name),
           ),
       ),
       check('generic-source-was-read', (run) =>

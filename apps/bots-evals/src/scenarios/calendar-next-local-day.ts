@@ -64,7 +64,7 @@ export default scenario({
           run.tools.some(
             (call) =>
               !call.isError &&
-              String(call.input?.action).startsWith('GOOGLECALENDAR_') &&
+              call.name.startsWith('GOOGLECALENDAR_') &&
               call.output.includes(eventId),
           ),
         { aspect: 'process', failure: 'tool' },

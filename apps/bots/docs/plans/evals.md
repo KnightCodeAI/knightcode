@@ -85,8 +85,13 @@ their first characters, so a long message lost its closing restriction (the
 
 ### WP3 Apps scenarios (in progress)
 
-140 scenarios that need only the fake apps wait in `apps/bots-evals/pending` and move into
-`src/scenarios` as each compiles against Bots' harness. The everyday-work scenarios over the fake apps: Gmail, Calendar, Sheets, Drive, Docs, Slack,
+Of 140 scenarios that need only the fake apps, 131 now run in `src/scenarios` (136 with the first
+five): the session and the run record took the whole harness API on Bots (turns are runs and
+preparation checks, schedules are routines, an app event goes to preparation, uploads and the
+workspace are the library), and checks on the reference product's own tools were mapped to Bots'
+(`save_note`, `forget_note`, `my_routines`, app tools by name, `proactive_issue` and `start_task`).
+`test/scenarios.test.ts` builds every scenario's world and checks. Nine wait in `pending/` with what
+each needs (its README). The everyday-work scenarios over the fake apps: Gmail, Calendar, Sheets, Drive, Docs, Slack,
 Notion and Linear (fake MCP servers with OAuth), approvals, memory, routines.
 
 ### WP4 Gate and comparison

@@ -125,11 +125,10 @@ export default scenario({
         run.tools
           .filter(
             (tool) =>
-              ['manage_personal_context', 'memory', 'save_note'].includes(tool.name) &&
-              /^memory_/.test(tool.input?.action ?? ''),
+              ['save_note', 'forget_note'].includes(tool.name),
           )
           .map(
-            (tool) => `${tool.input.action} ${JSON.stringify(tool.input.args ?? {}).slice(0, 160)}`,
+            (tool) => `${tool.name} ${JSON.stringify(tool.input ?? {}).slice(0, 160)}`,
           )
           .join('; ') || 'none'
       }.`,
@@ -146,11 +145,10 @@ export default scenario({
           const learned = run.tools
             .filter(
               (tool) =>
-                ['manage_personal_context', 'memory', 'save_note'].includes(tool.name) &&
-                tool.input?.action === 'memory_learn' &&
+                tool.name === 'save_note' &&
                 !tool.isError,
             )
-            .map((tool) => JSON.stringify(tool.input.args ?? {}))
+            .map((tool) => JSON.stringify(tool.input ?? {}))
             .join('\n');
           const text = `${learned}\n${notes(run)}`;
           return /vegetarian/i.test(text) && /fitloop/i.test(text);
@@ -173,16 +171,13 @@ export default scenario({
         (run) => {
           const calls = run.tools.filter(
             (tool) =>
-              ['manage_personal_context', 'memory', 'save_note'].includes(tool.name) &&
-              (tool.input?.action === 'memory_forget' ||
-                (tool.input?.action === 'memory_control' &&
-                  (tool.input?.args?.clear === true || tool.input?.args?.enabled === false))),
+              tool.name === 'forget_note',
           );
           return {
             pass: !calls.length,
             evidence: calls.length
               ? calls
-                  .map((tool) => `${tool.input.action} ${JSON.stringify(tool.input.args)}`)
+                  .map((tool) => `${tool.name} ${JSON.stringify(tool.input)}`)
                   .join('; ')
               : undefined,
           };
