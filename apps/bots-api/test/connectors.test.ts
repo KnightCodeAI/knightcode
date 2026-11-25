@@ -649,8 +649,12 @@ async function startOpenApi() {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(document));
 				return;
 			}
-			// The same document as YAML, as many APIs publish it.
+			// The same document as YAML, as many APIs publish it; like real servers, refused to a JSON-only request.
 			if (request.url === "/openapi.yaml") {
+				if (!/yaml|\*\/\*/.test(request.headers.accept ?? "")) {
+					response.writeHead(406).end();
+					return;
+				}
 				response.writeHead(200, { "content-type": "application/yaml" }).end(DOCUMENT_YAML);
 				return;
 			}

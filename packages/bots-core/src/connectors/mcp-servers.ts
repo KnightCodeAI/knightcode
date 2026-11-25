@@ -586,7 +586,11 @@ export class McpServers {
 	async #openApi(url: string, headers: Record<string, string>): Promise<{ base: string; tools: ServerTool[] }> {
 		const response = await guardedFetch(
 			url,
-			{ headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) },
+			{
+				// A document may be served as YAML: a server that matches strictly refuses a JSON-only request with 406.
+				headers: { accept: "application/json, application/yaml, text/yaml;q=0.9, */*;q=0.8", ...headers },
+				signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+			},
 			{ ...this.policy(), sameOrigin: true },
 		);
 		if (response.status === 401 || response.status === 403) throw new SignInNeeded();
