@@ -253,8 +253,10 @@ Lunch?`,
 		const stored = await getFile(files, ACCOUNT, fileId);
 		expect(new TextDecoder().decode(stored!.body)).toBe("hello notes");
 		expect(stored!.ref).toMatchObject({ kind: "attachment", botId: "mb" });
-		// The bot is told the file's library id with the mail.
+		// The bot is told the file's library id with the mail, and a small text file's words with it.
 		expect(woken.at(-1)).toContain(`notes.txt (${fileId})`);
+		expect(woken.at(-1)).toContain("--- Attached file notes.txt ---\nhello notes");
+		expect(full.text).toContain("hello notes");
 
 		await receiveMail(
 			{ ...routing(), files },

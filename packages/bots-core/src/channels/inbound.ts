@@ -6,7 +6,14 @@ import { markOnboarding } from "../account/account.ts";
 import { addressOwner } from "../mail/addresses.ts";
 import { type FileStore, putFile } from "../files/files.ts";
 import { keepMail, mailKept, type MailFile, mayStartBot } from "../mail/inbox.ts";
-import { mailAttachments, mailHeaders, mailText, recordBounce, recordCorrespondent } from "../mail/mail.ts";
+import {
+	type MailAttachment,
+	mailAttachments,
+	mailHeaders,
+	mailText,
+	recordBounce,
+	recordCorrespondent,
+} from "../mail/mail.ts";
 import type { ChannelLink, ChannelSender, InboundMessage } from "./contract.ts";
 import { consumeLinkCode, linkFor, slackInstaller } from "./linking.ts";
 import { setChannelTitle } from "./settings.ts";
@@ -161,7 +168,9 @@ export async function receiveMail(
 	// A redelivered mail is the same mail: kept once, and it starts nothing twice.
 	if (messageId && (await database.account(bot.accountId, (sql) => mailKept(sql, bot.botId, messageId)))) return true;
 	// As the Worker's email handler: at most 2 MB of mail read, 200,000 characters of it kept.
-	const text = mailText(mail.raw.slice(0, 2_000_000)).slice(0, 200_000);
+	const attachments = mailAttachments(mail.raw);
+	// Small text files are part of what the mail says, as a text file the owner attaches in the chat is.
+	const text = (mailText(mail.raw.slice(0, 2_000_000)) + inlineTexts(attachments)).slice(0, 200_000);
 	const subject = headers.get("subject") ?? "";
 	// Asked before the sender becomes a correspondent: writing first is not being written to.
 	const known = await database.account(bot.accountId, async (sql) => {
@@ -173,7 +182,7 @@ export async function receiveMail(
 	const routed = routing.mailRoutines ? (await routing.mailRoutines(bot.botId, mail)) > 0 : false;
 	const started = routed || known;
 	const references = (headers.get("references") ?? "").split(/\s+/).filter(Boolean);
-	const files = await keepAttachments(routing.files, bot, mail.raw, started);
+	const files = await keepAttachments(routing.files, bot, attachments, started);
 	await database.account(bot.accountId, (sql) =>
 		keepMail(sql, bot.accountId, bot.botId, {
 			from,
@@ -214,11 +223,11 @@ const MAIL_FILE_MAX = 15 * 1024 * 1024;
 async function keepAttachments(
 	store: FileStore | undefined,
 	bot: { accountId: string; botId: string },
-	raw: string,
+	attachments: MailAttachment[],
 	started: boolean,
 ): Promise<MailFile[]> {
 	const files: MailFile[] = [];
-	for (const [index, attachment] of mailAttachments(raw).entries()) {
+	for (const [index, attachment] of attachments.entries()) {
 		const named = { name: attachment.name, mime: attachment.mime, size: attachment.bytes.byteLength };
 		const notKept = !started
 			? "only mail that starts the bot keeps its files"
@@ -251,3 +260,18 @@ const withFileList = (text: string, files: MailFile[]) => {
 		? `${text}\n\nAttached files (library ids): ${kept.map((file) => `${file.name} (${file.file})`).join(", ")}`
 		: text;
 };
+
+/** A text file attached to a mail is read inline up to this size; larger ones and other files are only kept or named. */
+const INLINE_TEXT_MAX = 100_000;
+
+/** The mail's small text files, each under its name, to follow the mail's own words. */
+const inlineTexts = (attachments: MailAttachment[]) =>
+	attachments
+		.filter(
+			(file) =>
+				/^text\/|json|csv|xml|yaml|markdown/.test(file.mime) &&
+				file.bytes.byteLength > 0 &&
+				file.bytes.byteLength <= INLINE_TEXT_MAX,
+		)
+		.map((file) => `\n\n--- Attached file ${file.name} ---\n${new TextDecoder().decode(file.bytes).trim()}`)
+		.join("");
