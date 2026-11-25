@@ -155,11 +155,11 @@ export function RecipePreview({ recipe, selection, onChange, own }: RecipePrevie
 				</Group>
 			)}
 			{recipe.routines.length > 0 && (
-				<Group title="Routines" hint="Arrive paused, with no trigger until you add one.">
+				<Group title="Routines" hint="Arrive paused; a schedule comes with them, any other trigger you add.">
 					{recipe.routines.map((routine, i) => (
 						<Item
 							key={routine.slug}
-							label={`${routine.name}: ${routine.description}`}
+							label={`${routine.name}: ${routine.description}${routine.schedule ? ` (schedule ${routine.schedule.cron}, ${routine.schedule.timeZone})` : ""}`}
 							checked={selection.routines.includes(i)}
 							onChange={(on) => toggle("routines", i, on)}
 							detail={redactCredentials(routine.content).text}

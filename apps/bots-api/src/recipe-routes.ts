@@ -17,11 +17,11 @@ import {
 import { getFile, listFiles } from "@knightcode/bots-core/files";
 import { NotesStore } from "@knightcode/bots-core/memory";
 import { PageStore } from "@knightcode/bots-core/pages";
-import { RoutineStore } from "@knightcode/bots-core/routines";
+import { parseCron, RoutineStore } from "@knightcode/bots-core/routines";
 import { asUpload, SkillLibrary } from "@knightcode/bots-core/skills";
 import { addCard, viewOfFrames } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
-import type { Bot, Recipe } from "@knightcode/bots-protocol";
+import type { Bot, Recipe, Trigger } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { putFile } from "@knightcode/bots-core/files";
 import { type Handlers, HttpError, newBot, type RouteDependencies } from "./routes.ts";
@@ -244,7 +244,7 @@ async function importParts(
 				await routines.create({
 					name: routine.name,
 					prompt: routine.content,
-					triggers: [],
+					triggers: scheduleOf(routine),
 					grant: { actions: [], targets: [], limits: {} },
 					active: false,
 				});
@@ -255,6 +255,19 @@ async function importParts(
 		if (recipe.gettingStarted) await addCard(sql, accountId, botId, { type: "run-setup", skill: recipe.gettingStarted.skill });
 	});
 	return plugins.filter((_, index) => matched[index] === undefined).map((plugin) => plugin.name);
+}
+
+/** A recipe routine's schedule as its trigger, when its cron and time zone are ones a routine can run on; else none. */
+function scheduleOf(routine: Recipe["routines"][number]): Trigger[] {
+	const schedule = routine.schedule;
+	if (!schedule) return [];
+	try {
+		parseCron(schedule.cron);
+		new Intl.DateTimeFormat("en", { timeZone: schedule.timeZone });
+	} catch {
+		return [];
+	}
+	return [{ kind: "schedule", cron: schedule.cron.trim(), timeZone: schedule.timeZone }];
 }
 
 /** `work` inside a savepoint, so its failure leaves the transaction usable for what follows. */

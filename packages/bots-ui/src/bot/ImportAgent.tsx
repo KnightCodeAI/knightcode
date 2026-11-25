@@ -27,12 +27,12 @@ export const COPY_PROMPT = `I'm moving you to KnightCode Bots. Write yourself ou
   "profile": { "name": "your name", "description": "your full instructions, word for word" },
   "memory": [{ "kind": "profile", "content": "one thing you remember about me" }],
   "skills": [{ "name": "short-name", "description": "when to use it", "content": "the full steps" }],
-  "routines": [{ "name": "name", "slug": "name", "description": "when it runs (its trigger, in words)", "content": "the full prompt it runs" }],
+  "routines": [{ "name": "name", "slug": "name", "description": "when it runs (its trigger, in words)", "content": "the full prompt it runs", "schedule": { "cron": "five fields, such as 0 8 * * 1-5", "timeZone": "an IANA time zone, such as America/New_York" } }],
   "plugins": [{ "name": "app name", "pluginId": "app id" }],
   "gettingStarted": { "skill": "the name of a skill above to run first, if any" }
 }
 
-Include every routine, skill and connected app you have, and everything you remember about me, one fact per memory entry. Leave out passwords, keys, tokens and anything else secret. Leave out "gettingStarted" if there is no setup skill.`;
+Include every routine, skill and connected app you have, and everything you remember about me, one fact per memory entry. Give a routine's "schedule" only when it runs on a schedule, in that routine's own time zone; leave it out otherwise. Leave out passwords, keys, tokens and anything else secret. Leave out "gettingStarted" if there is no setup skill.`;
 
 /** The first JSON object in `text`, unwrapping a fenced code block if the answer came in one. */
 export function extractJson(text: string): string {

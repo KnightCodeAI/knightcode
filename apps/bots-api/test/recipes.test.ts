@@ -70,6 +70,34 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 		expect(skills.skills.map((skill) => skill.name)).toContain("Cite sources");
 	}, 60_000);
 
+	it("keeps a routine's schedule another assistant gave, paused, and drops one it cannot run on", async () => {
+		const { client } = await accountWithBot(front, "Mover");
+		const routine = (name: string, schedule?: { cron: string; timeZone: string }) => ({ name, slug: name, description: "when", content: `Do ${name}.`, ...(schedule ? { schedule } : {}) });
+		const imported = await json<{ bot: Bot }>(
+			await client.post("/api/import", {
+				recipe: {
+					profile: { name: "Moved", description: "Moved here." },
+					memory: [],
+					skills: [],
+					routines: [routine("morning", { cron: "0 8 * * 1-5", timeZone: "Asia/Kolkata" }), routine("broken", { cron: "every morning", timeZone: "Asia/Kolkata" }), routine("plain")],
+					plugins: [],
+				},
+				origin: "self",
+				memory: [],
+				sharedMemory: [],
+				skills: [],
+				routines: [0, 1, 2],
+				plugins: [],
+				runSetup: false,
+			}),
+		);
+		const routines = (await json<{ routines: Routine[] }>(await client.get(`/api/routines?botId=${imported.bot.id}`))).routines;
+		const byName = Object.fromEntries(routines.map((item) => [item.name, item]));
+		expect(byName.morning).toMatchObject({ active: false, triggers: [{ kind: "schedule", cron: "0 8 * * 1-5", timeZone: "Asia/Kolkata" }] });
+		expect(byName.broken?.triggers).toEqual([]);
+		expect(byName.plain?.triggers).toEqual([]);
+	}, 60_000);
+
 	it("duplicates a bot under the next free name, and restores an earlier version of its instructions", async () => {
 		const { client, bot } = await accountWithBot(front, "scout");
 		expect((await json<Bot>(await client.post(`/api/bots/${bot.id}/duplicate`, {}))).name).toBe("scout copy");

@@ -35,9 +35,18 @@ export const RecipeSchema = Type.Object({
 			),
 		}),
 	),
-	/** `content` is the prompt; recipes carry no triggers. */
+	/**
+	 * `content` is the prompt. Exports carry no triggers; an assistant writing itself out (the import prompt) may give a
+	 * routine's schedule, which the import keeps on the routine it creates, paused.
+	 */
 	routines: Type.Array(
-		Type.Object({ name: Type.String(), slug: Type.String(), description: Type.String(), content: Type.String() }),
+		Type.Object({
+			name: Type.String(),
+			slug: Type.String(),
+			description: Type.String(),
+			content: Type.String(),
+			schedule: Type.Optional(Type.Object({ cron: Type.String(), timeZone: Type.String() })),
+		}),
 	),
 	plugins: Type.Array(
 		Type.Object({ name: Type.String(), description: Type.Optional(Type.String()), pluginId: Type.String() }),
