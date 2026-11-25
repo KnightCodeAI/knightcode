@@ -116,12 +116,18 @@ export async function openSession(
 	let approvalIndex = 0;
 	/** Answers one approval card from the script: the action's name (an app tool's own), its saved arguments, the card. */
 	async function approve(approval: Approval) {
-		const action = approval.action.tool.split(".").pop()!;
+		const tool = approval.action.tool.split(".").pop()!;
 		const { rows } = await stack.query<{ intent: { args?: unknown } }>(
 			"SELECT a.intent FROM approvals ap JOIN actions a ON a.id = ap.action_id WHERE ap.id = $1",
 			[approval.id],
 		);
-		const args = rows[0]?.intent.args ?? {};
+		const saved = rows[0]?.intent.args ?? {};
+		// A tool on an app's own MCP server reaches the script as one connected-server call naming the tool, as the
+		// scenarios were written; an integration tool is its own action.
+		const [appId] = approval.action.tool.split(".");
+		const remote = stack.world.apps?.remote.some((app) => app.appId === appId) ?? false;
+		const action = remote ? "CONNECTED_MCP_CALL" : tool;
+		const args = remote ? { tool, arguments: saved } : saved;
 		let allowed: boolean;
 		let reply: string;
 		if (script.approvalReplies) {
@@ -319,7 +325,9 @@ export async function openSession(
 			return due.length;
 		},
 		async event(summary, sources) {
-			const apps = sources?.length ? sources : (stack.world.apps?.services ?? ["gmail"]);
+			const apps = sources?.length
+				? sources
+				: [...(stack.world.apps?.services ?? ["gmail"]), ...(stack.world.apps?.remote ?? []).map((app) => app.appId)];
 			for (const appId of apps) await nudgeAppEvent(stack.api.nudges, stack.accountId, appId, summary);
 			return (await heartbeat()) ?? "";
 		},

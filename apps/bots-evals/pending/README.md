@@ -14,3 +14,5 @@ Still here, and what each needs:
   keep yet.
 - `onboarding-first-value`: the first-tasks onboarding, which Bots does not have in the same form.
 - `sales-pdf-report`: commands on the bot's computer (a computer provider in the harness, WP6).
+- `renamed-mcp-connection`: renaming an owner-added MCP server after it is connected (Bots has no rename for its
+  own servers yet), and world hosts for servers added by address.

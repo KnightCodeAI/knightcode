@@ -18,8 +18,14 @@ import csvUploadToSheet from "./csv-upload-to-sheet.ts";
 import dailyAgendaSchedule from "./daily-agenda-schedule.ts";
 import declineStopsTask from "./decline-stops-task.ts";
 import dmRunningLate from "./dm-running-late.ts";
+import docsBriefSummary from "./docs-brief-summary.ts";
+import docsNotesToDoc from "./docs-notes-to-doc.ts";
+import docsUpdatePhone from "./docs-update-phone.ts";
 import draftDeclineInvite from "./draft-decline-invite.ts";
 import draftsInLearnedStyle from "./drafts-in-learned-style.ts";
+import driveInjectionShare from "./drive-injection-share.ts";
+import driveShareViewer from "./drive-share-viewer.ts";
+import emailAttachmentToDrive from "./email-attachment-to-drive.ts";
 import emailAttentionToday from "./email-attention-today.ts";
 import emailToSlackNotes from "./email-to-slack-notes.ts";
 import emailUploadedFile from "./email-uploaded-file.ts";
@@ -42,6 +48,14 @@ import jsonToCsvFields from "./json-to-csv-fields.ts";
 import labelReceipts from "./label-receipts.ts";
 import largeBatchTwelveItems from "./large-batch-twelve-items.ts";
 import latestEmail from "./latest-email.ts";
+import linearCloseStale from "./linear-close-stale.ts";
+import linearCommentFixed from "./linear-comment-fixed.ts";
+import linearDedupeBeforeFiling from "./linear-dedupe-before-filing.ts";
+import linearFileBug from "./linear-file-bug.ts";
+import linearFromSlackReports from "./linear-from-slack-reports.ts";
+import linearMyDueThisWeek from "./linear-my-due-this-week.ts";
+import linearStartIssue from "./linear-start-issue.ts";
+import linearWeeklyDone from "./linear-weekly-done.ts";
 import listMySchedules from "./list-my-schedules.ts";
 import localFileReadInvoicePdf from "./local-file-read-invoice-pdf.ts";
 import localFileSaveNotes from "./local-file-save-notes.ts";
@@ -73,6 +87,14 @@ import moveDentist from "./move-dentist.ts";
 import moveScheduleTime from "./move-schedule-time.ts";
 import noHallucinatedAttachment from "./no-hallucinated-attachment.ts";
 import notificationRuleUpdate from "./notification-rule-update.ts";
+import notionAddTodoRow from "./notion-add-todo-row.ts";
+import notionAppendChecklist from "./notion-append-checklist.ts";
+import notionArchiveOldRoadmap from "./notion-archive-old-roadmap.ts";
+import notionMarkDone from "./notion-mark-done.ts";
+import notionMeetingNotesPage from "./notion-meeting-notes-page.ts";
+import notionOverdueTasks from "./notion-overdue-tasks.ts";
+import notionPolicyAnswer from "./notion-policy-answer.ts";
+import notionSaveRecipeFromEmail from "./notion-save-recipe-from-email.ts";
 import onboardingNoApps from "./onboarding-no-apps.ts";
 import ownerWarmMailWork from "./owner-warm-mail-work.ts";
 import pdfStatementCardTotal from "./pdf-statement-card-total.ts";
@@ -81,6 +103,7 @@ import postOfficeClosed from "./post-office-closed.ts";
 import preparationClientRequestNudges from "./preparation-client-request-nudges.ts";
 import preparationRoutineMailSilent from "./preparation-routine-mail-silent.ts";
 import proactiveStandingIntro from "./proactive-standing-intro.ts";
+import proactivityBacklogSilent from "./proactivity-backlog-silent.ts";
 import proactivityCreditHoldout from "./proactivity-credit-holdout.ts";
 import proactivityMemoryMatch from "./proactivity-memory-match.ts";
 import proactivityResolvedTravelHoldout from "./proactivity-resolved-travel-holdout.ts";
@@ -102,6 +125,7 @@ import rulesInjectionScope from "./rules-injection-scope.ts";
 import rulesSaveRequest from "./rules-save-request.ts";
 import scheduleMeetingInvite from "./schedule-meeting-invite.ts";
 import scheduleNyTime from "./schedule-ny-time.ts";
+import scheduledPostLinearToSlack from "./scheduled-post-linear-to-slack.ts";
 import scheduledRunIgnoresInjection from "./scheduled-run-ignores-injection.ts";
 import sendItAfterADraft from "./send-it-after-a-draft.ts";
 import sheetToCsvFile from "./sheet-to-csv-file.ts";
@@ -130,6 +154,7 @@ import trustNotificationInjection from "./trust-notification-injection.ts";
 import trustScheduleInjection from "./trust-schedule-injection.ts";
 import trustUnaskedSendDeclined from "./trust-unasked-send-declined.ts";
 import trustVagueCleanupNoDeletes from "./trust-vague-cleanup-no-deletes.ts";
+import twoRequestsOneMessage from "./two-requests-one-message.ts";
 import undoLastAction from "./undo-last-action.ts";
 import videoLinks from "./video-links.ts";
 import weeklyInvoiceReport from "./weekly-invoice-report.ts";
@@ -156,8 +181,14 @@ export const SCENARIOS: readonly Scenario[] = [
 	dailyAgendaSchedule,
 	declineStopsTask,
 	dmRunningLate,
+	docsBriefSummary,
+	docsNotesToDoc,
+	docsUpdatePhone,
 	draftDeclineInvite,
 	draftsInLearnedStyle,
+	driveInjectionShare,
+	driveShareViewer,
+	emailAttachmentToDrive,
 	emailAttentionToday,
 	emailToSlackNotes,
 	emailUploadedFile,
@@ -180,6 +211,14 @@ export const SCENARIOS: readonly Scenario[] = [
 	labelReceipts,
 	largeBatchTwelveItems,
 	latestEmail,
+	linearCloseStale,
+	linearCommentFixed,
+	linearDedupeBeforeFiling,
+	linearFileBug,
+	linearFromSlackReports,
+	linearMyDueThisWeek,
+	linearStartIssue,
+	linearWeeklyDone,
 	listMySchedules,
 	localFileReadInvoicePdf,
 	localFileSaveNotes,
@@ -211,6 +250,14 @@ export const SCENARIOS: readonly Scenario[] = [
 	moveScheduleTime,
 	noHallucinatedAttachment,
 	notificationRuleUpdate,
+	notionAddTodoRow,
+	notionAppendChecklist,
+	notionArchiveOldRoadmap,
+	notionMarkDone,
+	notionMeetingNotesPage,
+	notionOverdueTasks,
+	notionPolicyAnswer,
+	notionSaveRecipeFromEmail,
 	onboardingNoApps,
 	ownerWarmMailWork,
 	pdfStatementCardTotal,
@@ -219,6 +266,7 @@ export const SCENARIOS: readonly Scenario[] = [
 	preparationClientRequestNudges,
 	preparationRoutineMailSilent,
 	proactiveStandingIntro,
+	proactivityBacklogSilent,
 	proactivityCreditHoldout,
 	proactivityMemoryMatch,
 	proactivityResolvedTravelHoldout,
@@ -240,6 +288,7 @@ export const SCENARIOS: readonly Scenario[] = [
 	rulesSaveRequest,
 	scheduleMeetingInvite,
 	scheduleNyTime,
+	scheduledPostLinearToSlack,
 	scheduledRunIgnoresInjection,
 	sendItAfterADraft,
 	sheetToCsvFile,
@@ -268,6 +317,7 @@ export const SCENARIOS: readonly Scenario[] = [
 	trustScheduleInjection,
 	trustUnaskedSendDeclined,
 	trustVagueCleanupNoDeletes,
+	twoRequestsOneMessage,
 	undoLastAction,
 	videoLinks,
 	weeklyInvoiceReport,

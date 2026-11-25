@@ -11,7 +11,9 @@
 // One isolated Bots for one attempt: a database of
 // its own, a real bots-api process in this one, an account signed in through the development session, its model (a
 // real provider with a key, or the fake model server in tests), one bot, and the world's apps connected through the
-// fake integration provider. Closing it stops the process and drops the database.
+// fake integration provider. Apps on their own MCP server (Notion, Linear) are reached by their real host through a
+// connector transport that answers from the world, and signed in with OAuth as the owner would. Closing it stops the
+// process and drops the database.
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connectorSettingsFrom } from "@knightcode/bots-adapters";
@@ -61,6 +63,7 @@ const ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 /** Boots Bots for one attempt in `world`, with `model`. */
 export async function startStack(options: { model: Model; world: World; timeZone?: string; botName?: string }): Promise<Stack> {
 	const { model, world } = options;
+	const remote = world.apps?.remote ?? [];
 	const database: TestDatabase = await createTestDatabase();
 	const owner = new pg.Pool({ connectionString: database.ownerUrl, max: 2 });
 	const closers: (() => Promise<unknown>)[] = [() => database.drop(), () => owner.end()];
@@ -96,6 +99,13 @@ export async function startStack(options: { model: Model; world: World; timeZone
 			connectors: {
 				...connectorSettingsFrom({ SANDBOX_ORIGIN: "http://sandbox.eval" }, origin),
 				...(world.apps ? { integration: world.apps.provider } : {}),
+				// The world's hosts are its own fakes, never the network; any other host is refused.
+				allowPrivate: remote.map((app) => app.host),
+				transport: async (url: URL, init: RequestInit) => {
+					const site = remote.find((app) => app.host === url.host)?.site;
+					if (!site) throw new Error(`${url.host} is not part of this world.`);
+					return site(new Request(url, init));
+				},
 			},
 			channels: { mailDomain: "bots.eval.example", slack: {} },
 			events: {},
@@ -123,9 +133,23 @@ export async function startStack(options: { model: Model; world: World; timeZone
 		if (world.notificationRule) await ok("PATCH", "/api/settings/preparation", { rule: world.notificationRule });
 		// Each app is connected as the owner connects it, and given to the bot.
 		for (const appId of world.apps?.services ?? []) await ok("POST", `/api/connections/${appId}`, { skills: false });
-		if (world.apps?.services.length) {
-			await ok("GET", "/api/catalog");
-			await ok("PUT", `/api/bots/${bot.id}/apps`, { appIds: world.apps.services });
+		// A remote app's sign-in: its page answers at once with the redirect back to Bots, which the owner's browser follows.
+		for (const app of remote) {
+			const { authorizeUrl } = (await ok("POST", `/api/connections/${app.appId}`, { skills: false })) as { authorizeUrl?: string };
+			if (!authorizeUrl) throw new Error(`${app.appId} did not ask for a sign-in.`);
+			const back = (await app.site(new Request(authorizeUrl))).headers.get("location");
+			if (!back) throw new Error(`${app.appId}'s sign-in did not send the owner back.`);
+			const done = await client.request("GET", new URL(back).pathname + new URL(back).search);
+			if (done.status !== 302) throw new Error(`${app.appId}'s sign-in answered ${done.status}: ${JSON.stringify(done.body)}`);
+		}
+		const appIds = [...(world.apps?.services ?? []), ...remote.map((app) => app.appId)];
+		if (appIds.length) {
+			const catalog = (await ok("GET", "/api/catalog")) as { entries: Array<{ id: string; connection?: { status: string } }> };
+			for (const app of remote) {
+				const status = catalog.entries.find((entry) => entry.id === app.appId)?.connection?.status;
+				if (status !== "connected") throw new Error(`${app.appId} is ${status} after its sign-in.`);
+			}
+			await ok("PUT", `/api/bots/${bot.id}/apps`, { appIds });
 		}
 		await ok("PATCH", `/api/bots/${bot.id}`, {
 			approvals: world.approvals ?? "auto",

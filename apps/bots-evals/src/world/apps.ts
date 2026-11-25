@@ -18,7 +18,11 @@ import type { IntegrationProvider, IntegrationTool } from '@knightcode/bots-port
 import type { CatalogEntry } from '@knightcode/bots-protocol';
 import { DEFAULT_PERMISSIONS } from '@knightcode/bots-core/connectors';
 import { bool, id, iso, list, num, obj, readUploads, str, uploadable, type Args, type Tool, type WriteKind } from './app-kit.ts';
+import type { docs, drive } from './drive.ts';
 import { computeTab } from './formulas.ts';
+import type { linear } from './linear.ts';
+import { remoteMcp, type Site } from './mcp.ts';
+import type { notion } from './notion.ts';
 
 export type { Tool, WriteKind } from './app-kit.ts';
 
@@ -1648,6 +1652,8 @@ const services: Record<string, { service: string; name: string }> = {
   GOOGLESHEETS: { service: 'googlesheets', name: 'Google Sheets' },
   SLACK: { service: 'slack', name: 'Slack' },
   GOOGLECALENDAR: { service: 'googlecalendar', name: 'Google Calendar' },
+  GOOGLEDRIVE: { service: 'googledrive', name: 'Google Drive' },
+  GOOGLEDOCS: { service: 'googledocs', name: 'Google Docs' },
 };
 
 /** A scenario's apps, the provider that serves them, and what the bot did with them. */
@@ -1663,15 +1669,28 @@ export interface AppsWorld {
   sheets?: ReturnType<typeof sheets>;
   slack?: ReturnType<typeof slack>;
   calendar?: ReturnType<typeof calendar>;
+  drive?: ReturnType<typeof drive>;
+  docs?: ReturnType<typeof docs>;
+  notion?: ReturnType<typeof notion>;
+  linear?: ReturnType<typeof linear>;
+  /** Apps on their own remote MCP server (Bots' shipped connectors), by catalog id and the server's real host. */
+  remote: Array<{ appId: string; host: string; site: Site }>;
 }
 
 /** The world's apps behind one integration provider. */
 export function createApps(
   _owner: Person,
-  parts: Pick<AppsWorld, 'gmail' | 'sheets' | 'slack' | 'calendar'>,
+  parts: Pick<AppsWorld, 'gmail' | 'sheets' | 'slack' | 'calendar' | 'drive' | 'docs' | 'notion' | 'linear'>,
 ): AppsWorld {
   const byService = new Map<string, Tool[]>();
-  for (const tools of [parts.gmail?.tools, parts.sheets?.tools, parts.slack?.tools, parts.calendar?.tools])
+  for (const tools of [
+    parts.gmail?.tools,
+    parts.sheets?.tools,
+    parts.slack?.tools,
+    parts.calendar?.tools,
+    parts.drive?.tools,
+    parts.docs?.tools,
+  ])
     for (const tool of tools ?? []) {
       const service = services[tool.slug.split('_')[0]!]!.service;
       byService.set(service, [...(byService.get(service) ?? []), tool]);
@@ -1698,8 +1717,14 @@ export function createApps(
     writes: [],
     calls: [],
     services: [...byService.keys()],
+    remote: [],
     provider: undefined as never,
   };
+  for (const [appId, host, name, tools] of [
+    ['notion', 'mcp.notion.com', 'Notion', parts.notion?.tools],
+    ['linear', 'mcp.linear.app', 'Linear', parts.linear?.tools],
+  ] as const)
+    if (tools) world.remote.push({ appId, host, site: remoteMcp({ host, name, tools, recorder: world }) });
   world.provider = {
     async catalog(): Promise<CatalogEntry[]> {
       return [...byService.keys()].map((service) => {

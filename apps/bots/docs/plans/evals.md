@@ -90,8 +90,17 @@ five): the session and the run record took the whole harness API on Bots (turns 
 preparation checks, schedules are routines, an app event goes to preparation, uploads and the
 workspace are the library), and checks on the reference product's own tools were mapped to Bots'
 (`save_note`, `forget_note`, `my_routines`, app tools by name, `proactive_issue` and `start_task`).
-`test/scenarios.test.ts` builds every scenario's world and checks. Nine wait in `pending/` with what
-each needs (its README). The everyday-work scenarios over the fake apps: Gmail, Calendar, Sheets, Drive, Docs, Slack,
+`test/scenarios.test.ts` builds every scenario's world and checks.
+
+The Drive and Docs fakes joined the integration provider, and Notion and Linear run as their own remote
+MCP servers: the eval stack hands Bots a connector transport that answers the apps' real hosts from the
+world, so the shipped connectors sign in with OAuth (discovery, client registration, PKCE) and call the
+fakes as they would the real servers. That brought 25 more scenarios in (161 in all). Approvals on such
+a server's tools reach the owner's script as one connected-server call naming the tool. Ten wait in
+`pending/` with what each needs (its README).
+
+Found on the way: Bots cannot hand a library file to an app tool that takes a file (Drive upload, a
+Gmail attachment), so `email-attachment-to-drive` and the other upload scenarios fail until it can. The everyday-work scenarios over the fake apps: Gmail, Calendar, Sheets, Drive, Docs, Slack,
 Notion and Linear (fake MCP servers with OAuth), approvals, memory, routines.
 
 ### WP4 Gate and comparison
