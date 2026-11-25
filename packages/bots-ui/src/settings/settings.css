@@ -737,6 +737,40 @@
 	color: var(--kb-color-text-tertiary);
 }
 
+/* The MCP registry's servers in Add your own: each row fills in the address and name. */
+.kb-registry {
+	display: grid;
+	gap: 2px;
+	max-height: 200px;
+	margin: 0;
+	padding: 4px;
+	overflow-y: auto;
+	list-style: none;
+	border: 1px solid var(--kb-color-border);
+	border-radius: var(--kb-radius-md);
+}
+.kb-registry button {
+	display: grid;
+	gap: 2px;
+	width: 100%;
+	padding: 6px 8px;
+	text-align: left;
+	border-radius: var(--kb-radius-sm);
+	cursor: pointer;
+}
+.kb-registry button:hover {
+	background: var(--kb-color-fill-hover);
+}
+.kb-registry__title {
+	font-size: var(--kb-font-size-sm);
+	font-weight: 500;
+}
+.kb-registry__meta {
+	overflow-wrap: anywhere;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+}
+
 /* Local models: the models a server has, ticked when bots may use them. */
 .kb-local-models {
 	display: grid;

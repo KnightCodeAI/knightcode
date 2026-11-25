@@ -9,6 +9,7 @@ export {
 	REVOKE_RETRY_MS,
 } from "./account.ts";
 export { type AppToolContext, appTools, executeAppTool } from "./app-tools.ts";
+export { REGISTRY_QUERY, type RegistryServer, registryServers, registrySearchUrl } from "./registry.ts";
 export {
 	APP_FILE_MAX,
 	fileSlotSchemas,

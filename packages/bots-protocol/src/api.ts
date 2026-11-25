@@ -610,6 +610,24 @@ export const ROUTES = [
 		}),
 		CatalogEntrySchema,
 	),
+	/** Servers the public MCP registry lists for the owner's search words (only those KnightCode can connect to). */
+	route(
+		"searchServerRegistry",
+		"GET",
+		"/api/servers/registry",
+		Obj({ q: Type.String({ minLength: 2, maxLength: 100 }) }),
+		Obj({
+			servers: Type.Array(
+				Obj({
+					name: Type.String(),
+					title: Type.String(),
+					description: Type.String(),
+					url: Type.String(),
+					website: Opt(Type.String()),
+				}),
+			),
+		}),
+	),
 	/** Tries a server before it is added: connects with the given sign-in and lists its tools. Nothing is saved. */
 	route(
 		"testServer",

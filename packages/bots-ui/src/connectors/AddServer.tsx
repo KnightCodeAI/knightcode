@@ -34,6 +34,9 @@ export function toolSummary(tools: string[]): string {
 	return tools.length > 3 ? `${shown} and ${tools.length - 3} more` : shown;
 }
 
+/** A server the public MCP registry lists. */
+type RegistryPick = { name: string; title: string; description: string; url: string };
+
 /** What the address is: an MCP server, or an API's OpenAPI document. */
 type ServerKind = "mcp" | "openapi" | "graphql";
 const KINDS: { value: ServerKind; label: string }[] = [
@@ -54,6 +57,25 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 	const [clientSecret, setClientSecret] = useState("");
 	const [result, setResult] = useState<Result>({ state: "idle" });
 	const [saving, setSaving] = useState(false);
+	// The public MCP registry: searched only when the owner presses Find, and a pick fills in the address and name.
+	const [find, setFind] = useState("");
+	const [found, setFound] = useState<
+		| { state: "idle" }
+		| { state: "looking" }
+		| { state: "done"; servers: RegistryPick[] }
+		| { state: "failed"; text: string }
+	>({ state: "idle" });
+	const search = async () => {
+		setFound({ state: "looking" });
+		try {
+			setFound({ state: "done", servers: (await store.api.searchServerRegistry({ q: find.trim() })).servers });
+		} catch (cause) {
+			setFound({
+				state: "failed",
+				text: cause instanceof Error ? cause.message : "The registry could not be searched.",
+			});
+		}
+	};
 
 	const address = url.trim();
 	const https = /^https:\/\/[^\s/]+/.test(address);
@@ -159,6 +181,59 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 						options={KINDS}
 					/>
 				</div>
+				{type === "mcp" && (
+					<div className="kb-settings__field">
+						<span className="kb-settings__label">Find a server</span>
+						<form
+							className="kb-set-inline"
+							onSubmit={(event) => {
+								event.preventDefault();
+								if (find.trim().length >= 2) void search();
+							}}
+						>
+							<Input
+								aria-label="Search the MCP registry"
+								placeholder="Search the public MCP registry, such as linear"
+								maxLength={100}
+								value={find}
+								onChange={(e) => setFind(e.target.value)}
+							/>
+							<Button
+								variant="subtle"
+								size="sm"
+								type="submit"
+								disabled={find.trim().length < 2 || found.state === "looking"}
+							>
+								Find
+							</Button>
+						</form>
+						{found.state === "looking" && <span className="kb-settings__hint">Searching the registry…</span>}
+						{found.state === "failed" && <span className="kb-settings__hint">{found.text}</span>}
+						{found.state === "done" &&
+							(found.servers.length === 0 ? (
+								<span className="kb-settings__hint">No server there you can add by address. Try other words.</span>
+							) : (
+								<ul className="kb-registry" aria-label="Servers the registry lists">
+									{found.servers.map((server) => (
+										<li key={server.url}>
+											<button
+												type="button"
+												onClick={() => {
+													edit(setUrl)(server.url);
+													setName(server.title);
+													setFound({ state: "idle" });
+												}}
+											>
+												<span className="kb-registry__title">{server.title}</span>
+												<span className="kb-registry__meta">{server.description || server.name}</span>
+												<span className="kb-registry__meta">{server.url}</span>
+											</button>
+										</li>
+									))}
+								</ul>
+							))}
+					</div>
+				)}
 				<label className="kb-settings__field">
 					<span className="kb-settings__label">Address</span>
 					<Input

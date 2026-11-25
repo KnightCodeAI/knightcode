@@ -25,7 +25,8 @@ import {
 	mergeCatalog,
 	sourceOf,
 } from "./catalog.ts";
-import type { FetchPolicy } from "./guarded-fetch.ts";
+import { type FetchPolicy, guardedFetch } from "./guarded-fetch.ts";
+import { REGISTRY_QUERY, type RegistryServer, registrySearchUrl, registryServers } from "./registry.ts";
 import { capped, panelKey, panelResource } from "./mcp-apps.ts";
 import { McpServers, type ServerKind, type ServerTool } from "./mcp-servers.ts";
 import { DEFAULT_PERMISSIONS, permissionFor } from "./permissions.ts";
@@ -361,6 +362,20 @@ export class AccountConnectors {
 		await this.servers().check(appId);
 		await this.#setConnection(appId, "connected");
 		return appId;
+	}
+
+	/** Servers the public MCP registry lists for `query`, through the guarded fetch. */
+	async searchRegistry(query: string): Promise<RegistryServer[]> {
+		const words = query.trim();
+		if (words.length < REGISTRY_QUERY.min || words.length > REGISTRY_QUERY.max)
+			throw new Error(`Search with ${REGISTRY_QUERY.min} to ${REGISTRY_QUERY.max} characters.`);
+		const response = await guardedFetch(
+			registrySearchUrl(words),
+			{ headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) },
+			this.servers().policy(),
+		);
+		if (!response.ok) throw new Error(`The MCP registry answered ${response.status}.`);
+		return registryServers(await response.json());
 	}
 
 	testServer(

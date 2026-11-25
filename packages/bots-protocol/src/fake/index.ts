@@ -924,6 +924,16 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return entry;
 		},
 		// A stand-in server: any https address answers with two tools, except hosts that say otherwise by name.
+		searchServerRegistry: ({ q }) => ({
+			servers: [
+				{
+					name: "app.example/notes",
+					title: `${q} notes`,
+					description: "A server the registry lists.",
+					url: "https://mcp.example.com/mcp",
+				},
+			],
+		}),
 		testServer: ({ url, auth }) => {
 			const host = safeHost(url);
 			if (!host || !url.startsWith("https://"))
