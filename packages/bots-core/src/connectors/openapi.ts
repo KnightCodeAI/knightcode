@@ -1,7 +1,7 @@
 // OpenAPI servers: an API described by an OpenAPI 3 document becomes a server whose
 // tools are its operations, one per operationId. GET and HEAD are reads; anything else is a write, so it asks first as
 // any app write does. A tool's input is its path and query parameters by name, and `body` for a JSON request body.
-// Header and cookie parameters are left out: the sign-in is the only header a call sets. JSON documents only.
+// Header and cookie parameters are left out: the sign-in is the only header a call sets. Documents are JSON or YAML.
 import type { ServerTool } from "./mcp-servers.ts";
 
 /** Where and how an operation is called. */
@@ -28,7 +28,7 @@ const isNode = (value: unknown): value is Node => typeof value === "object" && v
 /** The API's base address and its operations as tools; throws, saying what is wrong, when the document is not usable. */
 export function importOpenApi(document: unknown, documentUrl: string): { base: string; tools: OpenApiTool[] } {
 	if (!isNode(document) || typeof document.openapi !== "string" || !document.openapi.startsWith("3."))
-		throw new Error("That is not an OpenAPI 3 document (JSON).");
+		throw new Error("That is not an OpenAPI 3 document.");
 	const base = baseOf(document, documentUrl);
 	if (!isNode(document.paths) || Object.keys(document.paths).length === 0)
 		throw new Error("The OpenAPI document has no paths.");

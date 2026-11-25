@@ -334,6 +334,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		// Tested first: the token is needed, and the operations are listed.
 		expect(await (await client.post("/api/servers/test", { url: document, kind: "openapi" })).json()).toMatchObject({ ok: false, needsSignIn: true });
 		expect(await (await client.post("/api/servers/test", { url: document, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()).toEqual({ ok: true, tools: ["listItems", "createItem"] });
+		expect(await (await client.post("/api/servers/test", { url: `${api.url}/openapi.yaml`, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()).toEqual({ ok: true, tools: ["listItems", "createItem"] });
 		const added = (await (await client.post("/api/connections", { name: "Items API", url: document, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()) as CatalogEntry;
 		expect(added).toMatchObject({ id: "items-api", connection: { status: "connected" } });
 		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
@@ -602,6 +603,26 @@ function connectorsOf(process: ApiHarness["processes"][number], accountId: strin
 	return process.api.connectors(accountId);
 }
 
+/** The small API's document as YAML: the same operations as its JSON one. */
+const DOCUMENT_YAML = `openapi: 3.0.3
+servers:
+  - url: /api
+paths:
+  /items:
+    get:
+      operationId: listItems
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+    post:
+      operationId: createItem
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string } } }
+`;
+
 /** A small API with an OpenAPI document, on a local port: its calls are recorded, and it wants a bearer token. */
 async function startOpenApi() {
 	const calls: { method: string; url: string; auth: string; body: string }[] = [];
@@ -626,6 +647,11 @@ async function startOpenApi() {
 			}
 			if (request.url === "/openapi.json") {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(document));
+				return;
+			}
+			// The same document as YAML, as many APIs publish it.
+			if (request.url === "/openapi.yaml") {
+				response.writeHead(200, { "content-type": "application/yaml" }).end(DOCUMENT_YAML);
 				return;
 			}
 			calls.push({ method: request.method ?? "", url: request.url ?? "", auth, body });

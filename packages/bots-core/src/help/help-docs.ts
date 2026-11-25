@@ -82,7 +82,7 @@ you; each bot chooses which of them it uses, and asks before using a new one.
 - A requested approval runs that exact call once. The bot resumes with the
   result after approval; a blocked tool never runs.
 - A usage note tells bots how to use an app ("Always draft, never send").
-- Add your own: a remote MCP server, any API with an OpenAPI 3 document (JSON),
+- Add your own: a remote MCP server, any API with an OpenAPI 3 document (JSON or YAML),
   or a GraphQL API: each operation or root field becomes a tool; reads and
   queries run under your permissions, other calls and mutations ask first. An
   API signs in with a token or a header.

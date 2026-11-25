@@ -20,6 +20,7 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { readDoc, updateDoc } from "../account/docs.ts";
 import { type FetchPolicy, guardedFetch, guardedFetcher } from "./guarded-fetch.ts";
 import { connectMcp, type McpConnection } from "./mcp.ts";
+import { parse as parseYaml } from "yaml";
 import { importGraphql, introspection } from "./graphql.ts";
 import { importOpenApi, type OpenApiOperation, openApiRequest } from "./openapi.ts";
 import { mcpAppOf, PANEL_HTML_MAX, type ToolApp } from "./mcp-apps.ts";
@@ -111,6 +112,19 @@ export function describeFailure(error: unknown): string {
 	if (/registration/i.test(message))
 		return "This server does not register apps by itself. Add a client ID from its developer settings.";
 	return message.slice(0, 300);
+}
+
+/** An OpenAPI document as JSON, or else as YAML (aliases capped, so a small document cannot expand into a huge one). */
+function readDocument(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		try {
+			return parseYaml(text, { maxAliasCount: 100 });
+		} catch {
+			throw new Error("The OpenAPI document is neither JSON nor YAML.");
+		}
+	}
 }
 
 /** The header a token or named-header sign-in sends. */
@@ -579,12 +593,7 @@ export class McpServers {
 		if (!response.ok) throw new Error(`The OpenAPI document answered ${response.status}.`);
 		const text = await response.text();
 		if (text.length > DOCUMENT_MAX) throw new Error("The OpenAPI document is larger than 5 MB.");
-		let document: unknown;
-		try {
-			document = JSON.parse(text);
-		} catch {
-			throw new Error("The OpenAPI document is not JSON (YAML documents are not read yet).");
-		}
+		const document = readDocument(text);
 		const imported = importOpenApi(document, url);
 		// The sign-in goes only to the document's own site: an API elsewhere would be handed the owner's key.
 		if (new URL(imported.base).origin !== new URL(url).origin && Object.keys(headers).length > 0)

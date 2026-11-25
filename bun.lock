@@ -297,6 +297,7 @@
         "@knightcode/chord": "workspace:*",
         "@knightcode/durable": "workspace:*",
         "@knightcode/schema": "workspace:*",
+        "yaml": "2.9.0",
       },
       "devDependencies": {
         "vitest": "4.1.12",
