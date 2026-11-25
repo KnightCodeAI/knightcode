@@ -6,6 +6,7 @@
 // only what the owner's work needs, or does it add a standing order they never gave? A pass keeps the note in use; an
 // ask, or no answer, leaves it waiting as before. Learned from the reference project's quote-checked memory and the reference project's lasting-write
 // review.
+import { cut } from "../approvals/review-text.ts";
 import type { OwnerWords } from "../bots/bots.ts";
 
 /** Text as quotes are compared: accents, case, spacing and the kind of quote marks do not matter. */
@@ -59,7 +60,7 @@ export function noteReviewInput(
 	return [
 		block("note", { name: note.name, description: note.description, body: note.body.slice(0, 6000) }),
 		...(quote ? [block("owner_quote", quote)] : []),
-		block("owner_request", (words.request ?? "(no request from the owner)").slice(0, 2000)),
+		block("owner_request", cut(words.request ?? "(no request from the owner)", 2000)),
 		...(words.earlier.length ? [block("owner_earlier_messages", words.earlier)] : []),
 	].join("\n");
 }

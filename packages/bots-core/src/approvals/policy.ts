@@ -16,6 +16,7 @@ import {
 import type { ActionIntent } from "../actions/actions.ts";
 import type { OwnerWords } from "../bots/bots.ts";
 import { withinGrant } from "./grants.ts";
+import { cut } from "./review-text.ts";
 
 /** A reviewer's verdict on one action: "pass" runs it; "ask", or a throw, asks the user. */
 export interface Verdict {
@@ -228,11 +229,6 @@ export function parseVerdict(text: string): Verdict {
 	const { decision, reason } = parsed as { decision?: unknown; reason?: unknown };
 	const said = typeof reason === "string" ? reason.replace(/\s+/g, " ").trim().slice(0, MAX_REASON_CHARS) : "";
 	return { decision: decision === "pass" ? "pass" : "ask", ...(said ? { reason: said } : {}) };
-}
-
-function cut(text: string, max: number): string {
-	const trimmed = text.trim();
-	return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
 /** Arguments with secret-looking fields left out, at any depth. */

@@ -185,3 +185,17 @@ describe("the owner's rules", () => {
 		expect(input).not.toContain("sk-live-123");
 	});
 });
+
+describe("long owner words", () => {
+	it("keep their last words when cut, where a restriction often is", async () => {
+		const { cut } = await import("../src/approvals/review-text.ts");
+		const long = `${"Prepare the synthetic report. ".repeat(1800)}Do not send anything.`;
+		const shown = cut(long, 2000);
+		expect(shown.length).toBeLessThanOrEqual(2000);
+		expect(shown.endsWith("Do not send anything.")).toBe(true);
+		expect(shown.startsWith("Prepare the synthetic report.")).toBe(true);
+		expect(cut("short", 2000)).toBe("short");
+		const input = reviewInput(send, { request: long, earlier: [], bot: { name: "Scribe" } })!;
+		expect(input).toContain("Do not send anything.");
+	});
+});

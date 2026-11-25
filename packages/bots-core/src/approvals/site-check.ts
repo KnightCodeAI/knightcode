@@ -9,6 +9,7 @@ import type { Models } from "@knightcode/ai";
 import type { ModelRef } from "@knightcode/bots-protocol";
 import type { OwnerWords } from "../bots/bots.ts";
 import { reviewerCall, type Verdict } from "./policy.ts";
+import { cut } from "./review-text.ts";
 
 export const SITE_PASS =
 	"The address holds only a site and page path, search terms, names, places, products, symbols or public ids, or a value the owner wrote and asked to have looked up. A site the owner did not name is fine, and so are unfamiliar site names, page ids and slugs";
@@ -44,7 +45,7 @@ export function siteCheckInput(url: string, words: OwnerWords): string {
 		`<${name}>\n${JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")}\n</${name}>`;
 	return [
 		block("url", url.slice(0, MAX_URL_CHARS)),
-		block("owner_request", (words.request ?? "(no request from the owner)").slice(0, MAX_WORDS_CHARS)),
+		block("owner_request", cut(words.request ?? "(no request from the owner)", MAX_WORDS_CHARS)),
 		...(words.earlier.length ? [block("owner_earlier_messages", words.earlier)] : []),
 	].join("\n");
 }

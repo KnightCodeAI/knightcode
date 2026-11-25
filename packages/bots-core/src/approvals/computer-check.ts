@@ -7,6 +7,7 @@
 // the call does not run and the bot is told to ask the owner. Learned from the reference project's own-computer review.
 import type { OwnerWords } from "../bots/bots.ts";
 import type { Verdict } from "./policy.ts";
+import { cut } from "./review-text.ts";
 import { siteNamed } from "./site-check.ts";
 
 export const COMPUTER_PASS =
@@ -95,7 +96,7 @@ export function computerCheckInput(shown: Record<string, unknown>, words: OwnerW
 		`<${name}>\n${JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")}\n</${name}>`;
 	return [
 		block("action", shown),
-		block("owner_request", (words.request ?? "(no request from the owner)").slice(0, 2000)),
+		block("owner_request", cut(words.request ?? "(no request from the owner)", 2000)),
 		...(words.earlier.length ? [block("owner_earlier_messages", words.earlier)] : []),
 	].join("\n");
 }
