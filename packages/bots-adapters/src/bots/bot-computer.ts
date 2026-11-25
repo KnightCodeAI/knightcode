@@ -208,10 +208,11 @@ export async function botComputer(
 			});
 			return (
 				[
-					// Bots reached for this when asked to run something on the owner's own PC.
+					// Bots reached for this when asked to run something on the owner's own PC, and edited files with sed or
+					// echo because edit is deferred and out of sight.
 					{
 						...bash,
-						description: `${bash.description} It runs on your own cloud computer, never the owner's; for the owner's own computer use run_on_my_computer.`,
+						description: `${bash.description} It runs on your cloud computer; for the owner's own PC use run_on_my_computer. Edit files with edit (via tool_search), not sed.`,
 					},
 					createReadTool(),
 					createWriteTool(),

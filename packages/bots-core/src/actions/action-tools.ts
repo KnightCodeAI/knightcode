@@ -82,12 +82,12 @@ export function sendEmailTool(gate: Gate) {
 	return defineTool({
 		name: "send_email",
 		description:
-			"Send an email from your own address, never from the owner's mailbox: for mail from the owner's own account use their connected email app. To answer a mail in your inbox, pass its read_email id as inReplyTo so the reply stays in its thread. The owner's approval rules apply.",
+			"Send an email from your own address, not the owner's (for theirs, use their email app). To answer a read_email mail, pass its id as inReplyTo.",
 		parameters: obj({
 			to: str(),
 			subject: str(),
 			body: str(),
-			inReplyTo: opt(str({ description: "The id of the inbox mail this answers" })),
+			inReplyTo: opt(str()),
 		}),
 		execute: async (args) => {
 			const result = await gate({
