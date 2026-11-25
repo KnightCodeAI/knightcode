@@ -922,6 +922,15 @@ export const ROUTES = [
 		Obj({ models: Type.Array(ModelRefSchema, { maxItems: 5 }) }),
 		Obj({ models: Type.Array(ModelRefSchema, { maxItems: 5 }) }),
 	),
+	/** The model bots use while they work their computer's screen; none: each bot's own. It must read images. */
+	route("getComputerModel", "GET", "/api/settings/computer-model", None, Obj({ model: Opt(ModelRefSchema) })),
+	route(
+		"setComputerModel",
+		"PUT",
+		"/api/settings/computer-model",
+		Obj({ model: Opt(ModelRefSchema) }),
+		Obj({ model: Opt(ModelRefSchema) }),
+	),
 	/** The account's security log, newest first. */
 	route("listSecurityEvents", "GET", "/api/security-events", None, Obj({ events: Type.Array(SecurityEventSchema) })),
 	route("getLocalModels", "GET", "/api/settings/local-models", None, LocalModelsSchema),

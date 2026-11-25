@@ -172,6 +172,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 	}
 
 	let backupModels: ModelRef[] = [];
+	let computerModel: ModelRef | undefined;
 	let localServers: LocalModelServer[] = [];
 	const localModels = () => ({ servers: localServers, desktopOnline: true });
 	let codingModel: { provider: string; modelId: string; thinking?: string } | undefined;
@@ -1226,6 +1227,11 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		removeLocalServer: ({ id }) => {
 			localServers = localServers.filter((server) => server.id !== id);
 			return localModels();
+		},
+		getComputerModel: () => (computerModel ? { model: computerModel } : {}),
+		setComputerModel: ({ model }) => {
+			computerModel = model;
+			return model ? { model } : {};
 		},
 		getBackupModels: () => ({ models: backupModels }),
 		setBackupModels: ({ models }) => {

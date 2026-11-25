@@ -5,6 +5,7 @@
 // store, and the desktop relay for local model servers.
 import {
 	backupModels,
+	computerModel,
 	findLocalModels,
 	homeRoutingForDesktop,
 	localHosts,
@@ -12,6 +13,7 @@ import {
 	removeLocalServer,
 	saveLocalServer,
 	setBackupModels,
+	setComputerModel,
 } from "@knightcode/bots-adapters";
 import { readDoc, updateDoc, writeDoc } from "@knightcode/bots-core/account";
 import { accountCredentials } from "@knightcode/bots-core/vault";
@@ -32,6 +34,18 @@ export const SETTINGS_HANDLERS: Handlers = {
 	setBackupModels: async (deps, principal, { models }) => ({
 		models: await setBackupModels(deps.database, localModelsConfig(deps), principal.accountId, models),
 	}),
+	getComputerModel: async (deps, principal) => {
+		const model = await deps.database.account(principal.accountId, (sql) => computerModel(sql, principal.accountId));
+		return model ? { model } : {};
+	},
+	setComputerModel: async (deps, principal, { model }) => {
+		try {
+			const kept = await setComputerModel(deps.database, localModelsConfig(deps), principal.accountId, model);
+			return kept ? { model: kept } : {};
+		} catch (error) {
+			throw new HttpError(400, "invalid", (error instanceof Error ? error.message : String(error)).slice(0, 300));
+		}
+	},
 	// The desktop app reads this to decide which private addresses it may connect to.
 	getHomeRouting: async (deps, principal) => {
 		const routing = await deps.database.account(principal.accountId, (sql) =>

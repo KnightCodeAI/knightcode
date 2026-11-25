@@ -45,6 +45,8 @@ export interface BotAgent {
 	onReply(text: string): void;
 	/** Every provider response, with its usage report (the usage page records each run's spend). */
 	onResponse?(message: AssistantMessage): void;
+	/** The tools each response calls (none for a final answer): the computer model follows the screen tools. */
+	onToolCalls?(names: readonly string[]): void;
 	/** The bot's apps as they are now: their tools (with use_app) and the apps section of its prompt. */
 	apps?: { tools: readonly ToolRegistration[]; text(): Promise<string | undefined> };
 	/** Tools other topics give the bot (its routines, its memory). */
@@ -146,7 +148,8 @@ function botExtension(agent: BotAgent): Extension {
 					agent.onResponse?.(message as AssistantMessage);
 					guardModelReply(message as AssistantMessage, waitingForOwner);
 					const content = (message as { content?: unknown }).content;
-					const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : [];
+					const blocks = Array.isArray(content) ? (content as { type?: string; text?: string; name?: string }[]) : [];
+					agent.onToolCalls?.(blocks.filter((block) => block.type === "toolCall").map((block) => block.name ?? ""));
 					const text = blocks
 						.filter((block) => block.type === "text")
 						.map((block) => block.text ?? "")

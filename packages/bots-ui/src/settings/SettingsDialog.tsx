@@ -23,6 +23,7 @@ import { Approvals } from "./Approvals.tsx";
 import { Billing } from "./Billing.tsx";
 import { Channels } from "./Channels.tsx";
 import { BackupModels } from "./BackupModels.tsx";
+import { ComputerModel } from "./ComputerModel.tsx";
 import { AddGitHubApp, Coding } from "./Coding.tsx";
 import { ConnectProviders } from "./ConnectProviders.tsx";
 import { LocalModels } from "./LocalModels.tsx";
@@ -141,13 +142,14 @@ export function SettingsDialog({ view, onClose }: { view: SettingsView; onClose:
 	);
 }
 
-/** Where models come from: provider accounts, models on your own computer, and the backups. */
+/** Where models come from: provider accounts, models on your own computer, the backups and the computer's model. */
 function ProviderSettings() {
 	return (
 		<>
 			<ConnectProviders />
 			<LocalModels />
 			<BackupModels />
+			<ComputerModel />
 		</>
 	);
 }

@@ -58,6 +58,18 @@ describe.skipIf(!testServerUrl)("settings", () => {
 		expect((await json<{ models: unknown[] }>(await client.get("/api/settings/backup-models"))).models).toEqual(kept.models);
 	});
 
+	it("refuses a model for using the computer that cannot read images, or that the account does not have", async () => {
+		const { client } = await accountWithBot(front, "Viewer");
+		const text = await client.put("/api/settings/computer-model", { model: { provider: "fake", modelId: "fake-fast" } });
+		expect(text.status).toBe(400);
+		expect(await text.text()).toMatch(/cannot read images/);
+		const missing = await client.put("/api/settings/computer-model", { model: { provider: "elsewhere", modelId: "not-mine" } });
+		expect(missing.status).toBe(400);
+		// Nothing kept: bots use their own models.
+		expect(await json<{ model?: unknown }>(await client.get("/api/settings/computer-model"))).toEqual({});
+		expect(await json<{ model?: unknown }>(await client.put("/api/settings/computer-model", {}))).toEqual({});
+	});
+
 	it("says what failed when there is no backup, and carries on with the backup when there is one", async () => {
 		const { client, bot } = await accountWithBot(front, "Faller");
 		await model("/__script", { forBot: { Faller: [{ error: "401 Unauthorized: invalid api key" }] } });

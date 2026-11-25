@@ -60,6 +60,7 @@ import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { inboxTools } from "@knightcode/bots-core/mail";
+import { followComputerUse, returnFromComputer } from "./computer-model.ts";
 import { skillTools } from "@knightcode/bots-core/skills";
 import { isQuiet, LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
@@ -496,6 +497,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				const entry = hosted.get(botId);
 				if (entry && !isQuiet(text)) entry.lastReply = text;
 			},
+			onToolCalls: (names) => {
+				const bot = config.runner().held(botId);
+				if (bot)
+					void followComputerUse(database, bot, names).catch((error: unknown) =>
+						console.error(`bot ${botId}: computer model`, error),
+					);
+			},
 			onResponse: (message) => {
 				hosted.get(botId)?.responses.push(message);
 				// The model answered: the run is alive, for the stuck guard (stored at most once a minute).
@@ -564,7 +572,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					);
 				});
 				// A run starting on an idle bot starts on its own model, not a backup an earlier run fell back to.
-				if (!bot.harness.wake().active) await returnToOwnModel(fallBackConfig, bot);
+				if (!bot.harness.wake().active) {
+					await returnFromComputer(database, bot);
+					await returnToOwnModel(fallBackConfig, bot);
+				}
 				await offerFleet(actions, bot, input);
 				await recallBeforeInput(memoryConfig, bot, input);
 			},
