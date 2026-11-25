@@ -34,6 +34,7 @@ import { accountModelsWithLocal } from "../desktop/local-models.ts";
 import { desktopExec } from "../desktop/desktop.ts";
 import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
+import { myScreenTools } from "./my-screen.ts";
 import { availableImageModels, botKnowledge, botOutput, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
 import {
@@ -410,6 +411,14 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 									desktopExec(config.desktop!, accountId, { botId, session, command }),
 								),
 								computerChecker(gateContext(actions, accountId, botId)),
+							),
+							// Their screen: looking needs no check; typing and keys after outside text are checked first.
+							...myScreenTools((session, command) =>
+								desktopExec(config.desktop!, accountId, { botId, session, command }),
+							).map((tool) =>
+								tool.name === "my_screen_act"
+									? checkedComputerTool(tool, computerChecker(gateContext(actions, accountId, botId)))
+									: tool,
 							),
 						]
 					: []),

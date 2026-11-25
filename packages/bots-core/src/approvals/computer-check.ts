@@ -71,6 +71,17 @@ export function computerActionShown(
 			return args.do === "type" && !args.vaultItem
 				? { on: "a web page", page: page ? originOf(page) : "unknown", types: typed(args.text) }
 				: undefined;
+		case "my_screen_act": {
+			const steps = Array.isArray(args.actions) ? (args.actions as Record<string, unknown>[]) : [];
+			const types = steps
+				.filter((step) => step.kind === "type")
+				.map((step) => typed(step.text))
+				.join("\n");
+			const presses = steps.filter((step) => step.kind === "key").map((step) => String(step.key ?? ""));
+			return types || presses.length
+				? { on: "the owner's own desktop", ...(types ? { types } : {}), ...(presses.length ? { presses } : {}) }
+				: undefined;
+		}
 		case "computer_act":
 			return args.action === "type"
 				? { on: "the desktop", types: typed(args.text) }

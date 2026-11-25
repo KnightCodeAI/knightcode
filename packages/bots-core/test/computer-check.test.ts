@@ -44,6 +44,17 @@ describe("what is checked", () => {
 			on: "the desktop",
 			presses: ["ctrl+v"],
 		});
+		// The owner's own screen: what is typed and pressed, never the clicks around it.
+		expect(
+			computerActionShown("my_screen_act", {
+				actions: [
+					{ kind: "click", x: 1, y: 2 },
+					{ kind: "type", text: "secret" },
+					{ kind: "key", key: "enter" },
+				],
+			}),
+		).toEqual({ on: "the owner's own desktop", types: "secret", presses: ["enter"] });
+		expect(computerActionShown("my_screen_act", { actions: [{ kind: "scroll", x: 1, y: 2 }] })).toBeUndefined();
 		for (const [tool, args] of [
 			["browser_act", { ref: "e1", do: "click" }],
 			["browser_act", { ref: "e1", do: "type", vaultItem: "v1", field: "password" }],
