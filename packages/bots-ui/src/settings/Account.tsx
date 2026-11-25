@@ -1,14 +1,14 @@
 // Account: who you are (name, email, handle), appearance and time zone, the model new bots start with, sign-in methods
 // and passkeys, and your data (export, delete). AI providers have their own page.
 import { Copy, KeyRound, Trash2 } from "../icons/index.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { useToast } from "../primitives/Toast.tsx";
-import { useResource, useStore } from "../state/store.ts";
+import { BOTS, useResource, useStore } from "../state/store.ts";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme.ts";
 import { PlanCard } from "../usage/Usage.tsx";
 import { formatDay } from "../chat/layout.ts";
@@ -16,6 +16,7 @@ import { usePlatform } from "../platform.ts";
 import { type Prefs, setPref, usePref } from "../prefs.ts";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { signOut } from "../shell/signOut.ts";
+import { importAccount, readAccountExport } from "./account-import.ts";
 import { DevicePush } from "./DevicePush.tsx";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
@@ -60,6 +61,28 @@ export function Account() {
 		const { fileId } = await store.api.exportAccount({});
 		const { url } = await store.api.getFile({ id: fileId });
 		window.open(url, "_blank", "noopener");
+	};
+	// An export file brings its bots and skills back; it is read here, on this device.
+	const importFile = useRef<HTMLInputElement>(null);
+	const [importing, setImporting] = useState(false);
+	const importData = async (file: File) => {
+		setImporting(true);
+		try {
+			const data = readAccountExport(await file.text());
+			const done = await importAccount(store.api, data);
+			store.reload(BOTS);
+			store.reload("skills:all");
+			const { chats, files, pages } = data.leftBehind;
+			const kept = chats + files + pages > 0 ? " Chats, files and pages stay in the export file." : "";
+			const missed = done.failed.length ? ` Not brought back: ${done.failed.join(", ")}.` : "";
+			toast({
+				text: `Imported ${done.bots} ${done.bots === 1 ? "bot" : "bots"} and ${done.skills} ${done.skills === 1 ? "skill" : "skills"}.${kept}${missed}`,
+			});
+		} catch (cause) {
+			toast({ text: cause instanceof Error ? cause.message : "That export could not be read." });
+		} finally {
+			setImporting(false);
+		}
 	};
 	const addPasskey = async () => {
 		const { options } = await store.api.beginPasskey({});
@@ -113,6 +136,21 @@ export function Account() {
 							<Button variant="secondary" onClick={() => void exportData()}>
 								Export data
 							</Button>
+							<Button variant="secondary" disabled={importing} onClick={() => importFile.current?.click()}>
+								{importing ? "Importing…" : "Import data"}
+							</Button>
+							<input
+								ref={importFile}
+								type="file"
+								accept=".json,application/json"
+								hidden
+								aria-label="Pick an account export"
+								onChange={(event) => {
+									const file = event.target.files?.[0];
+									event.target.value = "";
+									if (file) void importData(file);
+								}}
+							/>
 							{web && (
 								<Button variant="secondary" onClick={() => void signOut()}>
 									Sign Out
