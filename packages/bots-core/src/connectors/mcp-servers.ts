@@ -20,7 +20,7 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { readDoc, updateDoc } from "../account/docs.ts";
 import { type FetchPolicy, guardedFetch, guardedFetcher } from "./guarded-fetch.ts";
 import { connectMcp, type McpConnection } from "./mcp.ts";
-import { importGraphql, INTROSPECTION } from "./graphql.ts";
+import { importGraphql, introspection } from "./graphql.ts";
 import { importOpenApi, type OpenApiOperation, openApiRequest } from "./openapi.ts";
 import { mcpAppOf, PANEL_HTML_MAX, type ToolApp } from "./mcp-apps.ts";
 import type { CallToolResult } from "@knightcode/mcp";
@@ -620,7 +620,11 @@ export class McpServers {
 
 	/** A GraphQL endpoint's root fields as tools, read by introspection. */
 	async #graphqlTools(url: string, headers: Record<string, string>): Promise<ServerTool[]> {
-		const tools = importGraphql(await this.#graphql(url, headers, { query: INTROSPECTION }, CHECK_TIMEOUT_MS));
+		const ask = (levels: number) => this.#graphql(url, headers, { query: introspection(levels) }, CHECK_TIMEOUT_MS);
+		let answer = await ask(3);
+		// Refused (a depth limit, most often): asked again with shallower type references.
+		if (!(answer as { data?: { __schema?: unknown } })?.data?.__schema) answer = await ask(2);
+		const tools = importGraphql(answer);
 		return tools.map((tool) => ({ ...tool, inputSchema: cleanSchema(tool.inputSchema) }));
 	}
 

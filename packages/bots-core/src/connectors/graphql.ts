@@ -4,8 +4,14 @@
 // fields, two levels deep, so a call never asks for the whole graph.
 import type { ServerTool } from "./mcp-servers.ts";
 
-/** The introspection query a check sends. */
-export const INTROSPECTION = `query Introspection {
+/**
+ * The introspection query a check sends, reading type references `levels` deep. Gateways limit a query's depth (one
+ * public endpoint refuses past 7), so a check asks with 3 levels and then 2; a reference cut short is then unknown.
+ */
+export function introspection(levels: number): string {
+	let ref = "kind name";
+	for (let level = 0; level < levels; level++) ref = `kind name ofType { ${ref} }`;
+	return `query Introspection {
   __schema {
     queryType { name }
     mutationType { name }
@@ -17,7 +23,12 @@ export const INTROSPECTION = `query Introspection {
     }
   }
 }
-fragment Ref on __Type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } }`;
+fragment Ref on __Type { ${ref} }`;
+}
+
+/** Whether a type reference was cut short by the introspection's depth: a wrapper with nothing inside. */
+const cutShort = (ref: Ref): boolean =>
+	ref.kind === "NON_NULL" || ref.kind === "LIST" ? !ref.ofType || cutShort(ref.ofType) : false;
 
 type Ref = { kind: string; name?: string | null; ofType?: Ref | null };
 type Field = { name: string; description?: string | null; args?: InputValue[]; type: Ref };
@@ -38,7 +49,12 @@ const INPUT_DEPTH = 3;
 export function importGraphql(answer: unknown): ServerTool[] {
 	const schema = (answer as { data?: { __schema?: unknown } } | undefined)?.data?.__schema as
 		{ queryType?: { name: string } | null; mutationType?: { name: string } | null; types?: FullType[] } | undefined;
-	if (!schema?.types) throw new Error("The server did not answer the GraphQL schema query (introspection may be off).");
+	if (!schema?.types) {
+		const said = (answer as { errors?: { message?: string }[] } | undefined)?.errors?.[0]?.message;
+		throw new Error(
+			`The server did not answer the GraphQL schema query${said ? `: ${said.slice(0, 200)}` : " (introspection may be off)"}.`,
+		);
+	}
 	const types = new Map(schema.types.map((type) => [type.name, type]));
 	const tools: ServerTool[] = [];
 	for (const [root, operation] of [
@@ -48,6 +64,8 @@ export function importGraphql(answer: unknown): ServerTool[] {
 		for (const field of (root ? types.get(root)?.fields : undefined) ?? []) {
 			if (tools.length >= TOOLS_MAX || field.name.startsWith("__")) continue;
 			const args = field.args ?? [];
+			// An argument whose type was cut short cannot be declared: the field is left out rather than sent wrong.
+			if (args.some((arg) => cutShort(arg.type))) continue;
 			const properties = Object.fromEntries(
 				args.map((arg) => [arg.name, describe(inputSchema(arg.type, types, 0), arg.description)]),
 			);

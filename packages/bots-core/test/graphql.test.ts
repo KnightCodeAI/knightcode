@@ -104,3 +104,13 @@ it("makes each root field a tool: queries read, mutations write, with a selectio
 it("refuses an answer that is not a schema", () => {
 	expect(() => importGraphql({ errors: [{ message: "introspection disabled" }] })).toThrow(/introspection/);
 });
+
+it("leaves out a field whose argument type was cut short by a shallow introspection", () => {
+	const shallow = structuredClone(SCHEMA);
+	const query = shallow.data.__schema.types[0]!.fields![0]! as { args: unknown[] };
+	query.args.push({
+		name: "ids",
+		type: { kind: "NON_NULL", name: null, ofType: { kind: "LIST", name: null } } as never,
+	});
+	expect(importGraphql(shallow).map((tool) => tool.name)).toEqual(["mutate_createItem"]);
+});
