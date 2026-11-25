@@ -18,8 +18,9 @@ import {
 } from "@knightcode/mcp/oauth";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { readDoc, updateDoc } from "../account/docs.ts";
-import { type FetchPolicy, guardedFetcher } from "./guarded-fetch.ts";
+import { type FetchPolicy, guardedFetch, guardedFetcher } from "./guarded-fetch.ts";
 import { connectMcp, type McpConnection } from "./mcp.ts";
+import { importOpenApi, type OpenApiOperation, openApiRequest } from "./openapi.ts";
 import { mcpAppOf, PANEL_HTML_MAX, type ToolApp } from "./mcp-apps.ts";
 import type { CallToolResult } from "@knightcode/mcp";
 
@@ -31,10 +32,19 @@ export interface ServerTool {
 	inputSchema: unknown;
 	/** The panel the tool draws its result in (MCP Apps), when it has one. */
 	app?: ToolApp;
+	/** An OpenAPI server's tool: the operation it calls. */
+	op?: OpenApiOperation;
 }
 
+/** What a server speaks: MCP (the default), or plain HTTP described by an OpenAPI document at `url`. */
+export type ServerKind = "mcp" | "openapi";
+
 export interface ServerConfig {
+	/** An MCP server's address, or an OpenAPI server's document. */
 	url: string;
+	kind?: ServerKind;
+	/** An OpenAPI server's API address, from its document. */
+	base?: string;
 	auth: ServerAuth["kind"];
 	header?: string;
 	clientId?: string;
@@ -72,6 +82,7 @@ const CHECK_TIMEOUT_MS = 20_000;
 const CALL_TIMEOUT_MS = 5 * 60_000;
 const TOOLS_MAX = 200;
 const RESULT_MAX = 40_000;
+const DOCUMENT_MAX = 5 * 1024 * 1024;
 /** Header names a user may not set: they would change where or how the request goes. */
 const FORBIDDEN_HEADERS = /^(host|content-length|content-type|connection|transfer-encoding|cookie|accept|mcp-.*)$/i;
 
@@ -98,6 +109,10 @@ export function describeFailure(error: unknown): string {
 		return "This server does not register apps by itself. Add a client ID from its developer settings.";
 	return message.slice(0, 300);
 }
+
+/** The header a token or named-header sign-in sends. */
+const authHeaders = (kind: ServerAuth["kind"], header: string | undefined, token: string): Record<string, string> =>
+	kind === "header" && header ? { [header.trim()]: token } : { authorization: `Bearer ${token}` };
 
 export function validateAuth(auth: ServerAuth): void {
 	if ((auth.kind === "token" || auth.kind === "header") && !auth.token?.trim()) throw new Error("Enter the token.");
@@ -255,10 +270,13 @@ export class McpServers {
 		});
 	}
 
-	async add(id: string, url: string, auth: ServerAuth): Promise<void> {
+	async add(id: string, url: string, auth: ServerAuth, kind: ServerKind = "mcp"): Promise<void> {
 		validateAuth(auth);
+		if (kind === "openapi" && auth.kind === "oauth")
+			throw new Error("An OpenAPI server signs in with a token or a header.");
 		const config: ServerConfig = {
 			url,
+			...(kind === "openapi" ? { kind } : {}),
 			auth: auth.kind,
 			...(auth.kind === "header" ? { header: auth.header!.trim() } : {}),
 			...(auth.kind === "oauth" && auth.clientId?.trim() ? { clientId: auth.clientId.trim() } : {}),
@@ -430,7 +448,14 @@ export class McpServers {
 		if (!config) throw new Error(`no server ${id}`);
 		let health: ServerHealth;
 		let tools: ServerTool[] | undefined;
+		let base: string | undefined;
 		try {
+			if (config.kind === "openapi") {
+				({ base, tools } = await this.#openApi(config.url, await this.#headers(id, config)));
+				health = { status: "ok", checkedAt: Date.now(), toolCount: tools.length };
+				await this.#patch(id, { health, tools, base });
+				return health;
+			}
 			const client = await connectMcp(await this.#connection(id, config, CHECK_TIMEOUT_MS), this.policy());
 			try {
 				tools = toTools(await client.listTools());
@@ -454,10 +479,16 @@ export class McpServers {
 	async test(
 		rawUrl: string,
 		auth: ServerAuth,
+		kind: ServerKind = "mcp",
 	): Promise<{ ok: boolean; tools: string[]; needsSignIn?: boolean; error?: string }> {
 		try {
 			const url = this.checkUrl(rawUrl).href;
 			validateAuth(auth);
+			if (kind === "openapi") {
+				if (auth.kind === "oauth") throw new Error("An OpenAPI server signs in with a token or a header.");
+				const headers = auth.kind === "none" ? {} : authHeaders(auth.kind, auth.header, auth.token!.trim());
+				return { ok: true, tools: (await this.#openApi(url, headers)).tools.map((tool) => tool.name) };
+			}
 			if (auth.kind === "oauth") {
 				// The sign-in itself happens after the server is added; here, that it is there and says how to sign in.
 				await discoverOAuthServerInfo(url, { fetch: guardedFetcher(this.policy()) });
@@ -476,7 +507,7 @@ export class McpServers {
 				await client.close().catch(() => {});
 			}
 		} catch (error) {
-			if (error instanceof McpAuthRequiredError)
+			if (error instanceof McpAuthRequiredError || error instanceof SignInNeeded)
 				return {
 					ok: false,
 					tools: [],
@@ -501,6 +532,7 @@ export class McpServers {
 	): Promise<{ text: string; isError: boolean; result?: CallToolResult; panel?: { html: string } }> {
 		const config = await this.config(id);
 		if (!config) throw new Error(`no server ${id}`);
+		if (config.kind === "openapi") return this.#callOpenApi(id, config, tool, args);
 		// Tools that do real work (a build, a report, a search over much data) take minutes, not seconds.
 		const client = await connectMcp(await this.#connection(id, config, CALL_TIMEOUT_MS), this.policy());
 		try {
@@ -515,6 +547,70 @@ export class McpServers {
 		} finally {
 			await client.close().catch(() => {});
 		}
+	}
+
+	/** The sign-in header an OpenAPI server's requests carry. */
+	async #headers(id: string, config: ServerConfig): Promise<Record<string, string>> {
+		if (config.auth === "none") return {};
+		const secret = await this.#secret(id);
+		if (!secret.token) throw new SignInNeeded();
+		return authHeaders(config.auth, config.header, secret.token);
+	}
+
+	/** An OpenAPI document, fetched (same origin only, as it may carry the sign-in) and read into tools. */
+	async #openApi(url: string, headers: Record<string, string>): Promise<{ base: string; tools: ServerTool[] }> {
+		const response = await guardedFetch(
+			url,
+			{ headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) },
+			{ ...this.policy(), sameOrigin: true },
+		);
+		if (response.status === 401 || response.status === 403) throw new SignInNeeded();
+		if (!response.ok) throw new Error(`The OpenAPI document answered ${response.status}.`);
+		const text = await response.text();
+		if (text.length > DOCUMENT_MAX) throw new Error("The OpenAPI document is larger than 5 MB.");
+		let document: unknown;
+		try {
+			document = JSON.parse(text);
+		} catch {
+			throw new Error("The OpenAPI document is not JSON (YAML documents are not read yet).");
+		}
+		const imported = importOpenApi(document, url);
+		// The sign-in goes only to the document's own site: an API elsewhere would be handed the owner's key.
+		if (new URL(imported.base).origin !== new URL(url).origin && Object.keys(headers).length > 0)
+			throw new Error("The API is on another site than its document, so the sign-in would go elsewhere.");
+		this.checkUrl(imported.base);
+		return {
+			base: imported.base,
+			tools: imported.tools.map((tool) => ({ ...tool, inputSchema: cleanSchema(tool.inputSchema) })),
+		};
+	}
+
+	/** One OpenAPI call: its answer as text; a status of 400 or more is the tool's error. */
+	async #callOpenApi(
+		id: string,
+		config: ServerConfig,
+		tool: string,
+		args: Record<string, unknown>,
+	): Promise<{ text: string; isError: boolean }> {
+		const op = config.tools?.find((candidate) => candidate.name === tool)?.op;
+		if (!op || !config.base) throw new Error(`${tool} is not one of this API's operations.`);
+		const request = openApiRequest(config.base, op, args);
+		const response = await guardedFetch(
+			request.url,
+			{
+				method: request.method,
+				headers: {
+					accept: "application/json",
+					...(request.body !== undefined ? { "content-type": "application/json" } : {}),
+					...(await this.#headers(id, config)),
+				},
+				...(request.body !== undefined ? { body: request.body } : {}),
+				signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+			},
+			{ ...this.policy(), sameOrigin: true },
+		);
+		const text = (await response.text()).slice(0, RESULT_MAX) || "(no content)";
+		return { text: response.ok ? text : `HTTP ${response.status}: ${text}`, isError: !response.ok };
 	}
 
 	/** The HTML of a `ui://` resource (MCP Apps' `text/html;profile=mcp-app`), or undefined when it is not one. */

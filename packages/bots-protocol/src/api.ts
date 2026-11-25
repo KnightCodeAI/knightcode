@@ -601,7 +601,13 @@ export const ROUTES = [
 		"addCustomServer",
 		"POST",
 		"/api/connections",
-		Obj({ name: Type.String({ minLength: 1, maxLength: 60 }), url: Type.String(), auth: Opt(ServerAuthSchema) }),
+		Obj({
+			name: Type.String({ minLength: 1, maxLength: 60 }),
+			url: Type.String(),
+			auth: Opt(ServerAuthSchema),
+			/** openapi: `url` is an OpenAPI 3 document (JSON), and its operations are the tools. */
+			kind: Opt(Type.Union([Type.Literal("mcp"), Type.Literal("openapi")])),
+		}),
 		CatalogEntrySchema,
 	),
 	/** Tries a server before it is added: connects with the given sign-in and lists its tools. Nothing is saved. */
@@ -609,7 +615,11 @@ export const ROUTES = [
 		"testServer",
 		"POST",
 		"/api/servers/test",
-		Obj({ url: Type.String(), auth: Opt(ServerAuthSchema) }),
+		Obj({
+			url: Type.String(),
+			auth: Opt(ServerAuthSchema),
+			kind: Opt(Type.Union([Type.Literal("mcp"), Type.Literal("openapi")])),
+		}),
 		Obj({
 			ok: Type.Boolean(),
 			tools: Type.Array(Type.String()),

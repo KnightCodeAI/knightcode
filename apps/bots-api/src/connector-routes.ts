@@ -64,8 +64,8 @@ export const CONNECTOR_HANDLERS: Handlers = {
 				...(permissions !== undefined ? { permissions } : {}),
 			}),
 		),
-	addCustomServer: async (deps, principal, { name, url, auth }) => said(connectorsOf(deps, principal).addCustomServer(name, url, auth)),
-	testServer: async (deps, principal, { url, auth }) => connectorsOf(deps, principal).testServer(url, auth ?? { kind: "none" }),
+	addCustomServer: async (deps, principal, { name, url, auth, kind }) => said(connectorsOf(deps, principal).addCustomServer(name, url, auth, kind)),
+	testServer: async (deps, principal, { url, auth, kind }) => connectorsOf(deps, principal).testServer(url, auth ?? { kind: "none" }, kind),
 	checkConnection: async (deps, principal, { appId }) => said(connectorsOf(deps, principal).checkConnection(appId)),
 	removeCustomServer: async (deps, principal, { appId }) => {
 		await said(connectorsOf(deps, principal).removeCustomServer(appId));

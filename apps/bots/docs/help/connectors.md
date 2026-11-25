@@ -12,6 +12,9 @@ you; each bot chooses which of them it uses, and asks before using a new one.
 - A requested approval runs that exact call once. The bot resumes with the
   result after approval; a blocked tool never runs.
 - A usage note tells bots how to use an app ("Always draft, never send").
+- Add your own: a remote MCP server, or any API with an OpenAPI 3 document (JSON):
+  each operation becomes a tool; reads run under your permissions, other calls
+  ask first. An API signs in with a token or a header.
 - Ask a bot to add a remote MCP server by its address: it shows a card with
   the address, and once you allow it the server is added and turned on for
   that bot. A server that needs a key is added under Add your own instead, so

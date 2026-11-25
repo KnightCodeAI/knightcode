@@ -34,8 +34,16 @@ export function toolSummary(tools: string[]): string {
 	return tools.length > 3 ? `${shown} and ${tools.length - 3} more` : shown;
 }
 
+/** What the address is: an MCP server, or an API's OpenAPI document. */
+type ServerKind = "mcp" | "openapi";
+const KINDS: { value: ServerKind; label: string }[] = [
+	{ value: "mcp", label: "MCP server" },
+	{ value: "openapi", label: "API with an OpenAPI document" },
+];
+
 export function AddServer({ onClose }: { onClose: () => void }) {
 	const store = useStore();
+	const [type, setType] = useState<ServerKind>("mcp");
 	const [name, setName] = useState("");
 	const [url, setUrl] = useState("");
 	const [kind, setKind] = useState<Kind>("none");
@@ -69,7 +77,7 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 	const test = async () => {
 		setResult({ state: "testing" });
 		try {
-			const tested = await store.api.testServer({ url: address, auth });
+			const tested = await store.api.testServer({ url: address, auth, kind: type });
 			if (tested.ok && tested.needsSignIn)
 				setResult({ state: "signin", text: "The server is there. You sign in on its page after adding it." });
 			else if (tested.ok) setResult({ state: "ok", tools: tested.tools });
@@ -89,7 +97,12 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 	const add = async () => {
 		setSaving(true);
 		try {
-			const entry = await store.api.addCustomServer({ name: name.trim() || new URL(address).host, url: address, auth });
+			const entry = await store.api.addCustomServer({
+				name: name.trim() || new URL(address).host,
+				url: address,
+				auth,
+				kind: type,
+			});
 			store.reload("catalog");
 			// OAuth continues on the app's page, where Connect opens the server's sign-in.
 			navigate(`/connectors/${encodeURIComponent(entry.id)}${kind === "oauth" ? "?connect=1" : ""}`);
@@ -129,13 +142,27 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 		>
 			<div className="kb-dialog__body kb-settings kb-add-server">
 				<p className="kb-settings__hint">
-					Any remote MCP server reachable over https. Your bots use its tools under the permissions you set.
+					Any remote MCP server, or any API with an OpenAPI document, reachable over https. Your bots use its tools
+					under the permissions you set.
 				</p>
+				<div className="kb-settings__field">
+					<span className="kb-settings__label">Type</span>
+					<Select
+						label="Type"
+						value={type}
+						onValueChange={(next) => {
+							edit(setType)(next as ServerKind);
+							// An API signs in with a token or a header, never on the server's own page.
+							if (next === "openapi" && kind === "oauth") setKind("none");
+						}}
+						options={KINDS}
+					/>
+				</div>
 				<label className="kb-settings__field">
 					<span className="kb-settings__label">Address</span>
 					<Input
 						aria-label="Server address"
-						placeholder="https://mcp.example.com/mcp"
+						placeholder={type === "openapi" ? "https://api.example.com/openapi.json" : "https://mcp.example.com/mcp"}
 						inputMode="url"
 						autoComplete="off"
 						spellCheck={false}
@@ -160,7 +187,7 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 						label="Sign-in"
 						value={kind}
 						onValueChange={(next) => edit(setKind)(next as Kind)}
-						options={SIGN_INS}
+						options={type === "openapi" ? SIGN_INS.filter((option) => option.value !== "oauth") : SIGN_INS}
 					/>
 					{kind === "token" && (
 						<Input

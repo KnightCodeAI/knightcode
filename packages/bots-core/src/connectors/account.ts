@@ -27,7 +27,7 @@ import {
 } from "./catalog.ts";
 import type { FetchPolicy } from "./guarded-fetch.ts";
 import { capped, panelKey, panelResource } from "./mcp-apps.ts";
-import { McpServers, type ServerTool } from "./mcp-servers.ts";
+import { McpServers, type ServerKind, type ServerTool } from "./mcp-servers.ts";
 import { DEFAULT_PERMISSIONS, permissionFor } from "./permissions.ts";
 import { fetchPluginPart, fetchPluginSkillFiles, pluginEntries, pluginParts } from "./plugin-index.ts";
 import { SkillLibrary } from "../skills/library.ts";
@@ -366,8 +366,9 @@ export class AccountConnectors {
 	testServer(
 		url: string,
 		auth: ServerAuth,
+		kind: ServerKind = "mcp",
 	): Promise<{ ok: boolean; tools: string[]; needsSignIn?: boolean; error?: string }> {
-		return this.servers().test(url, auth);
+		return this.servers().test(url, auth, kind);
 	}
 
 	async checkConnection(appId: string): Promise<CatalogEntry> {
@@ -495,7 +496,12 @@ export class AccountConnectors {
 	}
 
 	/** Adds the user's own MCP server. A token or open server is checked and connected now; OAuth connects next. */
-	async addCustomServer(name: string, rawUrl: string, auth: ServerAuth = { kind: "none" }): Promise<CatalogEntry> {
+	async addCustomServer(
+		name: string,
+		rawUrl: string,
+		auth: ServerAuth = { kind: "none" },
+		kind: ServerKind = "mcp",
+	): Promise<CatalogEntry> {
 		const servers = this.servers();
 		const url = servers.checkUrl(rawUrl).href;
 		const custom = await this.#scope((sql) => readDoc(sql, this.#accountId, CUSTOM, () => [] as CatalogEntry[]));
@@ -514,12 +520,12 @@ export class AccountConnectors {
 			maker: new URL(url).host,
 			category: "developer",
 			icon: "",
-			description: "Your own MCP server.",
+			description: kind === "openapi" ? "Your own API, from its OpenAPI document." : "Your own MCP server.",
 			auth: auth.kind === "oauth" ? "oauth" : auth.kind === "none" ? "none" : "api_key",
 			skills: [],
 			permissions: DEFAULT_PERMISSIONS,
 		};
-		await servers.add(id, url, auth);
+		await servers.add(id, url, auth, kind);
 		if (auth.kind !== "oauth") {
 			const health = await servers.check(id);
 			if (health.status !== "ok") {

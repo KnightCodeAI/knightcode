@@ -4,7 +4,8 @@
 // test/composio-tools.test.ts; each case keeps its scenario and assertions, driven through bots-api's routes and the
 // bot's own tools instead of the objects' methods. Two processes stand in for two replicas where it matters: a
 // connection made on one is used by a bot running on the other.
-import { get } from "node:http";
+import { createServer, get } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Approval, CatalogEntry } from "@knightcode/bots-protocol";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import { scopedDatabase } from "@knightcode/bots-db";
@@ -22,6 +23,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 	let composio: Awaited<ReturnType<typeof startComposio>>;
 	let mcp: Awaited<ReturnType<typeof startMcpServer>>;
 	let oauth: Awaited<ReturnType<typeof startOAuthMcpServer>>;
+	let api: Awaited<ReturnType<typeof startOpenApi>>;
 	let front = "";
 	let other = "";
 	let provider: ComposioClient;
@@ -32,8 +34,13 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		composio = await startComposio();
 		mcp = await startMcpServer();
 		oauth = await startOAuthMcpServer();
+		api = await startOpenApi();
 		provider = new ComposioClient({ apiKey: COMPOSIO_TEST_KEY, baseUrl: composio.url });
-		const connectors = { integration: provider, allowPrivate: [new URL(mcp.url).host, new URL(oauth.origin).host], sandboxOrigin: sandbox };
+		const connectors = {
+			integration: provider,
+			allowPrivate: [new URL(mcp.url).host, new URL(oauth.origin).host, new URL(api.url).host],
+			sandboxOrigin: sandbox,
+		};
 		front = (await harness.start({ idleMs: 30_000, connectors })).base;
 		other = (await harness.start({ idleMs: 30_000, connectors })).base;
 	}, 180_000);
@@ -43,6 +50,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await composio?.close();
 		await mcp?.close();
 		await oauth?.close();
+		await api?.close();
 	});
 
 	const catalog = async (client: Browser) => ((await (await client.get("/api/catalog")).json()) as { entries: CatalogEntry[] }).entries;
@@ -317,6 +325,28 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { appIds?: string[] }).appIds).toContain("team-hub");
 	}, 60_000);
 
+	it("adds an API from its OpenAPI document: its reads run, its writes wait for the owner", async () => {
+		const { client, bot } = await accountWithBot(other, "Api bot");
+		const document = `${api.url}/openapi.json`;
+		// Tested first: the token is needed, and the operations are listed.
+		expect(await (await client.post("/api/servers/test", { url: document, kind: "openapi" })).json()).toMatchObject({ ok: false, needsSignIn: true });
+		expect(await (await client.post("/api/servers/test", { url: document, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()).toEqual({ ok: true, tools: ["listItems", "createItem"] });
+		const added = (await (await client.post("/api/connections", { name: "Items API", url: document, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()) as CatalogEntry;
+		expect(added).toMatchObject({ id: "items-api", connection: { status: "connected" } });
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["items-api"] });
+		const read = await turn(client, bot.id, "Find the red items", "items-api_listItems", { q: "red" });
+		expect(read.result).toContain("red apple");
+		expect(api.calls.at(-1)).toEqual({ method: "GET", url: "/api/items?q=red", auth: "Bearer oa-token", body: "" });
+		// A POST is a write: it waits for the owner even when the bot never asks.
+		const write = await turn(client, bot.id, "Add a blue item", "items-api_createItem", { body: { name: "blue" } }, { waits: true });
+		expect(write.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "items-api.createItem" } } } });
+		expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+		const [approval] = await approvalsOf(client, bot.id);
+		await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" });
+		await expect.poll(() => api.calls.find((call) => call.method === "POST"), { timeout: 20_000 }).toEqual({ method: "POST", url: "/api/items", auth: "Bearer oa-token", body: '{"name":"blue"}' });
+	}, 60_000);
+
 	it("tests a server before adding it, and takes the token in a named header", async () => {
 		const { client } = await accountWithBot(front, "Tester");
 		const test = async (url: string, auth: unknown) => (await (await client.post("/api/servers/test", { url, auth })).json()) as Record<string, unknown>;
@@ -552,4 +582,42 @@ function hostRequest(base: string, path: string, host: string): Promise<{ status
 /** The account's connectors as a process holds them, for what the worker's jobs and the bot's adapters call. */
 function connectorsOf(process: ApiHarness["processes"][number], accountId: string) {
 	return process.api.connectors(accountId);
+}
+
+/** A small API with an OpenAPI document, on a local port: its calls are recorded, and it wants a bearer token. */
+async function startOpenApi() {
+	const calls: { method: string; url: string; auth: string; body: string }[] = [];
+	const document = {
+		openapi: "3.0.3",
+		servers: [{ url: "/api" }],
+		paths: {
+			"/items": {
+				get: { operationId: "listItems", parameters: [{ name: "q", in: "query", schema: { type: "string" } }] },
+				post: { operationId: "createItem", requestBody: { content: { "application/json": { schema: { type: "object", properties: { name: { type: "string" } } } } } } },
+			},
+		},
+	};
+	const server = createServer((request, response) => {
+		let body = "";
+		request.on("data", (chunk) => (body += chunk));
+		request.on("end", () => {
+			const auth = request.headers.authorization ?? "";
+			if (auth !== "Bearer oa-token") {
+				response.writeHead(401).end();
+				return;
+			}
+			if (request.url === "/openapi.json") {
+				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(document));
+				return;
+			}
+			calls.push({ method: request.method ?? "", url: request.url ?? "", auth, body });
+			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ items: ["red apple"] }));
+		});
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	return {
+		url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+		calls,
+		close: () => new Promise<void>((done) => server.close(() => done())),
+	};
 }
