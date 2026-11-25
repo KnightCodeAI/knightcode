@@ -764,6 +764,19 @@
 	overflow-wrap: anywhere;
 	font-size: var(--kb-font-size-sm);
 }
+/* A chosen model's row also says whether it reads images, at the row's end. */
+.kb-local-models li {
+	display: flex;
+	align-items: center;
+}
+.kb-local-models li > label:first-child {
+	flex: 1;
+	min-width: 0;
+}
+.kb-local-models .kb-local-models__vision {
+	flex: none;
+	color: var(--kb-color-text-secondary);
+}
 /* In a dialog the name box takes the row's width beside its button. */
 .kb-add-server .kb-set-inline {
 	display: flex;

@@ -201,6 +201,15 @@ describe.skipIf(!testServerUrl)("desktop", () => {
 		const provider = `local-${saved.servers[0]!.id}`;
 		const models = (await json<{ models: { provider: string; modelId: string; name: string }[] }>(await client.get("/api/models"))).models;
 		expect(models.filter((model) => model.provider === provider)).toMatchObject([{ modelId: "llama3.1:8b", name: "llama3.1:8b (Ollama)" }]);
+		// A server does not say which models read images: the owner marks them, among the chosen ones only.
+		const seeing = { id: saved.servers[0]!.id, name: "Ollama", url: "localhost:11434/v1/", models: ["llama3.1:8b"], vision: ["llama3.1:8b", "not-chosen"] };
+		expect((await json<LocalModels>(await client.put("/api/settings/local-models", seeing))).servers[0]!.vision).toEqual(["llama3.1:8b"]);
+		const local = async () => (await json<{ models: { provider: string; images?: boolean }[] }>(await client.get("/api/models"))).models.find((model) => model.provider === provider);
+		expect((await local())?.images).toBe(true);
+		// Saved again without the marks: they stay. Marked, it can be the model for using the computer.
+		expect((await json<LocalModels>(await client.put("/api/settings/local-models", { ...seeing, vision: undefined }))).servers[0]!.vision).toEqual(["llama3.1:8b"]);
+		expect((await client.put("/api/settings/computer-model", { model: { provider, modelId: "llama3.1:8b" } })).status).toBe(200);
+		await client.put("/api/settings/computer-model", {});
 		expect((await client.put("/api/settings/local-models", { name: "ollama", url: "localhost:1234", models: [] })).status).toBe(400);
 
 		// The desktop app may connect to that address, for model requests only, and it cannot be slipped into the owner's list.

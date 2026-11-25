@@ -100,6 +100,8 @@ function LocalServerDialog({
 	// Every model the server listed or you typed; the ticked ones are what bots may use.
 	const [known, setKnown] = useState<string[]>(server?.models ?? []);
 	const [chosen, setChosen] = useState<string[]>(server?.models ?? []);
+	// The chosen models that read images (photos, screenshots): a server does not say, so you mark them.
+	const [seeing, setSeeing] = useState<string[]>(server?.vision ?? []);
 	const [typed, setTyped] = useState("");
 	const [found, setFound] = useState<Found>({ state: "idle" });
 	const [error, setError] = useState<string>();
@@ -144,6 +146,7 @@ function LocalServerDialog({
 					url: address,
 					...(key ? { key } : {}),
 					models: known.filter((model) => chosen.includes(model)),
+					vision: seeing.filter((model) => chosen.includes(model)),
 					contextWindow: tokens,
 				}),
 			);
@@ -251,6 +254,18 @@ function LocalServerDialog({
 										/>
 										<span>{model}</span>
 									</label>
+									{chosen.includes(model) && (
+										<label className="kb-local-models__vision">
+											<Checkbox
+												aria-label={`${model} reads images`}
+												checked={seeing.includes(model)}
+												onCheckedChange={(checked) =>
+													setSeeing((current) => (checked ? [...current, model] : current.filter((m) => m !== model)))
+												}
+											/>
+											<span>Reads images</span>
+										</label>
+									)}
 								</li>
 							))}
 						</ul>

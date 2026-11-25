@@ -67,7 +67,15 @@ export async function localModels(config: LocalModelsConfig, accountId: string):
 export async function saveLocalServer(
 	config: LocalModelsConfig,
 	accountId: string,
-	input: { id?: string; name: string; url: string; key?: string; models: string[]; contextWindow?: number },
+	input: {
+		id?: string;
+		name: string;
+		url: string;
+		key?: string;
+		models: string[];
+		vision?: string[];
+		contextWindow?: number;
+	},
 ): Promise<LocalModels> {
 	const url = localServerUrl(input.url);
 	const servers = await localModelServers(config.database, accountId);
@@ -82,6 +90,8 @@ export async function saveLocalServer(
 	const models = [...new Set(input.models.map((model) => model.trim()).filter(Boolean))];
 	if (models.some((model) => model.length > 200 || /\s/.test(model)))
 		throw new Error("A model name has no spaces and at most 200 characters.");
+	// Only chosen models can read images; left out, the server keeps its marks.
+	const vision = (input.vision ?? before?.vision ?? []).filter((model) => models.includes(model));
 	const id = before?.id ?? crypto.randomUUID().slice(0, 8);
 	if (input.key)
 		await accountCredentials(config.database, config.kek, accountId).modify(
@@ -93,6 +103,7 @@ export async function saveLocalServer(
 		name,
 		url,
 		models,
+		...(vision.length ? { vision } : {}),
 		contextWindow: Math.min(
 			2_000_000,
 			Math.max(2_048, Math.round(input.contextWindow ?? before?.contextWindow ?? LOCAL_CONTEXT_DEFAULT)),

@@ -35,7 +35,8 @@ export function localProvider(
 			api: "openai-completions" as const,
 			provider: id,
 			baseUrl: server.url,
-			input: ["text" as const],
+			// A server does not say which models read images: the owner marks them in Settings.
+			input: server.vision?.includes(model) ? (["text", "image"] as const) : (["text"] as const),
 			reasoning: false,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			contextWindow: server.contextWindow,

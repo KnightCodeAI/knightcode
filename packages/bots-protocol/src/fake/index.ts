@@ -1209,13 +1209,16 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				throw new FakeHttpError(400, "local_models", "Use an http:// address, such as http://localhost:11434/v1.");
 			return { models: ["llama3.1:8b", "qwen2.5-coder:14b", "nomic-embed-text"] };
 		},
-		saveLocalServer: ({ id, name, url, key, models, contextWindow }) => {
+		saveLocalServer: ({ id, name, url, key, models, vision, contextWindow }) => {
 			const before = localServers.find((server) => server.id === id);
 			const next: LocalModelServer = {
 				id: before?.id ?? `srv${localServers.length + 1}`,
 				name,
 				url,
 				models,
+				...((vision ?? before?.vision)?.length
+					? { vision: (vision ?? before?.vision)!.filter((m) => models.includes(m)) }
+					: {}),
 				contextWindow: contextWindow ?? before?.contextWindow ?? 32_768,
 				hasKey: Boolean(key) || (before?.hasKey ?? false),
 			};

@@ -953,6 +953,8 @@ export const ROUTES = [
 			url: Type.String({ minLength: 1 }),
 			key: Opt(Type.String()),
 			models: Type.Array(Type.String({ minLength: 1 }), { maxItems: 50 }),
+			/** Which of `models` read images; left out, the server keeps what it had. */
+			vision: Opt(Type.Array(Type.String({ minLength: 1 }), { maxItems: 50 })),
 			contextWindow: Opt(Type.Number()),
 		}),
 		LocalModelsSchema,

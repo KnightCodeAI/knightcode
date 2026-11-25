@@ -885,6 +885,8 @@ export const LocalModelServerSchema = Type.Object({
 	url: Type.String({ minLength: 1 }),
 	/** The models the owner chose to offer to bots. */
 	models: Type.Array(Type.String({ minLength: 1 })),
+	/** Those of them that read images (a server does not say, so the owner marks them); the rest are text only. */
+	vision: Opt(Type.Array(Type.String({ minLength: 1 }))),
 	/** How much text a model here can take at once, in tokens. */
 	contextWindow: Type.Number(),
 	hasKey: Type.Boolean(),
