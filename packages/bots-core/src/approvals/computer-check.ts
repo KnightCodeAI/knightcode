@@ -4,7 +4,7 @@
 // the run, such a call (a shell command, on the bot's computer or the owner's; typing into a page on a site the owner
 // did not name; typing or keys on the desktop) is put to the reviewer model in one narrow question. Clicks, scrolling
 // and pointer moves send nothing the bot chose and are not asked about. When the reviewer says ask, or cannot answer,
-// the call does not run and the bot is told to ask the owner. Learned from the reference project's own-computer review.
+// the call does not run and the bot is told to ask the owner.
 import type { OwnerWords } from "../bots/bots.ts";
 import type { Verdict } from "./policy.ts";
 import { cut } from "./review-text.ts";

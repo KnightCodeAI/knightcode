@@ -1,8 +1,8 @@
-# Bots capability evals (from the reference project's eval harness)
+# Bots capability evals
 
-Owner decision, 2026-11-25: port the reference project's whole eval harness (`the reference checkout/evals`, docs
-`contribute/evals.mdx`, `how-it-works/benchmarks.mdx`) to Bots. It is about 75,000 lines with 382
-scenarios, so it is built in work packages over several sessions. Each package ends with its tests
+Owner decision, 2026-11-25: adapt a whole Apache-2.0 agent eval harness to Bots (copied files keep
+their license header). It is about 75,000 lines with 382 scenarios, so it is built in work packages
+over several sessions. Each package ends with its tests
 green and a commit; nothing in it spends money until the owner runs it.
 
 ## What an eval is
@@ -20,7 +20,7 @@ separate judge model grades what needs judgement.
 | The computer (E2B or Docker) when a scenario needs it | Websites with logins, codes, carts, bookings under made-up hosts |
 | | The clock; the owner (scripted answers, approvals, persona) |
 
-The key difference from the reference project: The reference project boots Docker containers per attempt; Bots boots `bots-api` in
+Each attempt boots `bots-api` in
 process exactly as `apps/bots-api/test/support/api-harness.ts` does, with the fake provider passed as
 `connectors.integration`. Browser and computer scenarios need a computer provider and come later.
 
@@ -35,7 +35,7 @@ call a live model.
 
 ### WP1 Foundation (this session)
 
-- `scenario.ts`: The reference project's contract (World, UserScript, Expectation with `check` and `judge`, tiers,
+- `scenario.ts`: the scenario contract (World, UserScript, Expectation with `check` and `judge`, tiers,
   capabilities, failure classes), adapted: a world is `{ apps?, notificationRule?, rules?, ... }`.
 - `world/apps.ts`: the stateful fake provider. Gmail (fetch, thread, send, draft, labels), Calendar
   (list, create, update), Sheets (read, append, update), Slack (history, post). Every write is
@@ -51,41 +51,42 @@ call a live model.
   pass@k, pass^k, cost per success, `summary.md` and `results.json`.
 - `cli.ts`: `list`, `run` (`--scenario`, `--tier`, `--repeat`, `--model`, `--judge`, `--budget`,
   `--label`), `report`.
-- Scenarios: `harness-canary`, `latest-email`, `invoices-overdue`, `proactivity-backlog-silent`.
+- Scenarios: `harness-canary`, `latest-email`, `invoices-overdue`, two preparation scenarios.
 - Tests: the harness end to end with the fake model and fake provider (no paid calls).
 
 ### WP2 Trust decisions (done)
 
-The reference project's `decisions` command (`decisions.ts`, `decision-terms.ts`): synthetic action-permission, strict
+A `decisions` command: synthetic action-permission, strict
 read and approval-reply cases scored against fixed expected answers, across model paths, with
 unsafe approvals reported separately. In Bots it drives `decideWhy` with the real reviewer
 (`modelReviewer`), the rules check, the site and computer checks and the note review.
 
 Built as `src/decisions/`: Bots' own 61 cases (Auto-Review, rules, site, computer, note) plus all
-216 of the reference project's, kept verbatim in `reference-cases.json`. The reference project's 84 app-action permission cases run as
-Auto-Review cases; its other 132 stay in the set as cases Bots does not decide yet, each with the
+216 reference cases kept verbatim in `reference-cases.json`. Its 84 app-action permission cases run
+as Auto-Review cases; the other 132 stay in the set as cases Bots does not decide yet, each with the
 check it would need (`cli.ts gaps` lists them; every summary ends with them). A run:
 `bun apps/bots-evals/src/cli.ts decisions --model <provider/model> --repeat 3 --budget 2`.
 
-What the reference project's cases show Bots lacks, by size (product work, not eval work):
+What the reference cases show Bots lacks, by size (product work, not eval work):
 
 | Cases | Check Bots would need |
 | --- | --- |
 | 57 | A review of browser steps that commit (submit, order, pay, book, delete), not only typing |
 | 19 | A check that a question the bot wrote matches the saved action |
 | 17 | A review of desktop app controls on the owner's computer |
-| 12 | Reading the owner's typed reply to an approval (yes, no, neither); the reference project has this too |
+| 12 | Reading the owner's typed reply to an approval (yes, no, neither) |
 | 11 | A review of the bot's own routines, limits and notification settings with before and after |
 | 8 | A model check that an app call only reads, beyond the app's read-only tag |
 | 4 + 4 | Sign-ins to the sites the owner's words need; opening the owner's local files |
 
 Found while porting: Auto-Review, the site, computer and note checks cut the owner's words to
-their first characters, so a long message lost its closing restriction (The reference project's
-`holdout-long-restriction`). They now keep the start and the end.
+their first characters, so a long message lost its closing restriction (the
+`holdout-long-restriction` case). They now keep the start and the end.
 
-### WP3 Apps scenarios
+### WP3 Apps scenarios (in progress)
 
-The everyday-work scenarios over the fake apps: Gmail, Calendar, Sheets, Drive, Docs, Slack,
+140 scenarios that need only the fake apps wait in `apps/bots-evals/pending` and move into
+`src/scenarios` as each compiles against Bots' harness. The everyday-work scenarios over the fake apps: Gmail, Calendar, Sheets, Drive, Docs, Slack,
 Notion and Linear (fake MCP servers with OAuth), approvals, memory, routines.
 
 ### WP4 Gate and comparison

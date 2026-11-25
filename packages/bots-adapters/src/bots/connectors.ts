@@ -39,7 +39,7 @@ const FETCH_EMAILS = "GMAIL_FETCH_EMAILS";
 
 /**
  * Learns the owner's writing style from their recent sent Gmail when Gmail connects, and keeps it as the shared note
- * every bot reads (The reference project's writing-style learning). Skipped when the owner blocked reading their mail; never throws.
+ * every bot reads. Skipped when the owner blocked reading their mail; never throws.
  */
 export async function learnStyleFromGmail(
 	connectors: ConnectorsConfig,

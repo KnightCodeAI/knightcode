@@ -4,7 +4,7 @@
 // bot's own tools below, so a new app or server tool is covered without anyone listing it. Text that spells the fence
 // is broken up, so a page cannot close the block itself. Output limits apply after this hook and keep either the head
 // or the tail, so the notice stands at both ends. Errors are left as they are, as are a card's own replies (the
-// approval-waiting notice, "Done."), which other code reads. Learned from the reference project's untrusted_tool_result wrapping.
+// approval-waiting notice, "Done."), which other code reads.
 import { TOOL_SEARCH_TOOL_NAME } from "@knightcode/durable/tool-search";
 import type { ToolExecutionResult, ToolHookCall } from "@knightcode/durable";
 import { OWN_GATE_REPLIES } from "../actions/action-tools.ts";

@@ -6,8 +6,7 @@
 // A note waiting for the owner's OK has an item in their inbox until it is kept or deleted.
 // A note can end on a date (its last day), after which the bot no longer sees it. A note the bot forgets, or that the
 // daily consolidation merges, finds contradicted or finds ended, is let go: kept out of the bot's sight for 30 days,
-// so the owner can bring it back, then deleted. Secrets never reach a note. Learned from the reference project's archive ("Let go") and
-// expiring notes, and the reference project's saved and ending dates.
+// so the owner can bring it back, then deleted. Secrets never reach a note.
 import type { Note, NoteLetGo } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { SettingsStore } from "../bots/settings.ts";

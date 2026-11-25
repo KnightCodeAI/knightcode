@@ -1,6 +1,6 @@
-// The tools of automatic preparation. The observer's (The reference project's read_source, proactive_issue and task): it reads sources,
-// saves prepared work and starts a separate task in the bot's chat; it can change nothing itself. The chat's (The reference project's
-// prepared_list and prepared_update): the bot shows prepared work, and only in a run the owner's own message started
+// The tools of automatic preparation. The observer's (read_source, proactive_issue and task): it reads sources,
+// saves prepared work and starts a separate task in the bot's chat; it can change nothing itself. The chat's
+// (prepared_list and prepared_update): the bot shows prepared work, and only in a run the owner's own message started
 // may it snooze, close, dismiss or rate a matter.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { int, map, obj, oneOf, opt, str, unknown } from "@knightcode/schema";

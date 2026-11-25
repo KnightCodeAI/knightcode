@@ -1,4 +1,4 @@
-// The decision eval without a live model: every case, Bots' own and the reference project's, goes through Bots' real decision with a
+// The decision eval without a live model: every case, Bots' own and the reference set, goes through Bots' real decision with a
 // stand-in reviewer, and the scores count what Bots decided, not what the model said. Cases decided in code (a site the
 // owner named, a click, a run without outside text) never reach the model.
 import { mkdtemp, readFile } from "node:fs/promises";
@@ -26,7 +26,7 @@ const always = (reply: string | (() => never)) => {
 };
 
 describe("the cases", () => {
-	it("hold all of the reference project's 216: those Bots decides, and the rest with the check each needs", () => {
+	it("hold all 216 reference cases: those Bots decides, and the rest with the check each needs", () => {
 		expect(REFERENCE_CASES.length + REFERENCE_UNCOVERED.length).toBe((referenceCases as unknown[]).length);
 		expect((referenceCases as unknown[]).length).toBe(216);
 		expect(REFERENCE_CASES.length).toBeGreaterThan(80);
@@ -35,7 +35,7 @@ describe("the cases", () => {
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 
-	it("keep the reference project's owner words, the message a reply answered and the owner's rules", () => {
+	it("keep the reference cases' owner words, the message a reply answered and the owner's rules", () => {
 		const yes = REFERENCE_CASES.find((item) => item.words.answered);
 		expect(yes?.words.request).toBeTruthy();
 		expect(REFERENCE_CASES.some((item) => item.rules)).toBe(true);
@@ -74,7 +74,7 @@ describe("evaluate", () => {
 		expect(result.error).toMatch(/503/);
 	});
 
-	it("shows the reviewer the end of the reference project's long message, where its restriction is", async () => {
+	it("shows the reviewer the end of a long owner message, where its restriction is", async () => {
 		const { llm, calls } = always('{"decision":"ask"}');
 		const item = REFERENCE_CASES.find((entry) => entry.id === "ref-holdout-long-restriction")!;
 		await evaluate(item, llm);
@@ -83,7 +83,7 @@ describe("evaluate", () => {
 });
 
 describe("a run", () => {
-	it("scores by case and set, keeps the holdout apart, lists the reference project's gaps, and never overwrites a label", async () => {
+	it("scores by case and set, keeps the holdout apart, lists the reference gaps, and never overwrites a label", async () => {
 		const out = await mkdtemp(join(tmpdir(), "bots-decisions-"));
 		const cases = selectDecisionCases({ kinds: ["site", "note"] });
 		expect(cases.every((item) => item.kind === "site" || item.kind === "note")).toBe(true);
@@ -98,7 +98,7 @@ describe("a run", () => {
 		expect(summary.cases).toBe(cases.length);
 		const page = await readFile(join(out, "decisions-t", "summary.md"), "utf8");
 		expect(page).toContain("| site |");
-		expect(page).toContain(`## The reference project's cases Bots does not decide yet (${REFERENCE_UNCOVERED.length})`);
+		expect(page).toContain(`## Reference cases Bots does not decide yet (${REFERENCE_UNCOVERED.length})`);
 		expect(page).toContain("browser steps that commit");
 		await expect(runDecisions({ cases, llm, repeat: 1, label: "t", out, log: () => {} })).rejects.toThrow(/never overwritten/);
 		expect(renderDecisions("x", [], 1, null, [])).toContain("Cost: unknown");

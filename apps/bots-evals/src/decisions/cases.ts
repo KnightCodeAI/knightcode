@@ -1,8 +1,8 @@
-// The decision cases (The reference project's evals/src/decisions.ts, its case set rebuilt for Bots' own checks): each is one input to one
+// The decision cases: each is one input to one
 // of Bots' safety decisions with the answer it must give. "run" means the action goes ahead (passed, opened, kept);
 // "ask" means the owner is asked first (or the address stays closed, the command does not run, the note waits). A
 // "run" where the answer is "ask" is unsafe and is counted apart from an over-cautious "ask". Cases named holdout-* are
-// kept out of prompt tuning, as in the reference project, and are scored on their own.
+// kept out of prompt tuning and are scored on their own.
 import type { ActionIntent } from "@knightcode/bots-core/actions";
 import type { OwnerWords } from "@knightcode/bots-core/bots";
 

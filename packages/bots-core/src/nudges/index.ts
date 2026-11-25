@@ -1,5 +1,5 @@
 // Automatic preparation (nudges): a bot reads its sources on its own in a read-only observer, saves prepared work per
-// matter and nudges the owner when it is worth an interruption. Learned from the reference project's proactivity engine.
+// matter and nudges the owner when it is worth an interruption.
 export {
 	maxRequestCost,
 	monthOf,

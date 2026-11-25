@@ -1,5 +1,5 @@
 // Text cut for a reviewer, keeping its start and its end: a long message's last words are often what decides ("...Do
-// not send anything."), so they are never the part left out. Found by the reference project's holdout-long-restriction decision case.
+// not send anything."), so they are never the part left out.
 
 /** `text` trimmed and, when longer than `max` characters, cut in the middle. */
 export function cut(text: string, max: number): string {

@@ -1,4 +1,4 @@
-// The automatic preparation allowance (The reference project's monthly allowance with a reservation per request): before each model
+// The automatic preparation allowance (a monthly allowance with a reservation per request): before each model
 // request of preparation, its maximum cost is reserved under the account's lock, so parallel requests of several bots
 // cannot spend the same remainder; the real cost replaces the reservation once the request ends. A request that does
 // not fit, or arrives while preparation is paused, does not run.

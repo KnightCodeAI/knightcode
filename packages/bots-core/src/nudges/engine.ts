@@ -1,7 +1,7 @@
-// Automatic preparation for one bot (The reference project's proactivity engine, src/server/proactivity.ts): source reads with saved scan
+// Automatic preparation for one bot: source reads with saved scan
 // progress and evidence versions, prepared work saved per matter, the code-only change check and the batch check that
 // skip a model call when nothing changed, and the server's delivery rules (one matter nudges once, again only on a
-// material change; snooze, quiet hours and pause hold it). A check is one observer run (The reference project's turn): its reads count
+// material change; snooze, quiet hours and pause hold it). A check is one observer run: its reads count
 // against its own limit, and only evidence it read itself may support what it saves. The model judges usefulness; this
 // file decides permission, freshness and delivery.
 import { randomUUID } from "node:crypto";
@@ -124,7 +124,7 @@ const matterKey = (value: string) => (/^[a-f0-9]{64}$/.test(value) ? value : fin
 const clean = (value: string) =>
 	redactSecrets(value).replace(/(?:https?:\/\/|www\.|mailto:)[^\s<>]+/gi, "[source link]");
 
-// Per check, in the process running it (The reference project keeps these per turn the same way): reads made, and sources that failed.
+// Per check, in the process running it: reads made, and sources that failed.
 const issuedReads = new Map<string, number>();
 const failedSources = new Map<string, Map<string, string>>();
 
@@ -1249,7 +1249,7 @@ export function nudgeEngine(deps: EngineDeps) {
 	}
 
 	/**
-	 * When this bot's preparation looks again: every five minutes, as the reference project's heartbeat does. A quiet look costs no model
+	 * When this bot's preparation looks again: every five minutes. A quiet look costs no model
 	 * call; change tokens are rate limited by their sources' own intervals, and a new saved task is seen at the next one.
 	 */
 	async function nextWake(): Promise<Date> {

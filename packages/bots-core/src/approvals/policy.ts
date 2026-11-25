@@ -3,7 +3,7 @@
 // ask runs; Ask asks before any change; Auto asks the user's reviewer model, and asks the user when it errors or is unsure.
 // The reviewer sees the owner's own words (their latest message, a few before it from the same stretch of chat, and
 // the bot's message a short reply answered), the bot's role, and the action with secrets left out; it answers in JSON
-// with a reason, and anything else asks. Learned from the reference project's Auto Review and the reference project's trust check.
+// with a reason, and anything else asks.
 import type { Models } from "@knightcode/ai";
 import {
 	type ApprovalMode,

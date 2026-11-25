@@ -2,7 +2,7 @@
 // Composio emulator's Gmail and the fake model: the heartbeat finds a changed source and queues a check, the server
 // reads the mail before the model, the observer (with only its own tools) saves prepared work, and the server nudges
 // once: a card in the bot's chat and an inbox item. Nothing changed is not checked again, and the owner's answer
-// closes the matter. Learned from the reference project's proactivity tests.
+// closes the matter.
 import { nudgeAppEvent, runNudges } from "@knightcode/bots-adapters";
 import { fingerprint } from "@knightcode/bots-core/nudges";
 import { hostEntries } from "@knightcode/bots-core/threads";

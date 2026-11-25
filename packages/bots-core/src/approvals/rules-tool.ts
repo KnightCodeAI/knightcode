@@ -1,8 +1,7 @@
 // The owner's rules from chat (spec section 13). The bot reads the owner's lasting rules ("always ask before emailing
 // anyone outside my company") and proposes a change when the owner asks for one in chat; a change always shows the owner
 // the rules before and after on a card, in every mode, and is written only once they allow it, and only if the rules
-// did not change in between. Outside text can propose nothing the owner does not see whole. Learned from the reference project, where
-// rules are set in chat and a change is checked with the before and after.
+// did not change in between. Outside text can propose nothing the owner does not see whole.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { lit, obj, opt, str, union } from "@knightcode/schema";
 import { type Gate, gateResult } from "../actions/action-tools.ts";

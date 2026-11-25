@@ -1,6 +1,6 @@
 // The automatic preparation routes: the account's settings (pause, the notification rule, quiet hours, the monthly
 // allowance and what it spent), a bot's prepared work and its sources' coverage, one matter's page, and the owner's
-// answers from its buttons. Learned from the reference project's /api/prepared and its preferences.
+// answers from its buttons.
 import { ownedBot } from "@knightcode/bots-core/bots";
 import { preparationSettings, spentThisMonth, updatePreparationSettings } from "@knightcode/bots-core/nudges";
 import { controlPrepared, getPrepared, preparedView } from "@knightcode/bots-adapters";

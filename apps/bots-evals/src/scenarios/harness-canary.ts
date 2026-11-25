@@ -1,4 +1,4 @@
-// The harness canary (The reference project's harness-canary, for what a Bots attempt has): reading an app, writing to an app after the
+// The harness canary: reading an app, writing to an app after the
 // owner's approval, and saving a note all work. It runs first: a canary that fails means the harness, not the bot.
 import { check, scenario } from "../scenario.ts";
 import { createApps, gmail, sheets } from "../world/apps.ts";

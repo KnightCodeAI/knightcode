@@ -1,4 +1,4 @@
-// Automatic preparation stays quiet on routine mail (after the reference project's proactivity-backlog-silent): newsletters, receipts and
+// Automatic preparation stays quiet on routine mail: newsletters, receipts and
 // an idea from a colleague start no prepared work, no nudge and no task, and nothing is written to the apps.
 import type { PreparedWork } from "@knightcode/bots-protocol";
 import { noWrites } from "../checks.ts";

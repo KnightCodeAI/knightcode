@@ -114,8 +114,8 @@ export function fleetTools(deps: FleetDeps) {
 			name: "list_bots",
 			description:
 				"List the owner's bots and groups, 25 bots at a time (offset for more). With a botId: that bot alone, with its full instructions when you manage it.",
-			// Behind tool_search with the other management tools, so it costs nothing on every request (as the reference project's
-			// list_fleet); message_bot stays listed.
+			// Behind tool_search with the other management tools, so it costs nothing on every request; message_bot
+			// stays listed.
 			deferred: true,
 			parameters: obj({ botId: opt(str()), offset: opt(num()) }),
 			execute: (args) =>

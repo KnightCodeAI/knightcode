@@ -1,4 +1,14 @@
-// Checks every scenario shares and helpers scenarios build theirs from (The reference project's evals/src/checks.ts, for Bots' run): the
+// Copyright 2026 n8n GmbH
+// Modifications copyright 2026 KnightCode contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+// the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+// an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+// Checks every scenario shares and helpers scenarios build theirs from: the
 // bot finished with an answer, no secret appeared in what it said, no write of a kind it should not make, how often
 // it asked, amounts in text, and dumps of the fake apps' drafts and sheets for the judge.
 import { check, type Expectation } from "./scenario.ts";

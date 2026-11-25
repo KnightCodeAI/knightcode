@@ -1,4 +1,4 @@
-// The account's automatic preparation settings (The reference project's preferences: proactivePaused, notificationRule, quiet hours, the
+// The account's automatic preparation settings (paused, the notification rule, quiet hours, the
 // automatic preparation allowance) and the quiet-hours clock. Quiet hours are read in the account's time zone; a nudge
 // due inside them waits for their end. The policy fingerprint changes with the notification rule or the owner's rules,
 // and a check started under other rules may not save.

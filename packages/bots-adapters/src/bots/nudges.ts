@@ -1,4 +1,4 @@
-// A bot's automatic preparation on Node (The reference project's proactivity engine, its observation sources and the observer session):
+// A bot's automatic preparation on Node (the engine, its observation sources and the observer session):
 // the bot's sources (its apps through their own read-only tools, Gmail threads and Google Calendar events with exact
 // versions and change tokens, and its saved tasks), the engine's edges (a nudge is a card in the bot's chat, an inbox
 // item, a push and a note for the chat's model, committed with its matter), the observer conversation (a separate

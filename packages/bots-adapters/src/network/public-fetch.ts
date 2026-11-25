@@ -12,7 +12,7 @@
 // checks each address the connection itself resolves, so a name that answered with a public address when the guarded
 // fetch checked it cannot answer with a private one when the socket opens (DNS rebinding). The name stays in the URL,
 // so TLS and SNI see the real host. Hosts the owner allowed to be private (a development emulator) skip the check, as
-// in the guarded fetch. Adapted from the reference project's createAddressCheckedLookup (packages/adapters/src/network/network-address.ts).
+// in the guarded fetch.
 import { lookup as dnsLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import { isPublicHost } from "@knightcode/bots-core/connectors";

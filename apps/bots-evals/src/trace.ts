@@ -1,4 +1,14 @@
-// The record of one attempt that checks and the judge read (The reference project's evals/src/trace.ts, for Bots): the chat as the owner
+// Copyright 2026 n8n GmbH
+// Modifications copyright 2026 KnightCode contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+// the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+// an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+// The record of one attempt that checks and the judge read: the chat as the owner
 // saw it, every tool call with its result from the bot's durable transcript, the cards and approvals, what the owner
 // did, the bot's notes, what changed in the fake apps, the model cost, and the time it took.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";

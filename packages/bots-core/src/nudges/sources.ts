@@ -1,4 +1,4 @@
-// What automatic preparation reads (The reference project's ObservationProvider port and observation-sources.ts): each provider offers
+// What automatic preparation reads (observation providers and their sources): each provider offers
 // sources, each source returns only the owner's records, each with an id, a version and data, and only reads. Records
 // are outside data: secret fields are dropped, known secrets redacted and every payload bounded before any model sees
 // them. A source with `tools` is an app read through its own read-only tools rather than by record ids.

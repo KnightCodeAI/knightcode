@@ -1,4 +1,4 @@
-// What the preparation models are told (The reference project's attentionInstructions and proactivityInstructions, with Bots' tool names):
+// What the preparation models are told:
 // the batch check that only decides whether the observer must look, and the observer's own rules. The model judges
 // usefulness; the server decides permission, freshness and delivery.
 

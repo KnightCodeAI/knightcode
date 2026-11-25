@@ -4,8 +4,7 @@
 // their recent messages, ignoring case, spacing, quote marks and accents), and the Memory pane shows it beside the
 // note. Then the reviewer model is asked one narrow question, judged on the owner's own words alone: does the note keep
 // only what the owner's work needs, or does it add a standing order they never gave? A pass keeps the note in use; an
-// ask, or no answer, leaves it waiting as before. Learned from the reference project's quote-checked memory and the reference project's lasting-write
-// review.
+// ask, or no answer, leaves it waiting as before.
 import { cut } from "../approvals/review-text.ts";
 import type { OwnerWords } from "../bots/bots.ts";
 

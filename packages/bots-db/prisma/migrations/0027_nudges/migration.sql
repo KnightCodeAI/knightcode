@@ -1,7 +1,6 @@
 -- Nudges (automatic preparation): a bot with preparation on reads its sources in a separate read-only conversation and
--- saves prepared work per matter; the server decides when a matter may nudge the owner. Learned from the reference project's proactivity
--- engine (proactive_issues, proactive_closures, proactive_sources, proactive_evidence), keyed per bot. A check is one
--- observer run (The reference project's turn). The suggestions it replaces are dropped.
+-- saves prepared work per matter; the server decides when a matter may nudge the owner. Matters, their closures,
+-- sources and evidence are kept per bot. A check is one observer run. The suggestions it replaces are dropped.
 
 DROP TABLE suggestions_made;
 DROP TABLE suggestions_dismissed;

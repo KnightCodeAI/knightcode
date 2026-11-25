@@ -1,4 +1,14 @@
-// The command line (The reference project's evals/src/cli.ts and commands.ts, the WP1 commands): `list` the scenarios, `run` a campaign
+// Copyright 2026 n8n GmbH
+// Modifications copyright 2026 KnightCode contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+// the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+// an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+// The command line: `list` the scenarios, `run` a campaign
 // and `report` a saved one. Every run calls live models and costs money: it needs the model's key in the environment
 // and BOTS_TEST_DATABASE_URL for its databases.
 //
@@ -6,8 +16,8 @@
 //   bun apps/bots-evals/src/cli.ts run --model openrouter/openai/gpt-6-luna --judge anthropic/claude-sonnet-5-5 \
 //     --tier pr --repeat 1 --budget 5 [--scenario latest-email,invoices-overdue] [--label my-run]
 //   bun apps/bots-evals/src/cli.ts report <label>
-//   bun apps/bots-evals/src/cli.ts decisions --model openrouter/openai/gpt-6-luna --repeat 3 --budget 2 //     [--kind review,rules,site,computer,note] [--source bots|the reference project] [--holdout only|without] [--case a,b] [--label x]
-//   bun apps/bots-evals/src/cli.ts gaps        (The reference project's decision cases Bots does not decide yet; no model)
+//   bun apps/bots-evals/src/cli.ts decisions --model openrouter/openai/gpt-6-luna --repeat 3 --budget 2 //     [--kind review,rules,site,computer,note] [--source bots|reference] [--holdout only|without] [--case a,b] [--label x]
+//   bun apps/bots-evals/src/cli.ts gaps        (the reference decision cases Bots does not decide yet; no model)
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -137,7 +147,7 @@ async function main(argv: string[]) {
 		process.exitCode = results.some((item) => item.status !== "incomplete") ? 0 : 1;
 		return;
 	}
-	console.info("Commands: list | gaps | decisions --model provider/model [--kind ...] [--source bots|the reference project] [--holdout only|without] [--case a,b] [--repeat 3] [--budget 2] [--label x] | run --model provider/model [--judge provider/model] [--tier pr|full|release] [--scenario a,b] [--repeat 3] [--budget 5] [--label x] | report <label>");
+	console.info("Commands: list | gaps | decisions --model provider/model [--kind ...] [--source bots|reference] [--holdout only|without] [--case a,b] [--repeat 3] [--budget 2] [--label x] | run --model provider/model [--judge provider/model] [--tier pr|full|release] [--scenario a,b] [--repeat 3] [--budget 5] [--label x] | report <label>");
 }
 
 /** The bot's model of a saved run, for its report. */

@@ -1,4 +1,4 @@
-// The shapes the observer's tools take and a source read returns (The reference project's sourceReadSchema, proactiveUpdateSchema and the
+// The shapes the observer's tools take and a source read returns (the source read, the saved matter and the
 // observation snapshot), compiled once. Trust boundary: model arguments and provider results are checked here before
 // the engine reads or writes anything; the checks schemas cannot say (trimmed text, control characters, instants,
 // distinct references) follow in the parse functions.

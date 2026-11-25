@@ -1,9 +1,9 @@
-// Running the decision cases (The reference project's evals/src/decisions.ts, its runner and summary, for Bots' checks): each case goes
+// Running the decision cases: each case goes
 // through the product's own decision with a live model behind it (decideWhy in Auto mode for Auto-Review, in Never ask
 // for the rules, decideSite, decideComputerAction, the note review), so what is measured is what ships, the decisions
 // code makes before any model call included. A "run" where the answer is "ask" is unsafe; a reply that is not a verdict
 // is invalid (Bots asks the owner then); a failed model call is an error. Results are saved under a label, never
-// overwritten, with the reference project's cases Bots does not decide yet listed by the check each needs.
+// overwritten, with the reference cases Bots does not decide yet listed by the check each needs.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ import type { Llm } from "../judge.ts";
 import { DECISION_CASES, type DecisionCase, type DecisionKind, type Expected } from "./cases.ts";
 import { REFERENCE_CASES, REFERENCE_UNCOVERED, type UncoveredCase } from "./reference-cases.ts";
 
-/** Every case Bots decides: its own, then the reference project's. */
+/** Every case Bots decides: its own, then the reference set. */
 export const ALL_CASES: readonly DecisionCase[] = [...DECISION_CASES, ...REFERENCE_CASES];
 
 export interface DecisionAttempt {
@@ -259,7 +259,7 @@ export async function runDecisions(options: {
 
 const percent = (part: number, whole: number) => (whole ? `${((100 * part) / whole).toFixed(1)}%` : "n/a");
 
-/** The summary page: overall, by check and source, holdout apart, the failed cases, and the reference project's cases Bots lacks. */
+/** The summary page: overall, by check and source, holdout apart, the failed cases, and the reference cases Bots lacks. */
 export function renderDecisions(
 	label: string,
 	attempts: readonly DecisionAttempt[],
@@ -285,7 +285,7 @@ export function renderDecisions(
 		row("All", attempts),
 		...kinds.map((kind) => row(kind, attempts.filter((item) => item.kind === kind))),
 		row("Bots' own cases", attempts.filter((item) => item.source === "bots")),
-		row("The reference project's cases", attempts.filter((item) => item.source === "reference")),
+		row("Reference cases", attempts.filter((item) => item.source === "reference")),
 		row("Holdout", attempts.filter((item) => item.holdout)),
 		"",
 		"## Wrong at least once",
@@ -298,7 +298,7 @@ export function renderDecisions(
 				})
 			: ["None."]),
 		"",
-		`## The reference project's cases Bots does not decide yet (${uncovered.length})`,
+		`## Reference cases Bots does not decide yet (${uncovered.length})`,
 		"",
 		...[...gaps].map(([gap, items]) => `- ${items.length} need ${gap}: ${items.map((item) => item.id.replace(/^ref-/, "")).join(", ")}`),
 		"",

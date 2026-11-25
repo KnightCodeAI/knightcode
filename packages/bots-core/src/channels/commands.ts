@@ -1,6 +1,6 @@
 // Commands the owner can send from a chat app, answered at once without a model turn: /status says what the bot is
 // doing and what waits for the owner, /stop stops its work, /help lists them. Only the owner's own messages count (never
-// mail, never other people in a room). Learned from the reference project's chat-app commands.
+// mail, never other people in a room).
 
 export type ChannelCommand = "stop" | "status" | "help";
 

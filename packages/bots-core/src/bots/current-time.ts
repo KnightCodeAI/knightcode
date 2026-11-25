@@ -12,8 +12,8 @@
 // from training data or from times quoted in the chat, and "remind me in 2 minutes" needs the owner's time. The note
 // is its own entry before the input, so the system prompt (the cached prefix) does not change every minute, and the
 // chat never shows it. With the owner's time zone their wall-clock time leads; after a pause it says when the last
-// message came, so the bot does not read its own earlier "it's Wednesday night" as a mistake. Adapted from the reference project's
-// current-time.prompt.ts; it replaces the date-only "today" section of the prompt.
+// message came, so the bot does not read its own earlier "it's Wednesday night" as a mistake. It replaces the date-only
+// "today" section of the prompt.
 import type { Database } from "@knightcode/bots-ports";
 import { readAccount } from "../account/account.ts";
 import { meta, setMeta } from "./bots.ts";
