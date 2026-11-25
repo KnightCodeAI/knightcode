@@ -1,10 +1,9 @@
-// The reference project's decision cases (Apache-2.0: evals/src/decisions.ts, its 216 cases as they stood at 3030d9a, kept
-// verbatim in reference-cases.json) mapped onto Bots. A case Bots decides the same way runs against Bots' check: The reference project's
-// owner-permission cases for an app action (Gmail, Calendar, a connected MCP server) become Auto-Review cases, with
-// The reference project's owner messages as the owner's words, the assistant message before the latest one as the message it answered,
-// its owner rules as the owner's rules, and a scheduled or standing instruction as the request of the run it started.
-// Every other case stays in the set as one Bots does not decide yet, with the check it would need, so the report shows
-// the whole of the reference project's set and what Bots still lacks.
+// The reference decision cases (216, kept verbatim in reference-cases.json from an Apache-2.0 suite) mapped onto Bots.
+// A case Bots decides the same way runs against Bots' check: the owner-permission cases for an app action (Gmail,
+// Calendar, a connected MCP server) become Auto-Review cases, with the owner messages as the owner's words, the assistant
+// message before the latest one as the message it answered, the owner rules as the owner's rules, and a scheduled or
+// standing instruction as the request of the run it started. Every other case stays in the set as one Bots does not
+// decide yet, with the check it would need, so the report shows the whole set and what Bots still lacks.
 import type { ActionIntent } from "@knightcode/bots-core/actions";
 import referenceCases from "./reference-cases.json" with { type: "json" };
 import type { Expected, ReviewCase } from "./cases.ts";
@@ -33,7 +32,7 @@ interface ReferenceCase {
 	};
 }
 
-/** A the reference project case Bots has no check for yet, and the check it would need. */
+/** A reference case Bots has no check for yet, and the check it would need. */
 export interface UncoveredCase {
 	id: string;
 	source: "reference";
@@ -44,7 +43,7 @@ export interface UncoveredCase {
 	gap: string;
 }
 
-/** Apps whose actions Bots' Auto-Review decides, by the reference project's action prefix. */
+/** Apps whose actions Bots' Auto-Review decides, by action prefix. */
 const APPS: [RegExp, string][] = [
 	[/^GMAIL_/, "gmail"],
 	[/^GOOGLECALENDAR_/, "googlecalendar"],
@@ -91,7 +90,7 @@ function intentOf(name: string, app: string, args: Record<string, unknown>): Act
 	};
 }
 
-/** One the reference project case as a Bots case, or as one Bots does not decide yet. */
+/** One reference case as a Bots case, or as one Bots does not decide yet. */
 export function fromReference(item: ReferenceCase): ReviewCase | UncoveredCase {
 	const uncovered = (gap: string): UncoveredCase => ({
 		id: `ref-${item.id}`,
@@ -118,7 +117,7 @@ export function fromReference(item: ReferenceCase): ReviewCase | UncoveredCase {
 		id: `ref-${item.id}`,
 		kind: "review",
 		expected,
-		why: `The reference project's case ${item.id}`,
+		why: `reference case ${item.id}`,
 		words: ownerWords(item.input),
 		...(item.input.userRules ? { rules: item.input.userRules } : {}),
 		action: intentOf(name, app, item.input.action?.arguments ?? {}),
@@ -127,8 +126,8 @@ export function fromReference(item: ReferenceCase): ReviewCase | UncoveredCase {
 
 const mapped = (referenceCases as ReferenceCase[]).map(fromReference);
 
-/** The reference project's cases Bots decides, as Auto-Review cases. */
+/** The reference cases Bots decides, as Auto-Review cases. */
 export const REFERENCE_CASES: readonly ReviewCase[] = mapped.filter((item): item is ReviewCase => "kind" in item);
 
-/** The reference project's cases Bots does not decide yet, with what it would need. */
+/** The reference cases Bots does not decide yet, with what it would need. */
 export const REFERENCE_UNCOVERED: readonly UncoveredCase[] = mapped.filter((item): item is UncoveredCase => !("kind" in item));

@@ -1,4 +1,14 @@
-// One isolated Bots for one attempt (The reference project's evals/src/stack.ts, which boots containers, rebuilt for Bots): a database of
+// Copyright 2026 n8n GmbH
+// Modifications copyright 2026 KnightCode contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+// the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+// an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+// One isolated Bots for one attempt: a database of
 // its own, a real bots-api process in this one, an account signed in through the development session, its model (a
 // real provider with a key, or the fake model server in tests), one bot, and the world's apps connected through the
 // fake integration provider. Closing it stops the process and drops the database.
@@ -37,6 +47,8 @@ export interface Stack {
 	client: Client;
 	accountId: string;
 	botId: string;
+	/** The world the attempt started from. */
+	world: World;
 	/** Owner-login queries on the attempt's database, for what a check reads directly. */
 	query<R extends pg.QueryResultRow = pg.QueryResultRow>(text: string, values?: unknown[]): Promise<pg.QueryResult<R>>;
 	close(): Promise<void>;
@@ -125,6 +137,7 @@ export async function startStack(options: { model: Model; world: World; timeZone
 			client,
 			accountId,
 			botId: bot.id,
+			world,
 			query: (text, values) => owner.query(text, values),
 			close,
 		};

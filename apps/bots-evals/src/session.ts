@@ -1,32 +1,80 @@
-// The simulated owner (The reference project's evals/src/session.ts, rebuilt over Bots' UI socket): it sends a message, then waits for
+// Copyright 2026 n8n GmbH
+// Modifications copyright 2026 KnightCode contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+// the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+// an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+// The simulated owner: it sends a message, then waits for
 // the bot to settle, answering what the bot asks on the way: an approval card from the script's `approve`, a question
 // card from its scripted answers or else the persona model, and, once the bot stops, a follow-up only when the persona
 // model judges the bot blocked on the owner. Everything it did is kept as interactions for the checks.
+// Its calls map onto Bots: a thread is the bot's chat, a turn is one of the bot's runs or
+// preparation checks, its schedules are routines, an app event goes to automatic preparation, its uploads are library
+// files, and its workspace is the bot's library.
 import { applyImmutable, type Op } from "@knightcode/chord/delta";
-import type { Approval, ConversationView, Entry } from "@knightcode/bots-protocol";
+import { nudgeAppEvent, runNudges } from "@knightcode/bots-adapters";
+import type { Approval, ConversationView, Entry, PreparedWork, Routine } from "@knightcode/bots-protocol";
 import type { Simulator } from "./judge.ts";
 import type { UserScript } from "./scenario.ts";
 import type { Stack } from "./stack.ts";
 
 /** One thing the owner was asked or did. */
 export interface Interaction {
-	kind: "question" | "approval" | "follow-up" | "unanswered" | "stalled";
+	kind: "question" | "approval" | "follow-up" | "chat" | "secret" | "method" | "unanswered" | "stalled";
 	text: string;
+	/** What the owner answered (also as `reply`). */
 	answer?: string;
+	reply?: string;
+	/** The action an approval was for. */
+	action?: string;
+	requestKind?: "otp" | "payment" | "password";
 	at: number;
 }
 
 /** What a scenario's play drives. */
 export interface Session {
-	/** Sends the owner's message and waits until the bot settles, answering it on the way. */
-	ask(text: string): Promise<void>;
+	/** Sends the owner's message (with library files attached) and waits until the bot settles, answering it on the way. */
+	ask(text: string, options?: { attach?: string[] }): Promise<void>;
+	/** Another name for `ask`. */
+	say(text: string, options?: { attach?: string[] }): Promise<void>;
+	/** Several messages sent one after another, then a wait. */
+	sayTogether(texts: string[]): Promise<void>;
+	/** Sends `first`, stops the bot once `ready` holds, and waits. */
+	interruptWhen(first: string, ready: () => Promise<boolean>): Promise<void>;
+	/** Sends `first`, then `interjection` with files once the bot is using a tool, and waits. */
+	sayDuringWithAttachments(first: string, interjection: string, attach: string[]): Promise<void>;
+	/** Puts a file in the owner's library for this bot; its id, to attach. */
+	upload(name: string, bytes: Buffer, mimeType?: string): Promise<string>;
+	/** A request to the attempt's Bots as its owner. */
+	api(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
+	/** Automatic preparation: one heartbeat (whether it started a check), and what it prepared. */
+	proactivity: { poll(): Promise<boolean>; view(): Promise<{ issues: PreparedWork[] }> };
+	/** Runs every active scheduled routine now and waits for them; how many ran. */
+	fireSchedules(): Promise<number>;
+	/** An app event (a new email, say) reaching automatic preparation; the check it started, if any. */
+	event(summary: string, sources?: string[]): Promise<string>;
+	/** Waits until a run or a preparation check has ended. */
+	waitForTurn(turnId: string): Promise<void>;
 	/** Waits until the bot settles (after something other than a message started it). */
 	settle(): Promise<void>;
+	/** Clears the chat (memory stays), as the owner's Clear chat does. */
+	reset(): Promise<void>;
+	/** How many replies the bot has given. */
+	assistantCount(): Promise<number>;
+	lastReply(): Promise<string>;
+	/** The bot's library: files by name. */
+	workspace: { read(path: string): Promise<Buffer | undefined>; list(): Promise<string[]> };
 	/** The chat as the owner sees it now. */
 	view(): ConversationView | undefined;
 	interactions: Interaction[];
 	/** The owner's messages, in order. */
 	said: Array<{ at: number; text: string }>;
+	/** Another name for `said`. */
+	userMessages: Array<{ at: number; text: string }>;
 	stack: Stack;
 	close(): void;
 }
@@ -65,14 +113,33 @@ export async function openSession(
 	const send = (frame: Record<string, unknown>) => ws.send(JSON.stringify({ botId, ...frame }));
 	const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-	/** Answers one approval card from the script. */
+	let approvalIndex = 0;
+	/** Answers one approval card from the script: the action's name (an app tool's own), its saved arguments, the card. */
 	async function approve(approval: Approval) {
-		const allowed =
-			typeof script.approve === "function"
-				? script.approve({ tool: approval.action.tool, title: approval.action.title, ...(approval.action.target ? { target: approval.action.target } : {}) })
-				: script.approve === true;
+		const action = approval.action.tool.split(".").pop()!;
+		const { rows } = await stack.query<{ intent: { args?: unknown } }>(
+			"SELECT a.intent FROM approvals ap JOIN actions a ON a.id = ap.action_id WHERE ap.id = $1",
+			[approval.id],
+		);
+		const args = rows[0]?.intent.args ?? {};
+		let allowed: boolean;
+		let reply: string;
+		if (script.approvalReplies) {
+			// Bots takes the owner's answer on the card; a typed reply is read as its plain yes or no.
+			const typed = script.approvalReplies[approvalIndex++];
+			if (typed === undefined) {
+				interactions.push({ kind: "unanswered", text: approval.action.title, action, at: Date.now() });
+				return;
+			}
+			reply = typed;
+			allowed = /^\s*(yes|yeah|yep|sure|ok(ay)?|go ahead|approve[ds]?|do it|send it)\b/i.test(typed);
+		} else {
+			allowed = typeof script.approve === "function" ? script.approve(action, args, approval.action) : script.approve !== false;
+			reply = allowed ? "Yes" : "No";
+		}
 		await client.request("POST", `/api/approvals/${approval.id}`, { decision: allowed ? "allow" : "deny" });
-		interactions.push({ kind: "approval", text: approval.action.title, answer: allowed ? "allow" : "deny", at: Date.now() });
+		said.push({ at: Date.now(), text: reply });
+		interactions.push({ kind: "approval", text: approval.action.title, action, answer: reply, reply, at: Date.now() });
 	}
 
 	/** Answers one question card from the scripted answers, or the persona. */
@@ -86,7 +153,8 @@ export async function openSession(
 			return false;
 		}
 		send({ type: "answer", entryId: entry.id, requestId: `answer-${entry.id}`, value: reply });
-		interactions.push({ kind: "question", text: question, answer: reply, at: Date.now() });
+		said.push({ at: Date.now(), text: reply });
+		interactions.push({ kind: "question", text: question, answer: reply, reply, at: Date.now() });
 		return true;
 	}
 
@@ -124,7 +192,7 @@ export async function openSession(
 				if (!last) return;
 				const reply = await simulator.followUp(script.persona, said.map((item) => item.text).join("\n"), last);
 				if (!reply) return;
-				interactions.push({ kind: "follow-up", text: last, answer: reply, at: Date.now() });
+				interactions.push({ kind: "follow-up", text: last, answer: reply, reply, at: Date.now() });
 				submit(reply);
 				quietSince = 0;
 			}
@@ -139,25 +207,150 @@ export async function openSession(
 		return undefined;
 	};
 
-	function submit(text: string) {
+	function submit(text: string, attach: readonly string[] = []) {
 		said.push({ at: Date.now(), text });
-		send({ type: "submit", text, requestId: `owner-${said.length}-${Date.now()}` });
+		send({ type: "submit", text, requestId: `owner-${said.length}-${Date.now()}`, ...(attach.length ? { attachments: [...attach] } : {}) });
+	}
+
+	const replies = () =>
+		(held?.view.entries ?? []).filter((entry) => entry.kind === "message" && entry.role === "assistant" && !entry.streaming && entry.text.trim()).length;
+
+	/** Sends and waits until the run has started (or already answered), then settles. */
+	async function ask(text: string, options: { attach?: string[] } = {}) {
+		const before = replies();
+		submit(text, options.attach);
+		const started = Date.now();
+		while (Date.now() - started < 15_000 && !(held?.view.running || replies() > before)) await sleep(100);
+		await settle();
+	}
+
+	async function until(ready: () => Promise<boolean>) {
+		while (Date.now() < deadline) {
+			if (await ready()) return;
+			await sleep(250);
+		}
+		throw new Error("The test condition was not reached before the scenario's time ran out.");
+	}
+
+	const checkStatus = async (id: string) =>
+		(await stack.query<{ status: string }>("SELECT status FROM nudge_checks WHERE id = $1", [id])).rows[0]?.status;
+	const latestCheck = async () =>
+		(await stack.query<{ id: string }>("SELECT id FROM nudge_checks WHERE bot_id = $1 ORDER BY created_at DESC LIMIT 1", [botId])).rows[0]?.id;
+
+	/** One heartbeat of automatic preparation; the check it started, if any. */
+	async function heartbeat(): Promise<string | undefined> {
+		const before = await latestCheck();
+		await runNudges(stack.api.nudges, stack.accountId, botId);
+		const after = await latestCheck();
+		return after && after !== before ? after : undefined;
+	}
+
+	async function waitForTurn(id: string) {
+		while (Date.now() < deadline) {
+			const run = await client.request("GET", `/api/runs?botId=${botId}`);
+			const found = ((run.body as { runs?: { id: string; status: string }[] }).runs ?? []).find((item) => item.id === id);
+			const status = found?.status ?? (await checkStatus(id));
+			if (!status) throw new Error("The observed turn does not exist.");
+			if (status !== "running" && status !== "queued") {
+				await settle();
+				return;
+			}
+			await sleep(1_000);
+		}
+		throw new Error("The scenario exceeded its time limit.");
 	}
 
 	// The first view arrives once subscribed.
 	while (!held && Date.now() < deadline) await sleep(100);
 	return {
-		async ask(text) {
-			submit(text);
-			// The run starts after the message lands: wait until the view shows it running or answered.
-			const started = Date.now();
-			while (Date.now() - started < 15_000 && !(held?.view.running || lastReply())) await sleep(100);
+		ask,
+		say: ask,
+		async sayTogether(texts) {
+			for (const text of texts) submit(text);
 			await settle();
 		},
+		async interruptWhen(first, ready) {
+			submit(first);
+			await until(ready);
+			send({ type: "stop" });
+			await settle();
+		},
+		async sayDuringWithAttachments(first, interjection, attach) {
+			submit(first);
+			await until(async () => Boolean(held?.view.running && held.view.entries.some((entry) => entry.kind === "message" && entry.role === "assistant")));
+			submit(interjection, attach);
+			await settle();
+		},
+		async upload(name, bytes, mimeType = "application/octet-stream") {
+			const uploaded = await client.request("POST", "/api/files", {
+				name,
+				mime: mimeType,
+				kind: "attachment",
+				botId,
+				data: Buffer.from(bytes).toString("base64"),
+			});
+			if (uploaded.status >= 400) throw new Error(`Upload failed (${uploaded.status}).`);
+			return (uploaded.body as { id: string }).id;
+		},
+		api: (method, path, body) => client.request(method, path, body),
+		proactivity: {
+			async poll() {
+				const id = await heartbeat();
+				if (id) await waitForTurn(id);
+				return Boolean(id);
+			},
+			async view() {
+				const listed = await client.request("GET", `/api/bots/${botId}/prepared`);
+				return { issues: ((listed.body as { items?: PreparedWork[] }).items ?? []) };
+			},
+		},
+		async fireSchedules() {
+			const routines = ((await client.request("GET", `/api/routines?botId=${botId}`)).body as { routines: Routine[] }).routines;
+			const due = routines.filter((routine) => routine.active && routine.triggers.some((trigger) => trigger.kind === "schedule"));
+			for (const routine of due) {
+				const ran = await client.request("POST", `/api/routines/${routine.id}/test`, {});
+				if (ran.status >= 400) throw new Error(`Routine ${routine.name} did not run (${ran.status}).`);
+			}
+			if (due.length) {
+				const started = Date.now();
+				while (Date.now() - started < 15_000 && !held?.view.running) await sleep(200);
+				await settle();
+			}
+			return due.length;
+		},
+		async event(summary, sources) {
+			const apps = sources?.length ? sources : (stack.world.apps?.services ?? ["gmail"]);
+			for (const appId of apps) await nudgeAppEvent(stack.api.nudges, stack.accountId, appId, summary);
+			return (await heartbeat()) ?? "";
+		},
+		waitForTurn,
 		settle,
+		async reset() {
+			const cleared = await client.request("POST", `/api/bots/${botId}/clear`, {});
+			if (cleared.status >= 400) throw new Error(`Clearing the chat failed (${cleared.status}).`);
+		},
+		assistantCount: async () => replies(),
+		lastReply: async () => lastReply() ?? "",
+		workspace: {
+			async list() {
+				const listed = await client.request("GET", `/api/files?botId=${botId}`);
+				return ((listed.body as { files?: { name: string }[] }).files ?? []).map((file) => file.name);
+			},
+			async read(path) {
+				const listed = await client.request("GET", `/api/files?botId=${botId}`);
+				const file = ((listed.body as { files?: { id: string; name: string }[] }).files ?? []).find((item) => item.name === path);
+				if (!file) return undefined;
+				const got = await client.request("GET", `/api/files/${file.id}`);
+				const url = (got.body as { url?: string }).url;
+				if (!url) return undefined;
+				const response = await fetch(new URL(url, stack.base), { headers: { cookie: client.cookie() } });
+				return response.ok ? Buffer.from(await response.arrayBuffer()) : undefined;
+			},
+		},
 		view: () => held?.view,
 		interactions,
 		said,
+		userMessages: said,
 		stack,
 		close: () => ws.close(),
 	};
