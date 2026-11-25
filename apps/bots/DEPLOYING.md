@@ -39,7 +39,10 @@ development.
 ## DNS and mail
 
 The app's domain is a CNAME to the `api` service's Railway domain (its Networking tab shows the record), in the
-`knightcode.dev` zone.
+`knightcode.dev` zone. MCP App panels are served from a sibling name, `sandbox-<app host>` (for `bots.knightcode.dev`,
+`sandbox-bots.knightcode.dev`): add it to the `api` service as a second custom domain with its own CNAME, or set
+`SANDBOX_ORIGIN` to another origin that reaches `api`. Without it an app's panel never loads. The desktop app talks to
+`https://bots.knightcode.dev` unless started with `KNIGHTCODE_BOTS_ORIGIN` set.
 
 Mail goes through Cloudflare. Outbound: Email Sending enabled for `MAIL_DOMAIN` (`wrangler email sending enable
 <domain>`), which adds its own `cf-bounce` MX, SPF and DKIM records and `_dmarc`. Inbound: the forwarding Worker in
