@@ -5,6 +5,7 @@ import {
 	hasFileSlots,
 	type LibraryFile,
 	pinFiles,
+	pinnedFiles,
 	type ReadLibraryFile,
 	uploadFiles,
 } from "../src/connectors/app-files.ts";
@@ -72,6 +73,19 @@ describe("pinning and uploading", () => {
 		await expect(pinFiles(SCHEMA, { file: { file: "nope" } }, library({}))).rejects.toThrow(/no file nope/);
 		const huge = { ...report, bytes: new Uint8Array(15 * 1024 * 1024 + 1) };
 		await expect(pinFiles(SCHEMA, { file: { file: "f1" } }, library({ f1: huge }))).rejects.toThrow(/15 MB/);
+	});
+
+	it("finds the pinned files anywhere in the arguments, for the approval card", async () => {
+		const pinned = await pinFiles(
+			SCHEMA,
+			{ folder: "x", file: { file: "f1" }, attachments: [{ file: "f1" }] },
+			library({ f1: report }),
+		);
+		expect(pinnedFiles(pinned).map((file) => [file.name, file.size])).toEqual([
+			["report.pdf", 2],
+			["report.pdf", 2],
+		]);
+		expect(pinnedFiles({ folder: "x" })).toEqual([]);
 	});
 
 	it("uploads the pinned file and passes the provider's reference to the tool", async () => {

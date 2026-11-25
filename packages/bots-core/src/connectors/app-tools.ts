@@ -7,7 +7,14 @@ import type { IntegrationProvider, IntegrationTool } from "@knightcode/bots-port
 import type { ActionIntent } from "../actions/actions.ts";
 import { gateMessage, type GateResult, gateResult } from "../actions/action-tools.ts";
 import type { AccountConnectors } from "./account.ts";
-import { fileSlotSchemas, hasFileSlots, pinFiles, type ReadLibraryFile, uploadFiles } from "./app-files.ts";
+import {
+	fileSlotSchemas,
+	hasFileSlots,
+	pinFiles,
+	pinnedFiles,
+	type ReadLibraryFile,
+	uploadFiles,
+} from "./app-files.ts";
 import { permissionFor } from "./permissions.ts";
 
 export interface AppToolContext {
@@ -87,7 +94,8 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 							const result = await deps.gate(
 								{
 									tool: `${app.id}.${definition.slug}`,
-									title: `${app.name}: ${definition.name}`,
+									// The card names the pinned files, so the owner sees what they let go out.
+									title: withFiles(`${app.name}: ${definition.name}`, input),
 									target: app.id,
 									args: input,
 								},
@@ -163,4 +171,17 @@ async function resolveTool(appId: string, slug: string, context: AppToolContext)
 
 function text(value: string, isError = false) {
 	return { output: [{ type: "text" as const, text: value }], ...(isError ? { isError } : {}) };
+}
+
+/** A card title with the files an action sends: "Google Drive: Upload File (report.pdf, 2.1 KB)". */
+function withFiles(title: string, input: Record<string, unknown>): string {
+	const files = pinnedFiles(input);
+	if (files.length === 0) return title;
+	const size = (bytes: number) =>
+		bytes < 1024
+			? `${bytes} B`
+			: bytes < 1024 * 1024
+				? `${(bytes / 1024).toFixed(1)} KB`
+				: `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+	return `${title} (${files.map((file) => `${file.name}, ${size(file.size)}`).join("; ")})`.slice(0, 300);
 }

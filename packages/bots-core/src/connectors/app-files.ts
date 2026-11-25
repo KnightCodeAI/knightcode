@@ -119,6 +119,15 @@ export async function pinFiles(
 	})) as Record<string, unknown>;
 }
 
+/** The files pinned anywhere in `args`, in order. */
+export function pinnedFiles(args: unknown): PinnedFile[] {
+	if (Array.isArray(args)) return args.flatMap(pinnedFiles);
+	if (!isNode(args)) return [];
+	if (typeof args.sha256 === "string" && typeof args.name === "string" && typeof args.size === "number")
+		return [args as unknown as PinnedFile];
+	return Object.values(args).flatMap(pinnedFiles);
+}
+
 /**
  * The arguments with each pinned file uploaded and replaced by the provider's reference. A file that changed or went
  * since it was pinned stops the action: the owner approved that file, not whatever has its id now.
