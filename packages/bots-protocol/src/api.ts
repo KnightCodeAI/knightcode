@@ -605,8 +605,8 @@ export const ROUTES = [
 			name: Type.String({ minLength: 1, maxLength: 60 }),
 			url: Type.String(),
 			auth: Opt(ServerAuthSchema),
-			/** openapi: `url` is an OpenAPI 3 document (JSON), and its operations are the tools. */
-			kind: Opt(Type.Union([Type.Literal("mcp"), Type.Literal("openapi")])),
+			/** openapi: `url` is an OpenAPI 3 document (JSON), its operations the tools; graphql: `url` is the endpoint, its root fields the tools. */
+			kind: Opt(Type.Union([Type.Literal("mcp"), Type.Literal("openapi"), Type.Literal("graphql")])),
 		}),
 		CatalogEntrySchema,
 	),
@@ -618,7 +618,7 @@ export const ROUTES = [
 		Obj({
 			url: Type.String(),
 			auth: Opt(ServerAuthSchema),
-			kind: Opt(Type.Union([Type.Literal("mcp"), Type.Literal("openapi")])),
+			kind: Opt(Type.Union([Type.Literal("mcp"), Type.Literal("openapi"), Type.Literal("graphql")])),
 		}),
 		Obj({
 			ok: Type.Boolean(),

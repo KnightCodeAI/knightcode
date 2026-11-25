@@ -20,6 +20,7 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { readDoc, updateDoc } from "../account/docs.ts";
 import { type FetchPolicy, guardedFetch, guardedFetcher } from "./guarded-fetch.ts";
 import { connectMcp, type McpConnection } from "./mcp.ts";
+import { importGraphql, INTROSPECTION } from "./graphql.ts";
 import { importOpenApi, type OpenApiOperation, openApiRequest } from "./openapi.ts";
 import { mcpAppOf, PANEL_HTML_MAX, type ToolApp } from "./mcp-apps.ts";
 import type { CallToolResult } from "@knightcode/mcp";
@@ -34,10 +35,12 @@ export interface ServerTool {
 	app?: ToolApp;
 	/** An OpenAPI server's tool: the operation it calls. */
 	op?: OpenApiOperation;
+	/** A GraphQL server's tool: the document it sends, its arguments as the variables. */
+	graphql?: string;
 }
 
-/** What a server speaks: MCP (the default), or plain HTTP described by an OpenAPI document at `url`. */
-export type ServerKind = "mcp" | "openapi";
+/** What a server speaks: MCP (the default), HTTP described by an OpenAPI document at `url`, or GraphQL at `url`. */
+export type ServerKind = "mcp" | "openapi" | "graphql";
 
 export interface ServerConfig {
 	/** An MCP server's address, or an OpenAPI server's document. */
@@ -272,11 +275,10 @@ export class McpServers {
 
 	async add(id: string, url: string, auth: ServerAuth, kind: ServerKind = "mcp"): Promise<void> {
 		validateAuth(auth);
-		if (kind === "openapi" && auth.kind === "oauth")
-			throw new Error("An OpenAPI server signs in with a token or a header.");
+		if (kind !== "mcp" && auth.kind === "oauth") throw new Error("An API signs in with a token or a header.");
 		const config: ServerConfig = {
 			url,
-			...(kind === "openapi" ? { kind } : {}),
+			...(kind !== "mcp" ? { kind } : {}),
 			auth: auth.kind,
 			...(auth.kind === "header" ? { header: auth.header!.trim() } : {}),
 			...(auth.kind === "oauth" && auth.clientId?.trim() ? { clientId: auth.clientId.trim() } : {}),
@@ -450,6 +452,12 @@ export class McpServers {
 		let tools: ServerTool[] | undefined;
 		let base: string | undefined;
 		try {
+			if (config.kind === "graphql") {
+				tools = await this.#graphqlTools(config.url, await this.#headers(id, config));
+				health = { status: "ok", checkedAt: Date.now(), toolCount: tools.length };
+				await this.#patch(id, { health, tools });
+				return health;
+			}
 			if (config.kind === "openapi") {
 				({ base, tools } = await this.#openApi(config.url, await this.#headers(id, config)));
 				health = { status: "ok", checkedAt: Date.now(), toolCount: tools.length };
@@ -484,10 +492,12 @@ export class McpServers {
 		try {
 			const url = this.checkUrl(rawUrl).href;
 			validateAuth(auth);
-			if (kind === "openapi") {
-				if (auth.kind === "oauth") throw new Error("An OpenAPI server signs in with a token or a header.");
+			if (kind !== "mcp") {
+				if (auth.kind === "oauth") throw new Error("An API signs in with a token or a header.");
 				const headers = auth.kind === "none" ? {} : authHeaders(auth.kind, auth.header, auth.token!.trim());
-				return { ok: true, tools: (await this.#openApi(url, headers)).tools.map((tool) => tool.name) };
+				const tools =
+					kind === "graphql" ? await this.#graphqlTools(url, headers) : (await this.#openApi(url, headers)).tools;
+				return { ok: true, tools: tools.map((tool) => tool.name) };
 			}
 			if (auth.kind === "oauth") {
 				// The sign-in itself happens after the server is added; here, that it is there and says how to sign in.
@@ -533,6 +543,7 @@ export class McpServers {
 		const config = await this.config(id);
 		if (!config) throw new Error(`no server ${id}`);
 		if (config.kind === "openapi") return this.#callOpenApi(id, config, tool, args);
+		if (config.kind === "graphql") return this.#callGraphql(id, config, tool, args);
 		// Tools that do real work (a build, a report, a search over much data) take minutes, not seconds.
 		const client = await connectMcp(await this.#connection(id, config, CALL_TIMEOUT_MS), this.policy());
 		try {
@@ -583,6 +594,56 @@ export class McpServers {
 			base: imported.base,
 			tools: imported.tools.map((tool) => ({ ...tool, inputSchema: cleanSchema(tool.inputSchema) })),
 		};
+	}
+
+	/** One GraphQL request to the endpoint, same origin only; its JSON answer. */
+	async #graphql(url: string, headers: Record<string, string>, body: unknown, timeoutMs: number): Promise<unknown> {
+		const response = await guardedFetch(
+			url,
+			{
+				method: "POST",
+				headers: { accept: "application/json", "content-type": "application/json", ...headers },
+				body: JSON.stringify(body),
+				signal: AbortSignal.timeout(timeoutMs),
+			},
+			{ ...this.policy(), sameOrigin: true },
+		);
+		if (response.status === 401 || response.status === 403) throw new SignInNeeded();
+		const text = await response.text();
+		if (text.length > DOCUMENT_MAX) throw new Error("The GraphQL answer is larger than 5 MB.");
+		try {
+			return JSON.parse(text);
+		} catch {
+			throw new Error(`The GraphQL server answered ${response.status} without JSON.`);
+		}
+	}
+
+	/** A GraphQL endpoint's root fields as tools, read by introspection. */
+	async #graphqlTools(url: string, headers: Record<string, string>): Promise<ServerTool[]> {
+		const tools = importGraphql(await this.#graphql(url, headers, { query: INTROSPECTION }, CHECK_TIMEOUT_MS));
+		return tools.map((tool) => ({ ...tool, inputSchema: cleanSchema(tool.inputSchema) }));
+	}
+
+	/** One GraphQL call: its data as text; errors in the answer are the tool's error. */
+	async #callGraphql(
+		id: string,
+		config: ServerConfig,
+		tool: string,
+		args: Record<string, unknown>,
+	): Promise<{ text: string; isError: boolean }> {
+		const document = config.tools?.find((candidate) => candidate.name === tool)?.graphql;
+		if (!document) throw new Error(`${tool} is not one of this API's fields.`);
+		const answer = (await this.#graphql(
+			config.url,
+			await this.#headers(id, config),
+			{ query: document, variables: args },
+			CALL_TIMEOUT_MS,
+		)) as { data?: unknown; errors?: { message?: string }[] };
+		const errors = Array.isArray(answer.errors)
+			? answer.errors.map((error) => error.message ?? "error").join("; ")
+			: "";
+		const text = (errors ? `Errors: ${errors}\n` : "") + (answer.data === undefined ? "" : JSON.stringify(answer.data));
+		return { text: text.slice(0, RESULT_MAX) || "(no content)", isError: errors !== "" && answer.data == null };
 	}
 
 	/** One OpenAPI call: its answer as text; a status of 400 or more is the tool's error. */

@@ -35,10 +35,11 @@ export function toolSummary(tools: string[]): string {
 }
 
 /** What the address is: an MCP server, or an API's OpenAPI document. */
-type ServerKind = "mcp" | "openapi";
+type ServerKind = "mcp" | "openapi" | "graphql";
 const KINDS: { value: ServerKind; label: string }[] = [
 	{ value: "mcp", label: "MCP server" },
 	{ value: "openapi", label: "API with an OpenAPI document" },
+	{ value: "graphql", label: "GraphQL API" },
 ];
 
 export function AddServer({ onClose }: { onClose: () => void }) {
@@ -142,8 +143,8 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 		>
 			<div className="kb-dialog__body kb-settings kb-add-server">
 				<p className="kb-settings__hint">
-					Any remote MCP server, or any API with an OpenAPI document, reachable over https. Your bots use its tools
-					under the permissions you set.
+					Any remote MCP server, any API with an OpenAPI document, or a GraphQL API, reachable over https. Your bots use
+					its tools under the permissions you set.
 				</p>
 				<div className="kb-settings__field">
 					<span className="kb-settings__label">Type</span>
@@ -153,7 +154,7 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 						onValueChange={(next) => {
 							edit(setType)(next as ServerKind);
 							// An API signs in with a token or a header, never on the server's own page.
-							if (next === "openapi" && kind === "oauth") setKind("none");
+							if (next !== "mcp" && kind === "oauth") setKind("none");
 						}}
 						options={KINDS}
 					/>
@@ -162,7 +163,13 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 					<span className="kb-settings__label">Address</span>
 					<Input
 						aria-label="Server address"
-						placeholder={type === "openapi" ? "https://api.example.com/openapi.json" : "https://mcp.example.com/mcp"}
+						placeholder={
+							type === "openapi"
+								? "https://api.example.com/openapi.json"
+								: type === "graphql"
+									? "https://api.example.com/graphql"
+									: "https://mcp.example.com/mcp"
+						}
 						inputMode="url"
 						autoComplete="off"
 						spellCheck={false}
@@ -187,7 +194,7 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 						label="Sign-in"
 						value={kind}
 						onValueChange={(next) => edit(setKind)(next as Kind)}
-						options={type === "openapi" ? SIGN_INS.filter((option) => option.value !== "oauth") : SIGN_INS}
+						options={type !== "mcp" ? SIGN_INS.filter((option) => option.value !== "oauth") : SIGN_INS}
 					/>
 					{kind === "token" && (
 						<Input

@@ -520,7 +520,12 @@ export class AccountConnectors {
 			maker: new URL(url).host,
 			category: "developer",
 			icon: "",
-			description: kind === "openapi" ? "Your own API, from its OpenAPI document." : "Your own MCP server.",
+			description:
+				kind === "openapi"
+					? "Your own API, from its OpenAPI document."
+					: kind === "graphql"
+						? "Your own GraphQL API."
+						: "Your own MCP server.",
 			auth: auth.kind === "oauth" ? "oauth" : auth.kind === "none" ? "none" : "api_key",
 			skills: [],
 			permissions: DEFAULT_PERMISSIONS,

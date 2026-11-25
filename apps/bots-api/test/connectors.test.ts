@@ -24,6 +24,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 	let mcp: Awaited<ReturnType<typeof startMcpServer>>;
 	let oauth: Awaited<ReturnType<typeof startOAuthMcpServer>>;
 	let api: Awaited<ReturnType<typeof startOpenApi>>;
+	let graph: Awaited<ReturnType<typeof startGraphql>>;
 	let front = "";
 	let other = "";
 	let provider: ComposioClient;
@@ -35,10 +36,11 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		mcp = await startMcpServer();
 		oauth = await startOAuthMcpServer();
 		api = await startOpenApi();
+		graph = await startGraphql();
 		provider = new ComposioClient({ apiKey: COMPOSIO_TEST_KEY, baseUrl: composio.url });
 		const connectors = {
 			integration: provider,
-			allowPrivate: [new URL(mcp.url).host, new URL(oauth.origin).host, new URL(api.url).host],
+			allowPrivate: [new URL(mcp.url).host, new URL(oauth.origin).host, new URL(api.url).host, new URL(graph.url).host],
 			sandboxOrigin: sandbox,
 		};
 		front = (await harness.start({ idleMs: 30_000, connectors })).base;
@@ -51,6 +53,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await mcp?.close();
 		await oauth?.close();
 		await api?.close();
+		await graph?.close();
 	});
 
 	const catalog = async (client: Browser) => ((await (await client.get("/api/catalog")).json()) as { entries: CatalogEntry[] }).entries;
@@ -347,6 +350,21 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await expect.poll(() => api.calls.find((call) => call.method === "POST"), { timeout: 20_000 }).toEqual({ method: "POST", url: "/api/items", auth: "Bearer oa-token", body: '{"name":"blue"}' });
 	}, 60_000);
 
+	it("adds a GraphQL API: its queries run, its mutations wait for the owner", async () => {
+		const { client, bot } = await accountWithBot(other, "Graph bot");
+		const endpoint = `${graph.url}/graphql`;
+		const added = (await (await client.post("/api/connections", { name: "Shop graph", url: endpoint, kind: "graphql", auth: { kind: "header", header: "X-Api-Key", token: "gq-key" } })).json()) as CatalogEntry;
+		expect(added).toMatchObject({ id: "shop-graph", connection: { status: "connected" } });
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["shop-graph"] });
+		const read = await turn(client, bot.id, "Find shoes", "shop-graph_products", { q: "shoes" });
+		expect(read.result).toContain("Trail shoe");
+		expect(graph.calls.at(-1)).toEqual({ key: "gq-key", query: "query ($q: String) { products(q: $q) { id title } }", variables: { q: "shoes" } });
+		const write = await turn(client, bot.id, "Add a product", "shop-graph_mutate_addProduct", { title: "Hat" }, { waits: true });
+		expect(write.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "shop-graph.mutate_addProduct" } } } });
+		expect(graph.calls.some((call) => call.query.startsWith("mutation"))).toBe(false);
+	}, 60_000);
+
 	it("tests a server before adding it, and takes the token in a named header", async () => {
 		const { client } = await accountWithBot(front, "Tester");
 		const test = async (url: string, auth: unknown) => (await (await client.post("/api/servers/test", { url, auth })).json()) as Record<string, unknown>;
@@ -612,6 +630,45 @@ async function startOpenApi() {
 			}
 			calls.push({ method: request.method ?? "", url: request.url ?? "", auth, body });
 			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ items: ["red apple"] }));
+		});
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	return {
+		url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+		calls,
+		close: () => new Promise<void>((done) => server.close(() => done())),
+	};
+}
+
+/** A small GraphQL API on a local port: it answers introspection, records each other request, and wants a header key. */
+async function startGraphql() {
+	const calls: { key: string; query: string; variables: unknown }[] = [];
+	const ref = (kind: string, name: string | null, ofType?: object) => ({ kind, name, ...(ofType ? { ofType } : {}) });
+	const schema = {
+		queryType: { name: "Query" },
+		mutationType: { name: "Mutation" },
+		types: [
+			{ kind: "OBJECT", name: "Query", fields: [{ name: "products", args: [{ name: "q", type: ref("SCALAR", "String") }], type: ref("LIST", null, ref("OBJECT", "Product")) }] },
+			{ kind: "OBJECT", name: "Mutation", fields: [{ name: "addProduct", args: [{ name: "title", type: ref("NON_NULL", null, ref("SCALAR", "String")) }], type: ref("OBJECT", "Product") }] },
+			{ kind: "OBJECT", name: "Product", fields: [{ name: "id", args: [], type: ref("SCALAR", "ID") }, { name: "title", args: [], type: ref("SCALAR", "String") }] },
+		],
+	};
+	const server = createServer((request, response) => {
+		let body = "";
+		request.on("data", (chunk) => (body += chunk));
+		request.on("end", () => {
+			const key = String(request.headers["x-api-key"] ?? "");
+			if (key !== "gq-key") {
+				response.writeHead(401).end();
+				return;
+			}
+			const { query, variables } = JSON.parse(body) as { query: string; variables?: unknown };
+			if (query.includes("__schema")) {
+				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { __schema: schema } }));
+				return;
+			}
+			calls.push({ key, query, variables });
+			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { products: [{ id: "1", title: "Trail shoe" }] } }));
 		});
 	});
 	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
