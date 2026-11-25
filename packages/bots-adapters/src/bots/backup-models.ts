@@ -101,7 +101,10 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 	const models = await accountModelsWithLocal(config, accountId);
 	const key = (model: { provider: string; modelId: string }) => `${model.provider}/${model.modelId}`;
 	const tried = [...state.tried];
-	if (tried.length === 0 && primary) tried.push(key(primary));
+	// The model that failed is the one the conversation was on: usually the bot's own, but the computer's model while the
+	// bot worked its screen.
+	const current = (await root.agent(context)).model ?? primary;
+	if (tried.length === 0 && current) tried.push(key(current));
 	const next = state.backups.find(
 		(model) => !tried.includes(key(model)) && models.getModel(model.provider, model.modelId),
 	);
