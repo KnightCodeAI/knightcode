@@ -16,6 +16,48 @@
 	padding: 61px 0 120px;
 }
 
+/* An empty thread: the bot's mark and a first prompt, a little above the middle of the column. */
+.kb-transcript__empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--kb-space-8);
+	margin-top: max(var(--kb-space-32), calc(38vh - 120px));
+	text-align: center;
+	animation: kb-empty-in 260ms var(--kb-ease-fade) both;
+}
+.kb-transcript__empty > :first-child {
+	margin-bottom: var(--kb-space-8);
+}
+.kb-transcript__empty-title {
+	margin: 0;
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-xl);
+	font-weight: var(--kb-font-weight-semibold);
+	line-height: var(--kb-line-height-xl);
+	letter-spacing: var(--kb-tracking-title);
+	text-wrap: balance;
+}
+.kb-transcript__empty-hint {
+	margin: 0;
+	max-width: 32ch;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-md);
+	text-wrap: pretty;
+}
+@keyframes kb-empty-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-transcript__empty {
+		animation-name: kb-fade-in;
+	}
+}
+
 .kb-entry {
 	position: relative;
 	display: flex;
@@ -457,6 +499,23 @@
 .kb-composer:focus-within {
 	border-color: var(--kb-color-border-strong);
 }
+/* Animates to the body's measured height. While growing, the body is taller than the frame and sits on its bottom
+   edge, so the line being typed stays in view and the top is clipped until the frame catches up. */
+.kb-composer__frame {
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	overflow: clip;
+	transition: height var(--kb-duration-pane) var(--kb-ease-spring);
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-composer__frame {
+		transition: none;
+	}
+}
+.kb-composer__body {
+	flex: none;
+}
 .kb-composer__pad {
 	display: flex;
 	align-items: center;
@@ -533,6 +592,27 @@
 }
 .kb-composer-button--primary:hover {
 	color: var(--kb-color-text-inverted);
+}
+/* Nothing to send yet: Send recedes to a quiet fill, so it does not look ready before there is a message. */
+.kb-composer-button--primary:disabled {
+	background-color: var(--kb-color-fill-strong);
+	color: var(--kb-color-text-disabled);
+	cursor: default;
+}
+.kb-composer-button:disabled:active {
+	transform: none;
+}
+/* On touch screens the 28px circles keep their look but take a 44px-tall target; sideways only 4px each way, since
+   neighbouring buttons sit 8px apart and their targets must not overlap. */
+@media (pointer: coarse) {
+	.kb-composer-button {
+		position: relative;
+	}
+	.kb-composer-button::after {
+		content: "";
+		position: absolute;
+		inset: -8px -4px;
+	}
 }
 
 /* "@" and "/" suggestions, above the composer on the menu surface */
@@ -1472,6 +1552,49 @@
 	color: var(--kb-color-text-secondary);
 	font-size: var(--kb-font-size-sm);
 }
+/* A panel that will not open: a notice on its own tint, not another message bubble. */
+.kb-panel-blocked--notice {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--kb-space-8);
+	line-height: var(--kb-line-height-sm);
+}
+.kb-panel-blocked--notice > svg {
+	flex: none;
+	margin-top: 2px;
+}
+.kb-panel-blocked--notice strong {
+	color: var(--kb-color-text);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-panel-blocked--retry {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-12);
+}
+.kb-panel-retry {
+	flex: none;
+	height: 28px;
+	padding: 0 var(--kb-space-12);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-fill-active);
+	color: var(--kb-color-text);
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	cursor: pointer;
+	transition: background-color var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-panel-retry:hover {
+	background-color: var(--kb-color-fill-strong);
+}
+.kb-app-frame--loading {
+	display: grid;
+	place-items: center;
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-sm);
+}
 
 /* Charts and diagrams in replies */
 .kb-chart,
@@ -1595,6 +1718,44 @@
 	height: 192px;
 	aspect-ratio: 16 / 10;
 	background: var(--kb-color-fill);
+}
+.kb-shot {
+	position: relative;
+}
+/* A small mark that the picture opens larger, always in view; brighter on hover or focus. */
+.kb-shot__expand {
+	position: absolute;
+	top: var(--kb-space-8);
+	right: var(--kb-space-8);
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: var(--kb-radius-full);
+	background: rgb(0 0 0 / 0.6);
+	color: rgb(245 245 245);
+	transition: opacity var(--kb-duration-hover) var(--kb-ease-hover);
+}
+@media (hover: hover) {
+	.kb-shot__expand {
+		opacity: 0.7;
+	}
+	.kb-shot:hover .kb-shot__expand,
+	.kb-shot:focus-visible .kb-shot__expand {
+		opacity: 1;
+	}
+}
+.kb-shot--failed {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-12);
+	width: 280px;
+	padding: var(--kb-space-12) var(--kb-space-14);
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	cursor: default;
 }
 .kb-shot:focus-visible {
 	outline: var(--kb-focus-outline);
@@ -2278,4 +2439,19 @@
 	flex-wrap: wrap;
 	justify-content: flex-end;
 	row-gap: var(--kb-space-8);
+}
+
+/* Touch screens and phone widths: row icon buttons (copy, delete) and a chip's remove keep their look but take a
+   bigger target, an invisible ring around them. */
+@media (pointer: coarse), (width <= 639px) {
+	.kb-hover-actions__button,
+	.kb-chip__remove {
+		position: relative;
+	}
+	.kb-hover-actions__button::after,
+	.kb-chip__remove::after {
+		content: "";
+		position: absolute;
+		inset: -10px;
+	}
 }

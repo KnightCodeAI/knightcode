@@ -83,6 +83,21 @@ export function Composer({
 	const fileInput = useRef<HTMLInputElement>(null);
 	const form = useRef<HTMLFormElement>(null);
 	const surface = useRef<HTMLDivElement>(null);
+	const frame = useRef<HTMLDivElement>(null);
+	const body = useRef<HTMLDivElement>(null);
+
+	// The box eases to its content's height rather than jumping a line at a time: the frame holds a pixel height (a
+	// transition cannot run between two automatic heights) that follows the content as it is measured.
+	useLayoutEffect(() => {
+		const outer = frame.current;
+		const inner = body.current;
+		if (!outer || !inner) return;
+		const observer = new ResizeObserver(() => {
+			outer.style.height = `${inner.offsetHeight}px`;
+		});
+		observer.observe(inner);
+		return () => observer.disconnect();
+	}, []);
 
 	useEffect(() => {
 		if (!context) return;
@@ -194,121 +209,125 @@ export function Composer({
 						</ul>
 					</div>
 				)}
-				{bigPaste && (
-					<div className="kb-composer__context" role="group" aria-label="Long paste">
-						<span className="kb-chip">
-							<FileText size={12} />
-							<span className="kb-chip__label">Pasted {bigPaste.text.length.toLocaleString()} characters</span>
-						</span>
-						<button
-							type="button"
-							className="kb-chip"
-							onClick={() => {
-								setFiles((current) => [
-									...current,
-									new File([bigPaste.text], `pasted-${current.length + 1}.txt`, { type: "text/plain" }),
-								]);
-								setBigPaste(undefined);
-								field.current?.focus();
-							}}
-						>
-							<span className="kb-chip__label">Attach as a file</span>
-						</button>
-						<button
-							type="button"
-							className="kb-chip"
-							onClick={() => {
-								const next = `${text.slice(0, bigPaste.start)}${bigPaste.text}${text.slice(bigPaste.end)}`;
-								const position = bigPaste.start + bigPaste.text.length;
-								setText(next);
-								setCaret(position);
-								setBigPaste(undefined);
-								requestAnimationFrame(() => {
-									field.current?.focus();
-									field.current?.setSelectionRange(position, position);
-								});
-							}}
-						>
-							<span className="kb-chip__label">Paste as text</span>
-						</button>
-					</div>
-				)}
-				{(replyTo || quote || files.length > 0) && (
-					<div className="kb-composer__context">
-						{replyTo && <ReplyPill reply={replyTo} onCancel={() => setReplyTo(undefined)} />}
-						{quote && <Chip label={`“${quote}”`} onRemove={() => setQuote(undefined)} />}
-						{files.map((file, i) => (
-							<Chip
-								key={`${file.name}-${i}`}
-								testId="attachment"
-								icon={<FileText size={12} />}
-								label={file.name}
-								onRemove={() => setFiles((current) => current.filter((_, j) => j !== i))}
+				<div ref={frame} className="kb-composer__frame">
+					<div ref={body} className="kb-composer__body">
+						{bigPaste && (
+							<div className="kb-composer__context" role="group" aria-label="Long paste">
+								<span className="kb-chip">
+									<FileText size={12} />
+									<span className="kb-chip__label">Pasted {bigPaste.text.length.toLocaleString()} characters</span>
+								</span>
+								<button
+									type="button"
+									className="kb-chip"
+									onClick={() => {
+										setFiles((current) => [
+											...current,
+											new File([bigPaste.text], `pasted-${current.length + 1}.txt`, { type: "text/plain" }),
+										]);
+										setBigPaste(undefined);
+										field.current?.focus();
+									}}
+								>
+									<span className="kb-chip__label">Attach as a file</span>
+								</button>
+								<button
+									type="button"
+									className="kb-chip"
+									onClick={() => {
+										const next = `${text.slice(0, bigPaste.start)}${bigPaste.text}${text.slice(bigPaste.end)}`;
+										const position = bigPaste.start + bigPaste.text.length;
+										setText(next);
+										setCaret(position);
+										setBigPaste(undefined);
+										requestAnimationFrame(() => {
+											field.current?.focus();
+											field.current?.setSelectionRange(position, position);
+										});
+									}}
+								>
+									<span className="kb-chip__label">Paste as text</span>
+								</button>
+							</div>
+						)}
+						{(replyTo || quote || files.length > 0) && (
+							<div className="kb-composer__context">
+								{replyTo && <ReplyPill reply={replyTo} onCancel={() => setReplyTo(undefined)} />}
+								{quote && <Chip label={`“${quote}”`} onRemove={() => setQuote(undefined)} />}
+								{files.map((file, i) => (
+									<Chip
+										key={`${file.name}-${i}`}
+										testId="attachment"
+										icon={<FileText size={12} />}
+										label={file.name}
+										onRemove={() => setFiles((current) => current.filter((_, j) => j !== i))}
+									/>
+								))}
+							</div>
+						)}
+						<div className="kb-composer__pad">
+							<textarea
+								ref={field}
+								className="kb-composer__field"
+								data-ref="prompt-field"
+								aria-label="Message"
+								aria-autocomplete="list"
+								aria-expanded={Boolean(open)}
+								placeholder={replyTo ? "Reply…" : placeholder}
+								rows={1}
+								value={text}
+								onChange={(event) => {
+									setText(event.target.value);
+									setCaret(event.target.selectionStart);
+									setDismissed(undefined);
+									onType?.();
+								}}
+								onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+								onPaste={(event) => {
+									if (event.clipboardData.files.length > 0) {
+										event.preventDefault();
+										addFiles(event.clipboardData.files);
+										return;
+									}
+									const pasted = event.clipboardData.getData("text/plain");
+									if (pasted.length <= LARGE_PASTE) return;
+									event.preventDefault();
+									const target = event.currentTarget;
+									setBigPaste({ text: pasted, start: target.selectionStart, end: target.selectionEnd });
+								}}
+								onKeyDown={(event) => {
+									if (open && options.length > 0) {
+										if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+											event.preventDefault();
+											const step = event.key === "ArrowDown" ? 1 : -1;
+											setSelected((i) => (i + step + options.length) % options.length);
+											return;
+										}
+										if (event.key === "Enter" || event.key === "Tab") {
+											event.preventDefault();
+											pick(options[selected]!);
+											return;
+										}
+									}
+									if (open && event.key === "Escape") {
+										event.preventDefault();
+										setDismissed(open.start);
+										return;
+									}
+									// Enter sends unless the person chose otherwise; Ctrl/Cmd+Enter always does.
+									const chord = event.ctrlKey || event.metaKey;
+									if (
+										event.key === "Enter" &&
+										!event.nativeEvent.isComposing &&
+										(chord || (getPrefs().sendWithEnter && !event.shiftKey))
+									) {
+										event.preventDefault();
+										send();
+									}
+								}}
 							/>
-						))}
+						</div>
 					</div>
-				)}
-				<div className="kb-composer__pad">
-					<textarea
-						ref={field}
-						className="kb-composer__field"
-						data-ref="prompt-field"
-						aria-label="Message"
-						aria-autocomplete="list"
-						aria-expanded={Boolean(open)}
-						placeholder={replyTo ? "Reply…" : placeholder}
-						rows={1}
-						value={text}
-						onChange={(event) => {
-							setText(event.target.value);
-							setCaret(event.target.selectionStart);
-							setDismissed(undefined);
-							onType?.();
-						}}
-						onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-						onPaste={(event) => {
-							if (event.clipboardData.files.length > 0) {
-								event.preventDefault();
-								addFiles(event.clipboardData.files);
-								return;
-							}
-							const pasted = event.clipboardData.getData("text/plain");
-							if (pasted.length <= LARGE_PASTE) return;
-							event.preventDefault();
-							const target = event.currentTarget;
-							setBigPaste({ text: pasted, start: target.selectionStart, end: target.selectionEnd });
-						}}
-						onKeyDown={(event) => {
-							if (open && options.length > 0) {
-								if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-									event.preventDefault();
-									const step = event.key === "ArrowDown" ? 1 : -1;
-									setSelected((i) => (i + step + options.length) % options.length);
-									return;
-								}
-								if (event.key === "Enter" || event.key === "Tab") {
-									event.preventDefault();
-									pick(options[selected]!);
-									return;
-								}
-							}
-							if (open && event.key === "Escape") {
-								event.preventDefault();
-								setDismissed(open.start);
-								return;
-							}
-							// Enter sends unless the person chose otherwise; Ctrl/Cmd+Enter always does.
-							const chord = event.ctrlKey || event.metaKey;
-							if (
-								event.key === "Enter" &&
-								!event.nativeEvent.isComposing &&
-								(chord || (getPrefs().sendWithEnter && !event.shiftKey))
-							) {
-								event.preventDefault();
-								send();
-							}
-						}}
-					/>
 				</div>
 				<div className="kb-composer__leading">
 					<Menu
