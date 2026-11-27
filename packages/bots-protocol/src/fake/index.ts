@@ -740,6 +740,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return { result: "ok", approval };
 		},
 
+		exportChallenge: () => ({}),
 		pauseBot: ({ botId }) => Object.assign(bot(botId), { paused: true }),
 		resumeBot: ({ botId }) => {
 			const found = bot(botId);

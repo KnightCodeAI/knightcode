@@ -1,5 +1,6 @@
 // Account: who you are (name, email, handle), appearance and time zone, the model new bots start with, sign-in methods
 // and passkeys, and your data (export, delete). AI providers have their own page.
+import { confirmWithPasskey } from "../chat/spend.ts";
 import { Copy, KeyRound, Trash2 } from "../icons/index.ts";
 import { useEffect, useRef, useState } from "react";
 import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
@@ -58,7 +59,14 @@ export function Account() {
 	const zone = account?.timeZone ?? "UTC";
 	const zones = ZONES.includes(zone) ? ZONES : [zone, ...ZONES];
 	const exportData = async () => {
-		const { fileId } = await store.api.exportAccount({});
+		// An account with a passkey proves it is the owner before everything it holds leaves in one file.
+		const { challenge } = await store.api.exportChallenge({});
+		let passkey: unknown;
+		if (challenge) {
+			passkey = await confirmWithPasskey(challenge);
+			if (passkey === undefined) return toast({ text: "Export cancelled: the passkey check did not finish." });
+		}
+		const { fileId } = await store.api.exportAccount(passkey === undefined ? {} : { passkey });
 		const { url } = await store.api.getFile({ id: fileId });
 		window.open(url, "_blank", "noopener");
 	};

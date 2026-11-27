@@ -24,15 +24,23 @@ export interface CredentialsLike {
  * A passkey assertion over the approval's digest (its UTF-8 bytes are the challenge), as JSON for the API; undefined
  * when the person cancels or the device cannot do it.
  */
-export async function confirmSpend(
+export function confirmSpend(
 	approval: Approval,
+	credentials: CredentialsLike | undefined = globalThis.navigator?.credentials,
+): Promise<unknown | undefined> {
+	return confirmWithPasskey(approval.digest, credentials);
+}
+
+/** A passkey assertion over `challenge` (its UTF-8 bytes), as JSON for the API; undefined when cancelled or impossible. */
+export async function confirmWithPasskey(
+	challenge: string,
 	credentials: CredentialsLike | undefined = globalThis.navigator?.credentials,
 ): Promise<unknown | undefined> {
 	if (!credentials) return undefined;
 	try {
 		const credential = (await credentials.get({
 			publicKey: {
-				challenge: new TextEncoder().encode(approval.digest),
+				challenge: new TextEncoder().encode(challenge),
 				userVerification: "required",
 				timeout: 60_000,
 			},

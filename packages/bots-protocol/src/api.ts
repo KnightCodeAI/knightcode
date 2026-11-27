@@ -166,7 +166,9 @@ export const ROUTES = [
 		PasskeySchema,
 	),
 	route("deletePasskey", "DELETE", "/api/account/passkeys/:id", Obj({ id: Id }), Ok),
-	route("exportAccount", "POST", "/api/account/export", None, Obj({ fileId: Id })),
+	/** For an account with a passkey: the one-time challenge its export is confirmed with. */
+	route("exportChallenge", "POST", "/api/account/export/challenge", None, Obj({ challenge: Opt(Type.String()) })),
+	route("exportAccount", "POST", "/api/account/export", Obj({ passkey: Opt(Type.Unknown()) }), Obj({ fileId: Id })),
 	route("deleteAccount", "POST", "/api/account/delete", Obj({ confirm: Type.String() }), Ok),
 	route(
 		"issueTicket",

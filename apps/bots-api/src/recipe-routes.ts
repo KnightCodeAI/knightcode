@@ -25,8 +25,15 @@ import type { Bot, Recipe, Trigger } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { putFile } from "@knightcode/bots-core/files";
 import { type Handlers, HttpError, newBot, type RouteDependencies } from "./routes.ts";
-import { recordSecurityEvent, updateDoc } from "@knightcode/bots-core/account";
-import { emptyShared, SHARED_MEMORY, type SharedMemory } from "@knightcode/bots-adapters";
+import { readDoc, recordSecurityEvent, updateDoc, writeDoc } from "@knightcode/bots-core/account";
+import { emptyShared, SHARED_MEMORY, type SharedMemory, verifySpend } from "@knightcode/bots-adapters";
+
+/** The account's export challenge, issued for one export and used once. */
+const EXPORT_CHALLENGE = "export_challenge";
+const EXPORT_CHALLENGE_MS = 5 * 60_000;
+
+/** Whether the account has a passkey. Runs in the account's scope. */
+const hasPasskey = async (sql: Sql) => (await sql.query("SELECT 1 FROM passkeys LIMIT 1")).rows.length > 0;
 
 export const RECIPE_HANDLERS: Handlers = {
 	exportBot: async (deps, principal, { botId }) => (await botExport(deps, principal, botId)).recipe as never,
@@ -79,8 +86,34 @@ export const RECIPE_HANDLERS: Handlers = {
 		);
 		return { bot: fresh, unmatchedPlugins };
 	},
-	exportAccount: async (deps, principal) => {
+	exportChallenge: async (deps, principal) => {
 		const accountId = principal.accountId;
+		return deps.database.account(accountId, async (sql) => {
+			if (!(await hasPasskey(sql))) return {};
+			const challenge = `export:${crypto.randomUUID()}`;
+			await writeDoc(sql, accountId, EXPORT_CHALLENGE, { challenge, expiresAt: Date.now() + EXPORT_CHALLENGE_MS });
+			return { challenge };
+		});
+	},
+	exportAccount: async (deps, principal, { passkey }) => {
+		const accountId = principal.accountId;
+		// Everything the account holds leaves in this one file: an account with a passkey confirms it with one, over the
+		// challenge it was just given, used once.
+		const pending = await deps.database.account(accountId, async (sql) => {
+			if (!(await hasPasskey(sql))) return undefined;
+			const issued = await readDoc(sql, accountId, EXPORT_CHALLENGE, () => ({ challenge: "", expiresAt: 0 }));
+			await writeDoc(sql, accountId, EXPORT_CHALLENGE, { challenge: "", expiresAt: 0 });
+			return issued;
+		});
+		if (pending !== undefined) {
+			const confirmed =
+				pending.challenge !== "" &&
+				pending.expiresAt > Date.now() &&
+				passkey !== undefined &&
+				(await verifySpend(deps.database, deps.appOrigin, accountId, pending.challenge, passkey));
+			if (!confirmed)
+				throw new HttpError(403, "passkey_required", "Confirm the export with your passkey, then try again.");
+		}
 		const botIds = await deps.database.account(accountId, async (sql) =>
 			(await sql.query<{ id: string }>("SELECT id FROM bots ORDER BY created_at")).rows.map((row) => row.id),
 		);

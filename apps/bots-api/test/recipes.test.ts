@@ -11,6 +11,8 @@ import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountWithBot, type ApiHarness, openApiHarness } from "./support/api-harness.ts";
+import { testPasskey } from "./support/passkey.ts";
+import { spendChallenge } from "@knightcode/bots-core/payments";
 
 describe.skipIf(!testServerUrl)("recipes and exports", () => {
 	let harness: ApiHarness;
@@ -145,5 +147,27 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 		expect(second.files.map((file) => file.ref.name)).toEqual(["notes.txt"]);
 		const events = (await json<{ events: { text: string }[] }>(await client.get("/api/security-events"))).events.map((event) => event.text);
 		expect(events.filter((text) => text === "Exported the account's data")).toHaveLength(2);
+	}, 60_000);
+	it("asks an account with a passkey to confirm its export with it, over a challenge used once", async () => {
+		const made = await accountWithBot(front, "Confirmer");
+		const { client } = made;
+		// Without a passkey there is nothing to confirm with: the export goes ahead.
+		expect((await client.post("/api/account/export/challenge", {})).ok).toBe(true);
+		expect(await (await client.post("/api/account/export/challenge", {})).json()).toEqual({});
+		const passkey = await testPasskey();
+		await harness.database.query("INSERT INTO passkeys (id, account_id, public_key, counter, created_at) VALUES ($1, $2, $3, 0, $4)", [passkey.id, made.accountId, Buffer.from(passkey.publicKey), Date.now()]);
+		// Now it asks.
+		expect((await client.post("/api/account/export", {})).status).toBe(403);
+		const { challenge } = (await (await client.post("/api/account/export/challenge", {})).json()) as { challenge: string };
+		expect(challenge).toMatch(/^export:/);
+		// Signed on another site: refused, and that challenge is used up.
+		expect((await client.post("/api/account/export", { passkey: await passkey.assert(spendChallenge(challenge), "https://phish.example") })).status).toBe(403);
+		const fresh = ((await (await client.post("/api/account/export/challenge", {})).json()) as { challenge: string }).challenge;
+		const assertion = await passkey.assert(spendChallenge(fresh), harness.origin);
+		const done = await client.post("/api/account/export", { passkey: assertion });
+		expect(done.status).toBe(200);
+		expect(((await done.json()) as { fileId: string }).fileId).toBeTruthy();
+		// The same assertion again is a replay.
+		expect((await client.post("/api/account/export", { passkey: assertion })).status).toBe(403);
 	}, 60_000);
 });
