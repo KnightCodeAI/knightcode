@@ -190,6 +190,10 @@ export function Thread({
 			refreshBots();
 			if (result.result === "expired") toast({ text: "That approval expired. Ask the bot to try again." });
 			else if (result.result === "changed") toast({ text: "The action changed, so this approval no longer applies." });
+			else if (result.result === "full")
+				toast({
+					text: "Your Always allow list is full (200 rules). Remove some in Settings, Approvals, or choose Allow for just this once.",
+				});
 			else if (decision !== "deny") onReact?.("approving");
 		},
 		botName: (id) => bots.get(id)?.name ?? name,

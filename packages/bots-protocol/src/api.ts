@@ -473,6 +473,8 @@ export const ROUTES = [
 				Type.Literal("changed"),
 				Type.Literal("expired"),
 				Type.Literal("revoked"),
+				/** "Always allow" with the Always allow list full: nothing was answered, and the card still waits. */
+				Type.Literal("full"),
 			]),
 			approval: ApprovalSchema,
 		}),

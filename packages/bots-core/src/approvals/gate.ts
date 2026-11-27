@@ -36,7 +36,7 @@ import {
 import { COMPUTER_CHECK_INSTRUCTIONS, computerActionShown, decideComputerAction } from "./computer-check.ts";
 import { decideWhy, modelReviewer, modelRulesCheck, reviewerCall, ruleMatches } from "./policy.ts";
 import { decideSite, modelSiteReview } from "./site-check.ts";
-import { approvalSettings, updateApprovalSettings } from "./settings.ts";
+import { approvalSettings, LIST_RULES_MAX, updateApprovalSettings } from "./settings.ts";
 
 /** What deciding and delivering one bot's actions runs on. */
 export interface GateContext {
@@ -257,7 +257,18 @@ export async function answerClientApproval(
 	approvalId: string,
 	decision: "allow" | "always" | "deny",
 	passkey?: unknown,
-): Promise<{ result: ConsumeResult; approval: Approval }> {
+): Promise<{ result: ConsumeResult | "full"; approval: Approval }> {
+	// The Always allow list has a fixed size: past it, "Always allow" answers nothing (the card keeps waiting), rather
+	// than allowing as if the rule had been kept. Allow still works, and the owner can remove rules in Settings.
+	if (decision === "always") {
+		const full = await context.database.account(context.accountId, async (sql) => {
+			const approval = await getApproval(sql, approvalId);
+			if (!approval || ["always", "list", "tell", "spend", "outside"].includes(approval.why?.kind ?? ""))
+				return undefined;
+			return (await approvalSettings(sql, context.accountId)).allow.length >= LIST_RULES_MAX ? approval : undefined;
+		});
+		if (full) return { result: "full", approval: clientApproval(full) };
+	}
 	const result = await answerApproval(context, approvalId, decision === "deny" ? "deny" : "allow", passkey);
 	return context.database.account(context.accountId, async (sql) => {
 		const approval = (await getApproval(sql, approvalId))!;

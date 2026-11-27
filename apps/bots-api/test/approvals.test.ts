@@ -143,6 +143,30 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		socket.ws.close();
 	}, 60_000);
 
+	it("refuses 'always' when the Always allow list is full: the card still waits, and Allow still works", async () => {
+		sent.length = 0;
+		const { client, bot } = await accountWithBot(front, "Crowded");
+		const full = Array.from({ length: 200 }, (_, i) => ({ id: `rule_full_${i}`, kind: "tool", value: `app.tool_${i}` }));
+		await client.patch("/api/settings/approvals", { allow: full });
+		await harness.script([{ tool: "send_email", args: { to: "full@example.com", subject: "F", body: "full" } }], undefined, true);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Mail Full", requestId: "r-full" });
+		await expect.poll(async () => (await approvalsOf(client, bot.id)).filter((approval) => approval.state === "pending").length, { timeout: 20_000 }).toBe(1);
+		const [card] = (await approvalsOf(client, bot.id)).filter((approval) => approval.state === "pending");
+		expect(((await (await client.post(`/api/approvals/${card!.id}`, { decision: "always" })).json()) as { result: string }).result).toBe("full");
+		// Nothing answered or kept: still waiting, nothing sent, the list unchanged, the inbox item still open.
+		expect((await approvalsOf(client, bot.id)).find((approval) => approval.id === card!.id)?.state).toBe("pending");
+		expect(sent).toEqual([]);
+		expect(((await (await client.get("/api/settings/approvals")).json()) as ApprovalSettings).allow).toHaveLength(200);
+		const inbox = ((await (await client.get("/api/inbox")).json()) as { items: { approvalId?: string }[] }).items;
+		expect(inbox.some((item) => item.approvalId === card!.id)).toBe(true);
+		expect(((await (await client.post(`/api/approvals/${card!.id}`, { decision: "allow" })).json()) as { result: string }).result).toBe("ok");
+		expect(sent).toEqual(["full"]);
+		socket.ws.close();
+	}, 60_000);
+
 	it("denies an approval: nothing is sent, and 'always' allows the tool from then on", async () => {
 		sent.length = 0;
 		const { client, bot } = await accountWithBot(front, "Asker");

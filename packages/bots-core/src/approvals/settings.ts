@@ -10,6 +10,9 @@ import { recordSecurityEvent } from "../account/audit.ts";
 import { readDoc, updateDoc } from "../account/docs.ts";
 
 const APPROVALS = (): ApprovalSettings => ({ mode: "ask", allow: [], block: [] });
+
+/** How many rules each list (Always allow, Always ask, Block) keeps: every action a bot takes reads them. */
+export const LIST_RULES_MAX = 200;
 const MODE_NAME = { ask: "Ask", auto: "Auto-Review", never: "Never ask" } as const;
 
 /** The account's approval settings. Runs in the account's scope. */

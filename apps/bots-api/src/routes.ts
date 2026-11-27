@@ -314,6 +314,8 @@ export const HANDLERS: Handlers = {
 		if (!approval) throw notFound(`approval ${id}`);
 		// A purchase is allowed only with the owner's passkey for this approval.
 		const answered = await answerClientApproval(deps.gateContext(principal, approval.botId), id, decision, passkey);
+		// Not answered (the Always allow list is full): the card and its inbox item still wait.
+		if (answered.result === "full") return answered;
 		// The computer card told the bot it would hear the answer: a no is an answer too, or it waits for ever.
 		if (decision === "deny" && approval.action.tool === "computer.use")
 			await deps.tellBot(principal.accountId, approval.botId, COMPUTER_DENIED_NOTE, `computer-denied:${id}`);
