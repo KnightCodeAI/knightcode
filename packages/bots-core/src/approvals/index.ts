@@ -16,8 +16,11 @@ export {
 export {
 	answerApproval,
 	answerClientApproval,
+	type AlwaysAsk,
 	computerChecker,
 	deliverAction,
+	type Explained,
+	explainAction,
 	gate,
 	type GateContext,
 	noteChecker,

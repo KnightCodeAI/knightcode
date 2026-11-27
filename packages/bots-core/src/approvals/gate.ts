@@ -189,8 +189,109 @@ export async function gate(
 	return { decision: "run", actionId: record.id, state: await deliverAction(context, record.id) };
 }
 
+/** What the gate would do with an action, without recording or sending anything: the owner's "what if". */
+export type Explained =
+	| { outcome: "runs" | "refused"; because: string }
+	| { outcome: "asks"; because: string }
+	| { outcome: "decided then"; because: string };
+
+/**
+ * What `gate` would decide for `intent` now, through the same policy and in the same order, recording and sending
+ * nothing and asking no model: where Auto-Review or the owner's written rules would decide, it says so, since that
+ * depends on the owner's words at the time.
+ */
+export async function explainAction(
+	context: Pick<GateContext, "database" | "accountId" | "botId" | "outside" | "runGrant">,
+	intent: ActionIntent,
+	options: { alwaysAsk?: AlwaysAsk } = {},
+): Promise<Explained> {
+	const { database, accountId, botId } = context;
+	const { rules, mode } = await database.account(accountId, async (sql) => {
+		const settings = await new SettingsStore(sql, accountId, botId).read();
+		const rules = await approvalSettings(sql, accountId);
+		return { rules, mode: settings.approvals === "default" ? rules.mode : settings.approvals };
+	});
+	const run = await context.runGrant();
+	const ownerRules = rules.rules?.trim() || undefined;
+	const checked = !options.alwaysAsk;
+	let consulted: "review" | "rules" | undefined;
+	const decided = await decideWhy({
+		action: intent,
+		mode,
+		allow: rules.allow,
+		...(rules.ask ? { ask: rules.ask } : {}),
+		block: rules.block,
+		botId,
+		outside: await context.outside(),
+		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
+		...(checked && mode === "auto"
+			? {
+					reviewer: async () => {
+						consulted = "review";
+						return { decision: "pass" as const };
+					},
+				}
+			: {}),
+		...(checked && ownerRules
+			? {
+					rules: async () => {
+						consulted ??= "rules";
+						return { decision: "pass" as const };
+					},
+				}
+			: {}),
+	});
+	if (decided.decision === "refuse") return { outcome: "refused", because: "a Block rule covers it" };
+	if (intent.spend) return { outcome: "asks", because: "a purchase always needs your passkey" };
+	const allowed = decided.decision === "run" && rules.allow.some((rule) => ruleMatches(rule, intent, botId));
+	const mustShow = options.alwaysAsk === true || (options.alwaysAsk === "app" && !allowed) || run?.tellOnly === true;
+	if (decided.decision === "ask") {
+		const because = {
+			mode: "your approval mode is Ask, which asks before any change",
+			list: "it is on your Always ask list",
+			outside:
+				"this run read outside text (a page, an email, another bot), so it asks unless a routine's grant covers it",
+			rule: "your written rules ask first",
+			review: "Auto-Review asked",
+		} as Record<string, string>;
+		return { outcome: "asks", because: because[decided.why.kind] ?? "your approval settings ask" };
+	}
+	if (mustShow)
+		return {
+			outcome: "asks",
+			because: run?.tellOnly
+				? "this routine only tells you what it finds"
+				: options.alwaysAsk === "app"
+					? "this app's settings ask before this kind of tool, and no Always allow rule covers it"
+					: "this kind of change always shows you the whole change",
+		};
+	if (consulted === "review")
+		return {
+			outcome: "decided then",
+			because:
+				"your mode is Auto-Review: it passes when the action fits what you asked in the chat at the time, and asks you otherwise",
+		};
+	if (consulted === "rules")
+		return {
+			outcome: "decided then",
+			because: "it runs unless your written rules say to ask first, checked at the time",
+		};
+	return {
+		outcome: "runs",
+		because: allowed
+			? "an Always allow rule covers it"
+			: mode === "never"
+				? "your approval mode is Never ask"
+				: "nothing asks first",
+	};
+}
+
 /** How often this action ran today and since the current run began, against a grant's limits. */
-async function grantUse(context: GateContext, tool: string, runSince: number): Promise<{ day: number; run: number }> {
+async function grantUse(
+	context: Pick<GateContext, "database" | "accountId" | "botId">,
+	tool: string,
+	runSince: number,
+): Promise<{ day: number; run: number }> {
 	const dayStart = new Date().setUTCHours(0, 0, 0, 0);
 	return context.database.account(context.accountId, async (sql) => ({
 		day: await approvedSince(sql, context.botId, tool, dayStart),

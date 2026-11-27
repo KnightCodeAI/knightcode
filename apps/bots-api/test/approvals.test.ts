@@ -143,6 +143,39 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		socket.ws.close();
 	}, 60_000);
 
+	it("answers 'what if' from the real policy: asks, runs under Always allow, refused under Block, and runs nothing", async () => {
+		sent.length = 0;
+		const { client, bot } = await accountWithBot(front, "WhatIf");
+		const check = { tool: "my_rules", args: { action: "check", tool: "send_email", target: "dana@example.com" } };
+		const answers = async () =>
+			((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { tool?: string }[] }).requests
+				.flatMap((request) => (request.tool?.startsWith("Email dana@example.com") ? [request.tool] : []));
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		const ask = async (n: number) => {
+			// For this bot alone: the memory helper's calls between runs take nothing from it.
+			await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, {
+				method: "POST",
+				body: JSON.stringify({ forBot: { WhatIf: [{ tool: "tool_search", args: { query: "my_rules" } }, check, "Checked."] } }),
+			});
+			socket.send({ type: "submit", botId: bot.id, text: `Would you need my OK to email Dana? (${n})`, requestId: `r-whatif-${n}` });
+			await expect.poll(async () => (await answers()).length, { timeout: 20_000 }).toBe(n);
+			await expect.poll(() => socket.view(bot.id)?.running, { timeout: 20_000 }).toBe(false);
+			return (await answers()).at(-1);
+		};
+		expect(await ask(1)).toBe("Email dana@example.com: asks the owner first, because your approval mode is Ask, which asks before any change.");
+		await client.patch("/api/settings/approvals", { allow: [{ id: "rule_dana", kind: "tool", value: "email.send", target: "dana@example.com", botId: bot.id }] });
+		expect(await ask(2)).toBe("Email dana@example.com: runs without asking, because an Always allow rule covers it.");
+		await client.patch("/api/settings/approvals", { block: [{ id: "rule_no_mail", kind: "tool", value: "email.send" }] });
+		expect(await ask(3)).toBe("Email dana@example.com: refused, because a Block rule covers it.");
+		// Only a question: no card, no record, nothing sent.
+		expect(await approvalsOf(client, bot.id)).toEqual([]);
+		expect(sent).toEqual([]);
+		await client.patch("/api/settings/approvals", { allow: [], block: [] });
+		socket.ws.close();
+	}, 90_000);
+
 	it("refuses 'always' when the Always allow list is full: the card still waits, and Allow still works", async () => {
 		sent.length = 0;
 		const { client, bot } = await accountWithBot(front, "Crowded");

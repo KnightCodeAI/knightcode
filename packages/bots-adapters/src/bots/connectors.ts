@@ -8,7 +8,14 @@
 // apps is a fanout signal: the process holding it builds its tools again, as the object's #installTools did.
 import type { ToolRegistration } from "@knightcode/durable";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
-import { approvalSettings, gate, markOutside, ruleMatches } from "@knightcode/bots-core/approvals";
+import {
+	approvalSettings,
+	type Explained,
+	explainAction,
+	gate,
+	markOutside,
+	ruleMatches,
+} from "@knightcode/bots-core/approvals";
 import { type BotSettings, SettingsStore } from "@knightcode/bots-core/bots";
 import {
 	AccountConnectors,
@@ -23,6 +30,7 @@ import {
 	mcpServerTools,
 	permissionFor,
 	type ReadLibraryFile,
+	toolName,
 	useAppTool,
 } from "@knightcode/bots-core/connectors";
 import { getFile } from "@knightcode/bots-core/files";
@@ -326,4 +334,77 @@ export function connectorAdapter(
 
 function readSettings(connectors: ConnectorsConfig, accountId: string, botId: string): Promise<BotSettings> {
 	return connectors.database.account(accountId, (sql) => new SettingsStore(sql, accountId, botId).read());
+}
+
+/**
+ * The owner's "what if" for one of the bot's tools: the action it would ask the gate for (an email to `target`, a
+ * GitHub comment, an app's tool) and what the approval settings would do with it now, as a sentence. Nothing runs.
+ */
+export async function checkBotTool(
+	connectors: ConnectorsConfig,
+	actions: BotActionsConfig,
+	accountId: string,
+	botId: string,
+	name: string,
+	target?: string,
+): Promise<string> {
+	const context = gateContext(actions, accountId, botId);
+	const say = (subject: string, explained: Explained) =>
+		explained.outcome === "decided then"
+			? `${subject}: decided at the time, because ${explained.because}.`
+			: `${subject}: ${explained.outcome === "runs" ? "runs without asking" : explained.outcome === "asks" ? "asks the owner first" : "refused"}, because ${explained.because}.`;
+	if (name === "send_email") {
+		const to = target?.trim();
+		const intent = { tool: "email.send", title: `Email ${to ?? "someone"}`, ...(to ? { target: to } : {}), args: {} };
+		return say(intent.title, await explainAction(context, intent));
+	}
+	if (name === "comment_on_github") {
+		const repo = target?.trim();
+		const intent = {
+			tool: "github.comment",
+			title: `Comment on ${repo ?? "GitHub"}`,
+			...(repo ? { target: repo } : {}),
+			args: {},
+		};
+		return say(intent.title, await explainAction(context, intent));
+	}
+	const account = accountConnectors(connectors, actions.kek, accountId);
+	const appIds = (await readSettings(connectors, accountId, botId)).appIds ?? [];
+	// An app server KnightCode reaches itself names its tools <app>_<tool>.
+	for (const appId of appIds) {
+		const prefix = toolName(appId, "");
+		if (!name.startsWith(prefix)) continue;
+		const tool = name.slice(prefix.length);
+		const permission = await account.mcpPermission(appId, tool);
+		if (permission === undefined) continue;
+		if (permission === "blocked") return `${name}: refused, because it is blocked in ${appId}'s permissions.`;
+		const intent = { tool: `${appId}.${tool}`, title: `${appId}: ${tool}`, target: appId, args: {} };
+		return say(
+			intent.title,
+			await explainAction(context, intent, { alwaysAsk: permission === "approval" ? "app" : false }),
+		);
+	}
+	// A connected app's tool goes by the provider's own name.
+	const provider = connectors.integration;
+	const definition = provider ? await provider.tool(name).catch(() => undefined) : undefined;
+	if (definition && appIds.includes(definition.toolkit.slug)) {
+		const appId = definition.toolkit.slug;
+		const app = (await account.catalog({ ids: [appId] }))[0];
+		if (!app) return `${name}: ${appId} is not connected, so it cannot run.`;
+		const marked = {
+			name,
+			annotations: {
+				readOnlyHint: definition.tags.includes("readOnlyHint"),
+				destructiveHint: definition.tags.includes("destructiveHint"),
+			},
+		};
+		const permission = permissionFor(app.permissions, marked, appId);
+		if (permission === "blocked") return `${name}: refused, because it is blocked in ${app.name}'s permissions.`;
+		const intent = { tool: `${appId}.${name}`, title: `${app.name}: ${name}`, target: appId, args: {} };
+		return say(
+			intent.title,
+			await explainAction(context, intent, { alwaysAsk: permission === "approval" ? "app" : false }),
+		);
+	}
+	return `${name} is not one of your tools that acts outside the chat (an email, a GitHub comment or an app's tool); other tools run without approval, or ask on their own cards.`;
 }

@@ -10,7 +10,14 @@ export {
 	viewExtras,
 } from "./actions.ts";
 export { setPaused } from "./pause.ts";
-export { accountConnectors, botApps, connectorAdapter, learnStyleFromGmail, toolsChanged } from "./connectors.ts";
+export {
+	accountConnectors,
+	botApps,
+	checkBotTool,
+	connectorAdapter,
+	learnStyleFromGmail,
+	toolsChanged,
+} from "./connectors.ts";
 export { type BotHost, type BotHostConfig, createBotHost } from "./host.ts";
 export {
 	type BotChannelsConfig,

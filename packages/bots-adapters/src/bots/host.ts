@@ -94,7 +94,7 @@ import { ownerCards } from "./owner-cards.ts";
 import { botVaultTools } from "./vault.ts";
 import { botCodingTool, type CodingStartConfig } from "./coding.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
-import { accountConnectors, botApps } from "./connectors.ts";
+import { accountConnectors, botApps, checkBotTool } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
 import { type BotComputer, botComputer, checkedComputerTool, computerAllowed } from "./bot-computer.ts";
@@ -395,6 +395,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				rulesTool({
 					gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
 					read: () => database.account(accountId, async (sql) => (await approvalSettings(sql, accountId)).rules ?? ""),
+					...(connectors
+						? { check: (tool, target) => checkBotTool(connectors, actions, accountId, botId, tool, target) }
+						: {}),
 				}),
 				updateBotTool((input) =>
 					updateOwnSettings(
