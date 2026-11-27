@@ -1,18 +1,76 @@
 // Commands the owner can send from a chat app, answered at once without a model turn: /status says what the bot is
 // doing and what waits for the owner, /stop stops its work, /pause and /resume pause the bot (nothing new starts) and
-// resume it, /help lists them. Only the owner's own messages count (never
+// resume it, /usage says what its model use cost this month, /memory lists what it remembers, /help lists them. Usage
+// and memory are the owner's alone: in a room others read, they are only answered in a direct chat. Only the owner's own messages count (never
 // mail, never other people in a room).
 
-export type ChannelCommand = "stop" | "status" | "pause" | "resume" | "help";
+export type ChannelCommand = "stop" | "status" | "pause" | "resume" | "usage" | "memory" | "help";
+
+/** Commands whose answer is for the owner's eyes only: not answered in a room. */
+export const PRIVATE_COMMANDS: readonly ChannelCommand[] = ["usage", "memory"];
 
 /** The command a whole message is ("/stop", "/status@MyBot"), or undefined for anything else. */
 export function channelCommand(text: string): ChannelCommand | undefined {
-	const match = /^\/(stop|status|pause|resume|help)(?:@[\w.-]+)?$/i.exec(text.trim());
+	const match = /^\/(stop|status|pause|resume|usage|memory|help)(?:@[\w.-]+)?$/i.exec(text.trim());
 	return match ? (match[1]!.toLowerCase() as ChannelCommand) : undefined;
 }
 
 export const COMMANDS_HELP =
-	"Commands: /status says what the bot is doing and what waits for you; /stop stops its work now; /pause stops it and starts nothing new until /resume. Anything else goes to the bot.";
+	"Commands: /status says what the bot is doing and what waits for you; /stop stops its work now; /pause stops it and starts nothing new until /resume; /usage says what its model use cost this month; /memory lists what it remembers. Anything else goes to the bot.";
+
+/** The answer to a private command sent in a room. */
+export const PRIVATE_IN_ROOM = "That is only answered in a direct chat with the bot, not in a room others read.";
+
+const dollars = (value: number) => `$${value.toFixed(value > 0 && value < 0.1 ? 3 : 2)}`;
+const tokens = (count: number) =>
+	count >= 1_000_000
+		? `${(count / 1_000_000).toFixed(1)}M`
+		: count >= 1_000
+			? `${Math.round(count / 1_000)}k`
+			: String(count);
+
+/** The answer to /usage: the bot's runs, tokens and provider cost since the month began, and where the details are. */
+export function usageText(input: {
+	name: string;
+	month: string;
+	runs: number;
+	inputTokens: number;
+	outputTokens: number;
+	costUsd: number;
+	where: string;
+}): string {
+	if (input.runs === 0) return `${input.name} has not used a model in ${input.month}.`;
+	return [
+		`${input.name} in ${input.month}: ${input.runs === 1 ? "1 run" : `${input.runs} runs`}, ${tokens(input.inputTokens)} tokens read, ${tokens(input.outputTokens)} written, ${dollars(input.costUsd)} at your providers' prices.`,
+		`Details: ${input.where}`,
+	].join("\n");
+}
+
+/** How many notes /memory lists. */
+const NOTES_SHOWN = 10;
+
+/** The answer to /memory: the notes the bot uses, newest first, and how many wait for the owner's OK. */
+export function memoryText(input: {
+	name: string;
+	notes: readonly { name: string; description: string }[];
+	waiting: number;
+	where: string;
+}): string {
+	const lines =
+		input.notes.length === 0
+			? [`${input.name} remembers nothing yet.`]
+			: [
+					`${input.name} remembers (${input.notes.length}):`,
+					...input.notes.slice(0, NOTES_SHOWN).map((note) => `- ${note.name}: ${note.description}`),
+					...(input.notes.length > NOTES_SHOWN ? [`…and ${input.notes.length - NOTES_SHOWN} more`] : []),
+				];
+	if (input.waiting > 0)
+		lines.push(
+			`${input.waiting === 1 ? "1 note waits" : `${input.waiting} notes wait`} for your OK (written after reading outside text).`,
+		);
+	lines.push(`Change or forget them in the bot's Memory: ${input.where}`);
+	return lines.join("\n");
+}
 
 /** How many open work items /status lists. */
 const OPEN_WORK_SHOWN = 5;

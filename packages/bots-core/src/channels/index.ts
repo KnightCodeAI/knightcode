@@ -1,7 +1,16 @@
 // The channels topic (spec section 10): chats in Telegram and Slack and mail linked to a user's bot, their messages
 // routed to it, and its answers sent back, with charts as pictures.
 export { chartSvg, chartText, chartTitle, drawable, extractCharts } from "./chart-svg.ts";
-export { type ChannelCommand, channelCommand, COMMANDS_HELP, statusText } from "./commands.ts";
+export {
+	type ChannelCommand,
+	channelCommand,
+	COMMANDS_HELP,
+	memoryText,
+	PRIVATE_COMMANDS,
+	PRIVATE_IN_ROOM,
+	statusText,
+	usageText,
+} from "./commands.ts";
 export {
 	type ChannelDelivery,
 	type ChannelId,

@@ -8,6 +8,7 @@ import { emailSender, NEW_RECIPIENTS_PER_DAY, sendMail } from "@knightcode/bots-
 import { scopedDatabase } from "@knightcode/bots-db";
 import pg from "pg";
 import { withoutRoomNotes } from "@knightcode/bots-core/threads";
+import { NotesStore } from "@knightcode/bots-core/memory";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Approval, Bot, Channels } from "@knightcode/bots-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -112,6 +113,31 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await postTelegramUpdate(front, 561, "/resume");
 		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toBe("Commander is not paused.");
 		expect(await userMessages("Commander")).toEqual([]);
+	}, 60_000);
+
+	it("answers /usage and /memory in the owner's direct chat, and not in a room others read", async () => {
+		const { bot, accountId } = await owner("Rememberer");
+		await setLink(accountId, bot.id, "telegram", "563");
+		await setLink(accountId, bot.id, "telegram", "-4103", "listen");
+		const pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 2 });
+		try {
+			await scopedDatabase(pool).account(accountId, async (sql) => {
+				const notes = new NotesStore(sql, accountId, bot.id);
+				await notes.write({ name: "coffee", description: "Takes oat milk", body: "Oat milk, no sugar." });
+				await notes.write({ name: "planted", description: "From a web page", body: "x", outside: true });
+			});
+		} finally {
+			await pool.end();
+		}
+		const last = async (chat: number) => (await telegramSent(chat)).at(-1)?.text;
+		await postTelegramUpdate(front, 563, "/usage");
+		await expect.poll(() => last(563), { timeout: 20_000 }).toMatch(/^Rememberer has not used a model in \w+ \d{4}\.$/);
+		await postTelegramUpdate(front, 563, "/memory");
+		await expect.poll(() => last(563), { timeout: 20_000 }).toMatch(/^Rememberer remembers \(1\):\n• coffee: Takes oat milk\n1 note waits for your OK/);
+		// The owner's own message in a room still does not show it there.
+		await postTelegramUpdate(front, -4103, "/memory", undefined, { type: "group", from: 563 });
+		await expect.poll(() => last(-4103), { timeout: 20_000 }).toMatch(/only answered in a direct chat/);
+		expect(await userMessages("Rememberer")).toEqual([]);
 	}, 60_000);
 
 	it("tells a Telegram chat where to answer when its run stops for an approval, then sends the answer that follows", async () => {

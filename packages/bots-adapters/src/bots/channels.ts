@@ -12,7 +12,11 @@ import {
 	type ChannelLink,
 	type ChannelSenders,
 	COMMANDS_HELP,
+	memoryText,
+	PRIVATE_COMMANDS,
+	PRIVATE_IN_ROOM,
 	statusText,
+	usageText,
 	channelInputText,
 	channelRequestId,
 	channelRules,
@@ -29,7 +33,8 @@ import {
 import { isQuiet } from "@knightcode/bots-core/threads";
 import { isPaused, meta, pausedText, SettingsStore } from "@knightcode/bots-core/bots";
 import { botWaitingCount } from "@knightcode/bots-core/inbox";
-import { OpenWork } from "@knightcode/bots-core/memory";
+import { NotesStore, OpenWork } from "@knightcode/bots-core/memory";
+import { usageRows } from "@knightcode/bots-core/billing";
 import { mailThread } from "@knightcode/bots-core/mail";
 import type { Database } from "@knightcode/bots-ports";
 import type pg from "pg";
@@ -107,6 +112,35 @@ async function answerCommand(
 ): Promise<string> {
 	const { accountId, botId } = link;
 	if (command === "help") return COMMANDS_HELP;
+	if (PRIVATE_COMMANDS.includes(command) && link.mode !== "direct") return PRIVATE_IN_ROOM;
+	const page = `${appOrigin}/bots/${encodeURIComponent(botId)}`;
+	if (command === "usage") {
+		const start = new Date();
+		const monthStart = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1);
+		return database.account(accountId, async (sql) => {
+			const rows = (await usageRows(sql, monthStart)).filter((row) => row.botId === botId);
+			return usageText({
+				name: (await new SettingsStore(sql, accountId, botId).read()).name,
+				month: new Date(monthStart).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }),
+				runs: rows.reduce((sum, row) => sum + row.runs, 0),
+				inputTokens: rows.reduce((sum, row) => sum + row.inputTokens, 0),
+				outputTokens: rows.reduce((sum, row) => sum + row.outputTokens, 0),
+				costUsd: rows.reduce((sum, row) => sum + row.costUsd, 0),
+				where: `${appOrigin}/usage`,
+			});
+		});
+	}
+	if (command === "memory")
+		return database.account(accountId, async (sql) => {
+			const store = new NotesStore(sql, accountId, botId);
+			const active = await store.active();
+			return memoryText({
+				name: (await new SettingsStore(sql, accountId, botId).read()).name,
+				notes: active.filter((note) => !note.pending),
+				waiting: (await store.list()).filter((note) => note.pending && !note.letGo).length,
+				where: `${page}/memory`,
+			});
+		});
 	const state = await database.account(accountId, async (sql) => ({
 		name: (await new SettingsStore(sql, accountId, botId).read()).name,
 		paused: await isPaused(sql, accountId, botId),
