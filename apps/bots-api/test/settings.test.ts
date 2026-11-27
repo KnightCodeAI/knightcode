@@ -88,6 +88,29 @@ describe.skipIf(!testServerUrl)("settings", () => {
 		expect((await requests("Faller")).at(-1)!.model).toBe("fake-model");
 	}, 120_000);
 
+	it("offers Try again on the note that ends a failed run, and runs it again once", async () => {
+		const { client, bot } = await accountWithBot(front, "Retrier");
+		await model("/__script", { forBot: { Retrier: [{ error: "401 Unauthorized: invalid api key" }, "Answered on the second try."] } });
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "hello", requestId: `r-${crypto.randomUUID()}` });
+		const note = () => socket.view(bot.id)?.entries.findLast((entry) => entry.kind === "event");
+		await expect.poll(() => note(), { timeout: 30_000 }).toMatchObject({ kind: "event", retry: true });
+		const id = note()!.id;
+		socket.send({ type: "retry", botId: bot.id, entryId: id });
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text === "Answered on the second try."), { timeout: 30_000 })
+			.toBe(true);
+		// The note no longer offers it, and a second tap asks the model nothing more.
+		expect(socket.view(bot.id)?.entries.find((entry) => entry.id === id)).not.toHaveProperty("retry");
+		const asked = (await requests("Retrier")).length;
+		socket.send({ type: "retry", botId: bot.id, entryId: id });
+		await new Promise((resolve) => setTimeout(resolve, 1_500));
+		expect((await requests("Retrier")).length).toBe(asked);
+		socket.ws.close();
+	}, 60_000);
+
 	it("stores home routing, Tailscale and 1Password's state", async () => {
 		const { client } = await accountWithBot(front, "Router");
 		expect(await json<HomeRouting>(await client.get("/api/settings/home-routing"))).toEqual({ enabled: false, route: "desktop", failClosed: true, allowedPrivateHosts: [] });

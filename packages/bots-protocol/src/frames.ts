@@ -50,6 +50,8 @@ export const ClientFrameSchema = Type.Union([
 		quote: Type.Optional(Type.String()),
 	}),
 	threaded("stop", {}),
+	/** Tries a failed run again, from the note that says it failed (`entryId`). */
+	threaded("retry", { entryId: Id }),
 	/** Answers a question card. */
 	threaded("answer", { entryId: Id, requestId: Id, value: Type.String() }),
 ]);

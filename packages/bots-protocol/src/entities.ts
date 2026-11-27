@@ -1115,7 +1115,14 @@ export const EntrySchema = Type.Union([
 		outcome: Lit(["pass", "timeout"] as const),
 		createdAt: Time,
 	}),
-	Type.Object({ kind: Type.Literal("event"), id: Id, text: Type.String(), createdAt: Time }),
+	Type.Object({
+		kind: Type.Literal("event"),
+		id: Id,
+		text: Type.String(),
+		createdAt: Time,
+		/** The run this note ends failed, and the owner may try it again: offered while the note is the chat's latest. */
+		retry: Opt(Type.Boolean()),
+	}),
 ]);
 export type Entry = Static<typeof EntrySchema>;
 

@@ -165,6 +165,12 @@ export function project(
 		entries.splice(0, entries.length, ...kept);
 	}
 	const live = view.docs["knightcode.live"] as LiveState | undefined;
+	// Try again is offered only on the chat's latest entry, and not while the bot works.
+	for (const [index, entry] of entries.entries())
+		if (entry.kind === "event" && entry.retry && (index !== entries.length - 1 || live?.run !== undefined)) {
+			const { retry: _offered, ...plain } = entry;
+			entries[index] = plain;
+		}
 	const partial = live?.generation?.message as Message | undefined;
 	if (partial && textOf(partial) && !answeringBot)
 		entries.push({

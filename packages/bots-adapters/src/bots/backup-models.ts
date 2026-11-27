@@ -115,18 +115,21 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 		failed.length > 1 ? nameOf({ provider: failed[0]!, modelId: failed.slice(1).join("/") }) : "The model";
 	const why = failure.reason === "no_model" ? "is not available" : "did not answer";
 	const detail = typeof failure.detail === "string" && failure.detail ? ` (${failureDetail(failure.detail)})` : "";
-	const say = (text: string) =>
+	const say = (text: string, retry = false) =>
 		database.account(accountId, (sql) =>
 			addHostEntry(sql, accountId, botId, {
 				kind: "event",
 				id: `event-${crypto.randomUUID()}`,
 				text,
 				createdAt: Date.now(),
+				...(retry ? { retry: true } : {}),
 			}),
 		);
 	if (!next) {
+		// Nothing left to carry on with: the owner can try it again once the model is back.
 		await say(
 			`${failedName} ${why}${detail}. ${state.backups.length === 0 ? "Add backup models in Settings, AI providers, so your bots can carry on when this happens." : "The backup models were tried too."}`,
+			true,
 		);
 		await backToOwn();
 		await cardsChanged(config.pool, botId);

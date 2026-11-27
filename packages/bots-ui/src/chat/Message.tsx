@@ -1,6 +1,7 @@
 // One transcript row: a message bubble, a card, a bot-to-bot row, a passed group turn or an event.
 import { type Bot, type Entry, previewLine } from "@knightcode/bots-protocol";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
+import { Button } from "../primitives/Button.tsx";
 import { navigate } from "../shell/routes.ts";
 import { BotMessageRow } from "./BotMessageRow.tsx";
 import { type CardActions, CardView } from "./cards/CardView.tsx";
@@ -11,7 +12,11 @@ import { type MessageActionHandlers, MessageActions, Reactions } from "./Message
 import { Markdown } from "./rich/Markdown.tsx";
 import { ToolActivity } from "./ToolActivity.tsx";
 
-export type ChatActions = CardActions & MessageActionHandlers;
+export type ChatActions = CardActions &
+	MessageActionHandlers & {
+		/** Tries again the failed run the note `entryId` ended (a bot's own chat only). */
+		retry?: (entryId: string) => void;
+	};
 
 export interface MessageProps {
 	entry: Entry;
@@ -183,6 +188,11 @@ export function Message({
 						<span className="kb-event__label" data-ref="system-event-label">
 							{entry.text}
 						</span>
+						{entry.retry && actions.retry && (
+							<Button size="sm" variant="secondary" onClick={() => actions.retry?.(entry.id)}>
+								Try again
+							</Button>
+						)}
 					</div>
 					{time}
 				</div>

@@ -11,10 +11,10 @@ import {
 	wakeRun,
 } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
-import { accountModels, botModel, type ModelsConfig, ownedBot } from "@knightcode/bots-core/bots";
+import { accountModels, botModel, meta, type ModelsConfig, ownedBot } from "@knightcode/bots-core/bots";
 import { type FileStore, withAttachedFiles } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
-import { viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
+import { addHostEntry, hostEntry, viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
 import type { Database } from "@knightcode/bots-ports";
 import type { Bot, ClientFrame } from "@knightcode/bots-protocol";
@@ -58,6 +58,22 @@ export async function botFrame(
 		await wakeRun(work.pool, work.runner, accountId, botId, { requestId: frame.requestId, content, recall: frame.text });
 	} else if (frame.type === "stop") await wakeRun(work.pool, work.runner, accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
 	else if (frame.type === "answer") await answerOwnerCard(work.cards, accountId, botId, frame.entryId, frame.value);
+	else if (frame.type === "retry") await retryRun(work, accountId, botId, frame.entryId);
+}
+
+/**
+ * The owner's Try again on the note that ended a failed run: the model is asked again where the run stopped. Only from
+ * a note that offers it, while the bot is not working; the note stops offering it, so a second tap does nothing.
+ */
+async function retryRun(work: BotWork, accountId: string, botId: string, entryId: string): Promise<void> {
+	const offered = await work.database.account(accountId, async (sql) => {
+		const entry = await hostEntry(sql, botId, entryId);
+		if (entry?.kind !== "event" || !entry.retry || (await meta(sql, botId, "status")) === "working") return false;
+		const { retry: _used, ...plain } = entry;
+		await addHostEntry(sql, accountId, botId, plain);
+		return true;
+	});
+	if (offered) await wakeRun(work.pool, work.runner, accountId, botId, { kind: "retry", requestId: `retry:${entryId}` });
 }
 
 /** Whether the bot's model takes images, so an attached picture goes in as an image rather than a note. */

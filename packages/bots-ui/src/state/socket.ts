@@ -93,6 +93,11 @@ export class ThreadSocket {
 		this.send({ type: "stop", ...target });
 	}
 
+	/** Tries the failed run that note `entryId` ended again. */
+	retry(target: ThreadTarget, entryId: string): void {
+		this.send({ type: "retry", ...target, entryId });
+	}
+
 	answer(target: ThreadTarget, entryId: string, value: string): void {
 		this.send({ type: "answer", ...target, entryId, value, requestId: crypto.randomUUID() });
 	}

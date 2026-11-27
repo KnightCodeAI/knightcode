@@ -68,3 +68,16 @@ it("shows a routine's run without the notes it carries for the bot, keeping its 
 	);
 	expect(withoutRoomNotes(content)).toBe('Routine "Parcel" is running now: Check it.\n\nEvent body');
 });
+
+it("offers Try again only on the chat's latest entry, while the bot is not working", async () => {
+	const { project } = await import("../src/threads/live-view.ts");
+	const note = { kind: "event" as const, id: "e1", text: "The model did not answer.", createdAt: 1, retry: true };
+	const later = { kind: "event" as const, id: "e2", text: "Something newer.", createdAt: 2 };
+	const view = (docs: Record<string, unknown> = {}) => ({ entries: [], docs }) as unknown as ConversationView;
+	const extras = (entries: object[]) => ({ entries, reactions: {} }) as never;
+	expect(project(view(), [], false, extras([note])).entries[0]).toMatchObject({ retry: true });
+	expect(project(view(), [], false, extras([note, later])).entries[0]).not.toHaveProperty("retry");
+	expect(project(view({ "knightcode.live": { run: {} } }), [], false, extras([note])).entries[0]).not.toHaveProperty(
+		"retry",
+	);
+});

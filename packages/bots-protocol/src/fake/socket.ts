@@ -139,7 +139,8 @@ export class FakeHub {
 		else if (frame.type === "unsubscribe") socket.subscribed.delete(key);
 		else if (frame.type === "submit") this.submit(key, frame.text, frame.replyTo, frame.quote);
 		else if (frame.type === "stop") this.thread(key).run?.stop();
-		else this.answer(key, frame.entryId, frame.value);
+		// The fake's runs never fail, so it never offers Try again: a retry has nothing to do.
+		else if (frame.type === "answer") this.answer(key, frame.entryId, frame.value);
 	}
 
 	private subscribe(socket: FakeSocket, key: ThreadKey, since: number | undefined): void {
@@ -269,7 +270,7 @@ function keyOf(frame: Exclude<ClientFrame, { type: "auth" }>): ThreadKey {
 	return "botId" in frame ? `bot:${frame.botId}` : `group:${frame.groupId}`;
 }
 
-const CLIENT_TYPES = new Set(["auth", "subscribe", "unsubscribe", "submit", "stop", "answer"]);
+const CLIENT_TYPES = new Set(["auth", "subscribe", "unsubscribe", "submit", "stop", "retry", "answer"]);
 const isClientFrame = (frame: ClientFrame | ServerFrame): frame is ClientFrame => CLIENT_TYPES.has(frame.type);
 
 type MessageListener = (event: { data: unknown }) => void;

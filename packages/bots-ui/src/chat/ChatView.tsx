@@ -230,6 +230,7 @@ export function Thread({
 		},
 		reply: (entry) => setContext({ replyTo: { id: entry.id, text: previewLine(entry.text, 300) }, nonce: Date.now() }),
 		quote: (text) => setContext({ quote: text.slice(0, 500), nonce: Date.now() }),
+		...("botId" in target ? { retry: (entryId: string) => store.socket.retry(target, entryId) } : {}),
 	};
 
 	const send = async (text: string, draft: Draft) => {

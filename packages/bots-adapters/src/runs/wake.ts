@@ -35,6 +35,8 @@ export type BotInput =
 	| { kind: "configure"; requestId: string; change: Pick<AgentChange, "model" | "thinkingLevel"> }
 	/** The owner cleared the chat: the model's context starts again (the old entries stay as searchable history). */
 	| { kind: "clear"; requestId: string }
+	/** The owner's Try again after a failed run: the model is asked again where the run stopped. */
+	| { kind: "retry"; requestId: string }
 	/** A note for the model only, written into the chat's transcript without starting a run (a nudge it sent). */
 	| { kind: "note"; requestId: string; entryKind: string; text: string }
 	/** An automatic preparation check: run in the bot's separate observer conversation (`requestId` is the check's id). */
@@ -101,6 +103,7 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 		if (input.kind === "stop") await root.abort(context);
 		else if (input.kind === "configure") await root.configure(input.change, context);
 		else if (input.kind === "clear") await root.reset(undefined, context);
+		else if (input.kind === "retry") await root.submit({ type: "continue", requestId: input.requestId }, context);
 		else if (input.kind === "note")
 			await root.submit(
 				{
