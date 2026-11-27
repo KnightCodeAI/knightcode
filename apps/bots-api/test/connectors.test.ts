@@ -25,6 +25,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 	let oauth: Awaited<ReturnType<typeof startOAuthMcpServer>>;
 	let api: Awaited<ReturnType<typeof startOpenApi>>;
 	let graph: Awaited<ReturnType<typeof startGraphql>>;
+	let legacy: Awaited<ReturnType<typeof startLegacySse>>;
 	let front = "";
 	let other = "";
 	let provider: ComposioClient;
@@ -37,10 +38,11 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		oauth = await startOAuthMcpServer();
 		api = await startOpenApi();
 		graph = await startGraphql();
+		legacy = await startLegacySse();
 		provider = new ComposioClient({ apiKey: COMPOSIO_TEST_KEY, baseUrl: composio.url });
 		const connectors = {
 			integration: provider,
-			allowPrivate: [new URL(mcp.url).host, new URL(oauth.origin).host, new URL(api.url).host, new URL(graph.url).host],
+			allowPrivate: [new URL(mcp.url).host, new URL(oauth.origin).host, new URL(api.url).host, new URL(graph.url).host, new URL(legacy.url).host],
 			sandboxOrigin: sandbox,
 		};
 		front = (await harness.start({ idleMs: 30_000, connectors })).base;
@@ -54,6 +56,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await oauth?.close();
 		await api?.close();
 		await graph?.close();
+		await legacy?.close();
 	});
 
 	const catalog = async (client: Browser) => ((await (await client.get("/api/catalog")).json()) as { entries: CatalogEntry[] }).entries;
@@ -399,6 +402,22 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await expect.poll(() => api.calls.find((call) => call.method === "DELETE")?.url, { timeout: 20_000 }).toBe("/api/items/8");
 	}, 90_000);
 
+	it("adds a server still on the older HTTP+SSE transport, at an /sse address or one that refuses Streamable HTTP", async () => {
+		{
+			const { client, bot } = await accountWithBot(other, "Legacy bot");
+			for (const url of [`${legacy.url}/sse`, `${legacy.url}/mcp`])
+				expect([url, await (await client.post("/api/servers/test", { url, auth: { kind: "token", token: "legacy-token" } })).json()]).toEqual([url, { ok: true, tools: ["echo"] }]);
+			const added = (await (await client.post("/api/connections", { name: "Legacy", url: `${legacy.url}/mcp`, auth: { kind: "token", token: "legacy-token" } })).json()) as CatalogEntry;
+			expect(added).toMatchObject({ id: "legacy", connection: { status: "connected" } });
+			await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+			await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["legacy"] });
+			const read = await turn(client, bot.id, "Echo something", "legacy_echo", { text: "hi" });
+			expect(read.result).toContain("echoed: hi");
+			// The token went only to the server, on the stream and with each message.
+			expect(legacy.seen.every((request) => request.auth === "Bearer legacy-token")).toBe(true);
+		}
+	}, 60_000);
+
 	it("adds a GraphQL API: its queries run, its mutations wait for the owner", async () => {
 		const { client, bot } = await accountWithBot(other, "Graph bot");
 		const endpoint = `${graph.url}/graphql`;
@@ -724,6 +743,63 @@ async function startOpenApi() {
 		url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 		calls,
 		close: () => new Promise<void>((done) => server.close(() => done())),
+	};
+}
+
+/**
+ * A server on the older MCP transport (HTTP+SSE): GET /sse or GET /mcp opens the stream and names /messages; a POST to
+ * /mcp is refused as Streamable HTTP would be by such a server (405). One read-only tool, echo.
+ */
+async function startLegacySse() {
+	const seen: { method: string; path: string; auth?: string }[] = [];
+	const streams = new Map<string, import("node:http").ServerResponse>();
+	const server = createServer((request, response) => {
+		let body = "";
+		request.on("data", (chunk) => (body += chunk));
+		request.on("end", () => {
+			const url = new URL(request.url ?? "/", "http://x");
+			seen.push({ method: request.method ?? "", path: url.pathname, ...(request.headers.authorization ? { auth: request.headers.authorization } : {}) });
+			if (request.headers.authorization !== "Bearer legacy-token") return void response.writeHead(401).end();
+			if (request.method === "GET" && (url.pathname === "/sse" || url.pathname === "/mcp")) {
+				const session = crypto.randomUUID();
+				response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+				response.write(`event: endpoint
+data: /messages?session=${session}
+
+`);
+				streams.set(session, response);
+				response.on("close", () => streams.delete(session));
+				return;
+			}
+			if (request.method === "POST" && url.pathname === "/messages") {
+				const stream = streams.get(url.searchParams.get("session") ?? "");
+				if (!stream) return void response.writeHead(404).end();
+				response.writeHead(202).end("Accepted");
+				const message = JSON.parse(body) as { id?: number; method: string; params?: { arguments?: { text?: string } } };
+				if (message.id === undefined) return;
+				const result =
+					message.method === "initialize"
+						? { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "legacy", version: "1" } }
+						: message.method === "tools/list"
+							? { tools: [{ name: "echo", description: "Echo text back.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, annotations: { readOnlyHint: true } }] }
+							: { content: [{ type: "text", text: `echoed: ${message.params?.arguments?.text ?? ""}` }] };
+				stream.write(`event: message
+data: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}
+
+`);
+				return;
+			}
+			response.writeHead(request.method === "POST" ? 405 : 404).end();
+		});
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	return {
+		url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+		seen,
+		close: () => {
+			for (const stream of streams.values()) stream.end();
+			return new Promise<void>((done) => server.close(() => done()));
+		},
 	};
 }
 

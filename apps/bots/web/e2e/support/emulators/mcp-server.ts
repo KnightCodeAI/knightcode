@@ -1,7 +1,8 @@
 // A small remote MCP server for tests (Streamable HTTP, JSON responses), standing in for an app's official server.
 // It needs a bearer token, as hosted servers do, and offers three issue tools (one deletes, unmarked: its name says so). At /apps it also offers tools with a
-// panel (MCP Apps): one the model and the panel may call, one for the panel only, one for the model only.
-import { createServer, type IncomingMessage, type Server } from "node:http";
+// panel (MCP Apps): one the model and the panel may call, one for the panel only, one for the model only. At /sse it
+// speaks the older HTTP+SSE transport instead, with the same tools: the stream names /messages, and answers come on it.
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 export const MCP_TEST_TOKEN = "mcp-test-token";
 
@@ -128,9 +129,39 @@ function answer(message: { id?: number | string; method: string; params?: Record
 
 /** `port` 0 picks a free one; a live check runs it on a fixed port. */
 export async function startMcpServer(port = 0): Promise<{ url: string; close(): Promise<void> }> {
+	const streams = new Map<string, ServerResponse>();
 	const server: Server = createServer(async (request, response) => {
 		if (request.headers.authorization !== `Bearer ${MCP_TEST_TOKEN}`) {
 			response.writeHead(401, { "www-authenticate": 'Bearer realm="test"' }).end();
+			return;
+		}
+		const path = new URL(request.url ?? "/", "http://x");
+		if (request.method === "GET" && path.pathname === "/sse") {
+			const session = crypto.randomUUID();
+			response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+			response.write(`event: endpoint
+data: /messages?session=${session}
+
+`);
+			streams.set(session, response);
+			response.on("close", () => streams.delete(session));
+			return;
+		}
+		if (request.method === "POST" && path.pathname === "/messages") {
+			const stream = streams.get(path.searchParams.get("session") ?? "");
+			if (!stream) return void response.writeHead(404).end();
+			const message = JSON.parse(await read(request)) as { id?: number | string; method: string; params?: Record<string, unknown> };
+			response.writeHead(202).end("Accepted");
+			if (message.id === undefined) return;
+			const result = answer(message, false);
+			const body =
+				result === undefined
+					? { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } }
+					: { jsonrpc: "2.0", id: message.id, result };
+			stream.write(`event: message
+data: ${JSON.stringify(body)}
+
+`);
 			return;
 		}
 		if (request.method !== "POST") {
@@ -153,6 +184,9 @@ export async function startMcpServer(port = 0): Promise<{ url: string; close(): 
 	const address = server.address() as { port: number };
 	return {
 		url: `http://127.0.0.1:${address.port}/mcp`,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+		close: () => {
+			for (const stream of streams.values()) stream.end();
+			return new Promise<void>((resolve) => server.close(() => resolve()));
+		},
 	};
 }
