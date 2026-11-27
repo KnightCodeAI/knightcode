@@ -4,7 +4,7 @@
 // answered in chat leaves it pending no more) and review-3-fixes.test.ts "the owner's Block list stops an action in
 // every mode, and the Allow list skips the card" and "a credentialed write waits for the owner's approval" (its
 // approval half; the vault tools join the bot with the secret-request card); plus the settings routes and their log.
-import type { ActionRecord, WriteAdapter } from "@knightcode/bots-core/actions";
+import { type ActionRecord, actionsTool, recentActions, type WriteAdapter } from "@knightcode/bots-core/actions";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Approval, ApprovalSettings, SecurityEvent } from "@knightcode/bots-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -191,6 +191,12 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		expect(sent).toEqual(["second"]);
 		// Narrowed to this bot and this recipient: allowing mail to B never lets every bot mail anyone.
 		expect(((await (await client.get("/api/settings/approvals")).json()) as ApprovalSettings).allow).toEqual([expect.objectContaining({ kind: "tool", value: "email.send", target: "b@example.com", botId: bot.id })]);
+		// The bot reads what it did from the record: the first declined by the owner, the second done.
+		const sql = { query: (text: string, values?: unknown[]) => harness.database.query(text, values) } as never;
+		await expect.poll(async () => (await recentActions(sql, bot.id, 0)).map((action) => action.outcome), { timeout: 10_000 }).toEqual(["done", "declined"]);
+		const said = await actionsTool((since) => recentActions(sql, bot.id, since)).execute({ days: 1 } as never, undefined as never, undefined as never);
+		const text = (said as { output: { text: string }[] }).output[0]!.text;
+		expect(text).toMatch(/^Your actions in the last day \(newest first, UTC\):\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} · Email b@example\.com: 2 · done\n- .* · Email a@example\.com: 1 · declined by the owner$/);
 		socket.ws.close();
 	}, 60_000);
 

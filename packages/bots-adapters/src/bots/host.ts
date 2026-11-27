@@ -27,6 +27,7 @@ import {
 } from "@knightcode/bots-core/bots";
 import { progressLine } from "@knightcode/bots-core/channels";
 import { markOutside } from "@knightcode/bots-core/approvals";
+import { actionsTool, recentActions } from "@knightcode/bots-core/actions";
 import { publicOnlyFetch } from "../network/public-fetch.ts";
 import { updateOwnSettings } from "./self-settings.ts";
 import { fallBack, returnToOwnModel } from "./backup-models.ts";
@@ -388,6 +389,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			memory: memory.memory,
 			skills: skills.section,
 			tools: [
+				// What the bot did outside its chat and how each went, from the record of its actions.
+				actionsTool((since) => database.account(accountId, (sql) => recentActions(sql, botId, since))),
 				// The owner's rules, read and changed from chat; a change always shows them before and after.
 				rulesTool({
 					gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
