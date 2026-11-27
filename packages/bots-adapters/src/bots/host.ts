@@ -35,7 +35,7 @@ import { desktopExec } from "../desktop/desktop.ts";
 import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
 import { myScreenTools } from "./my-screen.ts";
-import { availableImageModels, botKnowledge, botOutput, imageTool } from "@knightcode/bots-core/files";
+import { availableImageModels, botKnowledge, botOutput, getFile, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
 import {
 	approvalSettings,
@@ -459,6 +459,11 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					database,
 					accountId,
 					botId,
+					// A picture from the owner's files that the page shows, embedded in it.
+					image: async (fileId) => {
+						const file = await getFile(files, accountId, fileId);
+						return file && { mime: file.ref.mime, bytes: file.body };
+					},
 					// The card shows in the chat, and clients showing the page load its new version.
 					saved: async (page) => {
 						await cardsChanged(pool, botId);

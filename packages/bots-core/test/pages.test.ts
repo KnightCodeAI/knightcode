@@ -61,3 +61,21 @@ it("refreshes widgets by reading data", async () => {
 		await refreshWidget(widget, { ...readers, routineOutput: async () => Promise.reject(new Error("down")) }),
 	).toBe(widget);
 });
+
+it("embeds the owner's pictures a page names as file:<id>, and refuses anything that is not a picture", async () => {
+	const { withPageImages } = await import("../src/pages/tools.ts");
+	const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+	const files: Record<string, { mime: string; bytes: Uint8Array }> = {
+		file_logo: { mime: "image/png", bytes: png },
+		file_notes: { mime: "text/plain", bytes: new Uint8Array([104, 105]) },
+	};
+	const read = async (id: string) => files[id];
+	const html = '<img src="file:file_logo"><div style="background:url(file:file_logo)"></div>';
+	const embedded = await withPageImages(html, read);
+	expect(embedded).toBe(
+		`<img src="data:image/png;base64,${btoa(String.fromCharCode(...png))}"><div style="background:url(data:image/png;base64,${btoa(String.fromCharCode(...png))})"></div>`,
+	);
+	expect(await withPageImages("<p>no pictures</p>", read)).toBe("<p>no pictures</p>");
+	await expect(withPageImages('<img src="file:file_notes">', read)).rejects.toThrow(/not a picture/);
+	await expect(withPageImages('<img src="file:file_missing">', read)).rejects.toThrow(/not a picture/);
+});

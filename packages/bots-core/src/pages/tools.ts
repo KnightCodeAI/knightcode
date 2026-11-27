@@ -16,6 +16,40 @@ export interface PageToolsContext {
 	botId: string;
 	/** A page was saved: the chat shows its card, and clients showing the page load the new version. */
 	saved(page: Page): Promise<void>;
+	/** A picture from the owner's Library by file id, for a page to show; undefined when there is no such picture. */
+	image?(fileId: string): Promise<{ mime: string; bytes: Uint8Array } | undefined>;
+}
+
+/** Pictures a page may show from the Library: each up to this size, and all of a page's together up to the total. */
+const PAGE_IMAGE_MAX = 2_000_000;
+const PAGE_IMAGES_TOTAL = 6_000_000;
+const PAGE_IMAGE_TYPES = /^image\/(png|jpeg|gif|webp|svg\+xml)$/;
+
+/**
+ * The page's HTML with each `file:<file id>` it names (in src, srcset or url()) replaced by that picture from the
+ * owner's files, inline: a page loads nothing from outside, so its pictures travel inside it.
+ */
+export async function withPageImages(
+	html: string,
+	read: (fileId: string) => Promise<{ mime: string; bytes: Uint8Array } | undefined>,
+): Promise<string> {
+	const used = new Set([...html.matchAll(/file:(file_[\w-]+)/g)].map((match) => match[1]!));
+	if (used.size === 0) return html;
+	const inline = new Map<string, string>();
+	let total = 0;
+	for (const name of used) {
+		const picture = await read(name);
+		if (!picture || !PAGE_IMAGE_TYPES.test(picture.mime))
+			throw new Error(`${name} is not a picture in the owner's files (PNG, JPEG, GIF, WebP or SVG).`);
+		if (picture.bytes.length > PAGE_IMAGE_MAX) throw new Error(`${name} is over 2 MB; use a smaller picture.`);
+		total += picture.bytes.length;
+		if (total > PAGE_IMAGES_TOTAL) throw new Error("A page's pictures may total 6 MB at most.");
+		let binary = "";
+		for (let i = 0; i < picture.bytes.length; i += 0x8000)
+			binary += String.fromCharCode(...picture.bytes.subarray(i, i + 0x8000));
+		inline.set(name, `data:${picture.mime};base64,${btoa(binary)}`);
+	}
+	return html.replace(/file:(file_[\w-]+)/g, (whole, name: string) => inline.get(name) ?? whole);
 }
 
 const text = (value: unknown, isError = false) => ({
@@ -52,7 +86,8 @@ export function pageTools(context: PageToolsContext): ToolRegistration[] {
 			execute: async (args) => {
 				try {
 					const data = jsonArgument(args.data);
-					const blocks = [{ type: "html", id: "page", html: args.html, ...(data === undefined ? {} : { data }) }];
+					const html = context.image ? await withPageImages(args.html, context.image) : args.html;
+					const blocks = [{ type: "html", id: "page", html, ...(data === undefined ? {} : { data }) }];
 					// The page, its version and its card are written together.
 					const page = await pages(async (store, sql) => {
 						const saved = args.pageId
