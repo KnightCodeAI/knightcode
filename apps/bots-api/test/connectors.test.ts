@@ -415,6 +415,9 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 			expect(read.result).toContain("echoed: hi");
 			// The token went only to the server, on the stream and with each message.
 			expect(legacy.seen.every((request) => request.auth === "Bearer legacy-token")).toBe(true);
+			// The owner's own server can be renamed; its id (and so its tools' names) stays. An app they did not add cannot.
+			expect(await (await client.patch("/api/connections/legacy", { name: "  Old tracker  " })).json()).toMatchObject({ id: "legacy", name: "Old tracker" });
+			expect((await client.patch("/api/connections/gmail", { name: "Mail" })).status).toBeGreaterThanOrEqual(400);
 		}
 	}, 60_000);
 

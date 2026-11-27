@@ -57,11 +57,12 @@ export const CONNECTOR_HANDLERS: Handlers = {
 		await forgetAppNudges(deps.nudges, principal.accountId, appId);
 		return { ok: true };
 	},
-	updateConnection: async (deps, principal, { appId, usageNote, permissions }) =>
+	updateConnection: async (deps, principal, { appId, usageNote, permissions, name }) =>
 		said(
 			connectorsOf(deps, principal).updateConnection(appId, {
 				...(usageNote !== undefined ? { usageNote } : {}),
 				...(permissions !== undefined ? { permissions } : {}),
+				...(name !== undefined ? { name } : {}),
 			}),
 		),
 	addCustomServer: async (deps, principal, { name, url, auth, kind }) => said(connectorsOf(deps, principal).addCustomServer(name, url, auth, kind)),

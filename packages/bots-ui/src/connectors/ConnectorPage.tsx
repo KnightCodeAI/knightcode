@@ -5,6 +5,7 @@ import { ChevronLeft, CircleAlert, CircleCheck, KeyRound, X } from "../icons/ind
 import { useEffect, useState } from "react";
 import { formatAge } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";
+import { Input } from "../primitives/Input.tsx";
 import { navigate, useQueryParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { AppTile, catalogHref } from "./Catalog.tsx";
@@ -141,6 +142,7 @@ function ServerHealth({ entry, onChange }: { entry: CatalogEntry; onChange: () =
 						Check now
 					</button>
 				)}
+				{entry.custom && <RenameServer entry={entry} onChange={onChange} />}
 				{entry.custom &&
 					(confirming ? (
 						<>
@@ -167,6 +169,52 @@ function ServerHealth({ entry, onChange }: { entry: CatalogEntry; onChange: () =
 					))}
 			</span>
 		</div>
+	);
+}
+
+/** Rename for a server the owner added: its name in Connect apps and in its bots' tools; its id stays. */
+function RenameServer({ entry, onChange }: { entry: CatalogEntry; onChange: () => void }) {
+	const store = useStore();
+	const [name, setName] = useState<string>();
+	const [error, setError] = useState<string>();
+	if (name === undefined)
+		return (
+			<button type="button" className="kb-pill" onClick={() => setName(entry.name)}>
+				Rename
+			</button>
+		);
+	const save = async () => {
+		try {
+			await store.api.updateConnection({ appId: entry.id, name: name.trim() });
+			setName(undefined);
+			setError(undefined);
+			store.reload("catalog");
+			onChange();
+		} catch (failure) {
+			setError(failure instanceof Error ? failure.message : String(failure));
+		}
+	};
+	return (
+		<form
+			className="kb-set-inline"
+			onSubmit={(event) => {
+				event.preventDefault();
+				void save();
+			}}
+		>
+			<Input aria-label="Server name" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+			<button type="submit" className="kb-pill" disabled={!name.trim() || name.trim() === entry.name}>
+				Save
+			</button>
+			<button type="button" className="kb-pill" onClick={() => setName(undefined)}>
+				Cancel
+			</button>
+			{error && (
+				<span className="kb-settings__hint" role="alert">
+					{error}
+				</span>
+			)}
+		</form>
 	);
 }
 

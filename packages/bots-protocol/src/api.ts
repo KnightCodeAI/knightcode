@@ -594,7 +594,13 @@ export const ROUTES = [
 		"updateConnection",
 		"PATCH",
 		"/api/connections/:appId",
-		Obj({ appId: Id, usageNote: Opt(Type.String({ maxLength: 500 })), permissions: Opt(ConnectorPermissionsSchema) }),
+		Obj({
+			appId: Id,
+			usageNote: Opt(Type.String({ maxLength: 500 })),
+			permissions: Opt(ConnectorPermissionsSchema),
+			/** A new name for a server the owner added themselves (its id, and so its bots' tool names, stay). */
+			name: Opt(Type.String({ minLength: 1, maxLength: 60 })),
+		}),
 		CatalogEntrySchema,
 	),
 	route(

@@ -489,8 +489,27 @@ export class AccountConnectors {
 
 	async updateConnection(
 		appId: string,
-		patch: { usageNote?: string; permissions?: CatalogEntry["permissions"] },
+		patch: { usageNote?: string; permissions?: CatalogEntry["permissions"]; name?: string },
 	): Promise<CatalogEntry> {
+		// Only a server the owner added can be renamed; its id stays, so its bots' tool names do too.
+		const name = patch.name?.trim().slice(0, 60);
+		if (patch.name !== undefined) {
+			if (!name) throw new Error("A server needs a name.");
+			await this.#scope((sql) =>
+				updateDoc(
+					sql,
+					this.#accountId,
+					CUSTOM,
+					() => [] as CatalogEntry[],
+					(custom) => {
+						const own = custom.find((entry) => entry.id === appId);
+						if (!own) throw new Error("Only a server you added yourself can be renamed.");
+						own.name = name;
+					},
+				),
+			);
+		}
+		if (patch.usageNote === undefined && patch.permissions === undefined) return (await this.#entry(appId))!;
 		await this.#scope((sql) =>
 			updateDoc(
 				sql,
