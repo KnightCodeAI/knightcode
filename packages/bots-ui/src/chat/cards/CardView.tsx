@@ -7,6 +7,7 @@ import { CodingCard } from "./CodingCard.tsx";
 import { ConnectAppCard } from "./ConnectAppCard.tsx";
 import { HelperCard } from "./HelperCard.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
+import { RoutineCard } from "./RoutineCard.tsx";
 import { DraftSkillCard } from "../../skills/DraftSkillCard.tsx";
 import { RunSetupCard, SecretRequestCard, SettingsChangeCard } from "./SmallCards.tsx";
 import { NudgeCard, type PreparedActions } from "./NudgeCard.tsx";
@@ -116,5 +117,7 @@ export function CardView({
 			);
 		case "page":
 			return <PageCard card={card} updatedBelow={updatedBelow} />;
+		case "routine":
+			return <RoutineCard card={card} />;
 	}
 }

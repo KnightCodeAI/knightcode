@@ -292,8 +292,11 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		const left = ((await (await client.get(`/api/routines?botId=${bot.id}`)).json()) as { routines: Routine[] }).routines;
 		expect(left.map((routine) => [routine.name, routine.prompt, routine.madeByBot ?? false])).toEqual([["Owner digest", "Digest.", false]]);
 		// The owner sees each change in the chat.
-		const events = (await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) => (entry.kind === "event" ? [entry.text] : []));
-		expect(events).toEqual(['Scheduled the routine "Water plants"', 'Changed the routine "Water plants"', 'Cancelled the routine "Water plants"']);
+		const entries = await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id));
+		const events = entries.flatMap((entry) => (entry.kind === "event" ? [entry.text] : []));
+		expect(events).toEqual(['Changed the routine "Water plants"', 'Cancelled the routine "Water plants"']);
+		// Scheduling it showed its card, which follows the routine and can pause or undo it.
+		expect(entries.flatMap((entry) => (entry.kind === "card" && entry.card.type === "routine" ? [entry.card] : []))).toEqual([{ type: "routine", botId: bot.id, routineId: id, name: "Water plants" }]);
 	}, 60_000);
 
 	it("refuses a save from a copy older than the stored routine", async () => {

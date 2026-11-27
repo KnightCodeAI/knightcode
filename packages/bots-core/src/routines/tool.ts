@@ -9,7 +9,7 @@ import { isReminder, type Routine, type Trigger } from "@knightcode/bots-protoco
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { bool, lit, obj, opt, str, union } from "@knightcode/schema";
-import { addHostEntry } from "../threads/host-entries.ts";
+import { addCard, addHostEntry } from "../threads/host-entries.ts";
 import { parseCron } from "./schedule.ts";
 import { type RoutineInput, RoutineStore } from "./store.ts";
 import { indexRoutine } from "./triggers.ts";
@@ -98,19 +98,25 @@ function schedule(args: {
 /** The my_routines tool for one bot. */
 export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 	const { database, accountId, botId } = context;
-	/** One change in the account's scope: the store, the routing rows, and the chat's note. */
+	/**
+	 * One change in the account's scope: the store, the routing rows, and what the chat shows: a note, or for a routine
+	 * just scheduled its card (`card`), which follows the routine's state and can pause or undo it.
+	 */
 	const change = async <T>(
 		note: string,
 		work: (store: RoutineStore, sql: Sql) => Promise<{ value: T; appEvents: boolean }>,
+		card?: (value: T) => { routineId: string; name: string },
 	): Promise<T> => {
 		const result = await database.account(accountId, async (sql) => {
 			const done = await work(new RoutineStore(sql, accountId, botId), sql);
-			await addHostEntry(sql, accountId, botId, {
-				kind: "event",
-				id: `event-${crypto.randomUUID()}`,
-				text: note,
-				createdAt: Date.now(),
-			});
+			if (card) await addCard(sql, accountId, botId, { type: "routine", botId, ...card(done.value) });
+			else
+				await addHostEntry(sql, accountId, botId, {
+					kind: "event",
+					id: `event-${crypto.randomUUID()}`,
+					text: note,
+					createdAt: Date.now(),
+				});
 			return done;
 		});
 		await context.changed(result.appEvents);
@@ -154,20 +160,24 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 				if (typeof endsAt === "string") return say(endsAt, true);
 				const name = args.name;
 				const prompt = args.prompt;
-				const routine = await change(`Scheduled the routine "${name.trim().slice(0, 120)}"`, async (store, sql) => {
-					const created = await store.create(
-						{
-							name,
-							prompt,
-							triggers: [trigger],
-							grant: { actions: [], targets: [], limits: {} },
-							...(endsAt ? { endsAt } : {}),
-							...(args.until?.trim() ? { until: args.until } : {}),
-						},
-						{ madeByBot: true },
-					);
-					return { value: created, appEvents: await indexRoutine(sql, created, accountId) };
-				});
+				const routine = await change(
+					`Scheduled the routine "${name.trim().slice(0, 120)}"`,
+					async (store, sql) => {
+						const created = await store.create(
+							{
+								name,
+								prompt,
+								triggers: [trigger],
+								grant: { actions: [], targets: [], limits: {} },
+								...(endsAt ? { endsAt } : {}),
+								...(args.until?.trim() ? { until: args.until } : {}),
+							},
+							{ madeByBot: true },
+						);
+						return { value: created, appEvents: await indexRoutine(sql, created, accountId) };
+					},
+					(created) => ({ routineId: created.id, name: created.name }),
+				);
 				return say(`Scheduled.\n${describe(routine)}`);
 			}
 			const routine = routines.find((candidate) => candidate.id === args.id);

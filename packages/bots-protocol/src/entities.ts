@@ -1035,6 +1035,8 @@ export const CardSchema = Type.Union([
 		/** The bot wrote it while outside text was in its run: the owner reads the steps before it is kept. */
 		outside: Opt(Type.Boolean()),
 	}),
+	/** A routine the bot scheduled: the chat shows its live state with Edit, Pause or Resume, and Undo. */
+	Type.Object({ type: Type.Literal("routine"), routineId: Id, botId: Id, name: Type.String() }),
 	Type.Object({
 		type: Type.Literal("settings-change"),
 		field: Type.String(),
