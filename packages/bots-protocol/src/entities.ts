@@ -614,11 +614,12 @@ export type ApprovalState = Static<typeof ApprovalStateSchema>;
 
 /**
  * Why an action waits for the owner: their approval mode asks, Auto-Review asked (with its one-sentence reason),
- * outside text (a page, an email, another person) reached the work, the action always asks (an app tool set to ask, a
- * change shown in full), or it spends money.
+ * outside text (a page, an email, another person) reached the work, the action always asks (a change shown in full),
+ * the app's own settings ask before this tool (an Always allow rule lifts that), it is on the Always ask list (`list`,
+ * which no Always allow lifts), one of the owner's rules covers it, or it spends money.
  */
 export const ApprovalWhySchema = Type.Object({
-	kind: Lit(["mode", "review", "outside", "always", "spend", "rule"] as const),
+	kind: Lit(["mode", "review", "outside", "always", "app", "list", "spend", "rule"] as const),
 	reason: Opt(Type.String()),
 });
 export type ApprovalWhy = Static<typeof ApprovalWhySchema>;
@@ -650,12 +651,25 @@ export const ApprovalSchema = Type.Object({
 });
 export type Approval = Static<typeof ApprovalSchema>;
 
-export const RuleSchema = Type.Object({ id: Id, kind: Lit(["tool", "site"] as const), value: Type.String() });
+/**
+ * One Always allow, Always ask or Block rule. A tool rule names the tool exactly; a site rule names a site. A tool rule
+ * can be narrowed to one target (the recipient, repository, app or site the action names) and to one bot: an Always
+ * allow given on a card is narrowed to both, so allowing one email to Dana never lets every bot email anyone.
+ */
+export const RuleSchema = Type.Object({
+	id: Id,
+	kind: Lit(["tool", "site"] as const),
+	value: Type.String(),
+	target: Opt(Type.String()),
+	botId: Opt(Id),
+});
 export type Rule = Static<typeof RuleSchema>;
 
 export const ApprovalSettingsSchema = Type.Object({
 	mode: ApprovalModeSchema,
 	allow: Type.Array(RuleSchema),
+	/** Always asks the owner, in every mode, even when Always allow or a routine's grant would let it run. */
+	ask: Opt(Type.Array(RuleSchema)),
 	block: Type.Array(RuleSchema),
 	reviewer: Opt(ModelRefSchema),
 	/** Asked when the reviewer model errors (an outage, a rate limit); without it, such an action asks the owner. */

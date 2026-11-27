@@ -49,3 +49,24 @@ describe("settings", () => {
 		).toEqual(["app"]);
 	});
 });
+
+describe("approval lists", () => {
+	it("previews Always ask over Always allow, and names narrowed allows for a bare tool", async () => {
+		const { previewAction, ruleHint } = await import("../src/settings/Approvals.tsx");
+		const settings = {
+			mode: "ask" as const,
+			allow: [
+				{ id: "a", kind: "tool" as const, value: "github.comment" },
+				{ id: "n", kind: "tool" as const, value: "email.send", target: "dana@example.com", botId: "b1" },
+			],
+			ask: [{ id: "q", kind: "tool" as const, value: "github.comment" }],
+			block: [],
+		};
+		expect(previewAction(settings, "github.comment")).toMatch(/^Asks first: it is on the Always ask list/);
+		expect(previewAction(settings, "email.send")).toBe(
+			"Asks first, since it changes something. Always allow covers it for dana@example.com.",
+		);
+		expect(ruleHint(settings.allow[1]!, (id) => (id === "b1" ? "Echo" : "?"))).toBe("Tool · Echo only");
+		expect(ruleHint(settings.allow[0]!, () => "?")).toBe("Tool · every bot");
+	});
+});

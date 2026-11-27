@@ -4,9 +4,15 @@ import type { Approval } from "@knightcode/bots-protocol";
 
 export type ApprovalDecision = "allow" | "always" | "deny";
 
-/** The decisions an approval card offers, in button order. */
+/**
+ * The decisions an approval card offers, in button order. A purchase, a change the owner must always see whole, or an
+ * action on the Always ask list offers no Always allow: no rule would lift it.
+ */
 export function approvalDecisions(approval: Approval): ApprovalDecision[] {
-	return approval.action.spend ? ["deny", "allow"] : ["deny", "always", "allow"];
+	const kind = approval.why?.kind;
+	return approval.action.spend || kind === "spend" || kind === "always" || kind === "list"
+		? ["deny", "allow"]
+		: ["deny", "always", "allow"];
 }
 
 /** Just what `confirmSpend` needs of `navigator.credentials`. */

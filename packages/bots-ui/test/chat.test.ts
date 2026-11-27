@@ -76,6 +76,8 @@ it("says on the card why the action waits: Auto-Review's reason, outside text, a
 	expect(whyText(card({ why: { kind: "review" } })).text).toBe("Auto-Review wasn't sure");
 	expect(whyText(card({ why: { kind: "outside" } })).text).toMatch(/read a page, an email/);
 	expect(whyText(card({ why: { kind: "always" } })).text).toBe("This action always asks you");
+	expect(whyText(card({ why: { kind: "app" } })).text).toBe("This app's settings ask before this tool");
+	expect(whyText(card({ why: { kind: "list" } })).text).toBe("It is on your Always ask list");
 	expect(whyText(card({ why: { kind: "rule", reason: "Ask before emailing outside Acme." } }))).toEqual({
 		text: "Your rules: Ask before emailing outside Acme.",
 		long: true,

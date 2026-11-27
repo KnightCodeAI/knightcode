@@ -1,6 +1,7 @@
-// Whether an action runs, asks or is refused (spec section 13). Block refuses in every mode. A run outside text started
-// or entered acts only within its routine's grant and asks otherwise, in every mode. Allow runs. Then the mode: Never
-// ask runs; Ask asks before any change; Auto asks the user's reviewer model, and asks the user when it errors or is unsure.
+// Whether an action runs, asks or is refused (spec section 13). Block refuses in every mode. Always ask asks in every
+// mode, whatever Always allow or a routine's grant says. A run outside text started or entered acts only within its
+// routine's grant and asks otherwise, in every mode. Allow runs. Then the mode: Never ask runs; Ask asks before any
+// change; Auto asks the user's reviewer model, and asks the user when it errors or is unsure.
 // The reviewer sees the owner's own words (their latest message, a few before it from the same stretch of chat, and
 // the bot's message a short reply answered), the bot's role, and the action with secrets left out; it answers in JSON
 // with a reason, and anything else asks.
@@ -34,14 +35,26 @@ export interface ReviewContext extends OwnerWords {
 	rules?: string;
 }
 
-/** A tool rule names the tool exactly; a site rule names the target's host, however the owner wrote the site. */
-export const ruleMatches = (rule: Rule, action: ActionIntent) => ruleApplies(rule, action);
+/**
+ * A tool rule names the tool exactly (and, when narrowed, the target); a site rule names the target's host, however the
+ * owner wrote the site. A rule narrowed to one bot matches only when `botId` is that bot.
+ */
+export const ruleMatches = (rule: Rule, action: ActionIntent, botId?: string) =>
+	ruleApplies(rule, {
+		tool: action.tool,
+		...(action.target !== undefined ? { target: action.target } : {}),
+		...(botId ? { botId } : {}),
+	});
 
 export interface PolicyInput {
 	action: ActionIntent;
 	mode: ApprovalMode;
 	allow: Rule[];
+	/** The Always ask list: these ask in every mode. */
+	ask?: Rule[];
 	block: Rule[];
+	/** The bot taking the action, for rules narrowed to one bot. */
+	botId?: string;
 	outside: boolean;
 	grant?: Grant;
 	used?: { day: number; run: number };
@@ -82,13 +95,14 @@ async function underRules(
 export async function decideWhy(
 	input: PolicyInput,
 ): Promise<{ decision: "run" | "refuse" } | { decision: "ask"; why: ApprovalWhy }> {
-	const { action } = input;
-	if (input.block.some((rule) => ruleMatches(rule, action))) return { decision: "refuse" };
+	const { action, botId } = input;
+	if (input.block.some((rule) => ruleMatches(rule, action, botId))) return { decision: "refuse" };
+	if (input.ask?.some((rule) => ruleMatches(rule, action, botId))) return { decision: "ask", why: { kind: "list" } };
 	if (input.outside)
 		return input.grant && withinGrant(input.grant, action, input.used)
 			? underRules(action, input.rules)
 			: { decision: "ask", why: { kind: "outside" } };
-	if (input.allow.some((rule) => ruleMatches(rule, action))) return { decision: "run" };
+	if (input.allow.some((rule) => ruleMatches(rule, action, botId))) return { decision: "run" };
 	if (input.mode === "never") return underRules(action, input.rules);
 	if (input.mode === "ask" || !input.reviewer) return { decision: "ask", why: { kind: "mode" } };
 	try {

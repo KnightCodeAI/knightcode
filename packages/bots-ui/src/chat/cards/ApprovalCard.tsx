@@ -71,9 +71,21 @@ export function whyText(approval: Approval): { text: string; long: boolean } {
 				: { text: "One of your rules asks first", long: false };
 		case "always":
 			return { text: "This action always asks you", long: false };
+		case "app":
+			return { text: "This app's settings ask before this tool", long: false };
+		case "list":
+			return { text: "It is on your Always ask list", long: false };
 		default:
 			return { text: "Ask before changes", long: false };
 	}
+}
+
+/** What Always allow on this card lets happen from now on: this bot, this tool, this target. */
+export function alwaysScope(approval: Approval, botName: string): string {
+	const target = approval.action.target?.trim();
+	return target
+		? `From now on, ${botName} does this for ${target} without asking`
+		: `From now on, ${botName} does this without asking`;
 }
 
 /** The folded card's state: an allowed action says what became of it. */
@@ -214,7 +226,7 @@ export function ApprovalCard({
 									<span className={`kb-approval__rule${why.long ? " kb-approval__rule--long" : ""}`}>{why.text}</span>
 								</div>
 								{pending && approvalDecisions(approval).includes("always") ? (
-									<Button disabled={busy} onClick={() => void answer("always")}>
+									<Button disabled={busy} title={alwaysScope(approval, botName)} onClick={() => void answer("always")}>
 										Always allow
 									</Button>
 								) : (

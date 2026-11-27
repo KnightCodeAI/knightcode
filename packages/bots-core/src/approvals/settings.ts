@@ -1,8 +1,9 @@
-// The owner's approval settings (spec section 13): the mode bots on Default follow, the Always allow and Block lists,
+// The owner's approval settings (spec section 13): the mode bots on Default follow, the Always allow, Always ask and
+// Block lists,
 // and the reviewer models Auto-Review asks. Each change is a line in the security log, in the owner's words, and ticks
 // the getting-started step. Copied from UserObject's approvalSettings and updateApprovalSettings and the Worker's
 // user/account-state.ts; its edge changed from the user object to the account's Postgres scope.
-import type { ApprovalSettings } from "@knightcode/bots-protocol";
+import { type ApprovalSettings, type Rule, ruleText } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { markOnboarding } from "../account/account.ts";
 import { recordSecurityEvent } from "../account/audit.ts";
@@ -25,12 +26,12 @@ export async function updateApprovalSettings(
 	await markOnboarding(sql, accountId, "approvals");
 	const before = await approvalSettings(sql, accountId);
 	// Each "Always allow" on the same tool used to add one more.
-	const once = (rules: ApprovalSettings["allow"]) =>
-		rules.filter((rule, i) => rules.findIndex((other) => other.kind === rule.kind && other.value === rule.value) === i);
+	const once = (rules: Rule[]) => rules.filter((rule, i) => rules.findIndex((other) => key(other) === key(rule)) === i);
 	const after = await updateDoc(sql, accountId, "approvals", APPROVALS, (settings) => ({
 		...settings,
 		...patch,
 		...(patch.allow ? { allow: once(patch.allow) } : {}),
+		...(patch.ask ? { ask: once(patch.ask) } : {}),
 		...(patch.block ? { block: once(patch.block) } : {}),
 	}));
 	// What changed, in the owner's words: the mode, and rules added to or removed from each list.
@@ -41,14 +42,17 @@ export async function updateApprovalSettings(
 		await log(after.rules?.trim() ? "Approval rules changed" : "Approval rules removed");
 	for (const [list, label] of [
 		["allow", "Always allow"],
+		["ask", "Always ask"],
 		["block", "Block"],
 	] as const) {
-		const had = new Set(before[list].map((rule) => `${rule.kind}:${rule.value}`));
-		const has = new Set(after[list].map((rule) => `${rule.kind}:${rule.value}`));
-		for (const rule of after[list])
-			if (!had.has(`${rule.kind}:${rule.value}`)) await log(`Added ${rule.value} to ${label}`);
-		for (const rule of before[list])
-			if (!has.has(`${rule.kind}:${rule.value}`)) await log(`Removed ${rule.value} from ${label}`);
+		const had = new Set((before[list] ?? []).map(key));
+		const has = new Set((after[list] ?? []).map(key));
+		for (const rule of after[list] ?? []) if (!had.has(key(rule))) await log(`Added ${ruleText(rule)} to ${label}`);
+		for (const rule of before[list] ?? [])
+			if (!has.has(key(rule))) await log(`Removed ${ruleText(rule)} from ${label}`);
 	}
 	return after;
 }
+
+/** Two rules are the same rule when they match the same actions: kind, value, target (case aside) and bot. */
+const key = (rule: Rule) => `${rule.kind}:${rule.value}:${rule.target?.trim().toLowerCase() ?? ""}:${rule.botId ?? ""}`;

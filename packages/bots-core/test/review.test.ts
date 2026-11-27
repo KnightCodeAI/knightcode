@@ -199,3 +199,28 @@ describe("long owner words", () => {
 		expect(input).toContain("Do not send anything.");
 	});
 });
+
+describe("Always ask and narrowed rules", () => {
+	const base = { action: send, allow: [], block: [], outside: false };
+	it("asks for an action on Always ask in every mode, over Always allow and a routine's grant", async () => {
+		const { decideWhy } = await import("../src/approvals/policy.ts");
+		const ask = [{ id: "q", kind: "tool" as const, value: send.tool }];
+		const allow = [{ id: "a", kind: "tool" as const, value: send.tool }];
+		const asked = { decision: "ask", why: { kind: "list" } };
+		expect(await decideWhy({ ...base, mode: "never", ask, allow })).toEqual(asked);
+		const grant = { actions: [send.tool], targets: [send.target!], limits: {} };
+		expect(await decideWhy({ ...base, mode: "never", ask, outside: true, grant })).toEqual(asked);
+		// Block still wins over Always ask.
+		expect(await decideWhy({ ...base, mode: "never", ask, block: allow })).toEqual({ decision: "refuse" });
+	});
+
+	it("lets an Always allow narrowed to one bot and target run only that bot's action on that target", async () => {
+		const { decideWhy } = await import("../src/approvals/policy.ts");
+		const allow = [{ id: "a", kind: "tool" as const, value: send.tool, target: send.target!, botId: "b1" }];
+		expect(await decideWhy({ ...base, mode: "ask", allow, botId: "b1" })).toEqual({ decision: "run" });
+		expect(await decideWhy({ ...base, mode: "ask", allow, botId: "b2" })).toMatchObject({ decision: "ask" });
+		expect(
+			await decideWhy({ ...base, mode: "ask", allow, botId: "b1", action: { ...send, target: "someone@else.com" } }),
+		).toMatchObject({ decision: "ask" });
+	});
+});

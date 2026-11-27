@@ -8,7 +8,7 @@
 // apps is a fanout signal: the process holding it builds its tools again, as the object's #installTools did.
 import type { ToolRegistration } from "@knightcode/durable";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
-import { gate, markOutside } from "@knightcode/bots-core/approvals";
+import { approvalSettings, gate, markOutside, ruleMatches } from "@knightcode/bots-core/approvals";
 import { type BotSettings, SettingsStore } from "@knightcode/bots-core/bots";
 import {
 	AccountConnectors,
@@ -250,7 +250,13 @@ export function connectorAdapter(
 		id: tool,
 		kind: "neither",
 		send: async (action) => {
-			const approval = action.approvalId ? "approved" : "automatic";
+			// The owner approved it on a card, or put it on Always allow (read again now, so a rule they removed since no
+			// longer counts): either lets an app tool whose settings ask go out.
+			const allowed = async () =>
+				(await connectors.database.account(accountId, (sql) => approvalSettings(sql, accountId))).allow.some((rule) =>
+					ruleMatches(rule, action.intent, botId),
+				);
+			const approval = action.approvalId || (await allowed()) ? "approved" : "automatic";
 			const args = action.intent.args as Record<string, unknown>;
 			const current = account();
 			const appIds = async () => (await readSettings(connectors, accountId, botId)).appIds ?? [];

@@ -104,6 +104,12 @@ describe("spending approvals", () => {
 	it("never offers Always allow for a purchase", () => {
 		expect(approvalDecisions(purchase)).toEqual(["deny", "allow"]);
 		expect(approvalDecisions(plain)).toEqual(["deny", "always", "allow"]);
+		// A change the owner must always see whole: nothing would lift it, so no Always allow.
+		expect(approvalDecisions({ ...plain, why: { kind: "always" } })).toEqual(["deny", "allow"]);
+		// On the Always ask list: an Always allow would not hold over it.
+		expect(approvalDecisions({ ...plain, why: { kind: "list" } })).toEqual(["deny", "allow"]);
+		// An app tool whose settings ask: Always allow lifts it.
+		expect(approvalDecisions({ ...plain, why: { kind: "app" } })).toEqual(["deny", "always", "allow"]);
 	});
 
 	it("asks for a passkey over the approval's digest and gives no assertion when the person cancels", async () => {

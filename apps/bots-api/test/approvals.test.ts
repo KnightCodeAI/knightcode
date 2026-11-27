@@ -165,7 +165,8 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		const second = (await approvalsOf(client, bot.id)).find((approval) => approval.state === "pending")!;
 		expect(((await (await client.post(`/api/approvals/${second.id}`, { decision: "always" })).json()) as { result: string }).result).toBe("ok");
 		expect(sent).toEqual(["second"]);
-		expect(((await (await client.get("/api/settings/approvals")).json()) as ApprovalSettings).allow).toEqual([expect.objectContaining({ kind: "tool", value: "email.send" })]);
+		// Narrowed to this bot and this recipient: allowing mail to B never lets every bot mail anyone.
+		expect(((await (await client.get("/api/settings/approvals")).json()) as ApprovalSettings).allow).toEqual([expect.objectContaining({ kind: "tool", value: "email.send", target: "b@example.com", botId: bot.id })]);
 		socket.ws.close();
 	}, 60_000);
 

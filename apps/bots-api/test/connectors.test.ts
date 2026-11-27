@@ -347,9 +347,32 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(write.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "items-api.createItem" } } } });
 		expect(api.calls.some((call) => call.method === "POST")).toBe(false);
 		const [approval] = await approvalsOf(client, bot.id);
-		await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" });
+		// The app's own setting asks first; the card says so and offers Always allow.
+		expect(approval).toMatchObject({ why: { kind: "app" } });
+		const answeredAt = Date.now();
+		await client.post(`/api/approvals/${approval!.id}`, { decision: "always" });
 		await expect.poll(() => api.calls.find((call) => call.method === "POST"), { timeout: 20_000 }).toEqual({ method: "POST", url: "/api/items", auth: "Bearer oa-token", body: '{"name":"blue"}' });
-	}, 60_000);
+		// Always allow is narrowed to this bot and this app, and it holds: the next write runs without a card.
+		const settings = (await (await client.get("/api/settings/approvals")).json()) as { allow: unknown[] };
+		expect(settings.allow).toEqual([expect.objectContaining({ kind: "tool", value: "items-api.createItem", target: "items-api", botId: bot.id })]);
+		// The API's answer reaches the bot in a run of its own (outside text, so anything in that run asks): it ends first.
+		const idle = await uiSocket(front, await socketTicket(client));
+		idle.send({ type: "subscribe", botId: bot.id });
+		await expect
+			.poll(async () => ((await (await fetch(models("/__requests"))).json()) as { requests: { bot?: string; start: number }[] }).requests.some((request) => request.bot === "Api bot" && request.start >= answeredAt), { timeout: 30_000 })
+			.toBe(true);
+		await expect.poll(() => idle.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		idle.ws.close();
+		const again = await turn(client, bot.id, "Add a green item", "items-api_createItem", { body: { name: "green" } });
+		expect(again.card).toMatchObject({ card: { approval: { id: approval!.id } } });
+		await expect.poll(() => api.calls.filter((call) => call.method === "POST").length, { timeout: 20_000 }).toBe(2);
+		// Another bot of the owner's still asks.
+		const second = (await (await client.post("/api/bots", { name: "Api bot two" })).json()) as { id: string };
+		await client.patch(`/api/bots/${second.id}`, { approvals: "never" });
+		await client.put(`/api/bots/${second.id}/apps`, { appIds: ["items-api"] });
+		const elsewhere = await turn(client, second.id, "Add a pink item", "items-api_createItem", { body: { name: "pink" } }, { waits: true });
+		expect(elsewhere.card).toMatchObject({ card: { approval: { state: "pending", why: { kind: "app" } } } });
+	}, 90_000);
 
 	it("adds a GraphQL API: its queries run, its mutations wait for the owner", async () => {
 		const { client, bot } = await accountWithBot(other, "Graph bot");

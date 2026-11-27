@@ -13,7 +13,7 @@ export type GateResult =
 	| { decision: "run"; actionId: string; state: ActionState };
 
 /** `alwaysAsk`: show the owner the full change in any mode (an app tool from its panel, say). */
-export type Gate = (intent: ActionIntent, options?: { alwaysAsk?: boolean }) => Promise<GateResult>;
+export type Gate = (intent: ActionIntent, options?: { alwaysAsk?: boolean | "app" }) => Promise<GateResult>;
 
 const text = (value: string, isError = false) => ({
 	output: [{ type: "text" as const, text: value }],

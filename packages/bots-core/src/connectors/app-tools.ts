@@ -28,7 +28,7 @@ export interface AppToolContext {
 }
 
 interface ToolDeps extends AppToolContext {
-	gate(intent: ActionIntent, options: { alwaysAsk: boolean }): Promise<GateResult>;
+	gate(intent: ActionIntent, options: { alwaysAsk: boolean | "app" }): Promise<GateResult>;
 	takeResult(actionId: string): string | undefined;
 }
 
@@ -99,7 +99,7 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 									target: app.id,
 									args: input,
 								},
-								{ alwaysAsk: current.permission === "approval" },
+								{ alwaysAsk: current.permission === "approval" ? "app" : false },
 							);
 							if (result.decision !== "run") return gateResult(result);
 							const response = deps.takeResult(result.actionId);

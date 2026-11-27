@@ -34,7 +34,7 @@ import {
 	pendingApprovalFor,
 } from "./approvals.ts";
 import { COMPUTER_CHECK_INSTRUCTIONS, computerActionShown, decideComputerAction } from "./computer-check.ts";
-import { decideWhy, modelReviewer, modelRulesCheck, reviewerCall } from "./policy.ts";
+import { decideWhy, modelReviewer, modelRulesCheck, reviewerCall, ruleMatches } from "./policy.ts";
 import { decideSite, modelSiteReview } from "./site-check.ts";
 import { approvalSettings, updateApprovalSettings } from "./settings.ts";
 
@@ -74,11 +74,18 @@ export interface GateContext {
 /** The bot's approval policy version; an approval granted under another is revoked. Raised when a permission is revoked. */
 const POLICY_VERSION = 1;
 
-/** Decides one outward action, and delivers it when it runs. `alwaysAsk`: show the owner the full change in any mode. */
+/**
+ * How an action that always shows the owner a card is held: `true` for a change they must see whole (instructions,
+ * rules, an app or server added to a bot), which nothing lifts; `"app"` for an app tool its own settings make ask
+ * first, which an Always allow rule the owner gave for it lifts.
+ */
+export type AlwaysAsk = boolean | "app";
+
+/** Decides one outward action, and delivers it when it runs. `alwaysAsk`: show the owner the card in any mode. */
 export async function gate(
 	context: GateContext,
 	intent: ActionIntent,
-	options: { alwaysAsk?: boolean } = {},
+	options: { alwaysAsk?: AlwaysAsk } = {},
 ): Promise<GateResult> {
 	const { database, accountId, botId } = context;
 	const { rules, mode, bot, words } = await database.account(accountId, async (sql) => {
@@ -105,7 +112,9 @@ export async function gate(
 		action: intent,
 		mode,
 		allow: rules.allow,
+		...(rules.ask ? { ask: rules.ask } : {}),
 		block: rules.block,
+		botId,
 		outside: await context.outside(),
 		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
 		...(reviewer && mode === "auto"
@@ -134,14 +143,18 @@ export async function gate(
 			: {}),
 	});
 	if (decided.decision === "refuse") return { decision: "refuse", reason: "a block rule covers this action." };
+	// An app tool set to ask runs when the owner put it on Always allow: that rule is their answer to its card. Outside
+	// text never gets that far (it asks unless a grant covers it), and neither does an action on Always ask.
+	const allowed = decided.decision === "run" && rules.allow.some((rule) => ruleMatches(rule, intent, botId));
+	const mustShow = options.alwaysAsk === true || (options.alwaysAsk === "app" && !allowed);
 	// Some changes always show the owner the full change, even in the most permissive mode.
-	if (decided.decision === "ask" || options.alwaysAsk) {
+	if (decided.decision === "ask" || mustShow) {
 		// What the card says: a purchase always needs the owner, then why the policy asked, then the action's own rule.
 		const why: ApprovalWhy = intent.spend
 			? { kind: "spend" }
-			: decided.decision === "ask" && (!options.alwaysAsk || decided.why.kind === "outside")
+			: decided.decision === "ask" && (!mustShow || decided.why.kind === "outside" || decided.why.kind === "list")
 				? decided.why
-				: { kind: "always" };
+				: { kind: options.alwaysAsk === "app" ? "app" : "always" };
 		const approval = await database.account(accountId, async (sql) => {
 			// The same action already waiting on the owner: wait on that card instead of showing a second one.
 			const waiting = await pendingApprovalFor(sql, botId, intent);
@@ -226,7 +239,12 @@ export async function answerApproval(
 	return result;
 }
 
-/** The client's answer from the inbox or a card: as `answerApproval`; "always" also allows the action's tool from now on. */
+/**
+ * The client's answer from the inbox or a card: as `answerApproval`. "always" also puts the action on Always allow,
+ * narrowed to this bot and the action's target (this recipient, repository, app or site), so allowing one email to
+ * Dana never lets every bot email anyone. A card that must always show the owner (a purchase, a change shown whole,
+ * an action on Always ask) saves no rule: nothing would lift it.
+ */
 export async function answerClientApproval(
 	context: GateContext,
 	approvalId: string,
@@ -236,10 +254,20 @@ export async function answerClientApproval(
 	const result = await answerApproval(context, approvalId, decision === "deny" ? "deny" : "allow", passkey);
 	return context.database.account(context.accountId, async (sql) => {
 		const approval = (await getApproval(sql, approvalId))!;
-		if (decision === "always" && result === "ok") {
+		if (decision === "always" && result === "ok" && !["always", "list", "spend"].includes(approval.why?.kind ?? "")) {
 			const settings = await approvalSettings(sql, context.accountId);
+			const target = approval.action.target?.trim();
 			await updateApprovalSettings(sql, context.accountId, {
-				allow: [...settings.allow, { id: `rule_${crypto.randomUUID()}`, kind: "tool", value: approval.action.tool }],
+				allow: [
+					...settings.allow,
+					{
+						id: `rule_${crypto.randomUUID()}`,
+						kind: "tool",
+						value: approval.action.tool,
+						...(target ? { target } : {}),
+						botId: approval.botId,
+					},
+				],
 			});
 		}
 		return { result, approval: clientApproval(approval) };

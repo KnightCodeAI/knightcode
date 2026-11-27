@@ -727,8 +727,15 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			// Checked and consumed in one synchronous step, so two answers cannot both run the action.
 			if (approval.state !== "pending") return { result: approval.state === "expired" ? "expired" : "used", approval };
 			if (decision !== "deny") executions.set(id, (executions.get(id) ?? 0) + 1);
-			if (decision === "always")
-				state.approvalSettings.allow.push({ id: newId("rule"), kind: "tool", value: approval.action.tool });
+			// As the server: narrowed to this bot and the action's target, and never for a card nothing would lift.
+			if (decision === "always" && !["always", "list", "spend"].includes(approval.why?.kind ?? ""))
+				state.approvalSettings.allow.push({
+					id: newId("rule"),
+					kind: "tool",
+					value: approval.action.tool,
+					...(approval.action.target ? { target: approval.action.target } : {}),
+					botId: approval.botId,
+				});
 			settleApproval(approval, decision === "deny" ? "denied" : "allowed");
 			return { result: "ok", approval };
 		},
