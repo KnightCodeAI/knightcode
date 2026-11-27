@@ -69,6 +69,35 @@ it("shows a routine's run without the notes it carries for the bot, keeping its 
 	expect(withoutRoomNotes(content)).toBe('Routine "Parcel" is running now: Check it.\n\nEvent body');
 });
 
+it("tells a schedule's last run before its end date that it is the last, and no earlier one", async () => {
+	const { routineInput } = await import("../src/routines/fire.ts");
+	const { withoutRoomNotes } = await import("../src/threads/live-view.ts");
+	const DAY = 86_400_000;
+	const monday = Date.UTC(2026, 10, 30, 9);
+	const routine = {
+		id: "rt_2",
+		botId: "b",
+		name: "Standup",
+		prompt: "Post the standup.",
+		triggers: [{ kind: "schedule" as const, cron: "0 9 * * *", timeZone: "UTC" }],
+		grant: { actions: [], targets: [], limits: {} },
+		active: true,
+		// Ends Friday at midnight: Thursday's 09:00 run is the last.
+		endsAt: monday + 3 * DAY + 15 * 3_600_000,
+	};
+	const run = (at: number) => ({ firedAt: at, title: "t", startedBy: "routine" as const, lateMs: 0 });
+	const tuesday = await routineInput({ ...routine, nextRunAt: monday + DAY }, run(monday + DAY));
+	expect(tuesday.content).not.toMatch(/last run/);
+	const thursday = await routineInput({ ...routine, nextRunAt: monday + 3 * DAY }, run(monday + 3 * DAY));
+	expect(thursday.content).toMatch(/last run: its end date comes before the next one/);
+	// The chat shows the routine's words, not the note.
+	expect(withoutRoomNotes(thursday.content)).toBe('Routine "Standup" is running now: Post the standup.');
+	// A test run is not the last.
+	expect(
+		(await routineInput({ ...routine, nextRunAt: monday + 3 * DAY }, { ...run(monday + 3 * DAY), test: true })).content,
+	).not.toMatch(/last run/);
+});
+
 it("offers Try again only on the chat's latest entry, while the bot is not working", async () => {
 	const { project } = await import("../src/threads/live-view.ts");
 	const note = { kind: "event" as const, id: "e1", text: "The model did not answer.", createdAt: 1, retry: true };

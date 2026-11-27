@@ -12,7 +12,7 @@ import { appEventMatches } from "./app-events.ts";
 import { emailMatches } from "./email-trigger.ts";
 import { githubMatches } from "./github.ts";
 import { slackDescribe, slackMatches } from "./slack-trigger.ts";
-import type { RoutineRun } from "./store.ts";
+import { nextRunBefore, type RoutineRun } from "./store.ts";
 import type { TriggerEvent, TriggerMatch } from "./triggers.ts";
 import { webhookMatches } from "./webhook.ts";
 
@@ -135,10 +135,21 @@ export async function routineInput(
 	const until = routine.until
 		? `\n\n${ROUTINE_NOTE}runs until: ${routine.until}. Once that is reached, end it with my_routines, action finish, id ${routine.id}, saying what was reached. Until then, do only this run's part.)`
 		: "";
+	// A schedule whose end date comes before its next firing ends with this run (the store turns it off): the run says
+	// so, so "every day until Friday" closes with a last report rather than silence.
+	const last =
+		!run.test &&
+		!run.event &&
+		routine.endsAt !== undefined &&
+		routine.triggers.length > 0 &&
+		routine.triggers.every((trigger) => trigger.kind === "schedule") &&
+		nextRunBefore(routine.triggers, routine.nextRunAt ?? run.firedAt, routine.endsAt) === undefined
+			? `\n\n${ROUTINE_NOTE}last run: its end date comes before the next one, so it turns itself off after this run. Say so at the end of your report.)`
+			: "";
 	return {
 		requestId: `routine:${routine.id}:${digest}${attempt ? `:retry${attempt}` : ""}`,
 		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
-		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}`,
+		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}${last}`,
 		ownerRequest: `Routine "${routine.name}": ${routine.prompt}`.slice(0, 4000),
 	};
 }
