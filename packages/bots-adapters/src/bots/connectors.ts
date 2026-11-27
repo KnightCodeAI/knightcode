@@ -133,6 +133,23 @@ export async function botApps(
 				view: async () => appsView(account, await appIds()),
 				botName: async () => (await settings()).name,
 				gate: botGate,
+				catalog: async (query) =>
+					(await account.catalog({ q: query })).slice(0, 8).map((entry) => ({
+						id: entry.id,
+						name: entry.name,
+						description: entry.description,
+					})),
+				offer: async (app) => {
+					await connectors.database.account(accountId, (sql) =>
+						addCard(sql, accountId, botId, {
+							type: "connect-app",
+							appId: app.id,
+							name: app.name,
+							description: app.description.slice(0, 200),
+						}),
+					);
+					await cardsChanged(actions.pool, botId);
+				},
 			}),
 			addServerTool({ gate: botGate }),
 			...(await appTools({

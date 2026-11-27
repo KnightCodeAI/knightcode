@@ -250,3 +250,35 @@ const composio = (ids: string[]): CatalogSource => ({
 	kind: "composio",
 	entries: ids.map((id) => entry(id, "from composio")),
 });
+
+it("offers an app the owner has not connected: a Connect card for an exact name, the closest apps otherwise", async () => {
+	const { useAppTool } = await import("../src/connectors/bot-apps.ts");
+	const offered: string[] = [];
+	const catalog = [
+		{ id: "linear", name: "Linear", description: "Issues, projects and cycles." },
+		{ id: "trello", name: "Trello", description: "Boards for projects." },
+	];
+	const tool = useAppTool({
+		view: async () => ({ mine: [], others: [] }),
+		botName: async () => "Echo",
+		gate: async () => {
+			throw new Error("no card for an app that is not connected");
+		},
+		catalog: async (query) => catalog.filter((app) => `${app.name} ${app.description}`.toLowerCase().includes(query)),
+		offer: async (app) => void offered.push(app.id),
+	});
+	const run = async (app: string) => {
+		const out = (await tool.execute({ app } as never, undefined as never, undefined as never)) as {
+			output: { text: string }[];
+			isError?: boolean;
+		};
+		return `${out.isError ? "ERROR " : ""}${out.output[0]!.text}`;
+	};
+	expect(await run("Linear")).toMatch(/^Linear is not connected yet\. A Connect card for it is in the chat/);
+	expect(offered).toEqual(["linear"]);
+	expect(await run("projects")).toBe(
+		"projects is not one of the owner's apps. Apps in the catalog that match: Linear (Issues, projects and cycles.); Trello (Boards for projects.). Call use_app with the exact name of the one that fits to offer it to the owner.",
+	);
+	expect(await run("Payroll")).toMatch(/^ERROR Payroll is not connected .* the catalog has nothing by that name/);
+	expect(offered).toEqual(["linear"]);
+});

@@ -45,16 +45,31 @@ export async function appsView(connectors: AccountConnectors, enabled: readonly 
 	};
 }
 
-/** Asks the owner, with a card, to turn on one of their connected apps for this bot (spec section 9: "asks first"). */
+/** An app the catalog offers, as use_app shows it. */
+export interface CatalogApp {
+	id: string;
+	name: string;
+	description: string;
+}
+
+/**
+ * Asks the owner, with a card, to turn on one of their connected apps for this bot (spec section 9: "asks first").
+ * For an app they have not connected, the bot offers it instead: a Connect card in the chat when the name is the app's,
+ * or the catalog's closest apps to choose from.
+ */
 export function useAppTool(deps: {
 	view(): Promise<AppsView>;
 	botName(): Promise<string>;
 	gate: Gate;
+	/** Apps in the catalog whose name, maker or description holds `query`. */
+	catalog?(query: string): Promise<CatalogApp[]>;
+	/** Puts a Connect card for `app` in the chat. */
+	offer?(app: CatalogApp): Promise<void>;
 }): ToolRegistration {
 	return defineTool({
 		name: "use_app",
 		description:
-			"Ask the owner to turn on one of their connected apps for you, by its name or id (see the apps section). They approve a card first; after that its tools load with tool_search.",
+			'Ask the owner to turn on one of their connected apps for you, by its name or id (see the apps section). They approve a card first; after that its tools load with tool_search. For an app they have not connected, give its name (or what it is for, such as "project boards"): an exact app gets a Connect card in the chat, anything else lists the closest apps to offer.',
 		// Found through tool_search (the apps section names it): the visible tools are kept within their budget.
 		deferred: true,
 		parameters: obj({ app: str() }),
@@ -75,11 +90,27 @@ export function useAppTool(deps: {
 						: `${mine.name} is yours but the owner must reconnect it in Connect apps.`,
 				);
 			const other = view.others.find(match);
-			if (!other)
+			if (!other) {
+				const found = deps.catalog && wanted ? await deps.catalog(wanted) : [];
+				const exact = found.find(match);
+				if (exact && deps.offer) {
+					await deps.offer(exact);
+					return say(
+						`${exact.name} is not connected yet. A Connect card for it is in the chat: tell the owner in one line why you need it. Once they have connected it, call use_app with ${exact.name} again.`,
+					);
+				}
+				if (found.length > 0)
+					return say(
+						`${app} is not one of the owner's apps. Apps in the catalog that match: ${found
+							.slice(0, 5)
+							.map((entry) => `${entry.name} (${entry.description.slice(0, 80)})`)
+							.join("; ")}. Call use_app with the exact name of the one that fits to offer it to the owner.`,
+					);
 				return say(
-					`${app} is not connected to the owner's account. Tell them, and ask them to connect it with Connect apps.`,
+					`${app} is not connected to the owner's account and the catalog has nothing by that name. Tell them; they can add their own server in Connect apps.`,
 					true,
 				);
+			}
 			const result = await deps.gate(
 				{
 					tool: "bot.use_app",
