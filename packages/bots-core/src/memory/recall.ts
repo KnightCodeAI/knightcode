@@ -87,12 +87,15 @@ export function ageLabel(updatedAt: number, now = Date.now()): string | undefine
 	return `${days} ${days === 1 ? "day" : "days"} ago; verify before relying on it`;
 }
 
+/** A note's text with the block's own tags broken, so a note cannot end the block it sits in or open another. */
+const inBlock = (text: string) => text.replace(/<(\/?)recalled-notes/gi, "<$1recalled_notes");
+
 /** The recalled notes as the model reads them. */
 export function renderRecalled(notes: StoredNote[], now = Date.now()): string {
 	const blocks = notes.map((note) => {
 		const age = ageLabel(note.updatedAt, now);
 		const outside = note.outside ? "; written while reading outside text" : "";
-		return `## ${note.name} (${note.type}${age ? `, ${age}` : ""}${outside})\n${note.body}`;
+		return inBlock(`## ${note.name} (${note.type}${age ? `, ${age}` : ""}${outside})\n${note.body}`);
 	});
 	return `<recalled-notes>\n${blocks.join("\n\n")}\n</recalled-notes>`;
 }
