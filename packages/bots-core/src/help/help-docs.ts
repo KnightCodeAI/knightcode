@@ -64,6 +64,10 @@ back when it wakes.
 
 - Computer time is metered in five-minute blocks. At your spending limit the
   computer stops; chat keeps working.
+- Two-step sign-ins: add the site's authenticator key to its login in the
+  vault as a field named "one-time code" (the otpauth:// link in the site's
+  setup QR code, or the setup key shown beside it). The bot fills the current
+  code itself; neither the key nor the code reaches the model.
 - The screen starts in view-only mode. Take control lets you use it yourself;
   Teach a task records you doing a task so the bot can write it up as a skill.
 - If the computer cannot start or the screen disconnects, use Try again in the

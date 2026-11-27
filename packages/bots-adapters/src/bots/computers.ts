@@ -41,7 +41,7 @@ import {
 	openWorkspace,
 } from "@knightcode/bots-core/computers";
 import { billingView, reserveFor, settle } from "@knightcode/bots-core/billing";
-import { vaultList, vaultReveal } from "@knightcode/bots-core/vault";
+import { authenticatorCode, authenticatorKey, vaultList, vaultReveal } from "@knightcode/bots-core/vault";
 import type { ComputerState as ClientComputerState } from "@knightcode/bots-protocol";
 import { appendAccountEvent, LeaseHeldError, publish, withLease } from "@knightcode/bots-db";
 import { type Database, jobKeys, type ObjectStorage, type Sql } from "@knightcode/bots-ports";
@@ -293,9 +293,17 @@ export async function computerFillLogin(
 	const value = loginField(revealed, input.field);
 	if (value === undefined)
 		return { error: `The login has no field "${input.field}". Its fields: ${(item.fields ?? []).join(", ")}.` };
-	const result = await provider.browser(computer, botUser, { action: "fill", ref: input.ref, secret: value });
+	// A field holding the site's authenticator key fills the code it gives now, for the site's two-step check.
+	const key = authenticatorKey(value, input.field);
+	const secret = key ? await authenticatorCode(key) : value;
+	const result = await provider.browser(computer, botUser, { action: "fill", ref: input.ref, secret });
 	if (result.error) return result;
-	return { ...result, snapshot: `Filled the ${input.field} from the vault item "${item.name}".` };
+	return {
+		...result,
+		snapshot: key
+			? `Filled the current one-time code from the ${input.field} of the vault item "${item.name}".`
+			: `Filled the ${input.field} from the vault item "${item.name}".`,
+	};
 }
 
 /** The bot's desktop; a screenshot identical to the bot's previous one comes back as `unchanged`. */

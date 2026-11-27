@@ -23,7 +23,7 @@ import {
 import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
 import { balance, grantCredits, setSpendingLimit, unitCost } from "@knightcode/bots-core/billing";
 import { botUserFor, type BrowserRequest, chromeProfileDir, SHARED_DIR } from "@knightcode/bots-core/computers";
-import { vaultPut } from "@knightcode/bots-core/vault";
+import { authenticatorCode, authenticatorKey, vaultPut } from "@knightcode/bots-core/vault";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Approval, Entry, InboxItem } from "@knightcode/bots-protocol";
@@ -139,6 +139,26 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		expect(page.snapshot).toContain("Tabs: https://news.example/login, https://docs.example/start");
 		expect(page.snapshot).toContain("Signed in to: https://news.example");
 		expect(JSON.stringify(page)).not.toContain("hunter2");
+	}, 60_000);
+
+	it("fills a login's authenticator field with the code it gives now, never the key", async () => {
+		const { accountId: computer } = await account("Coder", 1_000);
+		await acquire(computer, "b1");
+		const key = "otpauth://totp/News:ada?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=News";
+		const login = await inAccount(computer, (sql) =>
+			vaultPut(sql, config.kek, computer, { kind: "login", name: "News 2FA", origin: "https://news.example", value: JSON.stringify({ username: "ada", password: "hunter2", "one-time code": key }) }),
+		);
+		await computerBrowser(config, computer, "b1", { action: "navigate", url: "https://news.example/login" });
+		const before = Date.now();
+		const result = await computerFillLogin(config, computer, "b1", { ref: "code", itemId: login.id, field: "one-time code" });
+		expect(result.snapshot).toBe('Filled the current one-time code from the one-time code of the vault item "News 2FA".');
+		const typed = (fakeOf(computer).browserRequests.filter((request) => request.action === "fill").at(-1) as { secret?: string }).secret;
+		const codes = await Promise.all([before, Date.now()].map((at) => authenticatorCode(authenticatorKey(key)!, at)));
+		expect(codes).toContain(typed);
+		expect(JSON.stringify(result)).not.toContain("GEZDGNBV");
+		// The password field is still the password.
+		await computerFillLogin(config, computer, "b1", { ref: "password", itemId: login.id, field: "password" });
+		expect((fakeOf(computer).browserRequests.filter((request) => request.action === "fill").at(-1) as { secret?: string }).secret).toBe("hunter2");
 	}, 60_000);
 
 	it("stays awake while a bot run holds it", async () => {
