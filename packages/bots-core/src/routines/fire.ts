@@ -146,10 +146,15 @@ export async function routineInput(
 		nextRunBefore(routine.triggers, routine.nextRunAt ?? run.firedAt, routine.endsAt) === undefined
 			? `\n\n${ROUTINE_NOTE}last run: its end date comes before the next one, so it turns itself off after this run. Say so at the end of your report.)`
 			: "";
+	// A scheduled or triggered run has nobody watching it (a Test run has the owner): it works on without questions and
+	// ends with a report that stands on its own.
+	const unattended = run.test
+		? ""
+		: `\n\n${ROUTINE_NOTE}runs with nobody watching: do not stop to ask. Where something is unclear, make the most reasonable choice, say what you assumed, and keep going; the owner's approval rules still ask them on a card where their settings say so. If a part cannot be done, finish the rest and say what you left out and why. End with a report that stands on its own: the result, then anything you could not confirm, then what you changed, with links. Before you finish, read your last paragraph: if it promises work you have not done, do it now.)`;
 	return {
 		requestId: `routine:${routine.id}:${digest}${attempt ? `:retry${attempt}` : ""}`,
 		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
-		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}${last}`,
+		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}${last}${unattended}`,
 		ownerRequest: `Routine "${routine.name}": ${routine.prompt}`.slice(0, 4000),
 	};
 }

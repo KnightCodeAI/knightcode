@@ -92,10 +92,15 @@ it("tells a schedule's last run before its end date that it is the last, and no 
 	expect(thursday.content).toMatch(/last run: its end date comes before the next one/);
 	// The chat shows the routine's words, not the note.
 	expect(withoutRoomNotes(thursday.content)).toBe('Routine "Standup" is running now: Post the standup.');
-	// A test run is not the last.
-	expect(
-		(await routineInput({ ...routine, nextRunAt: monday + 3 * DAY }, { ...run(monday + 3 * DAY), test: true })).content,
-	).not.toMatch(/last run/);
+	// A test run is not the last, and has the owner watching.
+	const tested = (
+		await routineInput({ ...routine, nextRunAt: monday + 3 * DAY }, { ...run(monday + 3 * DAY), test: true })
+	).content;
+	expect(tested).not.toMatch(/last run/);
+	expect(tested).not.toMatch(/nobody watching/);
+	// A scheduled run works on without questions and ends with a report that stands on its own.
+	expect(tuesday.content).toMatch(/runs with nobody watching: do not stop to ask/);
+	expect(tuesday.content).toMatch(/read your last paragraph: if it promises work you have not done, do it now/);
 });
 
 it("offers Try again only on the chat's latest entry, while the bot is not working", async () => {
