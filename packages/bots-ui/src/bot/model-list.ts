@@ -67,9 +67,13 @@ export function listedModels(
 		);
 }
 
-/** The thinking level after switching to `model`: the current one when it offers it, else its first, else none. */
+/**
+ * The thinking level after switching to `model`: the current one when it offers it, else medium when it has it (a
+ * model chosen afresh starts at a level that thinks, not its lowest), else its first, else none.
+ */
 export function nextThinking(model: Pick<ModelOption, "thinking">, current: string | undefined): string | undefined {
-	return current && model.thinking.includes(current) ? current : model.thinking[0];
+	if (current && model.thinking.includes(current)) return current;
+	return model.thinking.includes("medium") ? "medium" : model.thinking[0];
 }
 
 /** `favorites` with `model` added, or removed when it is already there. */

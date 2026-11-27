@@ -111,6 +111,10 @@ describe("nextThinking", () => {
 		expect(nextThinking(sonnet, "medium")).toBe("low");
 		expect(nextThinking(sonnet, undefined)).toBe("low");
 	});
+	it("starts a model chosen afresh at medium when it has it", () => {
+		expect(nextThinking({ thinking: ["off", "low", "medium", "high"] }, undefined)).toBe("medium");
+		expect(nextThinking({ thinking: ["off", "low", "medium", "high"] }, "minimal")).toBe("medium");
+	});
 	it("drops the level for a model without levels", () => {
 		expect(nextThinking(haiku, "high")).toBeUndefined();
 	});
