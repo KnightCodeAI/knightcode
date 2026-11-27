@@ -333,8 +333,8 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		const document = `${api.url}/openapi.json`;
 		// Tested first: the token is needed, and the operations are listed.
 		expect(await (await client.post("/api/servers/test", { url: document, kind: "openapi" })).json()).toMatchObject({ ok: false, needsSignIn: true });
-		expect(await (await client.post("/api/servers/test", { url: document, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()).toEqual({ ok: true, tools: ["listItems", "createItem"] });
-		expect(await (await client.post("/api/servers/test", { url: `${api.url}/openapi.yaml`, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()).toEqual({ ok: true, tools: ["listItems", "createItem"] });
+		expect(await (await client.post("/api/servers/test", { url: document, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()).toEqual({ ok: true, tools: ["listItems", "createItem", "deleteItem"] });
+		expect(await (await client.post("/api/servers/test", { url: `${api.url}/openapi.yaml`, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()).toEqual({ ok: true, tools: ["listItems", "createItem", "deleteItem"] });
 		const added = (await (await client.post("/api/connections", { name: "Items API", url: document, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()) as CatalogEntry;
 		expect(added).toMatchObject({ id: "items-api", connection: { status: "connected" } });
 		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
@@ -372,6 +372,31 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await client.put(`/api/bots/${second.id}/apps`, { appIds: ["items-api"] });
 		const elsewhere = await turn(client, second.id, "Add a pink item", "items-api_createItem", { body: { name: "pink" } }, { waits: true });
 		expect(elsewhere.card).toMatchObject({ card: { approval: { state: "pending", why: { kind: "app" } } } });
+	}, 90_000);
+
+	it("asks before an app's write that deletes, even when the app's writes run on their own", async () => {
+		const { client, bot } = await accountWithBot(other, "Delete bot");
+		const added = (await (await client.post("/api/connections", { name: "Items API", url: `${api.url}/openapi.json`, kind: "openapi", auth: { kind: "token", token: "oa-token" } })).json()) as CatalogEntry;
+		expect(added.tools?.find((tool) => tool.name === "deleteItem")).toMatchObject({ read: false, destructive: true });
+		await client.patch(`/api/connections/${added.id}`, { permissions: { reads: "auto", writes: "auto", tools: {} } });
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		await client.put(`/api/bots/${bot.id}/apps`, { appIds: [added.id] });
+		// An ordinary write runs on its own now.
+		const before = api.calls.length;
+		await turn(client, bot.id, "Add a gold item", `${added.id}_createItem`, { body: { name: "gold" } });
+		await expect.poll(() => api.calls.slice(before).some((call) => call.method === "POST"), { timeout: 20_000 }).toBe(true);
+		// The delete asks, and the card says why.
+		const removal = await turn(client, bot.id, "Delete item 7", `${added.id}_deleteItem`, { id: "7" }, { waits: true });
+		expect(removal.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: `${added.id}.deleteItem` }, why: { kind: "app", reason: "It deletes or removes something" } } } });
+		expect(api.calls.slice(before).some((call) => call.method === "DELETE")).toBe(false);
+		// The owner's own setting for that one tool still decides.
+		await client.patch(`/api/connections/${added.id}`, { permissions: { reads: "auto", writes: "auto", tools: { deleteItem: "auto" } } });
+		const idle = await uiSocket(front, await socketTicket(client));
+		idle.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => idle.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		idle.ws.close();
+		await turn(client, bot.id, "Delete item 8", `${added.id}_deleteItem`, { id: "8" });
+		await expect.poll(() => api.calls.find((call) => call.method === "DELETE")?.url, { timeout: 20_000 }).toBe("/api/items/8");
 	}, 90_000);
 
 	it("adds a GraphQL API: its queries run, its mutations wait for the owner", async () => {
@@ -644,6 +669,14 @@ paths:
         content:
           application/json:
             schema: { type: object, properties: { name: { type: string } } }
+  /items/{id}:
+    delete:
+      operationId: deleteItem
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
 `;
 
 /** A small API with an OpenAPI document, on a local port: its calls are recorded, and it wants a bearer token. */
@@ -657,6 +690,7 @@ async function startOpenApi() {
 				get: { operationId: "listItems", parameters: [{ name: "q", in: "query", schema: { type: "string" } }] },
 				post: { operationId: "createItem", requestBody: { content: { "application/json": { schema: { type: "object", properties: { name: { type: "string" } } } } } } },
 			},
+			"/items/{id}": { delete: { operationId: "deleteItem", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }] } },
 		},
 	};
 	const server = createServer((request, response) => {

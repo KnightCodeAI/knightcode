@@ -215,10 +215,11 @@ export class AccountConnectors {
 							...(server.health ? { health: server.health } : {}),
 							...(server.tools
 								? {
-										tools: server.tools.map(({ name, description, read }) => ({
+										tools: server.tools.map(({ name, description, read, destructive }) => ({
 											name,
 											description: description.slice(0, 200),
 											read,
+											...(destructive ? { destructive } : {}),
 										})),
 									}
 								: {}),
@@ -609,7 +610,7 @@ export class AccountConnectors {
 		if (!known) return "blocked";
 		return permissionFor(connection.permissions ?? DEFAULT_PERMISSIONS, {
 			name: tool,
-			annotations: { readOnlyHint: known.read },
+			annotations: { readOnlyHint: known.read, destructiveHint: known.destructive === true },
 		});
 	}
 

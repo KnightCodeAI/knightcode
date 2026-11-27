@@ -42,5 +42,12 @@ export {
 } from "./mcp-apps.ts";
 export { cleanSchema, describeFailure, McpServers, type ServerTool } from "./mcp-servers.ts";
 export { mcpServerTools, toolName } from "./mcp-tools.ts";
-export { connectorGate, DEFAULT_PERMISSIONS, isRead, permissionFor } from "./permissions.ts";
+export {
+	connectorGate,
+	DEFAULT_PERMISSIONS,
+	DESTRUCTIVE_REASON,
+	isDestructive,
+	isRead,
+	permissionFor,
+} from "./permissions.ts";
 export { indexMarketplace, indexPlugins, partsOf, pluginEntries, pluginParts, safePath } from "./plugin-index.ts";

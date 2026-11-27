@@ -3,6 +3,7 @@
 // Copied from the Worker's connectors/mcp-tools.ts.
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import type { ActionIntent } from "../actions/actions.ts";
+import { DESTRUCTIVE_REASON } from "./permissions.ts";
 import { gateMessage, type GateResult, gateResult } from "../actions/action-tools.ts";
 import { cleanSchema, type ServerTool } from "./mcp-servers.ts";
 
@@ -13,7 +14,7 @@ export interface McpToolDeps {
 	appIds(): Promise<readonly string[]>;
 	/** The owner's permission for the tool now; undefined when the server is no longer connected. */
 	permission(appId: string, tool: string): Promise<"auto" | "approval" | "blocked" | undefined>;
-	gate(intent: ActionIntent, options: { alwaysAsk: boolean | "app" }): Promise<GateResult>;
+	gate(intent: ActionIntent, options: { alwaysAsk: boolean | "app"; reason?: string }): Promise<GateResult>;
 	takeResult(actionId: string): string | undefined;
 }
 
@@ -69,7 +70,10 @@ export async function mcpServerTools(deps: McpToolDeps): Promise<ToolRegistratio
 									target: server.appId,
 									args,
 								},
-								{ alwaysAsk: permission === "approval" ? "app" : false },
+								{
+									alwaysAsk: permission === "approval" ? "app" : false,
+									...(tool.destructive ? { reason: DESTRUCTIVE_REASON } : {}),
+								},
 							);
 							if (result.decision !== "run") return gateResult(result);
 							const response = deps.takeResult(result.actionId);

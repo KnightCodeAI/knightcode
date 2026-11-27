@@ -107,6 +107,18 @@ it("gates connector tools by their permission and keeps MCP App panels offline",
 	]).toEqual(["auto", "approval", "approval"]);
 	const tuned = { ...DEFAULT_PERMISSIONS, tools: { list_issues: "blocked" as const } };
 	expect(connectorGate(permissionFor(tuned, read))).toBe("refuse");
+	// With writes running on their own, a write that deletes still asks, unless the tool's own setting says otherwise.
+	const open = { ...DEFAULT_PERMISSIONS, writes: "auto" as const };
+	const marked = { name: "wipe_board_cards", annotations: { readOnlyHint: false, destructiveHint: true } };
+	const named = { name: "GMAIL_DELETE_MESSAGE" };
+	expect([permissionFor(open, write), permissionFor(open, marked), permissionFor(open, named, "gmail")]).toEqual([
+		"auto",
+		"approval",
+		"approval",
+	]);
+	expect(permissionFor({ ...open, tools: { GMAIL_DELETE_MESSAGE: "auto" } }, named, "gmail")).toBe("auto");
+	// A read named like a delete is still a read.
+	expect(permissionFor(open, { name: "delete_preview", annotations: { readOnlyHint: true } })).toBe("auto");
 	expect(panelPolicy("https://bots.knightcode.dev")).toMatch(/connect-src 'none'/);
 	expect(panelPolicy("https://bots.knightcode.dev")).toMatch(/frame-ancestors https:\/\/bots\.knightcode\.dev/);
 });

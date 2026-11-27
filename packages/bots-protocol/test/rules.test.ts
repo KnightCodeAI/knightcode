@@ -38,3 +38,30 @@ it("narrows a tool rule to one target and one bot", () => {
 	expect(ruleText(rule)).toBe("email.send to Dana@Example.com");
 	expect(ruleText({ kind: "site", value: "https://example.com" })).toBe("https://example.com");
 });
+
+it("reads a delete from a tool name's first verb, after the app's prefix", async () => {
+	const { destroysByName } = await import("../src/tool-words.ts");
+	for (const name of [
+		"delete_issue",
+		"deleteItem",
+		"GMAIL_DELETE_MESSAGE",
+		"trash-email",
+		"mutate_removeMember",
+		"HUBSPOT_ARCHIVE_CONTACT",
+		"purge.cache",
+	])
+		expect(
+			destroysByName(name, name.startsWith("GMAIL") ? "gmail" : name.startsWith("HUBSPOT") ? "hubspot" : undefined),
+			name,
+		).toBe(true);
+	for (const name of [
+		"list_deleted_items",
+		"get_trash_settings",
+		"mark_spam",
+		"create_issue",
+		"unarchive_contact",
+		"GMAIL_SEND_EMAIL",
+		"removed_count",
+	])
+		expect(destroysByName(name, name.startsWith("GMAIL") ? "gmail" : undefined), name).toBe(false);
+});

@@ -25,12 +25,18 @@ import { importGraphql, introspection } from "./graphql.ts";
 import { importOpenApi, type OpenApiOperation, openApiRequest } from "./openapi.ts";
 import { mcpAppOf, PANEL_HTML_MAX, type ToolApp } from "./mcp-apps.ts";
 import type { CallToolResult } from "@knightcode/mcp";
+import { destroysByName } from "@knightcode/bots-protocol";
 
 export interface ServerTool {
 	name: string;
 	description: string;
 	/** Marked read-only by the server; anything else counts as a write. */
 	read: boolean;
+	/**
+	 * A write that deletes or destroys something: the server says so (MCP's destructiveHint set to true, an OpenAPI
+	 * DELETE) or its name's first verb does. It asks first even when the app's writes run on their own.
+	 */
+	destructive?: boolean;
 	inputSchema: unknown;
 	/** The panel the tool draws its result in (MCP Apps), when it has one. */
 	app?: ToolApp;
@@ -179,7 +185,7 @@ const toTools = (
 		name: string;
 		description?: string;
 		inputSchema?: unknown;
-		annotations?: { readOnlyHint?: boolean };
+		annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 		_meta?: Record<string, unknown>;
 	}[],
 ): ServerTool[] =>
@@ -189,6 +195,12 @@ const toTools = (
 			name: tool.name,
 			description: (tool.description ?? "").slice(0, 1000),
 			read: tool.annotations?.readOnlyHint === true,
+			// Only an explicit mark counts: the protocol's default for an unmarked write is "destructive", which would
+			// make every write one.
+			...(tool.annotations?.readOnlyHint !== true &&
+			(tool.annotations?.destructiveHint === true || destroysByName(tool.name))
+				? { destructive: true }
+				: {}),
 			inputSchema: cleanSchema(tool.inputSchema ?? { type: "object", properties: {} }),
 			...(app ? { app } : {}),
 		};

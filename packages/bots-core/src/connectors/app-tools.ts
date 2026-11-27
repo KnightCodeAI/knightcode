@@ -15,7 +15,7 @@ import {
 	type ReadLibraryFile,
 	uploadFiles,
 } from "./app-files.ts";
-import { permissionFor } from "./permissions.ts";
+import { DESTRUCTIVE_REASON, isDestructive, permissionFor } from "./permissions.ts";
 
 export interface AppToolContext {
 	provider: IntegrationProvider | undefined;
@@ -28,7 +28,7 @@ export interface AppToolContext {
 }
 
 interface ToolDeps extends AppToolContext {
-	gate(intent: ActionIntent, options: { alwaysAsk: boolean | "app" }): Promise<GateResult>;
+	gate(intent: ActionIntent, options: { alwaysAsk: boolean | "app"; reason?: string }): Promise<GateResult>;
 	takeResult(actionId: string): string | undefined;
 }
 
@@ -99,7 +99,10 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 									target: app.id,
 									args: input,
 								},
-								{ alwaysAsk: current.permission === "approval" ? "app" : false },
+								{
+									alwaysAsk: current.permission === "approval" ? "app" : false,
+									...(current.destructive ? { reason: DESTRUCTIVE_REASON } : {}),
+								},
 							);
 							if (result.decision !== "run") return gateResult(result);
 							const response = deps.takeResult(result.actionId);
@@ -157,16 +160,21 @@ async function resolveTool(appId: string, slug: string, context: AppToolContext)
 	const tool = await provider.tool(slug);
 	// Wire boundary: the tool must belong to the app whose connection will authorize it.
 	if (tool.toolkit.slug !== appId) throw new Error(`${slug} is not a tool for ${appId}.`);
-	const permission = permissionFor(app.permissions, {
+	const marked = {
 		name: slug,
-		annotations: { readOnlyHint: tool.tags.includes("readOnlyHint") },
-	});
+		annotations: {
+			readOnlyHint: tool.tags.includes("readOnlyHint"),
+			destructiveHint: tool.tags.includes("destructiveHint"),
+		},
+	};
+	const permission = permissionFor(app.permissions, marked, appId);
+	const destructive = isDestructive(marked, appId);
 	if (permission === "blocked") throw new Error(`${slug} is blocked in this app's permissions.`);
 	if ((await provider.connectionStatus(connectionId)) !== "ACTIVE")
 		throw new Error(`${appId} needs to be reconnected.`);
 	// A settings edit may have removed access while provider metadata was loading.
 	if (!(await context.appIds()).includes(appId)) throw new Error(`This bot no longer has access to ${appId}.`);
-	return { provider, tool, connectionId, permission };
+	return { provider, tool, connectionId, permission, destructive };
 }
 
 function text(value: string, isError = false) {

@@ -1,5 +1,5 @@
 // A small remote MCP server for tests (Streamable HTTP, JSON responses), standing in for an app's official server.
-// It needs a bearer token, as hosted servers do, and offers two issue tools. At /apps it also offers tools with a
+// It needs a bearer token, as hosted servers do, and offers three issue tools (one deletes, unmarked: its name says so). At /apps it also offers tools with a
 // panel (MCP Apps): one the model and the panel may call, one for the panel only, one for the model only.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
@@ -21,6 +21,16 @@ const TOOLS = [
 			required: ["repo", "title"],
 		},
 		annotations: { readOnlyHint: false, destructiveHint: false },
+	},
+	{
+		name: "delete_issue",
+		description: "Delete an issue.",
+		inputSchema: {
+			type: "object",
+			properties: { repo: { type: "string" }, number: { type: "number" } },
+			required: ["repo", "number"],
+		},
+		annotations: { readOnlyHint: false },
 	},
 ];
 
@@ -105,6 +115,8 @@ function answer(message: { id?: number | string; method: string; params?: Record
 			const args = (message.params?.arguments ?? {}) as Record<string, string>;
 			if (message.params?.name === "list_issues")
 				return { content: [{ type: "text", text: JSON.stringify([{ number: 1, title: `First issue in ${args.repo}` }]) }] };
+			if (message.params?.name === "delete_issue")
+				return { content: [{ type: "text", text: `Deleted #${args.number} in ${args.repo}` }] };
 			return { content: [{ type: "text", text: `Opened "${args.title}" in ${args.repo}` }] };
 		}
 		case "ping":

@@ -242,7 +242,7 @@ test("A user connects Gmail and their own server from one catalog in which no en
 	await expect(form.getByRole("alert")).toContainText("refused");
 	await form.getByLabel("API token").fill("mcp-test-token");
 	await form.getByRole("button", { name: "Test connection" }).click();
-	await expect(form.getByRole("status")).toContainText("2 tools: list_issues, create_issue");
+	await expect(form.getByRole("status")).toContainText("3 tools: list_issues, create_issue, delete_issue");
 	await form.getByRole("button", { name: "Add server" }).click();
 	await expect(page.getByRole("heading", { name: "Issue tracker" })).toBeVisible();
 	await expect(page.locator("[data-ref=server-health]")).toContainText("Working · 2 tools");

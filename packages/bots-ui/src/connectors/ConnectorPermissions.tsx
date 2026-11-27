@@ -11,6 +11,8 @@ const LEVELS: { value: PermissionLevel; label: string }[] = [
 
 /** A tool's own setting: its kind's level unless the owner picked one. */
 const TOOL_LEVELS = [{ value: "default", label: "Same as its kind" }, ...LEVELS];
+/** A tool that deletes, while writes run on their own: its default is to ask first. */
+const DELETE_LEVELS = [{ value: "default", label: "Needs approval (deletes)" }, ...LEVELS];
 
 /** Reads, writes, then each tool: the server's own list when it gave one, else any overrides already set. */
 export function ConnectorPermissions({
@@ -19,7 +21,7 @@ export function ConnectorPermissions({
 	onChange,
 }: {
 	value: Permissions;
-	tools?: { name: string; description: string; read: boolean }[];
+	tools?: { name: string; description: string; read: boolean; destructive?: boolean }[];
 	onChange: (value: Permissions) => void;
 }) {
 	const setTool = (tool: string, level: string) => {
@@ -61,7 +63,12 @@ export function ConnectorPermissions({
 								<span className="kb-tool-list__main">
 									<span className="kb-tool-list__name">
 										{tool.name}
-										<span className="kb-tool-list__kind">{tool.read ? "read" : "write"}</span>
+										<span
+											className="kb-tool-list__kind"
+											title={tool.destructive ? "Asks first even when writes run on their own" : undefined}
+										>
+											{tool.read ? "read" : tool.destructive ? "deletes" : "write"}
+										</span>
 									</span>
 									{tool.description && <span className="kb-tool-list__detail">{tool.description}</span>}
 								</span>
@@ -69,7 +76,7 @@ export function ConnectorPermissions({
 									label={`Permission for ${tool.name}`}
 									value={value.tools[tool.name] ?? "default"}
 									onValueChange={(level) => setTool(tool.name, level)}
-									options={TOOL_LEVELS}
+									options={tool.destructive && !tool.read && value.writes === "auto" ? DELETE_LEVELS : TOOL_LEVELS}
 								/>
 							</li>
 						))}

@@ -85,7 +85,7 @@ export type AlwaysAsk = boolean | "app";
 export async function gate(
 	context: GateContext,
 	intent: ActionIntent,
-	options: { alwaysAsk?: AlwaysAsk } = {},
+	options: { alwaysAsk?: AlwaysAsk; reason?: string } = {},
 ): Promise<GateResult> {
 	const { database, accountId, botId } = context;
 	const { rules, mode, bot, words } = await database.account(accountId, async (sql) => {
@@ -154,7 +154,9 @@ export async function gate(
 			? { kind: "spend" }
 			: decided.decision === "ask" && (!mustShow || decided.why.kind === "outside" || decided.why.kind === "list")
 				? decided.why
-				: { kind: options.alwaysAsk === "app" ? "app" : "always" };
+				: options.alwaysAsk === "app"
+					? { kind: "app", ...(options.reason ? { reason: options.reason } : {}) }
+					: { kind: "always" };
 		const approval = await database.account(accountId, async (sql) => {
 			// The same action already waiting on the owner: wait on that card instead of showing a second one.
 			const waiting = await pendingApprovalFor(sql, botId, intent);

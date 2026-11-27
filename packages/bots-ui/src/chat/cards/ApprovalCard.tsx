@@ -72,7 +72,9 @@ export function whyText(approval: Approval): { text: string; long: boolean } {
 		case "always":
 			return { text: "This action always asks you", long: false };
 		case "app":
-			return { text: "This app's settings ask before this tool", long: false };
+			return why.reason
+				? { text: why.reason, long: false }
+				: { text: "This app's settings ask before this tool", long: false };
 		case "list":
 			return { text: "It is on your Always ask list", long: false };
 		default:

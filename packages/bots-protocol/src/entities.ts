@@ -444,7 +444,17 @@ export const CatalogEntrySchema = Type.Object({
 	/** The newest check of a server KnightCode reaches directly: whether it answered, and with how many tools. */
 	health: Opt(ServerHealthSchema),
 	/** The server's tools as last listed, so each can get its own permission. */
-	tools: Opt(Type.Array(Type.Object({ name: Type.String(), description: Type.String(), read: Type.Boolean() }))),
+	tools: Opt(
+		Type.Array(
+			Type.Object({
+				name: Type.String(),
+				description: Type.String(),
+				read: Type.Boolean(),
+				/** It deletes or destroys something: it asks first even when the app's writes run on their own. */
+				destructive: Opt(Type.Boolean()),
+			}),
+		),
+	),
 });
 export type CatalogEntry = Static<typeof CatalogEntrySchema>;
 

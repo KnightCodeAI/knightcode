@@ -2,6 +2,7 @@
 // tools are its operations, one per operationId. GET and HEAD are reads; anything else is a write, so it asks first as
 // any app write does. A tool's input is its path and query parameters by name, and `body` for a JSON request body.
 // Header and cookie parameters are left out: the sign-in is the only header a call sets. Documents are JSON or YAML.
+import { destroysByName } from "@knightcode/bots-protocol";
 import type { ServerTool } from "./mcp-servers.ts";
 
 /** Where and how an operation is called. */
@@ -80,6 +81,9 @@ export function importOpenApi(document: unknown, documentUrl: string): { base: s
 				name,
 				description: `${method.toUpperCase()} ${path}${summary ? `: ${summary}` : ""}`.slice(0, 1000),
 				read: method === "get" || method === "head",
+				...(method === "delete" || (method !== "get" && method !== "head" && destroysByName(name))
+					? { destructive: true }
+					: {}),
 				inputSchema: { type: "object", properties, ...(required.length ? { required } : {}) },
 				op: { method: method.toUpperCase(), path, params, body },
 			});
