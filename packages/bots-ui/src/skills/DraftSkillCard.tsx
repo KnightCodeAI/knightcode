@@ -17,7 +17,8 @@ export interface DraftSkillCardProps {
 /** The card in the chat. */
 export function DraftSkillCard({ card, onSave, onDiscard, onTest, onAddToRoutine }: DraftSkillCardProps) {
 	const [draft, setDraft] = useState(card.draft);
-	const [editing, setEditing] = useState(false);
+	// A draft written after outside text opens on its steps: the owner reads them before saving.
+	const [editing, setEditing] = useState(card.outside === true);
 	const open = card.state === "draft";
 	return (
 		<div className="kb-msg-card" role="group" aria-label={`Skill draft: ${draft.name}`}>
@@ -33,6 +34,14 @@ export function DraftSkillCard({ card, onSave, onDiscard, onTest, onAddToRoutine
 						</div>
 					</div>
 				</div>
+				{open && card.outside && (
+					<div className="kb-card-body">
+						<p className="kb-prepared__hint">
+							Written while the bot was reading outside text (a web page, an email, another bot). Read the steps before
+							you save it.
+						</p>
+					</div>
+				)}
 				{open && editing && (
 					<div className="kb-card-body kb-card-form">
 						<Input

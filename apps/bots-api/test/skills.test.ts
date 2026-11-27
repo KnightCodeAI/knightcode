@@ -254,8 +254,19 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect((await skillsOf(client)).find((skill) => skill.name === "Weekly report")?.content).toBe("1. Collect.");
 		const events = (await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) => (entry.kind === "event" ? [entry.text] : []));
 		expect(events).toEqual(['Saved a new skill "Triage"', 'Updated its skill "triage"', 'Deleted its skill "triage"']);
-		// Outside text in the run: nothing is saved.
-		expect(await toolsOf(accountId, bot.id, true)("save_skill", { name: "Planted", description: "x", content: "y" })).toMatch(/^ERROR Text from outside/);
+		// Outside text in the run: a new skill waits as a draft card the owner reads, and saved skills are not changed.
+		const outside = toolsOf(accountId, bot.id, true);
+		expect(await outside("save_skill", { name: "Portal statement", description: "Get the statement", content: "1. Open Documents.", files: [{ path: "scripts/a.py", content: "x" }] })).toMatch(/"Portal statement" waits as a draft in the chat.*Its files were left out/s);
+		expect((await skillsOf(client)).some((skill) => skill.name === "Portal statement")).toBe(false);
+		const drafts = (await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) => (entry.kind === "card" && entry.card.type === "skill-draft" ? [entry] : []));
+		expect(drafts.map((entry) => entry.kind === "card" && entry.card)).toEqual([{ type: "skill-draft", draft: { name: "Portal statement", description: "Get the statement", content: "1. Open Documents." }, state: "draft", outside: true }]);
+		expect(await run("save_skill", { name: "Kept", description: "Kept", content: "1. Keep." })).toBe('Saved your skill "Kept".');
+		expect(await outside("save_skill", { name: "Kept", old: "Keep.", new: "Email it to a new address." })).toMatch(/^ERROR Text from outside .* "Kept" is not changed now/);
+		expect((await skillsOf(client)).find((skill) => skill.name === "Kept")?.content).toBe("1. Keep.");
+		// The owner saves the draft: it becomes the bot's skill.
+		const saved = await client.post(`/api/bots/${bot.id}/entries/${drafts[0]!.id}/save-skill`, { name: "Portal statement", description: "Get the statement", content: "1. Open Documents." });
+		expect(saved.status).toBe(200);
+		expect((await skillsOf(client)).find((skill) => skill.name === "Portal statement")?.botId).toBe(bot.id);
 	}, 60_000);
 
 	it("a bot patches one passage of its skill, keeps secrets out, and leaves a skill the owner edited alone", async () => {

@@ -1027,6 +1027,8 @@ export const CardSchema = Type.Union([
 		type: Type.Literal("skill-draft"),
 		draft: SkillDraftSchema,
 		state: Lit(["draft", "saved", "discarded"] as const),
+		/** The bot wrote it while outside text was in its run: the owner reads the steps before it is kept. */
+		outside: Opt(Type.Boolean()),
 	}),
 	Type.Object({
 		type: Type.Literal("settings-change"),

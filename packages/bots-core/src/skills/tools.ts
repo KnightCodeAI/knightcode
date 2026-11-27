@@ -10,7 +10,7 @@ import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { arr, obj, opt, str } from "@knightcode/schema";
 import { END_TURN } from "../actions/action-tools.ts";
 import type { ComputerRefusal } from "../computers/browser-tools.ts";
-import { addHostEntry } from "../threads/host-entries.ts";
+import { addCard, addHostEntry } from "../threads/host-entries.ts";
 import { RoutineStore } from "../routines/store.ts";
 import { redactSecrets } from "../memory/redact.ts";
 import { textOf } from "./files.ts";
@@ -281,12 +281,9 @@ export function skillTools(context: AbilitiesContext): {
 				remove: opt(arr(str())),
 			}),
 			execute: async (args) => {
-				// Steps written while outside text is in play could be someone else's instructions.
-				if (await context.outside())
-					return text(
-						"Text from outside (a web page, an email, another bot) is in this run, so skills are not saved now; ask the owner.",
-						true,
-					);
+				// Steps written while outside text is in play could be someone else's instructions: a new skill becomes a
+				// draft the owner reads and saves, and the bot's saved skills stay as they are.
+				const outside = await context.outside();
 				const name = args.name.trim().slice(0, 80);
 				if (!name) return text("A skill needs a name.", true);
 				const existing = await mine(name);
@@ -299,6 +296,11 @@ export function skillTools(context: AbilitiesContext): {
 				if (existing?.ownerEdited)
 					return text(
 						`The owner edited "${name}", so you cannot change it. Ask them first, or save your version under another name.`,
+						true,
+					);
+				if (existing && outside)
+					return text(
+						`Text from outside (a web page, an email, another bot) is in this run, so "${name}" is not changed now. Save your version under a new name: the owner reads it before it is kept.`,
 						true,
 					);
 				// A patch replaces one passage, found exactly once, of the steps the skill has now.
@@ -334,6 +336,20 @@ export function skillTools(context: AbilitiesContext): {
 						`You have ${MAX_OWN_SKILLS} skills of your own. Update or delete one (delete_skill) before saving another.`,
 						true,
 					);
+				if (outside) {
+					await database.account(accountId, (sql) =>
+						addCard(sql, accountId, botId, {
+							type: "skill-draft",
+							draft: fields,
+							state: "draft",
+							outside: true,
+						}),
+					);
+					await context.changed();
+					return text(
+						`Outside text is in this run, so "${name}" waits as a draft in the chat: the owner reads the steps and saves it, or not.${files.length ? " Its files were left out; add them once it is saved." : ""} Tell them in a sentence.`,
+					);
+				}
 				const withFiles = files.length ? ` with ${files.length === 1 ? "1 file" : `${files.length} files`}` : "";
 				try {
 					// The skill and its files are saved together or not at all.

@@ -230,7 +230,9 @@ description sits in the bot's prompt until it is used.
 
 - Your skills are every bot's; a skill a bot saves stays with that bot until you
   share it.
-- After a multi-step task, ask the bot to save it as a skill.
+- After a multi-step task, ask the bot to save it as a skill. A skill it writes
+  while reading a web page, an email or another bot's message waits as a draft
+  in the chat: read the steps, then Save or Discard it.
 - Teach a task: in the computer view, show the bot how by doing it once.
   Passwords go through Protected input, which is never recorded. Save the draft,
   and a routine can run it.
