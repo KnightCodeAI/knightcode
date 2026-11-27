@@ -31,6 +31,33 @@ export interface RunningBot {
 	readonly lease: HeldLease;
 }
 
+/** The clock and timers `sleepUntil` runs on (tests give their own). */
+export interface SleepClock {
+	now(): number;
+	set(fire: () => void, ms: number): unknown;
+	clear(timer: unknown): void;
+}
+
+const REAL_CLOCK: SleepClock = {
+	now: () => Date.now(),
+	set: (fire, ms) => setTimeout(fire, ms),
+	clear: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
+
+/**
+ * Calls `due` once `at` has passed, and returns what cancels it. A timer can fire a few milliseconds early: one that
+ * does is armed again for the rest, since resuming before the sleep's end does nothing and nothing else would wake the
+ * run (its wake has not changed). Found live: a model retry's backoff never ended, and the bot showed "Thinking" for good.
+ */
+export function sleepUntil(at: number, due: () => void, clock: SleepClock = REAL_CLOCK): () => void {
+	let timer: unknown;
+	const arm = () => {
+		timer = clock.set(() => (clock.now() < at ? arm() : due()), Math.max(0, at - clock.now()));
+	};
+	arm();
+	return () => clock.clear(timer);
+}
+
 export interface BotRunnerOptions {
 	pool: pg.Pool;
 	fanout: Fanout;
@@ -105,7 +132,7 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 			let idle: ReturnType<typeof setTimeout> | undefined;
 			// The harness arms no timer of its own while `onWake` is given: a bot open here resumes its due sleeps from this
 			// one, and the alarm job covers the time it is closed.
-			let sleep: ReturnType<typeof setTimeout> | undefined;
+			let sleep: (() => void) | undefined;
 			// Work through `wake` in flight, and whether the bot is closing: closing waits for the one, refuses the other.
 			let working = 0;
 			let closed = false;
@@ -120,11 +147,11 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 						void Promise.resolve(options.onWake?.(bot, wake)).catch((error: unknown) =>
 							console.error(`bot ${botId}: arming its alarm failed`, error),
 						);
-						if (sleep) clearTimeout(sleep);
+						sleep?.();
 						sleep = undefined;
 						if (wake.at !== undefined) {
 							const open = harness;
-							sleep = setTimeout(() => open.resume(), Math.max(0, wake.at - Date.now()));
+							sleep = sleepUntil(wake.at, () => open.resume());
 						}
 						if (wake.active) {
 							if (idle) clearTimeout(idle);
@@ -170,7 +197,7 @@ export function createBotRunner(options: BotRunnerOptions): BotRunner {
 				await closing;
 			} finally {
 				if (idle) clearTimeout(idle);
-				if (sleep) clearTimeout(sleep);
+				sleep?.();
 				// Waits for the step in flight: the harness persists it before it closes.
 				await harness.close(context).catch((error: unknown) => console.error(`bot ${botId}: close failed`, error));
 				await Promise.resolve(options.onClose?.(bot)).catch((error: unknown) =>

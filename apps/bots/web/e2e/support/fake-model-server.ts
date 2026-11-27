@@ -6,8 +6,8 @@
 //   { replies: Reply[] }                 the next replies of any request
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { passInGroups: string[] }           bots that pass on their group turns
-// A Reply is text, or { tool, args } for a tool call; an argument "{{last.<field>}}" takes that field of the previous tool
-// result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
+// A Reply is text, { tool, args } for a tool call, or { fail, status } for a request the provider refuses (an HTTP error
+// with that message, 400 unless given); an argument "{{last.<field>}}" takes that field of the previous tool result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
 // GET /__echo answers with the request's own headers (a service that reflects what it was sent).
 // GET /__seen?text=<t> counts the requests whose body held <t>.
@@ -18,7 +18,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 export const FAKE_MODELS = ["fake-model", "fake-fast"];
 const WORD_MS = 40;
 
-export type Reply = string | { tool: string; args: Record<string, unknown> };
+export type Reply = string | { tool: string; args: Record<string, unknown> } | { fail: string; status?: number };
 
 const read = (request: IncomingMessage) =>
 	new Promise<string>((resolve) => {
@@ -94,6 +94,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		else reply = scripted.shift() ?? (bot && byBot.has(bot) ? byBot.get(bot)! : `You said: ${textOf(lastUser).slice(0, 300)}`);
 		const id = `chatcmpl-${Date.now()}`;
 		const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+		if (typeof reply !== "string" && "fail" in reply) return json(reply.status ?? 400, { error: { message: reply.fail } });
 		if (typeof reply !== "string") {
 			const previous = [...body.messages].reverse().find((message) => message.role === "tool");
 			const call = { id: `call_${Math.random().toString(36).slice(2, 10)}`, type: "function", function: { name: reply.tool, arguments: JSON.stringify(fill(reply.args, previous)) } };

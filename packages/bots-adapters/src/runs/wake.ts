@@ -127,7 +127,9 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 
 /**
  * The runner hooks that take a bot's inputs: on open (what arrived while it was closed) and on every signal of new
- * work while it is open here. Pass them to `createBotRunner` (`onOpen`, `onClose`).
+ * work while it is open here. Pass them to `createBotRunner` (`onOpen`, `onClose`). A signal also resumes the bot's
+ * due work: the alarm that ends a sleep (a model retry's backoff) fires in whichever process runs the job, and when
+ * another process holds the bot it can only signal; the harness arms no timer of its own while the alarm stands in.
  */
 export function inputHooks(pool: pg.Pool, fanout: Pick<Fanout, "subscribe">, hooks?: InputHooks) {
 	const listening = new Map<string, () => void>();
@@ -138,7 +140,7 @@ export function inputHooks(pool: pg.Pool, fanout: Pick<Fanout, "subscribe">, hoo
 			const take = () => {
 				taking = taking
 					.then(() => takeInputs(pool, bot, hooks))
-					.then(() => undefined)
+					.then(() => bot.harness.resume())
 					.catch((error: unknown) => console.error(`bot ${bot.botId}: taking new work failed`, error));
 				return taking;
 			};

@@ -189,6 +189,54 @@ describe.skipIf(!testServerUrl)("bot runtime", () => {
 		expect(again.where === "here" ? again.result : undefined).toBe(2);
 	}, 30_000);
 
+	it("resumes a model retry's backoff in the process holding the bot when the alarm fires in another", async () => {
+		const world = botWorld();
+		let retried = false;
+		world.faux.setResponses([
+			fauxAssistantMessage([], { stopReason: "error", errorMessage: "503 The model is overloaded" }),
+			async () => {
+				retried = true;
+				return fauxAssistantMessage([fauxText("answered after the retry")]);
+			},
+		]);
+		const holder = await startProcess(world, { idleMs: 60_000, withInputs: true });
+		const alarm = await startProcess(world, { idleMs: 60_000, withInputs: true });
+		await wakeRun(holder.pool, holder.runner, ACCOUNT, "retrying", { requestId: "r1", content: "hello" });
+		// The first answer failed: the run sleeps until its backoff ends, with no timer of its own (the alarm stands in).
+		await expect.poll(() => holder.wakes.at(-1)?.at, { timeout: 10_000 }).toBeGreaterThan(0);
+		const until = holder.wakes.at(-1)!.at!;
+		await expect.poll(() => Date.now() >= until, { timeout: 10_000 }).toBe(true);
+		// The alarm job runs in the other process, which cannot open the bot: it signals the holder, which resumes it.
+		expect(await alarm.runner.wake("retrying", ACCOUNT, async (bot) => bot.harness.resume())).toEqual({
+			where: "elsewhere",
+		});
+		// Watched without touching the holder: opening the bot there would resume it on its own.
+		await expect.poll(() => retried, { timeout: 10_000 }).toBe(true);
+	}, 30_000);
+
+	it("resumes a model retry's backoff in another process after the holder closed the sleeping bot", async () => {
+		const world = botWorld();
+		let retried = false;
+		world.faux.setResponses([
+			fauxAssistantMessage([], { stopReason: "error", errorMessage: "503 The model is overloaded" }),
+			async () => {
+				retried = true;
+				return fauxAssistantMessage([fauxText("answered after the retry")]);
+			},
+		]);
+		const holder = await startProcess(world, { idleMs: 200, withInputs: true });
+		const alarm = await startProcess(world, { idleMs: 60_000, withInputs: true });
+		await wakeRun(holder.pool, holder.runner, ACCOUNT, "closing", { requestId: "c1", content: "hello" });
+		await expect.poll(() => holder.wakes.at(-1)?.at, { timeout: 10_000 }).toBeGreaterThan(0);
+		// A bot that only sleeps closes: the holder lets it go during the backoff.
+		await expect.poll(() => holder.runner.running(), { timeout: 10_000 }).toEqual([]);
+		const until = holder.wakes.at(-1)!.at!;
+		await expect.poll(() => Date.now() >= until, { timeout: 10_000 }).toBe(true);
+		const fired = await alarm.runner.wake("closing", ACCOUNT, async (bot) => bot.harness.resume());
+		expect(fired.where).toBe("here");
+		await expect.poll(() => retried, { timeout: 10_000 }).toBe(true);
+	}, 30_000);
+
 	it("resumes the run in another process when the one running it dies mid-step", async () => {
 		const world = botWorld();
 		// The first answer never comes: the process dies while the model is answering.
