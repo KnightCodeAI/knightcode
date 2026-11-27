@@ -5,6 +5,7 @@ import {
 	initialTab,
 	listedModels,
 	nextThinking,
+	priceText,
 	providerTabs,
 	toggleFavorite,
 } from "../src/bot/model-list.ts";
@@ -131,5 +132,17 @@ describe("toggleFavorite", () => {
 			{ provider: "anthropic", modelId: "sonnet" },
 			{ provider: "openrouter", modelId: "sonnet" },
 		]);
+	});
+});
+
+describe("priceText", () => {
+	it("shows dollars per million tokens read and written, and nothing without a price", () => {
+		expect(priceText({ input: 3, output: 15 })).toEqual({
+			short: "$3 · $15",
+			spoken: "$3 per million tokens read, $15 written",
+		});
+		expect(priceText({ input: 0.075, output: 0.3 })?.short).toBe("$0.075 · $0.3");
+		expect(priceText({ input: 1.25, output: 10 })?.short).toBe("$1.25 · $10");
+		expect(priceText(undefined)).toBeUndefined();
 	});
 });

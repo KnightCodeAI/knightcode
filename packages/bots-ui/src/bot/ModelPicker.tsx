@@ -11,7 +11,15 @@ import { useToast } from "../primitives/Toast.tsx";
 import { Tooltip } from "../primitives/Tooltip.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
-import { FAVORITES, initialTab, listedModels, nextThinking, providerTabs, toggleFavorite } from "./model-list.ts";
+import {
+	FAVORITES,
+	initialTab,
+	listedModels,
+	nextThinking,
+	priceText,
+	providerTabs,
+	toggleFavorite,
+} from "./model-list.ts";
 import { providerMark } from "./provider-marks.ts";
 
 export const THINKING_LABELS: Record<string, string> = { off: "Off", low: "Low", medium: "Medium", high: "High" };
@@ -337,6 +345,7 @@ function ModelList({
 								key={modelKey(model)}
 								id={optionId(index)}
 								label={modelLabel(model)}
+								price={priceText(model.price)}
 								provider={
 									searching || tab === FAVORITES
 										? { id: model.provider, name, signIn: model.signIn === true }
@@ -416,6 +425,7 @@ function RailTab({
 function Row({
 	id,
 	label,
+	price,
 	provider,
 	selected,
 	highlighted,
@@ -425,6 +435,8 @@ function Row({
 }: {
 	id: string;
 	label: string;
+	/** What the model costs, beside its name. */
+	price?: { short: string; spoken: string };
 	/** Shown where rows from several providers mix: search results and Favorites. */
 	provider?: { id: string; name: string; signIn: boolean };
 	selected: boolean;
@@ -454,6 +466,12 @@ function Row({
 				{provider && <ProviderMark provider={provider.id} name={provider.name} signIn={provider.signIn} />}
 				<span className="kb-menu__item-label">{label}</span>
 				{provider && <span className="kb-visually-hidden">{providerSpoken(provider.name, provider.signIn)}</span>}
+				{price && (
+					<span className="kb-menu__item-hint" title={price.spoken}>
+						<span aria-hidden>{price.short}</span>
+						<span className="kb-visually-hidden">, {price.spoken}</span>
+					</span>
+				)}
 			</div>
 			{star && (
 				<button

@@ -116,5 +116,8 @@ export async function listModels(
 		name: model.name,
 		thinking: model.reasoning ? [...THINKING_CHOICES] : [],
 		images: model.input.includes("image"),
+		...(!signedIn.has(model.provider) && (model.cost.input > 0 || model.cost.output > 0)
+			? { price: { input: model.cost.input, output: model.cost.output } }
+			: {}),
 	}));
 }

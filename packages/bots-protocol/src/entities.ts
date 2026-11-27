@@ -155,6 +155,11 @@ export const ModelOptionSchema = Type.Object({
 	name: Type.String(),
 	thinking: Type.Array(Type.String()),
 	images: Type.Boolean(),
+	/**
+	 * Its catalog price in US dollars per million tokens, read and written; absent through a sign-in (the plan pays) and
+	 * for a model that costs nothing or whose price is unknown.
+	 */
+	price: Opt(Type.Object({ input: Type.Number(), output: Type.Number() })),
 });
 export type ModelOption = Static<typeof ModelOptionSchema>;
 

@@ -82,3 +82,15 @@ export function toggleFavorite(favorites: readonly Ref[], model: Ref): Ref[] {
 		? favorites.filter((favorite) => !same(favorite, model))
 		: [...favorites, { provider: model.provider, modelId: model.modelId }];
 }
+
+const dollars = (value: number) =>
+	`$${value.toLocaleString("en-US", { maximumFractionDigits: value < 1 ? 3 : 2, minimumFractionDigits: 0 })}`;
+
+/** A model's price as the list shows it ("$3 · $15") and says it, per million tokens read and written. */
+export function priceText(price: ModelOption["price"]): { short: string; spoken: string } | undefined {
+	if (!price) return undefined;
+	return {
+		short: `${dollars(price.input)} · ${dollars(price.output)}`,
+		spoken: `${dollars(price.input)} per million tokens read, ${dollars(price.output)} written`,
+	};
+}
