@@ -271,6 +271,36 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(events).toEqual(expect.arrayContaining([`Added your server Issues (${new URL(mcp.url).host})`, "Connected Issues", "Removed your server Issues", "Disconnected Issues"]));
 	}, 60_000);
 
+	it("keeps a server's health current from real use: Reconnect after a refused sign-in, down only after two misses", async () => {
+		const { client, accountId } = await accountWithBot(front, "Health");
+		await client.post("/api/connections", { name: "Issues", url: mcp.url, auth: { kind: "token", token: MCP_TEST_TOKEN } });
+		const account = connectorsOf(harness.processes[1]!, accountId);
+		const entry = async () => (await catalog(client)).find((candidate) => candidate.id === "issues")!;
+		const list = () => account.mcpCall("issues", "list_issues", { repo: "owner/repo" }, "automatic");
+		try {
+			// The token was revoked at the server: the call fails, and the app asks to reconnect at once.
+			mcp.setMode("revoked");
+			await expect(list()).rejects.toThrow();
+			expect(await entry()).toMatchObject({ health: { status: "signin" }, connection: { status: "reconnect" } });
+			// Working again: one answer clears it.
+			mcp.setMode("ok");
+			expect((await list()).text).toContain("First issue");
+			expect(await entry()).toMatchObject({ health: { status: "ok" }, connection: { status: "connected" } });
+			// One dropped call is not a server down; the second in a row is.
+			mcp.setMode("down");
+			await expect(list()).rejects.toThrow();
+			expect((await entry()).health).toMatchObject({ status: "ok", failures: 1 });
+			await expect(list()).rejects.toThrow();
+			expect((await entry()).health).toMatchObject({ status: "error", failures: 2 });
+			mcp.setMode("ok");
+			expect((await list()).text).toContain("First issue");
+			expect((await entry()).health?.status).toBe("ok");
+		} finally {
+			mcp.setMode("ok");
+			await client.delete("/api/servers/issues");
+		}
+	}, 60_000);
+
 	it("signs in to an OAuth server: the sign-in page first, connected only after the code comes back", async () => {
 		const { client } = await accountWithBot(front, "OAuth owner");
 		const url = `${oauth.origin}/mcp`;

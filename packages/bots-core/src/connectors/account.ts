@@ -654,31 +654,25 @@ export class AccountConnectors {
 		if (permission === "blocked") throw new Error(`${tool} is blocked in this app's permissions.`);
 		if (permission === "approval" && approval !== "approved")
 			throw new Error("This app tool needs the owner's approval.");
-		try {
-			const { text, isError, result, panel } = await this.servers().call(appId, tool, args);
-			if (!panel) return { text, isError };
-			const resource = await panelResource(panel.html);
-			const key = panelKey(this.#accountId, resource);
-			if (!(await this.#config.storage.has(key)))
-				await this.#config.storage.put(key, new TextEncoder().encode(panel.html));
-			const input = capped(args);
-			const output = capped(result);
-			return {
-				text,
-				isError,
-				panel: {
-					resource,
-					...(input !== undefined ? { input } : {}),
-					...(output !== undefined ? { result: output } : {}),
-				},
-			};
-		} catch (error) {
-			// A refused sign-in shows on the app's page; the next check says so.
-			void this.servers()
-				.check(appId)
-				.catch(() => undefined);
-			throw error;
-		}
+		// The call records the server's health itself: a refused sign-in shows Reconnect at once, and a server that cannot
+		// be reached counts as down from its second miss in a row, not from one dropped call.
+		const { text, isError, result, panel } = await this.servers().call(appId, tool, args);
+		if (!panel) return { text, isError };
+		const resource = await panelResource(panel.html);
+		const key = panelKey(this.#accountId, resource);
+		if (!(await this.#config.storage.has(key)))
+			await this.#config.storage.put(key, new TextEncoder().encode(panel.html));
+		const input = capped(args);
+		const output = capped(result);
+		return {
+			text,
+			isError,
+			panel: {
+				resource,
+				...(input !== undefined ? { input } : {}),
+				...(output !== undefined ? { result: output } : {}),
+			},
+		};
 	}
 
 	/** The newest provider connection of `appId`, which a tool call runs with. */

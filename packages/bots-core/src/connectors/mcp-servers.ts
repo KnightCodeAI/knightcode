@@ -96,6 +96,9 @@ const DOCUMENT_MAX = 5 * 1024 * 1024;
 /** Header names a user may not set: they would change where or how the request goes. */
 const FORBIDDEN_HEADERS = /^(host|content-length|content-type|connection|transfer-encoding|cookie|accept|mcp-.*)$/i;
 
+/** Calls in a row that could not reach a server before it counts as down: one dropped call is not a server down. */
+const UNREACHABLE_AFTER = 2;
+
 export class SignInNeeded extends Error {
 	constructor() {
 		super("This server needs a sign-in.");
@@ -568,6 +571,45 @@ export class McpServers {
 	): Promise<{ text: string; isError: boolean; result?: CallToolResult; panel?: { html: string } }> {
 		const config = await this.config(id);
 		if (!config) throw new Error(`no server ${id}`);
+		// Real use keeps the server's health current: a refused sign-in shows Reconnect at once, a server that cannot be
+		// reached counts as down from the second call in a row, and an answer after either makes it work again.
+		try {
+			const answered = await this.#callOnce(id, config, tool, args);
+			if (config.health && config.health.status !== "ok")
+				await this.#patch(id, {
+					health: {
+						status: "ok",
+						checkedAt: Date.now(),
+						...(config.health.toolCount !== undefined ? { toolCount: config.health.toolCount } : {}),
+					},
+				});
+			else if (config.health?.failures) await this.#patch(id, { health: { ...config.health, failures: 0 } });
+			return answered;
+		} catch (error) {
+			const signin =
+				error instanceof SignInNeeded ||
+				error instanceof McpAuthRequiredError ||
+				error instanceof McpOAuthAuthorizationRequiredError;
+			const failures = signin ? 0 : (config.health?.failures ?? 0) + 1;
+			const down = signin || failures >= UNREACHABLE_AFTER;
+			await this.#patch(id, {
+				health: {
+					...(config.health ?? { status: "ok" as const }),
+					...(down ? { status: signin ? ("signin" as const) : ("error" as const), error: describeFailure(error) } : {}),
+					checkedAt: Date.now(),
+					failures,
+				},
+			}).catch(() => {});
+			throw error;
+		}
+	}
+
+	async #callOnce(
+		id: string,
+		config: ServerConfig,
+		tool: string,
+		args: Record<string, unknown>,
+	): Promise<{ text: string; isError: boolean; result?: CallToolResult; panel?: { html: string } }> {
 		if (config.kind === "openapi") return this.#callOpenApi(id, config, tool, args);
 		if (config.kind === "graphql") return this.#callGraphql(id, config, tool, args);
 		// Tools that do real work (a build, a report, a search over much data) take minutes, not seconds.

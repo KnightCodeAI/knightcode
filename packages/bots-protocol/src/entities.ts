@@ -421,6 +421,8 @@ export const ServerHealthSchema = Type.Object({
 	checkedAt: Time,
 	toolCount: Opt(Type.Number()),
 	error: Opt(Type.String()),
+	/** Calls in a row that could not reach the server; it counts as down from the second. */
+	failures: Opt(Type.Number()),
 });
 export type ServerHealth = Static<typeof ServerHealthSchema>;
 

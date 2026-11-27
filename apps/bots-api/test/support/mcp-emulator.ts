@@ -116,9 +116,19 @@ function answer(message: { id?: number | string; method: string; params?: Record
 }
 
 /** `port` 0 picks a free one; a live check runs it on a fixed port. */
-export async function startMcpServer(port = 0): Promise<{ url: string; close(): Promise<void> }> {
+export async function startMcpServer(port = 0): Promise<{
+	url: string;
+	close(): Promise<void>;
+	/** "revoked": every token is refused, as when a sign-in expires; "down": connections are dropped; "ok": serving. */
+	setMode(mode: "ok" | "revoked" | "down"): void;
+}> {
+	let mode: "ok" | "revoked" | "down" = "ok";
 	const server: Server = createServer(async (request, response) => {
-		if (request.headers.authorization !== `Bearer ${MCP_TEST_TOKEN}`) {
+		if (mode === "down") {
+			request.socket.destroy();
+			return;
+		}
+		if (mode === "revoked" || request.headers.authorization !== `Bearer ${MCP_TEST_TOKEN}`) {
 			response.writeHead(401, { "www-authenticate": 'Bearer realm="test"' }).end();
 			return;
 		}
@@ -143,5 +153,8 @@ export async function startMcpServer(port = 0): Promise<{ url: string; close(): 
 	return {
 		url: `http://127.0.0.1:${address.port}/mcp`,
 		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+		setMode: (next) => {
+			mode = next;
+		},
 	};
 }
