@@ -130,8 +130,20 @@ function answer(message: { id?: number | string; method: string; params?: Record
 /** `port` 0 picks a free one; a live check runs it on a fixed port. */
 export async function startMcpServer(port = 0): Promise<{ url: string; close(): Promise<void> }> {
 	const streams = new Map<string, ServerResponse>();
+	// POST /__mode "ok" | "revoked" | "down": refuse every token (a sign-in that expired) or drop connections, for checks
+	// of how the app shows a server that stopped working.
+	let mode = "ok";
 	const server: Server = createServer(async (request, response) => {
-		if (request.headers.authorization !== `Bearer ${MCP_TEST_TOKEN}`) {
+		if (request.method === "POST" && request.url === "/__mode") {
+			mode = (await read(request)).trim();
+			response.writeHead(204).end();
+			return;
+		}
+		if (mode === "down") {
+			request.socket.destroy();
+			return;
+		}
+		if (mode === "revoked" || request.headers.authorization !== `Bearer ${MCP_TEST_TOKEN}`) {
 			response.writeHead(401, { "www-authenticate": 'Bearer realm="test"' }).end();
 			return;
 		}
