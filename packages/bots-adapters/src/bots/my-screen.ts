@@ -3,6 +3,9 @@
 // run_on_my_computer uses), so the desktop asks the owner before the first one of a session and needs no new build:
 // each call is one PowerShell script, sent encoded so nothing in it is read by the shell. Windows only for now; on
 // another system the tools say so. Coordinates are the screenshot's pixels; the script scales them to the screen.
+// Before each step the script looks at the app it would land in (the window under a click or scroll, the app in front
+// for typing and keys) and stops in front of a terminal or script host, system settings or a security prompt, a
+// password manager, or the KnightCode app itself, where a bot could answer its own requests.
 import type { ExecResult } from "@knightcode/bots-core/desktop";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { arr, bool, lit, num, obj, opt, str, union } from "@knightcode/schema";
@@ -11,6 +14,30 @@ import { arr, bool, lit, num, obj, opt, str, union } from "@knightcode/schema";
 const SHOT_WIDTH = 1366;
 const ACTIONS_MAX = 20;
 const TYPED_MAX = 1_000;
+
+/** Apps a bot's steps stop in front of, by Windows process name (lower case), and what each is. */
+export const KEPT_OUT_APPS: readonly (readonly [RegExp, string])[] = [
+	[/^(knightcode|electron)$/, "the KnightCode app"],
+	[
+		/^(cmd|powershell|powershell_ise|pwsh|windowsterminal|wt|conhost|openconsole|wsl|wslhost|bash|mintty|wezterm-gui|alacritty)$/,
+		"a terminal",
+	],
+	[/^(wscript|cscript|mshta|rundll32|regsvr32|pythonw?[\d.]*|node)$/, "an app that runs scripts or commands"],
+	[
+		/^(taskmgr|regedit|mmc|control|systemsettings|consent|credentialuibroker|logonui|lockapp|sechealthui|securityhealthsystray|gpedit|msconfig|services|quickassist|msra|mstsc|perfmon|resmon|eventvwr|useraccountcontrolsettings|netplwiz)$/,
+		"system settings or a security prompt",
+	],
+	[
+		/^(1password|bitwarden|keepass|keepassxc|lastpass|dashlane|keeper.*|enpass|nordpass|roboform.*|protonpass|proton pass)$/,
+		"a password manager",
+	],
+];
+
+/** What `process` is when a bot's steps stop in front of it; undefined for any other app. */
+export function keptOutApp(process: string): string | undefined {
+	const name = process.trim().toLowerCase();
+	return KEPT_OUT_APPS.find(([pattern]) => pattern.test(name))?.[1];
+}
 
 /** One step on the owner's screen. */
 export type ScreenAction =
@@ -38,6 +65,9 @@ export function myScreenTools(exec: (session: string, command: string) => Promis
 		if (typeof system !== "boolean") return said(system.error, true);
 		if (!system) return said("Using the screen works on Windows computers for now; here use run_on_my_computer.", true);
 		const result = await exec(session, powershell(`${prelude}\n${SHOT}`));
+		// A step that stopped in front of a kept-out app says so, whichever way the shell reported it.
+		const stopped = /STOPPED: ([^\r\n]*)/.exec(result.ok ? result.output : result.error);
+		if (stopped) return said(stopped[1]!, true);
 		if (!result.ok) return said(result.error, true);
 		// stderr follows stdout in the output, so the size line is found, not assumed to be last.
 		const lines = result.output.split(/\r?\n/);
@@ -67,7 +97,7 @@ export function myScreenTools(exec: (session: string, command: string) => Promis
 		}) as ToolRegistration,
 		defineTool({
 			name: "my_screen_act",
-			description: `Act on the owner's own screen, then see it again: up to ${ACTIONS_MAX} steps in order. click (x, y in the last my_screen picture's pixels; button, double), type (text into what has focus), key (enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1-f12 or one letter; modifiers ctrl, shift, alt), scroll (at x, y; amount: positive up, negative down), wait (ms). Look with my_screen first.`,
+			description: `Act on the owner's own screen, then see it again: up to ${ACTIONS_MAX} steps in order. click (x, y in the last my_screen picture's pixels; button, double), type (text into what has focus), key (enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1-f12 or one letter; modifiers ctrl, shift, alt), scroll (at x, y; amount: positive up, negative down), wait (ms). Look with my_screen first. Steps stop in front of a terminal, system settings or a security prompt, a password manager or the KnightCode app: ask the owner to do those.`,
 			deferred: true,
 			parameters: obj({
 				actions: arr(
@@ -109,7 +139,10 @@ function powershell(script: string): string {
 	return `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
 }
 
-/** Real screen pixels (not DPI-scaled ones), the screen's size, and the screenshot's scale. */
+/** A PowerShell single-quoted string. */
+const quoted = (text: string) => `'${text.replace(/'/g, "''")}'`;
+
+/** Real screen pixels (not DPI-scaled ones), the screen's size, the screenshot's scale, and the kept-out apps check. */
 const SETUP = `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -117,11 +150,21 @@ Add-Type -Namespace KC -Name U -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(int flags, int dx, int dy, int data, int extra);
+[StructLayout(LayoutKind.Sequential)] public struct P { public int X; public int Y; }
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(P p);
+[DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 '@
 [void][KC.U]::SetProcessDPIAware()
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $s = [Math]::Min(1.0, ${SHOT_WIDTH} / $b.Width)
-function At($x, $y) { [void][KC.U]::SetCursorPos([int]($b.X + $x / $s), [int]($b.Y + $y / $s)) }`;
+function At($x, $y) { [void][KC.U]::SetCursorPos([int]($b.X + $x / $s), [int]($b.Y + $y / $s)) }
+$Kept = @(${KEPT_OUT_APPS.map(([pattern, what]) => `@(${quoted(pattern.source)}, ${quoted(what)})`).join(", ")})
+function AppOf($h) { $id = [uint32]0; [void][KC.U]::GetWindowThreadProcessId($h, [ref]$id); try { (Get-Process -Id $id -ErrorAction Stop).ProcessName.ToLower() } catch { '' } }
+function Check($name) { foreach ($k in $Kept) { if ($name -match $k[0]) { throw "STOPPED: $($k[1]) ($name) would get this step, and bots do not act there. Ask the owner to do it." } } }
+function Guard { Check (AppOf ([KC.U]::GetForegroundWindow())) }
+function GuardAt($x, $y) { $p = New-Object 'KC.U+P'; $p.X = [int]($b.X + $x / $s); $p.Y = [int]($b.Y + $y / $s); Check (AppOf ([KC.U]::GetAncestor([KC.U]::WindowFromPoint($p), 2))) }`;
 
 /** The screen as a JPEG at most SHOT_WIDTH wide: "<screen> <image>" sizes, then the base64. */
 const SHOT = `Start-Sleep -Milliseconds 300
@@ -156,15 +199,15 @@ const MODIFIERS = { ctrl: "^", shift: "+", alt: "%" } as const;
 /** Text for SendKeys: its special characters braced, so they are typed as they are. */
 const sendKeysText = (text: string) =>
 	text.replace(/[+^%~(){}[\]]/g, (char) => `{${char}}`).replace(/\r?\n/g, "{ENTER}");
-/** A PowerShell single-quoted string. */
-const quoted = (text: string) => `'${text.replace(/'/g, "''")}'`;
 
 /** The steps as PowerShell lines; throws, saying what is wrong, for a step that cannot be done. */
 export function actScript(actions: readonly ScreenAction[]): string {
 	if (actions.length === 0 || actions.length > ACTIONS_MAX) throw new Error(`Give 1 to ${ACTIONS_MAX} steps.`);
 	const point = (action: { x?: number; y?: number }) => {
 		if (!Number.isFinite(action.x) || !Number.isFinite(action.y)) throw new Error("A click or scroll needs x and y.");
-		return `At ${Math.round(action.x!)} ${Math.round(action.y!)}`;
+		const at = `${Math.round(action.x!)} ${Math.round(action.y!)}`;
+		// The window under the point is the one the click or scroll lands in.
+		return `GuardAt ${at}; At ${at}`;
 	};
 	const lines: string[] = [];
 	for (const action of actions) {
@@ -179,7 +222,7 @@ export function actScript(actions: readonly ScreenAction[]): string {
 			case "type": {
 				const text = action.text ?? "";
 				if (!text || text.length > TYPED_MAX) throw new Error(`Type 1 to ${TYPED_MAX} characters at a time.`);
-				lines.push(`[System.Windows.Forms.SendKeys]::SendWait(${quoted(sendKeysText(text))})`);
+				lines.push("Guard", `[System.Windows.Forms.SendKeys]::SendWait(${quoted(sendKeysText(text))})`);
 				break;
 			}
 			case "key": {
@@ -188,8 +231,11 @@ export function actScript(actions: readonly ScreenAction[]): string {
 					KEYS[name] ??
 					(/^f([1-9]|1[0-2])$/.test(name) ? `{${name.toUpperCase()}}` : /^[a-z0-9]$/.test(name) ? name : undefined);
 				if (!code) throw new Error(`${action.key} is not a key these steps press.`);
+				// Ctrl+Esc opens Start and Ctrl+Shift+Esc Task Manager: Windows' own tools, which bots stay out of.
+				if (name === "escape" && action.modifiers?.includes("ctrl"))
+					throw new Error("That shortcut opens Windows' own tools; ask the owner to do that step.");
 				const held = (action.modifiers ?? []).map((modifier) => MODIFIERS[modifier]).join("");
-				lines.push(`[System.Windows.Forms.SendKeys]::SendWait(${quoted(held ? `${held}(${code})` : code)})`);
+				lines.push("Guard", `[System.Windows.Forms.SendKeys]::SendWait(${quoted(held ? `${held}(${code})` : code)})`);
 				break;
 			}
 			case "scroll":

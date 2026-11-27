@@ -2,7 +2,7 @@
 // screenshot, text typed literally), a system that is not Windows is told so, and the screenshot is read from output
 // that has stderr after it.
 import { describe, expect, it } from "vitest";
-import { actScript, myScreenTools } from "../src/bots/my-screen.ts";
+import { actScript, keptOutApp, myScreenTools } from "../src/bots/my-screen.ts";
 
 type Tool = {
 	name: string;
@@ -46,6 +46,42 @@ describe("steps as a script", () => {
 		expect(() => actScript([{ kind: "click" } as never])).toThrow(/needs x and y/);
 		expect(() => actScript([{ kind: "type", text: "" }])).toThrow(/1 to 1000/);
 		expect(() => actScript([{ kind: "key", key: "windows" }])).toThrow(/not a key/);
+		// Start and Task Manager are Windows' own tools.
+		expect(() => actScript([{ kind: "key", key: "escape", modifiers: ["ctrl", "shift"] }])).toThrow(
+			/Windows' own tools/,
+		);
+		expect(() => actScript([{ kind: "key", key: "escape", modifiers: ["ctrl"] }])).toThrow(/Windows' own tools/);
+		expect(() => actScript([{ kind: "key", key: "escape" }])).not.toThrow();
+	});
+
+	it("checks the app each step would land in: under a click or scroll, in front for typing and keys", () => {
+		const script = actScript([
+			{ kind: "click", x: 1, y: 2 },
+			{ kind: "type", text: "hi" },
+			{ kind: "key", key: "enter" },
+			{ kind: "scroll", x: 3, y: 4, amount: 1 },
+			{ kind: "wait", ms: 10 },
+		]);
+		expect(script.split("\n").filter((line) => /^(Guard|GuardAt )/.test(line))).toEqual([
+			"GuardAt 1 2; At 1 2",
+			"Guard",
+			"Guard",
+			"GuardAt 3 4; At 3 4",
+		]);
+	});
+});
+
+describe("apps bots stay out of", () => {
+	it("names a terminal, a script host, system tools and prompts, a password manager and the KnightCode app", () => {
+		expect(keptOutApp("KnightCode")).toBe("the KnightCode app");
+		expect(keptOutApp("WindowsTerminal")).toBe("a terminal");
+		expect(keptOutApp("pwsh")).toBe("a terminal");
+		expect(keptOutApp("pythonw3.12")).toBe("an app that runs scripts or commands");
+		expect(keptOutApp("consent")).toBe("system settings or a security prompt");
+		expect(keptOutApp("CredentialUIBroker")).toBe("system settings or a security prompt");
+		expect(keptOutApp("1Password")).toBe("a password manager");
+		for (const app of ["chrome", "msedge", "excel", "notepad", "explorer", "winword", "slack"])
+			expect(keptOutApp(app), app).toBeUndefined();
 	});
 });
 
@@ -66,6 +102,15 @@ describe("the tools", () => {
 			/^powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand [A-Za-z0-9+/=]+$/,
 		);
 		expect(decoded(commands.at(-1)!)).toContain("At 1 2");
+	});
+
+	it("says which app stopped a step, whichever way the shell reports it", async () => {
+		const stop = "STOPPED: a terminal (cmd) would get this step, and bots do not act there. Ask the owner to do it.";
+		const { act } = toolsWith((command) => (command.startsWith("echo") ? "Windows_NT" : `${stop}\r\nAt line:9 char:1`));
+		expect(await act.execute({ actions: [{ kind: "type", text: "dir" }] })).toEqual({
+			isError: true,
+			output: [{ type: "text", text: stop.slice("STOPPED: ".length) }],
+		});
 	});
 
 	it("says so on a computer that is not Windows", async () => {
