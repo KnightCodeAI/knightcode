@@ -39,6 +39,11 @@
 	justify-content: space-between;
 	gap: var(--kb-space-8);
 }
+/* The last day sits at the row's end at its own width, like the switches beside it. */
+.kb-routine__date {
+	width: auto;
+	flex: 0 0 auto;
+}
 .kb-trigger {
 	display: flex;
 	flex-direction: column;

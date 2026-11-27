@@ -15,6 +15,7 @@ export {
 	project,
 	runningActivity,
 	type ViewExtras,
+	ROUTINE_NOTE,
 	withoutRoomNotes,
 } from "./live-view.ts";
 export { APPROVAL_WAITING, ASKED_OWNER, askedOwner, guardModelReply, reasoningGuard } from "./model-reply.ts";

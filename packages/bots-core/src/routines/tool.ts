@@ -1,7 +1,9 @@
 // my_routines (spec section 12): the bot schedules its own routines and reminders, lists them, and changes or cancels
 // those it made. It never changes the owner's routines: their grants were the owner's decision. Its routines carry no
 // grant (it acts as a run the owner started would, asking where it must), and a run that read outside text may not
-// schedule anything. The chat shows every change. Copied from the Worker's BotObject (#myRoutinesTool); its edges
+// schedule anything. A routine that runs until an outcome (the owner's or its own) is the bot's to finish once the
+// outcome is reached: finishing only stops work, and the chat says why. The chat shows every change. Copied from the
+// Worker's BotObject (#myRoutinesTool); its edges
 // changed from the object to `RoutineToolContext`.
 import { isReminder, type Routine, type Trigger } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
@@ -44,8 +46,27 @@ function describe(routine: Routine): string {
 		)
 		.join(", ");
 	const next = routine.nextRunAt ? `; next ${new Date(routine.nextRunAt).toISOString()}` : "";
-	const state = routine.active ? "on" : isReminder(routine.triggers) && routine.lastRunAt ? "done" : "paused";
-	return `- ${routine.id} "${routine.name}" (${state}; ${when || "no trigger"}${next}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
+	const state = routine.ended
+		? `ended: ${routine.ended}`
+		: routine.active
+			? "on"
+			: isReminder(routine.triggers) && routine.lastRunAt
+				? "done"
+				: "paused";
+	const ends = routine.endsAt ? `; ends ${new Date(routine.endsAt).toISOString()}` : "";
+	const until = routine.until ? `; until: ${routine.until}` : "";
+	const tell = routine.tellOnly ? "; only reports" : "";
+	return `- ${routine.id} "${routine.name}" (${state}; ${when || "no trigger"}${next}${ends}${until}${tell}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
+}
+
+/** An end time from the tool's `ends` argument: undefined when not given, a string when it is not a future time. */
+function endTime(ends: string | undefined): number | null | undefined | string {
+	if (ends === undefined) return undefined;
+	if (ends.trim() === "" || ends.trim().toLowerCase() === "none") return null;
+	const at = Date.parse(ends);
+	return Number.isFinite(at) && at > Date.now()
+		? at
+		: "`ends` must be a future ISO time such as 2026-12-31T18:00:00Z, or none.";
 }
 
 /** A schedule trigger from the tool's arguments, or why they do not make one. */
@@ -98,10 +119,10 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 	return defineTool({
 		name: "my_routines",
 		description:
-			"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses). cancel: id. You may change or cancel only routines you made; ask the owner for theirs.",
+			"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder); optional ends (ISO time: no run after it) and until (an outcome: it runs until that is reached). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses), ends (none clears), until. cancel: id. finish: id and reached (what was reached), for a routine that runs until an outcome, once the outcome is reached. You may change or cancel only routines you made; ask the owner for theirs.",
 		deferred: true,
 		parameters: obj({
-			action: union([lit("list"), lit("create"), lit("update"), lit("cancel")]),
+			action: union([lit("list"), lit("create"), lit("update"), lit("cancel"), lit("finish")]),
 			id: opt(str()),
 			name: opt(str()),
 			prompt: opt(str()),
@@ -109,6 +130,9 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			at: opt(str({ description: "ISO time, for a one-off reminder" })),
 			timeZone: opt(str({ description: "IANA time zone; UTC when left out" })),
 			active: opt(bool()),
+			ends: opt(str({ description: "ISO time after which no run starts; none clears it" })),
+			until: opt(str({ description: "The outcome it runs until, in the owner's words" })),
+			reached: opt(str({ description: "For finish: what was reached" })),
 		}),
 		execute: async (args) => {
 			const routines = await database.account(accountId, (sql) => new RoutineStore(sql, accountId, botId).list());
@@ -126,11 +150,20 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 					return say(`You already have ${MAX_OWN} routines of your own; cancel one first.`, true);
 				const trigger = schedule(args);
 				if (typeof trigger === "string") return say(trigger, true);
+				const endsAt = endTime(args.ends);
+				if (typeof endsAt === "string") return say(endsAt, true);
 				const name = args.name;
 				const prompt = args.prompt;
 				const routine = await change(`Scheduled the routine "${name.trim().slice(0, 120)}"`, async (store, sql) => {
 					const created = await store.create(
-						{ name, prompt, triggers: [trigger], grant: { actions: [], targets: [], limits: {} } },
+						{
+							name,
+							prompt,
+							triggers: [trigger],
+							grant: { actions: [], targets: [], limits: {} },
+							...(endsAt ? { endsAt } : {}),
+							...(args.until?.trim() ? { until: args.until } : {}),
+						},
 						{ madeByBot: true },
 					);
 					return { value: created, appEvents: await indexRoutine(sql, created, accountId) };
@@ -139,6 +172,22 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			}
 			const routine = routines.find((candidate) => candidate.id === args.id);
 			if (!routine) return say(`No routine ${args.id ?? ""}. List them first.`, true);
+			// Finishing only stops work, so it reaches the owner's routines too, but only one that runs until an outcome.
+			if (args.action === "finish") {
+				if (!routine.until)
+					return say(
+						`"${routine.name}" does not run until an outcome; ${routine.madeByBot ? "cancel it" : "ask the owner to turn it off"} instead.`,
+						true,
+					);
+				if (!routine.active) return say(`"${routine.name}" has already ended.`);
+				const reached = (args.reached?.trim() || routine.until).slice(0, 240);
+				await change(`Finished the routine "${routine.name}": ${reached}`, async (store, sql) => {
+					const ended = await store.end(routine.id, `Reached: ${reached}`);
+					// Its event routes go with it, as when it is turned off.
+					return { value: undefined, appEvents: ended ? await indexRoutine(sql, ended, accountId) : false };
+				});
+				return say(`Finished "${routine.name}". It will not run again.`);
+			}
 			if (!routine.madeByBot) return say(`"${routine.name}" is the owner's routine; ask them to change it.`, true);
 			if (args.action === "cancel") {
 				await change(`Cancelled the routine "${routine.name}"`, async (store, sql) => {
@@ -155,6 +204,10 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			if (args.name?.trim()) patch.name = args.name.trim().slice(0, 120);
 			if (args.prompt?.trim()) patch.prompt = args.prompt.slice(0, 20_000);
 			if (args.active !== undefined) patch.active = args.active;
+			const endsAt = endTime(args.ends);
+			if (typeof endsAt === "string") return say(endsAt, true);
+			if (endsAt !== undefined) patch.endsAt = endsAt;
+			if (args.until !== undefined) patch.until = args.until.trim() || null;
 			if (args.cron?.trim() || args.at || args.timeZone) {
 				const current = routine.triggers.find((trigger) => trigger.kind === "schedule");
 				const trigger = schedule({

@@ -17,6 +17,9 @@ export {
 } from "./fire.ts";
 export { missedSince, nextFire, parseCron } from "./schedule.ts";
 export {
+	END_DATE_PASSED,
+	endedOn,
+	nextRunBefore,
 	nextScheduledAt,
 	RoutineConflict,
 	routineDeadline,

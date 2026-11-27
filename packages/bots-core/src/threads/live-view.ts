@@ -68,9 +68,11 @@ const LISTEN_NOTE_START = "(You are listening in this chat.";
 export const LISTEN_NOTE = `${LISTEN_NOTE_START} Silence is the default: answer only when you are directly needed, as when someone asks you something or names you, or when the owner's rules for this chat say to. Otherwise reply with exactly PASS and nothing is sent.)`;
 /** Starts the note carrying a room's rules, after the listening note; the transcript hides it too. */
 export const ROOM_RULES_NOTE = "(The owner's rules for this chat: ";
-/** A room message as the owner wrote it: the notes added for the bot cut off. */
+/** Starts the notes a routine's run carries for the bot alone (what it does, until when); the transcript hides them. */
+export const ROUTINE_NOTE = "(This routine ";
+/** A room message as the owner wrote it, or a routine's run as its prompt: the notes added for the bot cut off. */
 export const withoutRoomNotes = (text: string) => {
-	const at = [`\n\n${LISTEN_NOTE_START}`, `\n\n${ROOM_RULES_NOTE}`]
+	const at = [`\n\n${LISTEN_NOTE_START}`, `\n\n${ROOM_RULES_NOTE}`, `\n\n${ROUTINE_NOTE}`]
 		.map((note) => text.indexOf(note))
 		.filter((index) => index >= 0);
 	return at.length ? text.slice(0, Math.min(...at)) : text;

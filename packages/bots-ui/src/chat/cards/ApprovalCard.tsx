@@ -77,6 +77,8 @@ export function whyText(approval: Approval): { text: string; long: boolean } {
 				: { text: "This app's settings ask before this tool", long: false };
 		case "list":
 			return { text: "It is on your Always ask list", long: false };
+		case "tell":
+			return { text: "This routine only tells you what it found", long: false };
 		default:
 			return { text: "Ask before changes", long: false };
 	}

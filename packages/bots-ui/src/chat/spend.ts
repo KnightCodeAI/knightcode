@@ -10,7 +10,7 @@ export type ApprovalDecision = "allow" | "always" | "deny";
  */
 export function approvalDecisions(approval: Approval): ApprovalDecision[] {
 	const kind = approval.why?.kind;
-	return approval.action.spend || kind === "spend" || kind === "always" || kind === "list"
+	return approval.action.spend || kind === "spend" || kind === "always" || kind === "list" || kind === "tell"
 		? ["deny", "allow"]
 		: ["deny", "always", "allow"];
 }

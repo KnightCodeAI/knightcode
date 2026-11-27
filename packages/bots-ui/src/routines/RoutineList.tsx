@@ -1,8 +1,18 @@
 // A bot's routines at the top of its details: each opens its editor; New routine adds one, also when there are none.
-import { type Bot, isReminder } from "@knightcode/bots-protocol";
+import { type Bot, isReminder, type Routine } from "@knightcode/bots-protocol";
 import { Plus } from "../icons/index.ts";
 import { navigate } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
+
+/** A routine's state in the list: on (with its last day), ended, done or paused. */
+export function routineState(routine: Routine): string {
+	if (routine.ended && !routine.active) return "Ended";
+	if (routine.active)
+		return routine.endsAt
+			? `On, until ${new Date(routine.endsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+			: "On";
+	return isReminder(routine.triggers) && routine.lastRunAt ? "Done" : "Paused";
+}
 
 const routinePath = (botId: string, id = "new") =>
 	`/bots/${encodeURIComponent(botId)}/routines/${encodeURIComponent(id)}`;
@@ -42,9 +52,7 @@ export function RoutineList({ bot }: { bot: Bot }) {
 							onClick={() => navigate(routinePath(bot.id, routine.id))}
 						>
 							<span>{routine.name}</span>
-							<span className="kb-group__value">
-								{routine.active ? "On" : isReminder(routine.triggers) && routine.lastRunAt ? "Done" : "Paused"}
-							</span>
+							<span className="kb-group__value">{routineState(routine)}</span>
 						</button>
 					</li>
 				))}

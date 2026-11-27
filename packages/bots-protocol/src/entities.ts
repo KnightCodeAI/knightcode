@@ -355,6 +355,14 @@ export const RoutineSchema = Type.Object({
 	updatedAt: Opt(Time),
 	/** The bot scheduled it itself (my_routines); it may change or cancel only these. */
 	madeByBot: Opt(Type.Boolean()),
+	/** No run starts after this time; the routine then turns itself off. */
+	endsAt: Opt(Time),
+	/** An outcome in the owner's words ("until the order ships"): once it is reached, the bot ends the routine. */
+	until: Opt(Type.String({ maxLength: 500 })),
+	/** Its runs only tell the owner what they found: every action asks first, in any mode. */
+	tellOnly: Opt(Type.Boolean()),
+	/** Why it ended, once it has: its end date passed, or the bot reached its outcome. */
+	ended: Opt(Type.String()),
 });
 export type Routine = Static<typeof RoutineSchema>;
 
@@ -626,10 +634,11 @@ export type ApprovalState = Static<typeof ApprovalStateSchema>;
  * Why an action waits for the owner: their approval mode asks, Auto-Review asked (with its one-sentence reason),
  * outside text (a page, an email, another person) reached the work, the action always asks (a change shown in full),
  * the app's own settings ask before this tool (an Always allow rule lifts that), it is on the Always ask list (`list`,
- * which no Always allow lifts), one of the owner's rules covers it, or it spends money.
+ * which no Always allow lifts), the routine running only tells the owner what it found (`tell`), one of the owner's
+ * rules covers it, or it spends money.
  */
 export const ApprovalWhySchema = Type.Object({
-	kind: Lit(["mode", "review", "outside", "always", "app", "list", "spend", "rule"] as const),
+	kind: Lit(["mode", "review", "outside", "always", "app", "list", "tell", "spend", "rule"] as const),
 	reason: Opt(Type.String()),
 });
 export type ApprovalWhy = Static<typeof ApprovalWhySchema>;

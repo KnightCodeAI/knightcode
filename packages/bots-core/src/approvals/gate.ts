@@ -45,8 +45,11 @@ export interface GateContext {
 	botId: string;
 	/** Whether outside text started or entered the run going now. */
 	outside(): Promise<boolean>;
-	/** The routine grant of the run going now and when it began; undefined for a run the owner started. */
-	runGrant(): Promise<{ grant: Grant; since: number } | undefined>;
+	/**
+	 * The routine grant of the run going now and when it began; undefined for a run the owner started. `tellOnly`: the
+	 * routine only reports what it found, so every action in its run asks.
+	 */
+	runGrant(): Promise<{ grant: Grant; since: number; tellOnly?: boolean } | undefined>;
 	/** The bot's model and the account's models, for Auto-Review; undefined leaves Auto-Review to ask. */
 	reviewer?(): Promise<{ models: Models; model: ModelRef } | undefined>;
 	/** The adapter that delivers actions of `tool`, or undefined when nothing can. */
@@ -146,17 +149,19 @@ export async function gate(
 	// An app tool set to ask runs when the owner put it on Always allow: that rule is their answer to its card. Outside
 	// text never gets that far (it asks unless a grant covers it), and neither does an action on Always ask.
 	const allowed = decided.decision === "run" && rules.allow.some((rule) => ruleMatches(rule, intent, botId));
-	const mustShow = options.alwaysAsk === true || (options.alwaysAsk === "app" && !allowed);
+	const mustShow = options.alwaysAsk === true || (options.alwaysAsk === "app" && !allowed) || run?.tellOnly === true;
 	// Some changes always show the owner the full change, even in the most permissive mode.
 	if (decided.decision === "ask" || mustShow) {
 		// What the card says: a purchase always needs the owner, then why the policy asked, then the action's own rule.
 		const why: ApprovalWhy = intent.spend
 			? { kind: "spend" }
-			: decided.decision === "ask" && (!mustShow || decided.why.kind === "outside" || decided.why.kind === "list")
-				? decided.why
-				: options.alwaysAsk === "app"
-					? { kind: "app", ...(options.reason ? { reason: options.reason } : {}) }
-					: { kind: "always" };
+			: run?.tellOnly
+				? { kind: "tell" }
+				: decided.decision === "ask" && (!mustShow || decided.why.kind === "outside" || decided.why.kind === "list")
+					? decided.why
+					: options.alwaysAsk === "app"
+						? { kind: "app", ...(options.reason ? { reason: options.reason } : {}) }
+						: { kind: "always" };
 		const approval = await database.account(accountId, async (sql) => {
 			// The same action already waiting on the owner: wait on that card instead of showing a second one.
 			const waiting = await pendingApprovalFor(sql, botId, intent);
@@ -256,7 +261,11 @@ export async function answerClientApproval(
 	const result = await answerApproval(context, approvalId, decision === "deny" ? "deny" : "allow", passkey);
 	return context.database.account(context.accountId, async (sql) => {
 		const approval = (await getApproval(sql, approvalId))!;
-		if (decision === "always" && result === "ok" && !["always", "list", "spend"].includes(approval.why?.kind ?? "")) {
+		if (
+			decision === "always" &&
+			result === "ok" &&
+			!["always", "list", "tell", "spend"].includes(approval.why?.kind ?? "")
+		) {
 			const settings = await approvalSettings(sql, context.accountId);
 			const target = approval.action.target?.trim();
 			await updateApprovalSettings(sql, context.accountId, {

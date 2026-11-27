@@ -7,6 +7,7 @@ import type { Sql } from "@knightcode/bots-ports";
 import { digestOf } from "../approvals/approvals.ts";
 import type { OutsideSource } from "../approvals/provenance.ts";
 import { meta, setMeta } from "../bots/bots.ts";
+import { ROUTINE_NOTE } from "../threads/live-view.ts";
 import { appEventMatches } from "./app-events.ts";
 import { emailMatches } from "./email-trigger.ts";
 import { githubMatches } from "./github.ts";
@@ -125,10 +126,19 @@ export async function routineInput(
 		run.lateMs > LATE_MS
 			? `\n(This scheduled run is ${Math.round(run.lateMs / 60_000)} minutes late; earlier firings were missed and are covered by this one run.)`
 			: "";
+	// What the run does and until when: a routine that only reports asks before every action anyway; an outcome is the
+	// bot's to end once reached.
+	// Last, after any event, so the chat (which cuts at the first of them) still shows the event to the owner.
+	const tell = routine.tellOnly
+		? `\n\n${ROUTINE_NOTE}only tells the owner what it found: report it, and change, send or delete nothing. Any action you try asks the owner first.)`
+		: "";
+	const until = routine.until
+		? `\n\n${ROUTINE_NOTE}runs until: ${routine.until}. Once that is reached, end it with my_routines, action finish, id ${routine.id}, saying what was reached. Until then, do only this run's part.)`
+		: "";
 	return {
 		requestId: `routine:${routine.id}:${digest}${attempt ? `:retry${attempt}` : ""}`,
 		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
-		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}`,
+		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}`,
 		ownerRequest: `Routine "${routine.name}": ${routine.prompt}`.slice(0, 4000),
 	};
 }

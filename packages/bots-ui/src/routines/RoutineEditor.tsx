@@ -17,6 +17,26 @@ import { Checkbox } from "../primitives/Checkbox.tsx";
 
 const EMPTY_GRANT: Grant = { actions: [], targets: [], limits: {} };
 
+/** A time's calendar day in the owner's time zone, as a date input holds it (YYYY-MM-DD). */
+export function dayOf(at: number): string {
+	const date = new Date(at);
+	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** The end of a calendar day in the owner's time zone: the routine still runs on its last day. */
+export function endOfDay(day: string): number {
+	const [year, month, date] = day.split("-").map(Number);
+	return new Date(year!, month! - 1, date! + 1).getTime() - 1;
+}
+
+/** Why an ended routine stopped, in the owner's words and time zone. */
+export function endedText(routine: Pick<Routine, "ended" | "endsAt">): string {
+	if (routine.ended?.startsWith("Reached: ")) return `Ended: ${routine.ended.slice("Reached: ".length)}`;
+	return routine.endsAt
+		? `Ended after ${new Date(routine.endsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+		: "Ended";
+}
+
 /** The editor for `routineId`, or a new routine. */
 export function RoutineEditor({ bot, routineId }: { bot: Bot; routineId?: string }) {
 	const { data: existing } = useResource(`routine:${routineId ?? "new"}`, (api) =>
@@ -38,6 +58,9 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	const [active, setActive] = useState(routine?.active ?? true);
 	const [ownModel, setOwnModel] = useState(routine?.model !== undefined);
 	const [model, setModel] = useState(routine?.model ?? bot.model);
+	const [endDate, setEndDate] = useState(routine?.endsAt ? dayOf(routine.endsAt) : "");
+	const [until, setUntil] = useState(routine?.until ?? "");
+	const [tellOnly, setTellOnly] = useState(routine?.tellOnly === true);
 	const [busy, setBusy] = useState(false);
 	// The copy this editor started from: a save from it is refused once the routine changed elsewhere.
 	const [version, setVersion] = useState(routine?.updatedAt);
@@ -47,7 +70,18 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	);
 	useEffect(() => setActive(routine?.active ?? true), [routine?.active]);
 
-	const fields = { name: name.trim(), prompt, triggers, grant, active, model: ownModel ? model : undefined };
+	const fields = {
+		name: name.trim(),
+		prompt,
+		triggers,
+		grant,
+		active,
+		model: ownModel ? model : undefined,
+		tellOnly,
+		// Cleared on a saved routine is null, so the server drops it; left empty on a new one, nothing is sent.
+		endsAt: endDate ? endOfDay(endDate) : routine?.endsAt ? null : undefined,
+		until: until.trim() || (routine?.until ? null : undefined),
+	};
 	const back = () => navigate({ name: "bot", botId: bot.id, pane: "details" });
 	const save = async () => {
 		setBusy(true);
@@ -120,6 +154,40 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 				</label>
 				{ownModel && <ModelPicker thinking value={model} onChange={(next) => next && setModel(next)} />}
 			</section>
+			<section className="kb-settings__field" aria-label="When it stops">
+				<span className="kb-settings__label">When it stops</span>
+				<div className="kb-routine__head">
+					<span>Last day</span>
+					<Input
+						type="date"
+						aria-label="Last day"
+						className="kb-routine__date"
+						min={dayOf(Date.now())}
+						value={endDate}
+						onChange={(e) => setEndDate(e.target.value)}
+					/>
+				</div>
+				<Input
+					aria-label="Runs until"
+					placeholder="Runs until… (the order ships)"
+					maxLength={500}
+					value={until}
+					onChange={(e) => setUntil(e.target.value)}
+				/>
+				<p className="kb-settings__hint">
+					{until.trim()
+						? "The bot ends it once that happens, and says so in the chat."
+						: "Leave both empty to run until you turn it off."}
+				</p>
+			</section>
+			<section className="kb-settings__field">
+				<div className="kb-routine__head">
+					<span>Only tell me what it finds</span>
+					<Toggle label="Only tell me what it finds" checked={tellOnly} onCheckedChange={setTellOnly} />
+				</div>
+				{tellOnly && <p className="kb-settings__hint">It reports and changes nothing: any action asks you first.</p>}
+			</section>
+			{routine?.ended && !active && <p className="kb-settings__hint">{endedText(routine)}</p>}
 			<div className="kb-routine__head">
 				<span>Active</span>
 				<Toggle label="Active" checked={active} onCheckedChange={setActive} />

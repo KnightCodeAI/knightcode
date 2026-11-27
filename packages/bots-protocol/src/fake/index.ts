@@ -728,7 +728,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			if (approval.state !== "pending") return { result: approval.state === "expired" ? "expired" : "used", approval };
 			if (decision !== "deny") executions.set(id, (executions.get(id) ?? 0) + 1);
 			// As the server: narrowed to this bot and the action's target, and never for a card nothing would lift.
-			if (decision === "always" && !["always", "list", "spend"].includes(approval.why?.kind ?? ""))
+			if (decision === "always" && !["always", "list", "tell", "spend"].includes(approval.why?.kind ?? ""))
 				state.approvalSettings.allow.push({
 					id: newId("rule"),
 					kind: "tool",
@@ -1044,14 +1044,23 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		// Routines, runs, usage
 		listRoutines: ({ botId }) => ({ routines: state.routines.filter((r) => botId === undefined || r.botId === botId) }),
 		getRoutine: ({ id }) => find(state.routines, id, "routine"),
-		createRoutine: (fields) => {
+		createRoutine: ({ endsAt, until, ...fields }) => {
 			bot(fields.botId);
-			const routine = { id: newId("rt"), ...fields };
+			const routine = { id: newId("rt"), ...fields, ...(endsAt ? { endsAt } : {}), ...(until ? { until } : {}) };
 			state.routines.push(routine);
 			return routine;
 		},
-		updateRoutine: ({ id, ifUpdatedAt: _seen, ...patch }) =>
-			Object.assign(find(state.routines, id, "routine"), defined(patch), { updatedAt: Date.now() }),
+		updateRoutine: ({ id, ifUpdatedAt: _seen, endsAt, until, ...patch }) => {
+			const routine = Object.assign(find(state.routines, id, "routine"), defined(patch), { updatedAt: Date.now() });
+			// As the server: null clears an end or an outcome, and a later end (or turning it on) un-ends it.
+			if (endsAt === null) delete routine.endsAt;
+			else if (endsAt !== undefined) routine.endsAt = endsAt;
+			if (until === null) delete routine.until;
+			else if (until !== undefined) routine.until = until;
+			if (patch.active === true || endsAt === null || (endsAt !== undefined && endsAt > Date.now()))
+				delete routine.ended;
+			return routine;
+		},
 		deleteRoutine: ({ id }) => {
 			state.routines = state.routines.filter((r) => r.id !== id);
 			return { ok: true };

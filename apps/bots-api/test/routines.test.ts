@@ -127,6 +127,74 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine).nextRunAt).toBe(Date.UTC(2026, 0, 5, 16, 0));
 	}, 60_000);
 
+	it("ends a schedule on its end date: the last run before it turns the routine off, and a late event starts nothing", async () => {
+		let now = Date.UTC(2026, 0, 5, 10, 30);
+		setRoutineClock(() => now);
+		const { client, bot, accountId } = await owner("Ender");
+		const routine = await create(client, bot.id, { name: "Hourly", prompt: "Check the queue.", triggers: [{ kind: "schedule", cron: "0 * * * *", timeZone: "UTC" }], grant: noGrant, endsAt: Date.UTC(2026, 0, 5, 12, 30) } as never);
+		expect(routine).toMatchObject({ endsAt: Date.UTC(2026, 0, 5, 12, 30), nextRunAt: Date.UTC(2026, 0, 5, 11, 0) });
+		now = Date.UTC(2026, 0, 5, 11, 1);
+		await fireDue(routines, accountId, bot.id);
+		expect(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine)).toMatchObject({ active: true, nextRunAt: Date.UTC(2026, 0, 5, 12, 0) });
+		// 12:00 is the last firing before 12:30: that run ends it.
+		now = Date.UTC(2026, 0, 5, 12, 1);
+		await fireDue(routines, accountId, bot.id);
+		const ended = (await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine;
+		expect(ended).toMatchObject({ active: false, ended: "Its end date passed" });
+		expect(ended.nextRunAt).toBeUndefined();
+		expect(await runsOf(client, routine.id)).toHaveLength(2);
+		// A later end date turns it back into a routine that can run.
+		const extended = (await (await client.patch(`/api/routines/${routine.id}`, { endsAt: Date.UTC(2026, 0, 6, 0, 0), active: true })).json()) as Routine;
+		expect(extended.ended).toBeUndefined();
+		expect(extended.nextRunAt).toBe(Date.UTC(2026, 0, 5, 13, 0));
+		// Clearing the end keeps it running.
+		expect(((await (await client.patch(`/api/routines/${routine.id}`, { endsAt: null })).json()) as Routine).endsAt).toBeUndefined();
+		// An event after an end date starts nothing, and turns the routine off.
+		now = Date.UTC(2026, 0, 5, 13, 0);
+		const hook = await create(client, bot.id, { name: "Hook", prompt: "Say ok.", triggers: [{ kind: "webhook" }], grant: noGrant, endsAt: Date.UTC(2026, 0, 5, 12, 30) } as never);
+		const { url } = (await (await client.post(`/api/routines/${hook.id}/webhook`, {})).json()) as { url: string };
+		await fetch(`${front}${new URL(url).pathname}`, { method: "POST", body: "{}" });
+		expect(await runsOf(client, hook.id)).toHaveLength(0);
+		expect(((await (await client.get(`/api/routines/${hook.id}`)).json()) as Routine)).toMatchObject({ active: false, ended: "Its end date passed" });
+	}, 60_000);
+
+	it("lets the bot finish a routine that runs until an outcome, the owner's too, and no other", async () => {
+		const { client, bot, accountId } = await owner("Finisher");
+		const watch = await create(client, bot.id, { name: "Parcel", prompt: "Check the parcel.", triggers: [{ kind: "schedule", cron: "0 9 * * *", timeZone: "UTC" }], grant: noGrant, until: "the parcel is delivered" } as never);
+		const plain = await create(client, bot.id, { name: "Digest", prompt: "Digest.", triggers: [{ kind: "schedule", cron: "0 9 * * 5", timeZone: "UTC" }], grant: noGrant });
+		const tool = myRoutinesTool({ database: scopedDatabase(pool), accountId, botId: bot.id, outside: async () => false, changed: async () => undefined });
+		const run = async (args: Record<string, unknown>) => {
+			const out = (await tool.execute(args as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+			return `${out.isError ? "ERROR " : ""}${out.output[0]!.text}`;
+		};
+		expect(await run({ action: "list" })).toContain("until: the parcel is delivered");
+		expect(await run({ action: "finish", id: plain.id, reached: "x" })).toMatch(/^ERROR "Digest" does not run until an outcome/);
+		expect(await run({ action: "finish", id: watch.id, reached: "Delivered to the front desk" })).toBe('Finished "Parcel". It will not run again.');
+		expect((await (await client.get(`/api/routines/${watch.id}`)).json()) as Routine).toMatchObject({ active: false, ended: "Reached: Delivered to the front desk" });
+		const events = (await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) => (entry.kind === "event" ? [entry.text] : []));
+		expect(events).toContain('Finished the routine "Parcel": Delivered to the front desk');
+		// Its own routines can get an end and an outcome too.
+		const created = await run({ action: "create", name: "Stand-up", prompt: "Ask for updates.", cron: "0 9 * * 1-5", ends: "2099-01-01T00:00:00Z", until: "the launch ships" });
+		expect(created).toMatch(/ends 2099-01-01T00:00:00.000Z; until: the launch ships; yours/);
+		expect(await run({ action: "create", name: "x", prompt: "y", cron: "0 9 * * *", ends: "2001-01-01" })).toMatch(/^ERROR `ends` must be a future/);
+	}, 60_000);
+
+	it("asks before every action in a routine that only tells the owner what it found, even in Never ask", async () => {
+		sent.length = 0;
+		const { client, bot } = await owner("Reporter");
+		await client.patch(`/api/bots/${bot.id}`, { approvals: "never" });
+		const routine = await create(client, bot.id, { name: "Inbox check", prompt: "Check and report.", triggers: [{ kind: "schedule", cron: "0 9 * * *", timeZone: "UTC" }], grant: noGrant, tellOnly: true } as never);
+		await answering("Reporter", [{ tool: "send_email", args: { to: "team@example.com", subject: "Hi", body: "Report" } }, "Asked."]);
+		await client.post(`/api/routines/${routine.id}/test`, {});
+		const approvals = async () => ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals;
+		await expect.poll(async () => (await approvals()).length, { timeout: 30_000 }).toBe(1);
+		expect((await approvals())[0]).toMatchObject({ state: "pending", why: { kind: "tell" } });
+		expect(sent).toEqual([]);
+		// What the run was told.
+		const { requests } = (await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string }[] };
+		expect(requests.find((request) => request.bot === "Reporter")?.user).toMatch(/only tells the owner what it found/);
+	}, 60_000);
+
 	it("keeps one webhook URL per routine: minting again replaces the trigger and the old URL stops working", async () => {
 		const { client, bot } = await owner("Hooked");
 		const routine = await create(client, bot.id, { name: "Hook", prompt: "Say ok.", triggers: [{ kind: "webhook" }], grant: noGrant });

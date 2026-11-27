@@ -1,7 +1,8 @@
 // Routines (spec section 12): a prompt on a bot plus triggers, any of which fires it, with a standing grant for what it
 // may do when outside text starts it (section 24). Kept with their run history; their routing keys are indexed in
 // `routine_triggers` so inbound events find them. Schedules are run by the bot's alarm; missed firings become one
-// catch-up run that is told it is late. One-off reminders are schedules that fire once. Copied from the Worker's
+// catch-up run that is told it is late. One-off reminders are schedules that fire once. A routine can end: on a date
+// (no run starts after it, and it turns itself off) or when the bot reaches the outcome it runs until. Copied from the Worker's
 // routines/routines.ts; its edges changed from the bot object's SQLite and D1 to `Sql` in the account's scope.
 import { isReminder, type Grant, type ModelRef, type Routine, type Trigger } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
@@ -21,6 +22,11 @@ export interface RoutineInput {
 	grant: Grant;
 	active?: boolean;
 	model?: ModelRef;
+	/** No run starts after this time; null clears it. */
+	endsAt?: number | null;
+	/** The outcome it runs until; null clears it. */
+	until?: string | null;
+	tellOnly?: boolean;
 }
 
 export interface RoutineRun {
@@ -52,6 +58,10 @@ type Row = {
 	created_at: string;
 	updated_at: string;
 	made_by_bot: boolean;
+	ends_at: string | null;
+	until_text: string | null;
+	tell_only: boolean;
+	ended: string | null;
 };
 
 const toRoutine = (row: Row): Routine => ({
@@ -67,7 +77,27 @@ const toRoutine = (row: Row): Routine => ({
 	...(row.last_run_at ? { lastRunAt: Number(row.last_run_at) } : {}),
 	updatedAt: Number(row.updated_at),
 	...(row.made_by_bot ? { madeByBot: true } : {}),
+	...(row.ends_at ? { endsAt: Number(row.ends_at) } : {}),
+	...(row.until_text ? { until: row.until_text } : {}),
+	...(row.tell_only ? { tellOnly: true } : {}),
+	...(row.ended ? { ended: row.ended } : {}),
 });
+
+/** The next firing, unless it falls after the routine's end. */
+export function nextRunBefore(
+	triggers: Trigger[],
+	after: number,
+	endsAt: number | null | undefined,
+): number | undefined {
+	const next = nextScheduledAt(triggers, after);
+	return next !== undefined && (endsAt == null || next < endsAt) ? next : undefined;
+}
+
+/** Why a routine ended once its end date passed (the app shows the date in the owner's own time zone). */
+export const END_DATE_PASSED = "Its end date passed";
+export const endedOn = (_endsAt: number) => END_DATE_PASSED;
+
+const cleanUntil = (until: string | null | undefined) => until?.trim().slice(0, 500) || null;
 
 /** The next time any schedule trigger of `triggers` fires after `after`, or undefined. */
 export function nextScheduledAt(triggers: Trigger[], after: number): number | undefined {
@@ -122,7 +152,7 @@ export class RoutineStore {
 		const id = `rt_${crypto.randomUUID()}`;
 		const now = routineNow();
 		await this.#sql.query(
-			"INSERT INTO routines (id, account_id, bot_id, name, prompt, triggers, grant_json, active, model, next_at, created_at, updated_at, made_by_bot) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12)",
+			"INSERT INTO routines (id, account_id, bot_id, name, prompt, triggers, grant_json, active, model, next_at, created_at, updated_at, made_by_bot, ends_at, until_text, tell_only) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15)",
 			[
 				id,
 				this.#accountId,
@@ -133,9 +163,12 @@ export class RoutineStore {
 				JSON.stringify(input.grant),
 				input.active !== false,
 				input.model ? JSON.stringify(input.model) : null,
-				nextScheduledAt(input.triggers, now) ?? null,
+				nextRunBefore(input.triggers, now, input.endsAt) ?? null,
 				now,
 				options.madeByBot === true,
+				input.endsAt ?? null,
+				cleanUntil(input.until),
+				input.tellOnly === true,
 			],
 		);
 		return (await this.get(id))!;
@@ -152,8 +185,15 @@ export class RoutineStore {
 		const current = toRoutine(rows[0]);
 		if (ifUpdatedAt !== undefined && current.updatedAt !== ifUpdatedAt) throw new RoutineConflict(current);
 		const next = { ...current, ...patch };
+		const endsAt = "endsAt" in patch ? (patch.endsAt ?? null) : (current.endsAt ?? null);
+		const until = "until" in patch ? cleanUntil(patch.until) : (current.until ?? null);
+		// Turned on again, or given a later end: it is no longer ended.
+		const ended =
+			patch.active === true || ("endsAt" in patch && (endsAt === null || endsAt > routineNow()))
+				? null
+				: (current.ended ?? null);
 		await this.#sql.query(
-			"UPDATE routines SET name = $1, prompt = $2, triggers = $3, grant_json = $4, active = $5, model = $6, next_at = $7, updated_at = $8 WHERE id = $9",
+			"UPDATE routines SET name = $1, prompt = $2, triggers = $3, grant_json = $4, active = $5, model = $6, next_at = $7, updated_at = $8, ends_at = $10, until_text = $11, tell_only = $12, ended = $13 WHERE id = $9",
 			[
 				next.name,
 				next.prompt,
@@ -161,13 +201,26 @@ export class RoutineStore {
 				JSON.stringify(next.grant),
 				next.active,
 				next.model ? JSON.stringify(next.model) : null,
-				nextScheduledAt(next.triggers, routineNow()) ?? null,
+				nextRunBefore(next.triggers, routineNow(), endsAt) ?? null,
 				// Strictly later than the copy it replaces, even within one millisecond.
 				Math.max(routineNow(), (current.updatedAt ?? 0) + 1),
 				id,
+				endsAt,
+				until,
+				next.tellOnly === true,
+				ended,
 			],
 		);
 		return (await this.get(id))!;
+	}
+
+	/** Ends a routine: turned off, with why (its end date passed, or its outcome was reached). */
+	async end(id: string, why: string): Promise<Routine | undefined> {
+		await this.#sql.query(
+			"UPDATE routines SET active = false, next_at = NULL, ended = $1, updated_at = $2 WHERE id = $3 AND bot_id = $4",
+			[why.slice(0, 300), routineNow(), id, this.#botId],
+		);
+		return this.get(id);
 	}
 
 	/** Deletes a routine with its runs, retry and routing rows (they refer to it). */
@@ -194,10 +247,18 @@ export class RoutineStore {
 			"INSERT INTO routine_runs (id, account_id, bot_id, routine_id, fired_at, title, started_by, late_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
 			[id, this.#accountId, this.#botId, routine.id, run.firedAt, run.title.slice(0, 200), run.startedBy, run.lateMs],
 		);
-		await this.#sql.query("UPDATE routines SET last_run_at = $1, next_at = $2, active = $3 WHERE id = $4", [
+		const next = nextRunBefore(routine.triggers, routineNow(), routine.endsAt);
+		// A schedule with no firing left before its end date ends with this run; a routine with other triggers stays on,
+		// and its end date stops it when an event comes after it.
+		const lastBeforeEnd =
+			routine.endsAt !== undefined &&
+			next === undefined &&
+			routine.triggers.every((trigger) => trigger.kind === "schedule");
+		await this.#sql.query("UPDATE routines SET last_run_at = $1, next_at = $2, active = $3, ended = $4 WHERE id = $5", [
 			run.firedAt,
-			nextScheduledAt(routine.triggers, routineNow()) ?? null,
-			isReminder(routine.triggers) && run.startedBy === "routine" ? false : routine.active,
+			next ?? null,
+			(isReminder(routine.triggers) && run.startedBy === "routine") || lastBeforeEnd ? false : routine.active,
+			lastBeforeEnd ? endedOn(routine.endsAt!) : (routine.ended ?? null),
 			routine.id,
 		]);
 		return { id, routineId: routine.id, ...run };

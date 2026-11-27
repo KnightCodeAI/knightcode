@@ -110,15 +110,13 @@ const BotFields = Type.Partial(
 		"sectionId",
 	]),
 ).properties;
-const RoutineFields = Type.Pick(RoutineSchema, [
-	"name",
-	"prompt",
-	"triggers",
-	"grant",
-	"active",
-	"model",
-	"note",
-]).properties;
+const RoutineFields = {
+	...Type.Pick(RoutineSchema, ["name", "prompt", "triggers", "grant", "active", "model", "note", "tellOnly"])
+		.properties,
+	/** Null clears an end date or an outcome on update. */
+	endsAt: Opt(Type.Union([Type.Number(), Type.Null()])),
+	until: Opt(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
+};
 const SkillFields = { name: Type.String({ minLength: 1 }), description: Type.String(), content: Type.String() };
 const Selection = Type.Array(Type.Number());
 

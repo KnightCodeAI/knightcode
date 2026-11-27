@@ -40,3 +40,31 @@ describe("live view", () => {
 		expect(LISTEN_NOTE).toMatch(/reply with exactly PASS/);
 	});
 });
+
+it("shows a routine's run without the notes it carries for the bot, keeping its event", async () => {
+	const { routineInput } = await import("../src/routines/fire.ts");
+	const { withoutRoomNotes } = await import("../src/threads/live-view.ts");
+	const routine = {
+		id: "rt_1",
+		botId: "b",
+		name: "Parcel",
+		prompt: "Check it.",
+		triggers: [],
+		grant: { actions: [], targets: [], limits: {} },
+		active: true,
+		until: "it is delivered",
+		tellOnly: true,
+	};
+	const { content } = await routineInput(routine, {
+		firedAt: 1,
+		title: "t",
+		startedBy: "webhook",
+		lateMs: 0,
+		event: { kind: "webhook", routeKey: "k", title: "Hook", text: "Event body", fields: {} } as never,
+	});
+	expect(content).toMatch(/only tells the owner what it found/);
+	expect(content).toMatch(
+		/runs until: it is delivered\. Once that is reached, end it with my_routines, action finish, id rt_1/,
+	);
+	expect(withoutRoomNotes(content)).toBe('Routine "Parcel" is running now: Check it.\n\nEvent body');
+});

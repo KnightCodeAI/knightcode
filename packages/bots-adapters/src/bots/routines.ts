@@ -10,6 +10,7 @@ import { clearOutside, markOutside } from "@knightcode/bots-core/approvals";
 import { accountAllows } from "@knightcode/bots-core/billing";
 import { meta, setMeta } from "@knightcode/bots-core/bots";
 import {
+	endedOn,
 	indexRoutine,
 	outsideSourceOf,
 	ROUTINE_MAX_FAILURES,
@@ -87,6 +88,14 @@ async function fireIn(
 	// A lapsed plan stops routines (sign-in, history and export still work).
 	if (!(await accountAllows(sql, accountId, "routines"))) return false;
 	const store = new RoutineStore(sql, accountId, botId);
+	// Its end date passed: nothing more starts, and it turns itself off (an owner's Test run still runs).
+	if (routine.endsAt !== undefined && routineNow() >= routine.endsAt && !run.test) {
+		if (routine.active) {
+			const ended = await store.end(routine.id, endedOn(routine.endsAt));
+			if (ended) await indexRoutine(sql, ended, accountId);
+		}
+		return false;
+	}
 	if (!(await store.underRate(routine.id, routineNow(), TRIGGERS_PER_MINUTE))) return false;
 	const input = await routineInput(routine, run, attempt);
 	// A run that starts while the bot is idle starts clean; an event's run carries the outside mark.
@@ -105,7 +114,8 @@ async function fireIn(
 		requestId: input.requestId,
 		content: input.content,
 		whenBusy: "followUp",
-		grant: routine.grant,
+		// A routine that only reports carries that with its grant: every action in its run asks.
+		grant: routine.tellOnly ? ({ ...routine.grant, tellOnly: true } as Grant) : routine.grant,
 	});
 	await store.recordRun(routine, run);
 	return true;
@@ -270,7 +280,7 @@ export async function runGrant(
 	harness: Harness,
 	accountId: string,
 	botId: string,
-): Promise<{ grant: Grant; since: number } | undefined> {
+): Promise<{ grant: Grant; since: number; tellOnly?: boolean } | undefined> {
 	const { rows } = await database.account(accountId, (sql) =>
 		sql.query<{ request_id: string; submission_id: string | null; grant_json: Grant | null; at: string }>(
 			"SELECT request_id, submission_id, grant_json, at FROM run_inputs WHERE bot_id = $1 ORDER BY at",
@@ -289,7 +299,8 @@ export async function runGrant(
 		else if (status === "placed") placed.push(row);
 	}
 	if (placed.length === 0 || placed.some((row) => row.grant_json === null)) return undefined;
-	return { grant: placed[0]!.grant_json!, since: Number(placed[0]!.at) };
+	const { tellOnly, ...grant } = placed[0]!.grant_json! as Grant & { tellOnly?: boolean };
+	return { grant, since: Number(placed[0]!.at), ...(tellOnly ? { tellOnly: true } : {}) };
 }
 
 /**
