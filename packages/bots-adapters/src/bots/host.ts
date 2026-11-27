@@ -375,6 +375,12 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				entered: () => database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web")),
 				// After outside text, an address on a site the owner did not name is checked before it is fetched.
 				checkSite: siteChecker(gateContext(actions, accountId, botId)),
+				// A picture it fetches reaches a model that reads images as the picture.
+				seesImages: async () => {
+					const model = await database.account(accountId, (sql) => botModel(sql, botId));
+					const models = accountModels(config.models, accountCredentials(database, config.kek, accountId));
+					return model !== undefined && (models.getModel(model.provider, model.modelId)?.input ?? []).includes("image");
+				},
 			},
 			disabled: settings.disabledTools ?? [],
 			knowledge: botKnowledge(files, accountId, botId),

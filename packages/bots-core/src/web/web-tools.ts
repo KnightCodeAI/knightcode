@@ -18,7 +18,13 @@ export interface WebAccess {
 		/** Addresses a search returned: the search chose them, so they open without the check. */
 		trust?(urls: readonly string[]): void;
 	};
+	/** Whether the bot's model reads images: a fetched picture then reaches it as one. */
+	seesImages?(): Promise<boolean>;
 }
+
+/** Pictures web_fetch hands a model that reads images, up to this size. */
+const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
+const MAX_IMAGE_BYTES = 4_000_000;
 
 const MAX_BYTES = 1_000_000;
 const MAX_TEXT = 20_000;
@@ -68,6 +74,35 @@ export function clip(text: string, max: number): string {
 	return `${text.slice(0, end)}\n…(truncated)`;
 }
 
+/** Up to `max` bytes of the body. */
+async function readBytes(response: Response, max: number): Promise<Uint8Array> {
+	const reader = response.body?.getReader();
+	if (!reader) return new Uint8Array();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	while (size < max) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		chunks.push(value);
+		size += value.length;
+	}
+	await reader.cancel().catch(() => undefined);
+	const bytes = new Uint8Array(Math.min(size, max));
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk.subarray(0, Math.max(0, bytes.length - at)), at);
+		at += chunk.length;
+		if (at >= bytes.length) break;
+	}
+	return bytes;
+}
+
+function toBase64(bytes: Uint8Array): string {
+	let binary = "";
+	for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return btoa(binary);
+}
+
 async function readCapped(response: Response): Promise<string> {
 	const reader = response.body?.getReader();
 	if (!reader) return "";
@@ -93,7 +128,7 @@ async function readCapped(response: Response): Promise<string> {
 export async function webFetch(
 	url: string,
 	access: WebAccess = {},
-): Promise<{ url: string; status: number; title?: string; text: string }> {
+): Promise<{ url: string; status: number; title?: string; text: string; image?: { data: string; mimeType: string } }> {
 	if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https addresses can be fetched.");
 	// Every hop is checked by what the name resolves to, not only how it is spelled (connectors' guarded fetch).
 	const response = await guardedFetch(
@@ -105,6 +140,19 @@ export async function webFetch(
 		{ allowPrivate: [], ...(access.transport ? { fetch: access.transport } : {}) },
 	);
 	const type = response.headers.get("content-type") ?? "";
+	const mime = type.split(";", 1)[0]!.trim().toLowerCase();
+	// A picture, for a model that reads them: the picture itself, within its size cap.
+	if (IMAGE_TYPES.test(mime) && (await access.seesImages?.())) {
+		const bytes = await readBytes(response, MAX_IMAGE_BYTES + 1);
+		if (bytes.length <= MAX_IMAGE_BYTES)
+			return {
+				url: response.url || url,
+				status: response.status,
+				text: `(${mime}, ${bytes.length} bytes: the picture follows)`,
+				image: { data: toBase64(bytes), mimeType: mime },
+			};
+		return { url: response.url || url, status: response.status, text: `(${mime} too large to look at: over 4 MB)` };
+	}
 	if (!/text|json|xml|javascript/.test(type) && type) {
 		await response.body?.cancel();
 		return { url: response.url || url, status: response.status, text: `(${type} content is not text)` };
@@ -226,6 +274,12 @@ export const webTools = (entered: () => Promise<void> = async () => {}, computer
 		await entered();
 		return text(result);
 	};
+	// A fetched picture goes to the model as an image beside the page's details.
+	const fetched = async (result: Awaited<ReturnType<typeof webFetch>>) => {
+		const { image, ...page } = result;
+		const shown = await outside(page);
+		return image ? { output: [...shown.output, { type: "image" as const, ...image }] } : shown;
+	};
 	// An unavailable search is not the end: a known page often answers, so the owner is asked only when nothing else works.
 	const searchFailed = async (error: unknown) =>
 		error instanceof SearchUnavailable && computer
@@ -249,7 +303,7 @@ export const webTools = (entered: () => Promise<void> = async () => {}, computer
 			execute: async ({ url }) => {
 				const refused = await access.checkSite?.(url);
 				if (refused) return failure(refused);
-				return webFetch(url, access).then(outside, failure);
+				return webFetch(url, access).then(fetched, failure);
 			},
 		}),
 	];

@@ -12,17 +12,23 @@ import { hasWebSignIn } from "../vault/sign-in.ts";
 
 /** Where models come from: the development model server, when configured (never in a deployment). */
 export interface ModelsConfig {
-	devModel?: { url: string; ids: readonly string[] };
+	/** `vision`: its models read images too (BOTS_DEV_MODEL_VISION=1), for checking picture handling by hand. */
+	devModel?: { url: string; ids: readonly string[]; vision?: boolean };
 }
 
 /** The models configuration from settings the composition root read (BOTS_DEV_MODEL_URL, BOTS_DEV_MODEL_IDS). */
-export function modelsConfigFrom(settings: { BOTS_DEV_MODEL_URL?: string; BOTS_DEV_MODEL_IDS?: string }): ModelsConfig {
+export function modelsConfigFrom(settings: {
+	BOTS_DEV_MODEL_URL?: string;
+	BOTS_DEV_MODEL_IDS?: string;
+	BOTS_DEV_MODEL_VISION?: string;
+}): ModelsConfig {
 	const url = settings.BOTS_DEV_MODEL_URL?.trim();
 	const ids = (settings.BOTS_DEV_MODEL_IDS ?? "")
 		.split(",")
 		.map((id) => id.trim())
 		.filter(Boolean);
-	return url && ids.length > 0 ? { devModel: { url, ids } } : {};
+	const vision = settings.BOTS_DEV_MODEL_VISION?.trim() === "1";
+	return url && ids.length > 0 ? { devModel: { url, ids, ...(vision ? { vision } : {}) } } : {};
 }
 
 export const THINKING_CHOICES: readonly string[] = ["low", "medium", "high"];
@@ -43,7 +49,7 @@ export function accountModels(config: ModelsConfig, credentials?: CredentialStor
 }
 
 function devModelProvider(config: ModelsConfig): Provider<"openai-completions"> | undefined {
-	const { url: baseUrl, ids = [] } = config.devModel ?? {};
+	const { url: baseUrl, ids = [], vision = false } = config.devModel ?? {};
 	if (!baseUrl || ids.length === 0) return undefined;
 	return createProvider({
 		id: "fake",
@@ -62,7 +68,7 @@ function devModelProvider(config: ModelsConfig): Provider<"openai-completions"> 
 			api: "openai-completions" as const,
 			provider: "fake",
 			baseUrl,
-			input: ["text" as const],
+			input: vision ? (["text", "image"] as const) : (["text"] as const),
 			reasoning: false,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			contextWindow: 128_000,

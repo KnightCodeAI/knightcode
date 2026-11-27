@@ -234,3 +234,28 @@ it("update_bot takes only the owner's models and the thinking levels the model h
 	});
 	await expect(updateBotFromChat(store, { thinking: "max" }, rules)).rejects.toThrow(/thinking levels are low, high/);
 });
+
+it("hands a fetched picture to a model that reads images, and names it otherwise", async () => {
+	const { webTools } = await import("../src/web/web-tools.ts");
+	const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+	const transport = (async () =>
+		new Response(png, { headers: { "content-type": "image/png" } })) as unknown as typeof fetch;
+	const fetchWith = async (sees: boolean) => {
+		const tool = webTools(async () => {}, false, { transport, seesImages: async () => sees }).find(
+			(candidate) => candidate.name === "web_fetch",
+		)!;
+		return (await tool.execute(
+			{ url: "https://example.com/chart.png" } as never,
+			undefined as never,
+			undefined as never,
+		)) as {
+			output: { type: string; text?: string; data?: string; mimeType?: string }[];
+		};
+	};
+	const seen = await fetchWith(true);
+	expect(seen.output[0]!.text).toContain("the picture follows");
+	expect(seen.output[1]).toEqual({ type: "image", mimeType: "image/png", data: btoa(String.fromCharCode(...png)) });
+	const named = await fetchWith(false);
+	expect(named.output).toHaveLength(1);
+	expect(named.output[0]!.text).toContain("image/png content is not text");
+});
