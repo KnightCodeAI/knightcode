@@ -71,7 +71,7 @@ describe.skipIf(!testServerUrl)("settings", () => {
 	});
 
 	it("says what failed when there is no backup, and carries on with the backup when there is one", async () => {
-		const { client, bot } = await accountWithBot(front, "Faller");
+		const { client, bot, accountId } = await accountWithBot(front, "Faller");
 		await model("/__script", { forBot: { Faller: [{ error: "401 Unauthorized: invalid api key" }] } });
 		const alone = await run(client, bot.id, "hello", "did not answer");
 		expect(alone.at(-1)).toMatch(/^event:.* did not answer \(401 Unauthorized: invalid api key\)\. Add backup models in Settings/);
@@ -80,12 +80,24 @@ describe.skipIf(!testServerUrl)("settings", () => {
 		await model("/__script", { forBot: { Faller: [{ error: "401 Unauthorized: invalid api key" }, "From the backup."] } });
 		const rows = await run(client, bot.id, "hello again", "From the backup.");
 		expect(rows.some((row) => /^event:.* did not answer\. Carrying on with /.test(row))).toBe(true);
-		// The backup answered; the bot's own model is still its setting, and its next run goes back to it.
+		// The backup answered; the bot's own model is still its setting.
 		expect((await requests("Faller")).at(-1)!.model).toBe("fake-fast");
 		expect((await json<{ model?: { modelId: string } }>(await client.get(`/api/bots/${bot.id}`))).model?.modelId).toBe("fake-model");
+		// It failed twice in a row, so it rests 6 minutes: the next run stays on the backup instead of trying it again.
+		const rests = async () =>
+			(await harness.database.query<{ value: Record<string, { until: number; failures: number }> }>("SELECT value FROM account_docs WHERE account_id = $1 AND key = 'model-rest'", [accountId])).rows[0]?.value ?? {};
+		const rested = (await rests())["fake/fake-model"]!;
+		expect(rested.failures).toBe(2);
+		expect(rested.until - Date.now()).toBeGreaterThan(5 * 60_000);
+		await model("/__script", { forBot: { Faller: ["Still the backup."] } });
+		await run(client, bot.id, "and again", "Still the backup.");
+		expect((await requests("Faller")).at(-1)!.model).toBe("fake-fast");
+		// Once the rest is over, the next run goes back to the bot's own model, and its answer ends the failures.
+		await harness.database.query("UPDATE account_docs SET value = jsonb_set(value, '{fake/fake-model,until}', '0') WHERE account_id = $1 AND key = 'model-rest'", [accountId]);
 		await model("/__script", { forBot: { Faller: ["Home again."] } });
 		await run(client, bot.id, "and once more", "Home again.");
 		expect((await requests("Faller")).at(-1)!.model).toBe("fake-model");
+		await expect.poll(async () => (await rests())["fake/fake-model"], { timeout: 10_000 }).toBeUndefined();
 	}, 120_000);
 
 	it("offers Try again on the note that ends a failed run, and runs it again once", async () => {

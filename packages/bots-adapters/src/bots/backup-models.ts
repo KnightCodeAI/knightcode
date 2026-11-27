@@ -28,6 +28,45 @@ import { cardsChanged } from "./actions.ts";
 
 export const BACKUP_MODELS = "backup-models";
 
+/**
+ * Models that failed lately, by "provider/modelId", account-wide: a model that did not answer rests for a while, and
+ * conversations that moved to a backup stay on it until the rest is over instead of trying the failing model again at
+ * every run. Each failure in a row makes the rest longer; an answer from the model ends it.
+ */
+export const MODEL_REST = "model-rest";
+type Rests = Record<string, { until: number; failures: number }>;
+const REST_FIRST_MS = 2 * 60_000;
+const REST_MAX_MS = 6 * 3_600_000;
+
+/** How long a model rests after its `failures`-th failure in a row: 2 minutes, then three times longer, at most 6 hours. */
+export const restWindow = (failures: number) => Math.min(REST_FIRST_MS * 3 ** Math.max(0, failures - 1), REST_MAX_MS);
+
+const rests = (sql: Sql, accountId: string) => readDoc<Rests>(sql, accountId, MODEL_REST, () => ({}));
+
+/** The model failed: it rests, longer than last time when it failed before. */
+async function rest(database: Database, accountId: string, key: string, now = Date.now()): Promise<void> {
+	await database.account(accountId, async (sql) => {
+		const all = await rests(sql, accountId);
+		const failures = (all[key]?.failures ?? 0) + 1;
+		await writeDoc(sql, accountId, MODEL_REST, { ...all, [key]: { until: now + restWindow(failures), failures } });
+	});
+}
+
+/** Whether the model is resting now. */
+async function resting(database: Database, accountId: string, key: string, now = Date.now()): Promise<boolean> {
+	return database.account(accountId, async (sql) => ((await rests(sql, accountId))[key]?.until ?? 0) > now);
+}
+
+/** The model answered: its failures are forgotten. */
+async function rested(database: Database, accountId: string, key: string): Promise<void> {
+	await database.account(accountId, async (sql) => {
+		const all = await rests(sql, accountId);
+		if (!all[key]) return;
+		const { [key]: _done, ...rest } = all;
+		await writeDoc(sql, accountId, MODEL_REST, rest);
+	});
+}
+
 /** The account's backup models, in order. */
 export function backupModels(sql: Sql, accountId: string): Promise<BackupModel[]> {
 	return readDoc<BackupModel[]>(sql, accountId, BACKUP_MODELS, () => []);
@@ -93,7 +132,10 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 	const setBotMeta = (key: string, value: string) =>
 		database.account(accountId, (sql) => setMeta(sql, accountId, botId, key, value));
 	if (!fresh || !failure) {
-		// The run ended some other way: a conversation still on a backup returns to the bot's own model.
+		// The run ended some other way: a conversation still on a backup returns to the bot's own model unless it rests,
+		// and one on the bot's own model just heard from it, so its failures are forgotten.
+		if (state.tried.length === 0 && primary && failure === undefined)
+			await rested(database, accountId, `${primary.provider}/${primary.modelId}`);
 		await backToOwn();
 		return false;
 	}
@@ -111,6 +153,7 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 	const nameOf = (model: { provider: string; modelId: string }) =>
 		models.getModel(model.provider, model.modelId)?.name ?? model.modelId;
 	const failed = tried.at(-1)?.split("/") ?? [];
+	if (tried.length > 0) await rest(database, accountId, tried.at(-1)!);
 	const failedName =
 		failed.length > 1 ? nameOf({ provider: failed[0]!, modelId: failed.slice(1).join("/") }) : "The model";
 	const why = failure.reason === "no_model" ? "is not available" : "did not answer";
@@ -131,7 +174,8 @@ export async function fallBack(config: FallBackConfig, bot: RunningBot): Promise
 			`${failedName} ${why}${detail}. ${state.backups.length === 0 ? "Add backup models in Settings, AI providers, so your bots can carry on when this happens." : "The backup models were tried too."}`,
 			true,
 		);
-		await backToOwn();
+		// Every model failed: the conversation goes back to the bot's own, resting or not, for Try again.
+		await backToOwn(true);
 		await cardsChanged(config.pool, botId);
 		return false;
 	}
@@ -172,8 +216,10 @@ async function lastRun(config: FallBackConfig, bot: RunningBot) {
 		failure !== undefined &&
 		String(failure.taskId) !== state.seen &&
 		(failure.reason === "model_error" || failure.reason === "no_model");
-	const backToOwn = async () => {
+	// While the bot's own model rests after a failure, the conversation stays on the backup that answered.
+	const backToOwn = async (anyway = false) => {
 		if (state.tried.length === 0 || !primary) return;
+		if (!anyway && (await resting(database, accountId, `${primary.provider}/${primary.modelId}`))) return;
 		await root.configure({ model: primary, thinkingLevel: ownThinking }, context);
 		await database.account(accountId, (sql) => setMeta(sql, accountId, botId, "backup_tried", ""));
 	};
