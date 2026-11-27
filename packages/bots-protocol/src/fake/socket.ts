@@ -141,6 +141,7 @@ export class FakeHub {
 		else if (frame.type === "stop") this.thread(key).run?.stop();
 		// The fake's runs never fail, so it never offers Try again: a retry has nothing to do.
 		else if (frame.type === "answer") this.answer(key, frame.entryId, frame.value);
+		if (frame.type === "submit" || frame.type === "answer") socket.deliver({ type: "ack", requestId: frame.requestId });
 	}
 
 	private subscribe(socket: FakeSocket, key: ThreadKey, since: number | undefined): void {

@@ -92,6 +92,8 @@ export const ServerFrameSchema = Type.Union([
 	threaded("ops", { version: Type.Number(), ops: OpsSchema }),
 	plain("event", { event: ServerEventSchema }),
 	plain("error", { code: Type.String(), message: Type.String(), requestId: Type.Optional(Id) }),
+	/** The server holds the submit or answer with this request id: the client stops keeping it to send again. */
+	plain("ack", { requestId: Id }),
 ]);
 export type ServerFrame = Static<typeof ServerFrameSchema>;
 

@@ -1,5 +1,8 @@
 // One realtime connection for the whole UI: authenticates with a ticket, keeps each watched thread's view current by
-// applying Chord ops in version order, and resumes from the last version after a reconnect.
+// applying Chord ops in version order, and resumes from the last version after a reconnect. A message or an answer is
+// kept until the server acknowledges it and sent again after a reconnect (the server takes a request id once), so one
+// sent on a connection that died without closing (a server replaced during a deploy) is not lost; no acknowledgment
+// within ACK_MS means the connection is dead, and it is opened again.
 import {
 	type ClientFrame,
 	type ConversationView,
@@ -23,6 +26,12 @@ type Watch = {
 
 const OPEN = 1;
 const RECONNECT_MS = [250, 500, 1_000, 2_000, 5_000];
+/** How long a sent message may wait for the server's acknowledgment before the connection is taken for dead. */
+export const ACK_MS = 10_000;
+
+/** Frames the server acknowledges: they carry a request id. */
+type Acked = Extract<ClientFrame, { type: "submit" | "answer" }>;
+const isAcked = (frame: ClientFrame): frame is Acked => frame.type === "submit" || frame.type === "answer";
 
 export const threadKey = (target: ThreadTarget) =>
 	"botId" in target ? `bot:${target.botId}` : `group:${target.groupId}`;
@@ -39,6 +48,8 @@ export class ThreadSocket {
 	private readonly eventListeners = new Set<(event: ServerEvent) => void>();
 	private readonly errorListeners = new Set<(code: string, message: string) => void>();
 	private readonly queue: ClientFrame[] = [];
+	/** Sent or waiting messages and answers the server has not acknowledged yet, by request id. */
+	private readonly unacked = new Map<string, Acked>();
 
 	constructor(connect: () => WebSocketLike, ticket: () => Promise<string>) {
 		this.connect = connect;
@@ -122,14 +133,26 @@ export class ThreadSocket {
 	}
 
 	private send(frame: ClientFrame): void {
+		if (isAcked(frame)) this.unacked.set(frame.requestId, frame);
 		this.queue.push(frame);
 		if (!this.socket) void this.open();
 		else this.flush();
 	}
 
 	private flush(): void {
-		if (!this.ready || !this.socket || this.socket.readyState !== OPEN) return;
-		for (const frame of this.queue.splice(0)) this.socket.send(encodeFrame(frame));
+		const socket = this.socket;
+		if (!this.ready || !socket || socket.readyState !== OPEN) return;
+		const frames = this.queue.splice(0);
+		for (const frame of frames) socket.send(encodeFrame(frame));
+		const waiting = frames.filter(isAcked).map((frame) => frame.requestId);
+		if (waiting.length === 0) return;
+		// Still unacknowledged on the same connection: it died without closing, so it is opened again and they go again.
+		setTimeout(() => {
+			if (socket === this.socket && waiting.some((id) => this.unacked.has(id))) {
+				this.reconnect(socket);
+				socket.close();
+			}
+		}, ACK_MS);
 	}
 
 	private async open(): Promise<void> {
@@ -159,6 +182,8 @@ export class ThreadSocket {
 			// Resume every watched thread from the version it holds, so nothing is missed or repeated.
 			for (const watch of this.watches.values())
 				this.queue.push({ type: "subscribe", ...watch.target, since: watch.version });
+			// Then what the server never acknowledged, in the order it was sent: it takes a request id once.
+			for (const frame of this.unacked.values()) if (!this.queue.includes(frame)) this.queue.push(frame);
 			void this.open();
 		}, delay);
 	}
@@ -175,8 +200,12 @@ export class ThreadSocket {
 			this.attempts = 0;
 			this.flush();
 		} else if (frame.type === "event") for (const listener of this.eventListeners) listener(frame.event);
-		else if (frame.type === "error") for (const listener of this.errorListeners) listener(frame.code, frame.message);
-		else if (frame.type === "view" || frame.type === "ops") this.applyThread(frame);
+		else if (frame.type === "ack") this.unacked.delete(frame.requestId);
+		else if (frame.type === "error") {
+			// Refused is answered too: it is not sent again.
+			if (frame.requestId) this.unacked.delete(frame.requestId);
+			for (const listener of this.errorListeners) listener(frame.code, frame.message);
+		} else if (frame.type === "view" || frame.type === "ops") this.applyThread(frame);
 	}
 
 	private applyThread(frame: Extract<ServerFrame, { type: "view" | "ops" }>): void {

@@ -95,6 +95,9 @@ describe.skipIf(!testServerUrl)("socket endpoints", () => {
 		await expect.poll(() => received.map((frame) => frame.version).filter(Boolean)).toEqual([7]);
 		await appendAccountEvent(pool, "acct-ws", { kind: "bot-status", botId: "uibot", status: "working" });
 		await expect.poll(() => received.filter((frame) => frame.type === "event").map((frame) => frame.event?.kind)).toEqual(["bot-status"]);
+		// A message the server holds is acknowledged, so the client stops keeping it to send again.
+		ws.send(JSON.stringify({ type: "submit", botId: "uibot", text: "hi", requestId: "r-acked" }));
+		await expect.poll(() => received.filter((frame) => frame.type === "ack")).toEqual([{ type: "ack", requestId: "r-acked" }]);
 		ws.close();
 		await expect.poll(() => hub.topics()).toEqual([]);
 	});

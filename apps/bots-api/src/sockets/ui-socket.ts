@@ -89,7 +89,11 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 			return;
 		}
 		// The run takes as long as the members take: the socket goes on serving frames meanwhile.
-		if (frame.type === "submit") void dependencies.groups.submit(principal, groupId, frame.text).catch((error: unknown) => console.error(`ui socket: group ${groupId} run failed`, error));
+		if (frame.type === "submit") {
+			// Received is enough here: the group's run starts from it.
+			send({ type: "ack", requestId: frame.requestId });
+			void dependencies.groups.submit(principal, groupId, frame.text).catch((error: unknown) => console.error(`ui socket: group ${groupId} run failed`, error));
+		}
 	};
 	const send = (frame: ServerFrame) => {
 		try {
@@ -183,6 +187,8 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 			}
 			try {
 				await dependencies.handle(principal, botId, frame);
+				// Held: the client stops keeping it to send again after a reconnect.
+				if ("requestId" in frame) send({ type: "ack", requestId: frame.requestId });
 			} catch (error) {
 				const notFound = dependencies.isNotFound(error);
 				send({
