@@ -2,6 +2,7 @@
 // routed to it, and its answers sent back, with charts as pictures.
 export { chartSvg, chartText, chartTitle, drawable, extractCharts } from "./chart-svg.ts";
 export {
+	approvalReply,
 	type ChannelCommand,
 	channelCommand,
 	COMMANDS_HELP,

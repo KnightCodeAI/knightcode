@@ -18,6 +18,7 @@ import {
 	type BotRunner,
 	cardsChanged,
 	channelToBot,
+	resolveInboxItem,
 	createBotHost,
 	groupView,
 	ownerPresence,
@@ -33,6 +34,8 @@ import {
 	webSignIns,
 } from "@knightcode/bots-adapters";
 import { recordSecurityEvent } from "@knightcode/bots-core/account";
+import { answerClientApproval, botApprovals } from "@knightcode/bots-core/approvals";
+import { COMPUTER_DENIED_NOTE } from "@knightcode/bots-core/threads";
 import { groupOf } from "@knightcode/bots-core/groups";
 import { mailEvent } from "@knightcode/bots-core/routines";
 import { sessionLive, verifyTicket } from "@knightcode/bots-core/auth";
@@ -152,6 +155,26 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		payments,
 		devVaultOrigins: composition.devVaultOrigins,
 		coding,
+	};
+	/**
+	 * The owner's yes or no from their own chat: answers the bot's one waiting approval as the app's buttons do. A
+	 * purchase needs their passkey, and several waiting cards are answered in the app; with none the message is the bot's.
+	 */
+	const answerFromChat = async (accountId: string, botId: string, decision: "allow" | "deny"): Promise<string | undefined> => {
+		const pending = await database.account(accountId, (sql) => botApprovals(sql, botId, "pending"));
+		if (pending.length === 0) return undefined;
+		const where = `${composition.appOrigin}/bots/${encodeURIComponent(botId)}`;
+		if (pending.length > 1) return `${pending.length} cards wait for you; answer them in KnightCode Bots: ${where}`;
+		const approval = pending[0]!;
+		if (approval.action.spend !== undefined || approval.why?.kind === "spend")
+			return `"${approval.action.title}" is a purchase: confirm it with your passkey in KnightCode Bots: ${where}`;
+		const { result } = await answerClientApproval(gateContext(actions, accountId, botId), approval.id, decision);
+		if (decision === "deny" && approval.action.tool === "computer.use") await tellBot(accountId, botId, COMPUTER_DENIED_NOTE, `computer-denied:${approval.id}`);
+		await resolveInboxItem({ pool, database, jobs: composition.jobs, ...push }, accountId, { approvalId: approval.id });
+		await cardsChanged(pool, botId);
+		if (decision === "allow" && result === "ok") return `Allowed: ${approval.action.title}.`;
+		if (decision === "deny" && (result === "ok" || result === "revoked")) return `Declined: ${approval.action.title}.`;
+		return `"${approval.action.title}" was already answered or has expired.`;
 	};
 	const host = createBotHost(pool, {
 		desktop,
@@ -287,7 +310,11 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 				routing: {
 					database,
 					toBot: (link, inbound, options) =>
-						channelToBot(pool, database, runner, link, inbound, options, { senders: channels.senders, appOrigin: composition.appOrigin }),
+						channelToBot(pool, database, runner, link, inbound, options, {
+							senders: channels.senders,
+							appOrigin: composition.appOrigin,
+							approvals: (link, decision) => answerFromChat(link.accountId, link.botId, decision),
+						}),
 					telegramNotice: async (chatId, text) => channels.telegram?.notice(chatId, text),
 					slack: channels.senders.slack,
 					slackChannelName: (accountId, externalChat) => channels.slack.channelName(accountId, externalChat),

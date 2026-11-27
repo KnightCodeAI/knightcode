@@ -154,11 +154,19 @@ export async function waitingChats(sql: Sql, botId: string): Promise<ChannelLink
 	return [...links.values()];
 }
 
-/** What a chat app is told when the bot waits for the owner on a card it cannot show. A room only hears that it waits. */
-export function waitingNotice(link: ChannelLink, title: string, where: string, typed = false): string {
-	return link.mode !== "direct"
-		? "Waiting for the owner's answer in KnightCode Bots."
-		: `${title}\n${typed ? "Reply here, or answer" : "Answer"} in KnightCode Bots: ${where}`;
+/**
+ * What a chat app is told when the bot waits for the owner on a card it cannot show. A room only hears that it waits.
+ * `typed`: true when a reply answers it (a question), "approval" when yes or no does (an approval that is no purchase).
+ */
+export function waitingNotice(
+	link: ChannelLink,
+	title: string,
+	where: string,
+	typed: boolean | "approval" = false,
+): string {
+	if (link.mode !== "direct") return "Waiting for the owner's answer in KnightCode Bots.";
+	const how = typed === "approval" ? "Reply yes or no here, or answer" : typed ? "Reply here, or answer" : "Answer";
+	return `${title}\n${how} in KnightCode Bots: ${where}`;
 }
 
 /** The longest progress line a chat app is sent. */

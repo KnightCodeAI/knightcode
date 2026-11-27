@@ -9,6 +9,17 @@ export type ChannelCommand = "stop" | "status" | "pause" | "resume" | "usage" | 
 /** Commands whose answer is for the owner's eyes only: not answered in a room. */
 export const PRIVATE_COMMANDS: readonly ChannelCommand[] = ["usage", "memory"];
 
+/** An approval's answer a whole message is in the owner's direct chat ("yes", "No.", "allow"), or undefined. */
+export function approvalReply(text: string): "allow" | "deny" | undefined {
+	const word = text
+		.trim()
+		.toLowerCase()
+		.replace(/[.!\s]+$/, "");
+	if (/^(yes|y|yep|yeah|allow|approve|approved|ok|okay|go ahead|do it)$/.test(word)) return "allow";
+	if (/^(no|n|nope|deny|decline|don't|dont|not now|stop)$/.test(word)) return "deny";
+	return undefined;
+}
+
 /** The command a whole message is ("/stop", "/status@MyBot"), or undefined for anything else. */
 export function channelCommand(text: string): ChannelCommand | undefined {
 	const match = /^\/(stop|status|pause|resume|usage|memory|help)(?:@[\w.-]+)?$/i.exec(text.trim());

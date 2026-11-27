@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import {
+	approvalReply,
 	type ChannelCommand,
 	channelCommand,
 	type ChannelLink,
@@ -50,6 +51,11 @@ const context = BACKGROUND_CONTEXT;
 export interface BotChannelsConfig {
 	senders: ChannelSenders;
 	appOrigin: string;
+	/**
+	 * Answers the bot's one waiting approval from the owner's direct chat ("yes" or "no"), as the app's buttons do; what
+	 * the chat is told, or undefined when no approval waits (the message then goes to the bot).
+	 */
+	approvals?: (link: ChannelLink, decision: "allow" | "deny") => Promise<string | undefined>;
 	/** The domain bots' addresses are on (a renamed bot claims its new name's address). */
 	mailDomain?: string;
 }
@@ -63,7 +69,7 @@ export async function channelToBot(
 	inbound: InboundMessage,
 	options: { outside: boolean },
 	/** Where the bot's chats are answered at once (/status, /stop, /help); without it every message goes to the bot. */
-	commands?: Pick<BotChannelsConfig, "senders" | "appOrigin">,
+	commands?: Pick<BotChannelsConfig, "senders" | "appOrigin" | "approvals">,
 ): Promise<void> {
 	const { accountId, botId } = link;
 	// The owner's own command, from a chat app (never mail, never someone else in a room), is answered without the model.
@@ -75,6 +81,20 @@ export async function channelToBot(
 			.send(link, { text })
 			.catch((error: unknown) => console.error(`bot ${botId}: command`, error));
 		return;
+	}
+	// "Yes" or "no" from the owner's own direct chat answers the approval waiting there; never in a room, never mail.
+	const decision =
+		commands?.approvals && !options.outside && link.mode === "direct" && inbound.channel !== "email"
+			? approvalReply(inbound.text)
+			: undefined;
+	if (decision) {
+		const said = await commands!.approvals!(link, decision);
+		if (said !== undefined) {
+			await commands!.senders[link.channel]
+				.send(link, { text: said })
+				.catch((error: unknown) => console.error(`bot ${botId}: approval reply`, error));
+			return;
+		}
 	}
 	const paused = await database.account(accountId, async (sql) =>
 		(await isPaused(sql, accountId, botId)) ? (await new SettingsStore(sql, accountId, botId).read()).name : undefined,
@@ -240,7 +260,7 @@ export async function tellWaitingChats(
 	accountId: string,
 	botId: string,
 	title: string,
-	typed = false,
+	typed: boolean | "approval" = false,
 ): Promise<void> {
 	const where = `${config.appOrigin}/bots/${encodeURIComponent(botId)}`;
 	for (const link of await database.account(accountId, (sql) => waitingChats(sql, botId)))

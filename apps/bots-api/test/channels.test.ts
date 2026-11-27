@@ -148,13 +148,46 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await postTelegramUpdate(front, 558, "Mail Dana");
 		await expect.poll(async () => (await telegramSent(558)).find((m) => m.text.startsWith("Email dana@example.com")), { timeout: 20_000 }).toBeDefined();
 		const notice = (await telegramSent(558)).find((m) => m.text.startsWith("Email dana@example.com"))!;
-		expect(notice.text).toMatch(new RegExp(`\\nAnswer in KnightCode Bots: https?://\\S+/bots/${bot.id}$`));
+		expect(notice.text).toMatch(new RegExp(`\\nReply yes or no here, or answer in KnightCode Bots: https?://\\S+/bots/${bot.id}$`));
 		// Answered in the app on the other process: the mail fails, the bot is told, and its answer reaches the chat.
 		const [approval] = ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals;
 		const answered = await fetch(`${other}/api/approvals/${approval!.id}`, { method: "POST", headers: { cookie: client.cookie(), origin: other, "content-type": "application/json" }, body: JSON.stringify({ decision: "allow" }) });
 		expect(answered.status).toBe(200);
 		await expect.poll(async () => (await telegramSent(558)).map((m) => m.text), { timeout: 30_000 }).toContain("Sorry, the mail could not go.");
 	}, 60_000);
+
+	it("answers the waiting approval with yes or no from the owner's direct chat, never from a room", async () => {
+		const { client, bot, accountId } = await owner("Replier", false);
+		await answering("Replier", [
+			{ tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "hello" } },
+			"",
+			"Sorry, the mail could not go.",
+			{ tool: "send_email", args: { to: "erin@example.com", subject: "Hi", body: "hello" } },
+			"",
+			"PASS",
+			"Fine, I will not send it.",
+		]);
+		await setLink(accountId, bot.id, "telegram", "564");
+		await setLink(accountId, bot.id, "telegram", "-4104", "listen");
+		const sent = async () => (await telegramSent(564)).map((m) => m.text);
+		const pending = async () => ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals.filter((a) => a.state === "pending");
+		await postTelegramUpdate(front, 564, "Mail Dana");
+		await expect.poll(async () => (await sent()).some((t) => t.startsWith("Email dana@example.com")), { timeout: 20_000 }).toBe(true);
+		// Yes in the owner's own chat allows it, as the app's Allow does: the mail fails (no address) and the bot says so.
+		await postTelegramUpdate(front, 564, "Yes.");
+		await expect.poll(sent, { timeout: 30_000 }).toEqual(expect.arrayContaining([expect.stringMatching(/^Allowed: Email dana@example\.com/), "Sorry, the mail could not go."]));
+		expect(await pending()).toHaveLength(0);
+		// No declines the next one.
+		await postTelegramUpdate(front, 564, "Mail Erin");
+		await expect.poll(async () => (await sent()).some((t) => t.startsWith("Email erin@example.com")), { timeout: 20_000 }).toBe(true);
+		// A yes in a room the bot listens in answers nothing: it is talk for the bot, which passes.
+		await postTelegramUpdate(front, -4104, "yes", undefined, { type: "group", from: 564 });
+		await new Promise((resolve) => setTimeout(resolve, 3_000));
+		expect(await pending()).toHaveLength(1);
+		await postTelegramUpdate(front, 564, "no");
+		await expect.poll(sent, { timeout: 30_000 }).toEqual(expect.arrayContaining([expect.stringMatching(/^Declined: Email erin@example\.com/)]));
+		expect(((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals.map((a) => a.state).sort()).toEqual(["allowed", "denied"].sort());
+	}, 90_000);
 
 	it("tells a Telegram chat it can reply to a question, and sends the answer that follows the owner's answer", async () => {
 		const { client, bot, accountId } = await owner("Quizzer", false);

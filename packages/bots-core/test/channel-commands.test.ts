@@ -62,3 +62,27 @@ it("says the bot's model use this month, and lists what it remembers with what w
 	expect(channelCommand("/usage")).toBe("usage");
 	expect(channelCommand("/Memory@KnightBot")).toBe("memory");
 });
+
+it("reads a whole yes or no as an approval's answer, and nothing longer", async () => {
+	const { approvalReply } = await import("../src/channels/commands.ts");
+	for (const text of ["yes", "Yes.", "  OK ", "allow", "go ahead!", "y"])
+		expect(approvalReply(text), text).toBe("allow");
+	for (const text of ["no", "No!", "deny", "not now", "n"]) expect(approvalReply(text), text).toBe("deny");
+	for (const text of ["yes please send it to bob", "no idea", "yesterday", "", "maybe"])
+		expect(approvalReply(text), text).toBeUndefined();
+});
+
+it("tells a direct chat it can answer an approval with yes or no, and a room only that the owner is asked", async () => {
+	const { waitingNotice } = await import("../src/channels/replies.ts");
+	const link = (mode: string) =>
+		({ channel: "telegram", externalChat: "1", accountId: "a", botId: "b", mode }) as never;
+	expect(waitingNotice(link("direct"), "Email dana", "https://x/bots/b", "approval")).toBe(
+		"Email dana\nReply yes or no here, or answer in KnightCode Bots: https://x/bots/b",
+	);
+	expect(waitingNotice(link("direct"), "Buy a lamp", "https://x/bots/b")).toBe(
+		"Buy a lamp\nAnswer in KnightCode Bots: https://x/bots/b",
+	);
+	expect(waitingNotice(link("listen"), "Email dana", "w", "approval")).toBe(
+		"Waiting for the owner's answer in KnightCode Bots.",
+	);
+});

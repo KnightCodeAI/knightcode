@@ -223,7 +223,17 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 			await cardsChanged(config.pool, botId);
 			await appendAccountEvent(config.pool, accountId, { kind: "approval", approval });
 			await notifyOwner(config, accountId, botId, "input", title);
-			if (config.channels) await tellWaitingChats(config.database, config.channels, accountId, botId, title);
+			// A yes or no from the owner's chat answers it, except a purchase, which needs their passkey in the app.
+			const purchase = approval.action.spend !== undefined || approval.why?.kind === "spend";
+			if (config.channels)
+				await tellWaitingChats(
+					config.database,
+					config.channels,
+					accountId,
+					botId,
+					title,
+					purchase ? false : "approval",
+				);
 		},
 	};
 }

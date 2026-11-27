@@ -50,6 +50,9 @@ desktop apps.
   KnightCode Bots Telegram bot.
 - Slack: Add to Slack installs the app in your workspace; Link DMs sends your
   direct messages with it to one bot.
+- In your direct chat with a bot, reply yes or no to answer the approval it is
+  waiting on (a purchase still needs your passkey in the app); /status, /stop,
+  /pause, /resume, /usage and /memory answer at once. Rooms never answer cards.
 - Mail and messages from other people are outside text: they can steer a bot,
   but never widen what it may do.
 `,
