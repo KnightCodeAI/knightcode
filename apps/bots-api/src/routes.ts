@@ -4,7 +4,7 @@
 // also sent to the account's open apps as an event, as the Worker's `changed` did.
 import type { Bot, RouteName, RouteRequest, RouteResponse, SignInState } from "@knightcode/bots-protocol";
 import { onboarding, readAccount, updateAccount, AccountState, listSecurityEvents } from "@knightcode/bots-core/account";
-import { type BotInboxConfig, resolveInboxItem } from "@knightcode/bots-adapters";
+import { type BotInboxConfig, resolveInboxItem, wakeBot, wakeRun } from "@knightcode/bots-adapters";
 import { claimHandle, issueTicket, type Principal } from "@knightcode/bots-core/auth";
 import {
 	BotError,
@@ -42,7 +42,7 @@ import {
 import { listGroups } from "@knightcode/bots-core/groups";
 import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { RoutineStore } from "@knightcode/bots-core/routines";
-import { COMPUTER_DENIED_NOTE, historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
+import { addHostEntry, COMPUTER_DENIED_NOTE, historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
 import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, updateApprovalSettings } from "@knightcode/bots-core/approvals";
 import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
 import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
@@ -402,6 +402,42 @@ export const HANDLERS: Handlers = {
 		changed(deps, principal, await botCall(() => inAccount(deps, principal, (sql) => setBotFlags(sql, principal.accountId, botId, { archived: true, pinned: false })))),
 	restoreBot: async (deps, principal, { botId }) =>
 		changed(deps, principal, await botCall(() => inAccount(deps, principal, (sql) => setBotFlags(sql, principal.accountId, botId, { archived: false })))),
+	// Pause: what the bot is doing stops, as Stop does, and nothing new starts until Resume. Everything is kept.
+	pauseBot: async (deps, principal, { botId }) => {
+		const bot = await botCall(() =>
+			inAccount(deps, principal, async (sql) => {
+				const paused = await setBotFlags(sql, principal.accountId, botId, { paused: true });
+				await addHostEntry(sql, principal.accountId, botId, {
+					kind: "event",
+					id: `paused-${botId}`,
+					text: `You paused ${paused.name}. Nothing new starts until you resume it.`,
+					createdAt: Date.now(),
+				});
+				return paused;
+			}),
+		);
+		await wakeRun(deps.pool, deps.routineRoutes.config.runner(), principal.accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
+		await deps.cardsChanged(principal.accountId, botId);
+		return changed(deps, principal, bot);
+	},
+	// Resume: what waited while it was paused is taken now, oldest first.
+	resumeBot: async (deps, principal, { botId }) => {
+		const bot = await botCall(() =>
+			inAccount(deps, principal, async (sql) => {
+				const resumed = await setBotFlags(sql, principal.accountId, botId, { paused: false });
+				await addHostEntry(sql, principal.accountId, botId, {
+					kind: "event",
+					id: `paused-${botId}`,
+					text: `You resumed ${resumed.name}.`,
+					createdAt: Date.now(),
+				});
+				return resumed;
+			}),
+		);
+		await wakeBot(deps.pool, deps.routineRoutes.config.runner(), principal.accountId, botId);
+		await deps.cardsChanged(principal.accountId, botId);
+		return changed(deps, principal, bot);
+	},
 	markUnread: async (deps, principal, { botId, unread }) => {
 		const bot = await botCall(() =>
 			inAccount(deps, principal, async (sql) => {

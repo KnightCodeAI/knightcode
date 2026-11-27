@@ -11,7 +11,9 @@ import {
 	Inbox,
 	LogOut,
 	MoreHorizontal,
+	Pause,
 	Pin,
+	Play,
 	PinOff,
 	Plus,
 	Search,
@@ -185,6 +187,7 @@ function BotRow({ bot, active, sections }: { bot: Bot; active: boolean; sections
 							{bot.name}
 						</span>
 						{bot.pinned && <Pin size={12} color="var(--kb-color-text-tertiary)" aria-label="Pinned" />}
+						{bot.paused && <Pause size={12} color="var(--kb-color-text-tertiary)" aria-label="Paused" />}
 					</span>
 					<span className="kb-row__preview-row">
 						<span className="kb-row__preview" data-ref="row-preview">
@@ -259,6 +262,25 @@ function BotRow({ bot, active, sections }: { bot: Bot; active: boolean; sections
 					Duplicate
 				</MenuItem>
 				<MenuSeparator />
+				{!bot.archived &&
+					(bot.paused ? (
+						<MenuItem icon={<Play size={14} />} onSelect={() => void patch(store.api.resumeBot({ botId: bot.id }))}>
+							Resume
+						</MenuItem>
+					) : (
+						<MenuItem
+							icon={<Pause size={14} />}
+							onSelect={async () => {
+								await patch(store.api.pauseBot({ botId: bot.id }));
+								toast({
+									text: `${bot.name} paused. Nothing new starts until you resume it.`,
+									action: { label: "Resume", onAction: () => void patch(store.api.resumeBot({ botId: bot.id })) },
+								});
+							}}
+						>
+							Pause
+						</MenuItem>
+					))}
 				{!bot.archived && (
 					<MenuItem
 						icon={<Eraser size={14} />}

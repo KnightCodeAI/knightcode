@@ -27,7 +27,7 @@ import {
 	waitingNotice,
 } from "@knightcode/bots-core/channels";
 import { isQuiet } from "@knightcode/bots-core/threads";
-import { meta, SettingsStore } from "@knightcode/bots-core/bots";
+import { isPaused, meta, pausedText, SettingsStore } from "@knightcode/bots-core/bots";
 import { botWaitingCount } from "@knightcode/bots-core/inbox";
 import { OpenWork } from "@knightcode/bots-core/memory";
 import { mailThread } from "@knightcode/bots-core/mail";
@@ -68,6 +68,17 @@ export async function channelToBot(
 		await commands!.senders[link.channel]
 			.send(link, { text })
 			.catch((error: unknown) => console.error(`bot ${botId}: command`, error));
+		return;
+	}
+	const paused = await database.account(accountId, async (sql) =>
+		(await isPaused(sql, accountId, botId)) ? (await new SettingsStore(sql, accountId, botId).read()).name : undefined,
+	);
+	if (paused !== undefined) {
+		// Said in a direct chat; a room the bot listens in is not told each time.
+		if (commands && link.mode === "direct" && inbound.channel !== "email")
+			await commands.senders[link.channel]
+				.send(link, { text: pausedText(paused) })
+				.catch((error: unknown) => console.error(`bot ${botId}: paused reply`, error));
 		return;
 	}
 	const requestId = channelRequestId(inbound);

@@ -740,6 +740,13 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return { result: "ok", approval };
 		},
 
+		pauseBot: ({ botId }) => Object.assign(bot(botId), { paused: true }),
+		resumeBot: ({ botId }) => {
+			const found = bot(botId);
+			delete found.paused;
+			return found;
+		},
+
 		// Memory
 		listNotes: ({ botId }) => ({ notes: state.notes[bot(botId).id] ?? [] }),
 		getNote: ({ botId, name }) => {

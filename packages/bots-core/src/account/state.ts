@@ -9,6 +9,8 @@ import { readDoc, updateDoc } from "./docs.ts";
 export type BotFlags = {
 	pinned?: boolean;
 	archived?: boolean;
+	/** Paused by the owner: nothing new starts until they resume it. */
+	paused?: boolean;
 	sectionId?: string;
 	unread?: number;
 	needsYou?: boolean;

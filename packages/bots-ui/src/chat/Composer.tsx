@@ -42,6 +42,8 @@ export interface ComposerProps {
 	shareFor?: string;
 	/** The "Your messages" button beside Send (ChatHistory): whether the stack is open and how to toggle it. */
 	history?: { open: boolean; count: number; onToggle: () => void };
+	/** The bot takes no messages now (it is paused; `above` says so): Send keeps the draft and sends nothing. */
+	blocked?: boolean;
 }
 
 type Trigger = { char: "@" | "/"; start: number; query: string };
@@ -60,6 +62,7 @@ export function Composer({
 	above,
 	shareFor,
 	history,
+	blocked,
 }: ComposerProps) {
 	const [text, setText] = useState(() => takeDraftFor(shareFor) ?? "");
 	// Shared while this chat was already open: added to what is typed, not sent.
@@ -130,7 +133,7 @@ export function Composer({
 	};
 	const send = () => {
 		const trimmed = text.trim();
-		if (!trimmed && files.length === 0) return;
+		if ((!trimmed && files.length === 0) || blocked) return;
 		onSend(trimmed, { files, replyTo, quote });
 		setText("");
 		setFiles([]);

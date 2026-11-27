@@ -5,13 +5,23 @@
 import {
 	answerOpenQuestions,
 	answerOwnerCard,
+	cardsChanged,
 	type BotRunner,
 	type OwnerAnswerConfig,
 	ownerSpoke,
 	wakeRun,
 } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
-import { accountModels, botModel, meta, type ModelsConfig, ownedBot } from "@knightcode/bots-core/bots";
+import {
+	accountModels,
+	botModel,
+	isPaused,
+	meta,
+	type ModelsConfig,
+	ownedBot,
+	pausedText,
+	SettingsStore,
+} from "@knightcode/bots-core/bots";
 import { type FileStore, withAttachedFiles } from "@knightcode/bots-core/files";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { addHostEntry, hostEntry, viewOfFrames, withReplyContext } from "@knightcode/bots-core/threads";
@@ -40,6 +50,7 @@ export async function botFrame(
 ): Promise<void> {
 	const { accountId } = principal;
 	await work.database.account(accountId, (sql) => ownedBot(sql, botId));
+	if (frame.type === "submit" && (await pausedNote(work, accountId, botId))) return;
 	if (frame.type === "submit") {
 		// What the person answered travels with the message, so the model reads it and the transcript shows it.
 		const replied = frame.replyTo
@@ -59,6 +70,23 @@ export async function botFrame(
 	} else if (frame.type === "stop") await wakeRun(work.pool, work.runner, accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
 	else if (frame.type === "answer") await answerOwnerCard(work.cards, accountId, botId, frame.entryId, frame.value);
 	else if (frame.type === "retry") await retryRun(work, accountId, botId, frame.entryId);
+}
+
+/** A paused bot takes no message: the chat says so, once while it stays paused. True when it is paused. */
+async function pausedNote(work: BotWork, accountId: string, botId: string): Promise<boolean> {
+	const added = await work.database.account(accountId, async (sql) => {
+		if (!(await isPaused(sql, accountId, botId))) return undefined;
+		const name = (await new SettingsStore(sql, accountId, botId).read()).name;
+		await addHostEntry(sql, accountId, botId, {
+			kind: "event",
+			id: `paused-${botId}`,
+			text: pausedText(name),
+			createdAt: Date.now(),
+		});
+		return true;
+	});
+	if (added) await cardsChanged(work.pool, botId);
+	return added === true;
 }
 
 /**

@@ -8,7 +8,7 @@
 // scope, the runner's inputs and the host's hooks.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { markOutside } from "@knightcode/bots-core/approvals";
-import { meta, noteActivity, SettingsStore, setMeta } from "@knightcode/bots-core/bots";
+import { isPaused, meta, noteActivity, SettingsStore, setMeta } from "@knightcode/bots-core/bots";
 import { type BotMessage, MESSAGE_MAX, type SendResult } from "@knightcode/bots-core/groups";
 import { type FileStore, getFile, putFile } from "@knightcode/bots-core/files";
 import { addHostEntry, botMessageInput } from "@knightcode/bots-core/threads";
@@ -84,6 +84,16 @@ export async function sendBotMessage(
 		);
 		files.push({ id: ref.id, name: ref.name, size: ref.size });
 	}
+	const pausedName = await config.database.account(accountId, async (sql) =>
+		(await isPaused(sql, accountId, message.toBot))
+			? (await new SettingsStore(sql, accountId, message.toBot).read()).name
+			: undefined,
+	);
+	if (pausedName !== undefined)
+		return {
+			ok: false,
+			reason: `${pausedName} is paused by the owner, so nothing was sent. Do not try to reach it another way; tell the owner if you need it.`,
+		};
 	const hop = (await chainHop(config.database, accountId, fromBot)) + 1;
 	const fromName = await config.database.account(
 		accountId,

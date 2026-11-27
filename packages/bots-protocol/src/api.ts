@@ -247,6 +247,8 @@ export const ROUTES = [
 	route("clearConversation", "POST", "/api/bots/:botId/clear", Obj({ botId: Id }), Ok),
 	route("archiveBot", "POST", "/api/bots/:botId/archive", Obj({ botId: Id }), BotSchema),
 	route("restoreBot", "POST", "/api/bots/:botId/restore", Obj({ botId: Id }), BotSchema),
+	route("pauseBot", "POST", "/api/bots/:botId/pause", Obj({ botId: Id }), BotSchema),
+	route("resumeBot", "POST", "/api/bots/:botId/resume", Obj({ botId: Id }), BotSchema),
 	route("markUnread", "POST", "/api/bots/:botId/unread", Obj({ botId: Id, unread: Type.Boolean() }), BotSchema),
 	route(
 		"setSections",

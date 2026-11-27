@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { Grant } from "@knightcode/bots-protocol";
 import type { AgentChange, UserInput } from "@knightcode/durable";
 import { type Fanout, inAccount, topics } from "@knightcode/bots-db";
+import { isPaused } from "@knightcode/bots-core/bots";
 import type { Sql } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "./runner.ts";
@@ -98,8 +99,14 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 		),
 	);
 	const root = await bot.harness.root(context);
+	// A paused bot starts nothing new: its work waits here, taken when the owner resumes it. Stop, a model change and a
+	// cleared chat still apply. The entry points tell their senders it is paused; this holds whatever else arrives.
+	const paused = await inAccount(pool, bot.accountId, (db) => isPaused(db as Sql, bot.accountId, bot.botId));
+	let taken = 0;
 	for (const row of rows) {
 		const input = JSON.parse(row.input) as BotInput;
+		if (paused && input.kind !== "stop" && input.kind !== "configure" && input.kind !== "clear") continue;
+		taken++;
 		if (input.kind === "stop") await root.abort(context);
 		else if (input.kind === "configure") await root.configure(input.change, context);
 		else if (input.kind === "clear") await root.reset(undefined, context);
@@ -125,7 +132,7 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 		}
 		await inAccount(pool, bot.accountId, (db) => db.query("DELETE FROM bot_inputs WHERE id = $1", [row.id]));
 	}
-	return rows.length;
+	return taken;
 }
 
 /**

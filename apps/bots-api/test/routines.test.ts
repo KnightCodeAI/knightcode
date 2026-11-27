@@ -158,6 +158,22 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect(((await (await client.get(`/api/routines/${hook.id}`)).json()) as Routine)).toMatchObject({ active: false, ended: "Its end date passed" });
 	}, 60_000);
 
+	it("lets a paused bot's due runs go: no run, and its schedule moves on", async () => {
+		let now = Date.UTC(2026, 0, 5, 10, 30);
+		setRoutineClock(() => now);
+		const { client, bot, accountId } = await owner("Napper");
+		const routine = await create(client, bot.id, { name: "Hourly", prompt: "Check.", triggers: [{ kind: "schedule", cron: "0 * * * *", timeZone: "UTC" }], grant: noGrant });
+		await client.post(`/api/bots/${bot.id}/pause`, {});
+		now = Date.UTC(2026, 0, 5, 11, 1);
+		await fireDue(routines, accountId, bot.id);
+		expect(await runsOf(client, routine.id)).toHaveLength(0);
+		expect(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine).nextRunAt).toBe(Date.UTC(2026, 0, 5, 12, 0));
+		await client.post(`/api/bots/${bot.id}/resume`, {});
+		now = Date.UTC(2026, 0, 5, 12, 1);
+		await fireDue(routines, accountId, bot.id);
+		expect(await runsOf(client, routine.id)).toHaveLength(1);
+	}, 60_000);
+
 	it("lets the bot finish a routine that runs until an outcome, the owner's too, and no other", async () => {
 		const { client, bot, accountId } = await owner("Finisher");
 		const watch = await create(client, bot.id, { name: "Parcel", prompt: "Check the parcel.", triggers: [{ kind: "schedule", cron: "0 9 * * *", timeZone: "UTC" }], grant: noGrant, until: "the parcel is delivered" } as never);

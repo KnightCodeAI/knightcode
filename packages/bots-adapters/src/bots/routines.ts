@@ -8,10 +8,11 @@
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { clearOutside, markOutside } from "@knightcode/bots-core/approvals";
 import { accountAllows } from "@knightcode/bots-core/billing";
-import { meta, setMeta } from "@knightcode/bots-core/bots";
+import { isPaused, meta, setMeta } from "@knightcode/bots-core/bots";
 import {
 	endedOn,
 	indexRoutine,
+	nextRunBefore,
 	outsideSourceOf,
 	ROUTINE_MAX_FAILURES,
 	ROUTINE_RETRY_MS,
@@ -87,6 +88,14 @@ async function fireIn(
 	const botId = routine.botId;
 	// A lapsed plan stops routines (sign-in, history and export still work).
 	if (!(await accountAllows(sql, accountId, "routines"))) return false;
+	// A paused bot runs no routine: a scheduled firing is let go (its schedule moves past now), an event is dropped.
+	if (await isPaused(sql, accountId, botId)) {
+		await sql.query("UPDATE routines SET next_at = $1 WHERE id = $2", [
+			nextRunBefore(routine.triggers, routineNow(), routine.endsAt) ?? null,
+			routine.id,
+		]);
+		return false;
+	}
 	const store = new RoutineStore(sql, accountId, botId);
 	// Its end date passed: nothing more starts, and it turns itself off (an owner's Test run still runs).
 	if (routine.endsAt !== undefined && routineNow() >= routine.endsAt && !run.test) {

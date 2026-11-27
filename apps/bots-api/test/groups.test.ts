@@ -183,6 +183,44 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		socket.ws.close();
 	}, 60_000);
 
+	it("pauses a bot: its chat, other bots and its group turns are refused until it is resumed", async () => {
+		const { client, accountId, bots } = await team(["Sleeper", "Waker", "Third"]);
+		const [sleeper, waker, third] = bots;
+		const paused = (await (await client.post(`/api/bots/${sleeper!.id}/pause`, {})).json()) as { paused?: boolean };
+		expect(paused.paused).toBe(true);
+		const asked = async () => ((await (await fetch(`${models()}/__requests`)).json()) as { requests: { bot?: string }[] }).requests.filter((request) => request.bot === "Sleeper").length;
+		const before = await asked();
+		// The owner's message: a line in the chat instead of a run.
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: sleeper!.id });
+		await expect.poll(() => socket.view(sleeper!.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: sleeper!.id, text: "Are you there?", requestId: `r-${crypto.randomUUID()}` });
+		await expect
+			.poll(() => socket.view(sleeper!.id)?.entries.some((entry) => entry.kind === "event" && entry.text === "Sleeper is paused. Resume it to give it work."), { timeout: 10_000 })
+			.toBe(true);
+		socket.ws.close();
+		// Another bot is told, and nothing is sent.
+		const sent = await sendBotMessage(messages, accountId, waker!.id, { toBot: sleeper!.id, text: "Can you help?", intent: "request" });
+		expect(sent).toMatchObject({ ok: false, reason: expect.stringMatching(/^Sleeper is paused by the owner/) });
+		// In a group, the paused member sits the message out; the others answer.
+		const group = await groupOf(client, "Trio", [sleeper!.id, waker!.id, third!.id]);
+		const groupSocket = await uiSocket(front, await socketTicket(client));
+		groupSocket.send({ type: "subscribe", groupId: group.id });
+		await expect.poll(() => groupSocket.groupView(group.id), { timeout: 10_000 }).toBeDefined();
+		groupSocket.send({ type: "submit", groupId: group.id, text: "@everyone hello", requestId: `g-${crypto.randomUUID()}` });
+		await expect.poll(async () => ((await (await fetch(`${models()}/__requests`)).json()) as { requests: { bot?: string }[] }).requests.some((request) => request.bot === "Third"), { timeout: 30_000 }).toBe(true);
+		groupSocket.ws.close();
+		expect(await asked()).toBe(before);
+		// Resumed: it answers again.
+		expect(((await (await client.post(`/api/bots/${sleeper!.id}/resume`, {})).json()) as { paused?: boolean }).paused).toBeUndefined();
+		const again = await uiSocket(front, await socketTicket(client));
+		again.send({ type: "subscribe", botId: sleeper!.id });
+		await expect.poll(() => again.view(sleeper!.id), { timeout: 10_000 }).toBeDefined();
+		again.send({ type: "submit", botId: sleeper!.id, text: "Back now?", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(asked, { timeout: 30_000 }).toBeGreaterThan(before);
+		again.ws.close();
+	}, 90_000);
+
 	it("drops a duplicate message id and refuses another account's bot", async () => {
 		const { accountId, bots } = await team(["DupA", "DupB"]);
 		const [a, b] = bots;

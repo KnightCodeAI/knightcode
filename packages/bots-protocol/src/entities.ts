@@ -194,6 +194,8 @@ export const BotSchema = Type.Object({
 	status: BotStatusSchema,
 	pinned: Type.Boolean(),
 	archived: Type.Boolean(),
+	/** The owner paused it: its run was stopped, and nothing new starts until they resume it. Everything is kept. */
+	paused: Opt(Type.Boolean()),
 	sectionId: Opt(Id),
 	unread: Type.Number(),
 	needsYou: Type.Boolean(),

@@ -11,10 +11,11 @@ import {
 	accountModels,
 	botModel,
 	fenceOutsideResult,
+	isPaused,
 	meta,
 	type ModelsConfig,
-	SettingsStore,
 	setMeta,
+	SettingsStore,
 } from "@knightcode/bots-core/bots";
 import { type ConnectorsConfig, DEFAULT_PERMISSIONS, permissionFor } from "@knightcode/bots-core/connectors";
 import { Inbox } from "@knightcode/bots-core/inbox";
@@ -914,7 +915,8 @@ export async function runNudges(config: BotNudgesConfig, accountId: string, botI
 		const settings = await preparationSettings(sql, accountId);
 		return {
 			on: (await new SettingsStore(sql, accountId, botId).read()).preparation === true,
-			paused: settings.paused,
+			// Preparation paused for the account, or this bot paused by the owner.
+			paused: settings.paused || (await isPaused(sql, accountId, botId)),
 			spent: await spentThisMonth(sql, accountId),
 			allowance: settings.allowanceUsd,
 		};

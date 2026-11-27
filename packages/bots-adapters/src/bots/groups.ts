@@ -4,7 +4,7 @@
 // `group:<id>`; a message sent while one runs is not taken, as on the Worker. Every change signals `group:<id>`, so open
 // chats on any process read the thread again. Copied from the Worker's user/hub.ts (#groupFrame) and BotObject
 // (groupTurn); their edges changed to the account's Postgres scope, the lease and the fanout.
-import { accountModels, botModel, type ModelsConfig, SettingsStore } from "@knightcode/bots-core/bots";
+import { accountModels, botModel, isPaused, type ModelsConfig, SettingsStore } from "@knightcode/bots-core/bots";
 import {
 	addressees,
 	GROUP_EVENT,
@@ -99,7 +99,15 @@ export async function runGroup(
 			);
 			const names = new Map(rows.map((row) => [row.id, row.name] as const));
 			await groupChanged(config, accountId, groupId);
-			const members = group.memberIds.map((id) => ({ id, name: names.get(id) ?? id }));
+			// A paused member sits this message out; the others answer.
+			const paused = new Set(
+				await config.database.account(accountId, async (sql) => {
+					const out: string[] = [];
+					for (const id of group.memberIds) if (await isPaused(sql, accountId, id)) out.push(id);
+					return out;
+				}),
+			);
+			const members = group.memberIds.filter((id) => !paused.has(id)).map((id) => ({ id, name: names.get(id) ?? id }));
 			// Those the owner addressed, then whoever a member hands the next step to, within the group's turn budget.
 			const queue = addressees(text, members, group.leadId);
 			// Named by the owner (or everyone), or handed the next step: they answer rather than pass. The lead answering an

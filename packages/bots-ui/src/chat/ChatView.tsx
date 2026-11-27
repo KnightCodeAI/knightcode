@@ -2,7 +2,8 @@
 // socket (send, stop, answer) and the API (approvals, reactions, files, cards).
 import { getPrefs, usePref } from "../prefs.ts";
 import { type Bot, type ConversationView, previewLine } from "@knightcode/bots-protocol";
-import { ArrowDown, AtSign, CalendarClock, ChevronRight, Plug, Sparkles, Users } from "../icons/index.ts";
+import { ArrowDown, AtSign, CalendarClock, ChevronRight, Pause, Plug, Sparkles, Users } from "../icons/index.ts";
+import { Button } from "../primitives/Button.tsx";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { BotAvatar, EMOJI_REACTIONS, threadState, useAvatarReaction, useMoment } from "../avatar/BotAvatar.tsx";
 import type { AvatarState } from "../avatar/sequencer.ts";
@@ -160,6 +161,12 @@ export function Thread({
 			behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
 		});
 	const refreshBots = () => store.reload(BOTS);
+	// A paused bot's chat says so above the message box, where Resume is.
+	const pausedBot = botId && bots.get(botId)?.paused ? bots.get(botId) : undefined;
+	const resume = async (bot: Bot) => {
+		await store.api.resumeBot({ botId: bot.id });
+		refreshBots();
+	};
 
 	const actions: ChatActions = {
 		answer: (entryId, value) => {
@@ -325,6 +332,7 @@ export function Thread({
 					running={view?.running ?? false}
 					onSend={(text, draft) => void send(text, draft)}
 					onStop={() => store.socket.stop(target)}
+					blocked={pausedBot !== undefined}
 					mentions={mentions}
 					skills={skills}
 					context={context}
@@ -335,7 +343,9 @@ export function Thread({
 					onTeach={botId ? () => navigate(`/bots/${encodeURIComponent(botId)}/computer?teach=1`) : undefined}
 					onType={onType}
 					above={
-						openPage ? (
+						pausedBot ? (
+							<PausedBar bot={pausedBot} onResume={() => void resume(pausedBot)} />
+						) : openPage ? (
 							<PageActivity view={view} since={pageOpenedAt} bot={botId ? bots.get(botId) : undefined} />
 						) : atBottom ? undefined : (
 							<button
@@ -352,6 +362,21 @@ export function Thread({
 				/>
 			</div>
 		</>
+	);
+}
+
+/** A paused bot takes no work: the line says so above the message box, with Resume. */
+function PausedBar({ bot, onResume }: { bot: Bot; onResume: () => void }) {
+	return (
+		<div className="kb-page-activity kb-page-activity--status" role="status" data-ref="paused-bar">
+			<Pause size={16} />
+			<span className="kb-page-activity__text" style={{ flex: 1 }}>
+				{bot.name} is paused. Nothing new starts until you resume it.
+			</span>
+			<Button size="sm" variant="primary" onClick={onResume}>
+				Resume
+			</Button>
+		</div>
 	);
 }
 

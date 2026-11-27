@@ -117,6 +117,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		createdAt: created,
 		pinned: flags.pinned ?? false,
 		archived: flags.archived ?? false,
+		...(flags.paused ? { paused: true } : {}),
 		unread: flags.unread ?? 0,
 		// A card waiting on the owner (an approval, a question, a takeover request) also puts the bot in needs-you.
 		needsYou: (flags.needsYou ?? false) || (await botWaits(sql, botId)),
@@ -342,6 +343,14 @@ export async function setBotFlags(sql: Sql, accountId: string, botId: string, fl
 	await new AccountState(sql, accountId).setBotFlags(botId, flags);
 	return botEntity(sql, accountId, botId);
 }
+
+/** Whether the owner paused the bot: nothing new starts for it until they resume it. Runs in the account's scope. */
+export async function isPaused(sql: Sql, accountId: string, botId: string): Promise<boolean> {
+	return (await new AccountState(sql, accountId).sidebar()).bots[botId]?.paused === true;
+}
+
+/** What a paused bot's would-be senders are told. */
+export const pausedText = (name: string) => `${name} is paused. Resume it to give it work.`;
 
 /** Records whether the bot is working, for every process's bot list; true when it changed. */
 export async function setBotStatus(
