@@ -250,7 +250,7 @@ export async function answerApproval(
  * The client's answer from the inbox or a card: as `answerApproval`. "always" also puts the action on Always allow,
  * narrowed to this bot and the action's target (this recipient, repository, app or site), so allowing one email to
  * Dana never lets every bot email anyone. A card that must always show the owner (a purchase, a change shown whole,
- * an action on Always ask) saves no rule: nothing would lift it.
+ * an action on Always ask, a run that read outside text) saves no rule: nothing would lift it.
  */
 export async function answerClientApproval(
 	context: GateContext,
@@ -264,7 +264,7 @@ export async function answerClientApproval(
 		if (
 			decision === "always" &&
 			result === "ok" &&
-			!["always", "list", "tell", "spend"].includes(approval.why?.kind ?? "")
+			!["always", "list", "tell", "spend", "outside"].includes(approval.why?.kind ?? "")
 		) {
 			const settings = await approvalSettings(sql, context.accountId);
 			const target = approval.action.target?.trim();

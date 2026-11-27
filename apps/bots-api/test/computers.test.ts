@@ -314,7 +314,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { [name]: replies } }) });
 	const pending = async (client: Browser, botId: string) =>
 		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
-	const answer = async (client: Browser, approvalId: string, decision: "allow" | "deny") =>
+	const answer = async (client: Browser, approvalId: string, decision: "allow" | "always" | "deny") =>
 		((await (await client.post(`/api/approvals/${approvalId}`, { decision })).json()) as { result: string }).result;
 	const fills = (computer: string) => fakeOf(computer).browserRequests.filter((request) => request.action === "fill");
 	/** An owner's bot with computer access in "never ask" mode, opened on a socket and sent `text`. */
@@ -423,7 +423,9 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		);
 		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
 		const [first] = await pending(client, bot.id);
-		expect(await answer(client, first!.id, "allow")).toBe("ok");
+		// An "always" from an older client allows this once and saves no rule: outside text asks over every Always allow.
+		expect(await answer(client, first!.id, "always")).toBe("ok");
+		expect(((await (await client.get("/api/settings/approvals")).json()) as { allow: unknown[] }).allow).toEqual([]);
 		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("First read.");
 		socket.send({ type: "submit", botId: bot.id, text: "Read it again", requestId: "r-again-2" });
 		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);

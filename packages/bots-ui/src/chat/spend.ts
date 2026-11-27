@@ -10,7 +10,13 @@ export type ApprovalDecision = "allow" | "always" | "deny";
  */
 export function approvalDecisions(approval: Approval): ApprovalDecision[] {
 	const kind = approval.why?.kind;
-	return approval.action.spend || kind === "spend" || kind === "always" || kind === "list" || kind === "tell"
+	// Outside text asks in every mode, over any Always allow, so a rule saved from its card would never lift it.
+	return approval.action.spend ||
+		kind === "spend" ||
+		kind === "always" ||
+		kind === "list" ||
+		kind === "tell" ||
+		kind === "outside"
 		? ["deny", "allow"]
 		: ["deny", "always", "allow"];
 }

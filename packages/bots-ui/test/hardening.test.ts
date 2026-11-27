@@ -108,6 +108,8 @@ describe("spending approvals", () => {
 		expect(approvalDecisions({ ...plain, why: { kind: "always" } })).toEqual(["deny", "allow"]);
 		// On the Always ask list: an Always allow would not hold over it.
 		expect(approvalDecisions({ ...plain, why: { kind: "list" } })).toEqual(["deny", "allow"]);
+		// Outside text asks over every Always allow.
+		expect(approvalDecisions({ ...plain, why: { kind: "outside" } })).toEqual(["deny", "allow"]);
 		// An app tool whose settings ask: Always allow lifts it.
 		expect(approvalDecisions({ ...plain, why: { kind: "app" } })).toEqual(["deny", "always", "allow"]);
 	});
