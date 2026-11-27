@@ -6,6 +6,8 @@ it("reads a whole message as a command, also addressed to the bot in a group, an
 	expect(channelCommand("/status")).toBe("status");
 	expect(channelCommand("  /STOP ")).toBe("stop");
 	expect(channelCommand("/help@KnightBot")).toBe("help");
+	expect(channelCommand("/pause")).toBe("pause");
+	expect(channelCommand("/Resume@KnightBot")).toBe("resume");
 	for (const text of ["/stop now", "please /stop", "/start", "status", "/stopper", ""])
 		expect(channelCommand(text), text).toBeUndefined();
 });
@@ -14,6 +16,9 @@ it("says whether the bot works, what waits for the owner and where, and its open
 	expect(statusText({ name: "Ava", working: false, waiting: 0, openWork: [], where: "https://x/bots/b" })).toBe(
 		"Ava is idle.",
 	);
+	expect(
+		statusText({ name: "Ava", working: false, paused: true, waiting: 0, openWork: [], where: "https://x/bots/b" }),
+	).toBe("Ava is paused.");
 	const busy = statusText({
 		name: "Ava",
 		working: true,

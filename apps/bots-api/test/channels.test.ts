@@ -98,7 +98,19 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await expect.poll(async () => (await telegramSent(561)).map((m) => m.text), { timeout: 20_000 }).toContain("Commander is not working on anything.");
 		await postTelegramUpdate(front, 561, "/help@KnightBot");
 		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toMatch(/^Commands: \/status/);
+		// /pause pauses the bot: a message waits instead of reaching the model, and /resume hands it over.
+		await postTelegramUpdate(front, 561, "/pause");
+		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toMatch(/^Paused Commander: its work stopped/);
+		await postTelegramUpdate(front, 561, "/status");
+		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toBe("Commander is paused.");
+		await postTelegramUpdate(front, 561, "/pause");
+		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toMatch(/^Commander is already paused/);
 		// None of it reached the model.
+		expect(await userMessages("Commander")).toEqual([]);
+		await postTelegramUpdate(front, 561, "/resume");
+		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toBe("Resumed Commander.");
+		await postTelegramUpdate(front, 561, "/resume");
+		await expect.poll(async () => (await telegramSent(561)).at(-1)?.text, { timeout: 20_000 }).toBe("Commander is not paused.");
 		expect(await userMessages("Commander")).toEqual([]);
 	}, 60_000);
 

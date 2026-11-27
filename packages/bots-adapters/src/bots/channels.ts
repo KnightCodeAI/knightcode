@@ -37,6 +37,7 @@ import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, wakeRun } from "../runs/wake.ts";
 import { replyWithCharts } from "../channels/charts.ts";
 import { ownerSpoke, RUN_KEY } from "./actions.ts";
+import { setPaused } from "./pause.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -108,6 +109,7 @@ async function answerCommand(
 	if (command === "help") return COMMANDS_HELP;
 	const state = await database.account(accountId, async (sql) => ({
 		name: (await new SettingsStore(sql, accountId, botId).read()).name,
+		paused: await isPaused(sql, accountId, botId),
 		working: (await meta(sql, botId, "status")) === "working",
 		waiting: await botWaitingCount(sql, botId),
 		openWork: (await new OpenWork(sql, accountId, botId).list()).filter((item) => !item.done).map((item) => item.text),
@@ -116,6 +118,16 @@ async function answerCommand(
 		if (!state.working) return `${state.name} is not working on anything.`;
 		await wakeRun(pool, runner, accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
 		return `Stopped ${state.name}.`;
+	}
+	if (command === "pause") {
+		if (state.paused) return `${state.name} is already paused. Send /resume to give it work again.`;
+		await setPaused(pool, database, runner, accountId, botId, true);
+		return `Paused ${state.name}: its work stopped and nothing new starts. Send /resume to give it work again.`;
+	}
+	if (command === "resume") {
+		if (!state.paused) return `${state.name} is not paused.`;
+		await setPaused(pool, database, runner, accountId, botId, false);
+		return `Resumed ${state.name}.`;
 	}
 	return statusText({ ...state, where: `${appOrigin}/bots/${encodeURIComponent(botId)}` });
 }
