@@ -205,6 +205,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		files,
 		models: composition.models,
 		cards: { database, inbox: { pool, database, jobs: composition.jobs, ...push }, computers, tellBot },
+		computers,
 	};
 
 	const app = createApp({

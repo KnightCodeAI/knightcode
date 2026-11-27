@@ -166,40 +166,55 @@ export async function receiveBotMessage(
 }
 
 /**
+ * Copies files from the owner's Library into `~/<folder>/` on the bot's computer; answers the path of each one copied,
+ * by file id. Nothing is copied for a bot without a computer, and a copy that fails leaves the file out.
+ */
+export async function copyFilesToComputer(
+	config: { database: Database; computers?: BotComputersConfig; files?: FileStore },
+	accountId: string,
+	botId: string,
+	folder: string,
+	list: readonly { id: string; name: string }[],
+): Promise<Map<string, string>> {
+	const copied = new Map<string, string>();
+	const { computers, files } = config;
+	if (!computers || !files || list.length === 0) return copied;
+	const access = await config.database.account(
+		accountId,
+		async (sql) => (await new SettingsStore(sql, accountId, botId).read()).computerAccess,
+	);
+	if (!access) return copied;
+	const computer = await botComputerName(config.database, accountId, botId);
+	const held = await acquireComputer(computers, computer, botId, "run").catch(() => undefined);
+	if (!held || !("holdId" in held)) return copied;
+	try {
+		await onComputer(computers, computer, botId, async (env) => {
+			for (const file of list) {
+				const stored = await getFile(files, accountId, file.id);
+				if (!stored) continue;
+				const written = await env.writeFile(`${env.cwd}/${folder}/${safeName(file.name)}`, stored.body, context);
+				if (written.ok) copied.set(file.id, `~/${folder}/${safeName(file.name)}`);
+			}
+		});
+	} catch (error) {
+		console.error(`bot ${botId}: files were not copied to ~/${folder}`, error);
+	} finally {
+		await releaseHold(computers, computer, held.holdId).catch(() => undefined);
+	}
+	return copied;
+}
+
+/**
  * Copies a message's files into `~/from-bots/<sender>/` on the receiving bot's computer, and says where they are.
  * Without a computer (or when the copy fails) the files stay in the owner's Library and the note says so.
  */
 async function receiveFiles(config: BotMessagesConfig, accountId: string, message: BotMessage): Promise<string> {
 	if (!message.files?.length) return "";
 	const folder = `from-bots/${message.fromName.replace(/[^\w.-]+/g, "-") || "bot"}`;
-	const copied = new Set<string>();
-	const { computers, files } = config;
-	const access = await config.database.account(
-		accountId,
-		async (sql) => (await new SettingsStore(sql, accountId, message.toBot).read()).computerAccess,
-	);
-	if (computers && files && access) {
-		const computer = await botComputerName(config.database, accountId, message.toBot);
-		const held = await acquireComputer(computers, computer, message.toBot, "run").catch(() => undefined);
-		if (held && "holdId" in held)
-			try {
-				await onComputer(computers, computer, message.toBot, async (env) => {
-					for (const file of message.files ?? []) {
-						const stored = await getFile(files, accountId, file.id);
-						if (!stored) continue;
-						const written = await env.writeFile(`${env.cwd}/${folder}/${safeName(file.name)}`, stored.body, context);
-						if (written.ok) copied.add(file.id);
-					}
-				});
-			} catch (error) {
-				console.error(`bot ${message.toBot}: files from ${message.fromBot} were not copied`, error);
-			} finally {
-				await releaseHold(computers, computer, held.holdId).catch(() => undefined);
-			}
-	}
+	const copied = await copyFilesToComputer(config, accountId, message.toBot, folder, message.files);
 	const lines = message.files.map((file) =>
 		copied.has(file.id)
-			? `- ~/${folder}/${safeName(file.name)} (${file.size} bytes)`
+			? `- ${copied.get(file.id)} (${file.size} bytes)`
 			: `- ${safeName(file.name)} (${file.size} bytes): not on your computer; the owner has it in your Library`,
 	);
 	return `\nFiles sent with it:\n${lines.join("\n")}`;

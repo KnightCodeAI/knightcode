@@ -5,7 +5,9 @@
 import {
 	answerOpenQuestions,
 	answerOwnerCard,
+	type BotComputersConfig,
 	cardsChanged,
+	copyFilesToComputer,
 	type BotRunner,
 	type OwnerAnswerConfig,
 	ownerSpoke,
@@ -39,6 +41,8 @@ export interface BotWork {
 	models: ModelsConfig;
 	/** What answering a question or takeover card runs on. */
 	cards: OwnerAnswerConfig;
+	/** The bots' computers, where attached files the model cannot read inline are copied. */
+	computers?: BotComputersConfig;
 }
 
 /** Handles one frame for `botId` from the account `principal` acts for. Throws `BotError` for a bot it does not own. */
@@ -65,7 +69,10 @@ export async function botFrame(
 			...(replied?.kind === "message" ? { replyText: replied.text } : {}),
 		});
 		const attachments = frame.attachments ?? [];
-		const content = attachments.length ? await withAttachedFiles(work.files, accountId, typed, attachments, await seesImages(work, accountId, botId)) : typed;
+		// A PDF or an Office file goes onto the bot's computer, where its own tools open it.
+		const toComputer = (files: readonly { id: string; name: string }[]) =>
+			copyFilesToComputer({ database: work.database, files: work.files, ...(work.computers ? { computers: work.computers } : {}) }, accountId, botId, "attachments", files);
+		const content = attachments.length ? await withAttachedFiles(work.files, accountId, typed, attachments, await seesImages(work, accountId, botId), toComputer) : typed;
 		await wakeRun(work.pool, work.runner, accountId, botId, { requestId: frame.requestId, content, recall: frame.text });
 	} else if (frame.type === "stop") await wakeRun(work.pool, work.runner, accountId, botId, { kind: "stop", requestId: crypto.randomUUID() });
 	else if (frame.type === "answer") await answerOwnerCard(work.cards, accountId, botId, frame.entryId, frame.value);

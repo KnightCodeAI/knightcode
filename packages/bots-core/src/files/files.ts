@@ -34,6 +34,14 @@ const MIME: Record<string, string> = {
 	jpeg: "image/jpeg",
 	gif: "image/gif",
 	webp: "image/webp",
+	docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	zip: "application/zip",
+	html: "text/html",
+	xml: "application/xml",
+	yaml: "application/yaml",
+	yml: "application/yaml",
 };
 
 const mimeOf = (name: string) => MIME[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";

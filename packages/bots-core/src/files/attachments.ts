@@ -1,5 +1,7 @@
 // The owner's message with the files they attached (spec section 8): their own uploads only, images as image blocks
-// when the model takes images, small text files inline, anything else named so the bot can say what it cannot open.
+// when the model takes images, small text files inline. Anything else (a PDF, a Word, PowerPoint or Excel file, a large
+// text) is copied onto the bot's computer when it has one, so it opens it with its own tools; otherwise it is named so
+// the bot can say what it cannot open.
 // Copied from the Worker's BotObject #withAttachedFiles; its edges changed from the user object to the file store.
 import type { UserInput } from "@knightcode/durable";
 import { type AttachedFile, withAttachments } from "../threads/reply-context.ts";
@@ -15,10 +17,13 @@ export async function withAttachedFiles(
 	text: string,
 	ids: readonly string[],
 	seesImages: boolean,
+	/** Copies files onto the bot's computer; answers where each one it copied is (by file id). */
+	toComputer?: (files: readonly { id: string; name: string }[]) => Promise<ReadonlyMap<string, string>>,
 ): Promise<UserInput> {
 	const files: AttachedFile[] = [];
 	const texts: { name: string; text: string }[] = [];
 	const images: { type: "image"; data: string; mimeType: string }[] = [];
+	const unread: { id: string; name: string; mime: string; size: number }[] = [];
 	for (const id of ids.slice(0, 10)) {
 		const file = await getFile(store, accountId, id);
 		if (!file || file.ref.kind !== "attachment") continue;
@@ -37,9 +42,18 @@ export async function withAttachedFiles(
 			else texts.push({ name: ref.name, text: "(An image: the model this bot runs on cannot see images.)" });
 		} else if (/^text\/|json|csv|xml|yaml|markdown/.test(ref.mime) && body.length <= ATTACHED_TEXT_MAX) {
 			texts.push({ name: ref.name, text: new TextDecoder().decode(body) });
-		} else {
-			texts.push({ name: ref.name, text: `(${ref.mime}, ${ref.size} bytes: its contents cannot be read here.)` });
-		}
+		} else unread.push({ id: ref.id, name: ref.name, mime: ref.mime, size: ref.size });
+	}
+	const placed =
+		unread.length && toComputer ? await toComputer(unread).catch(() => new Map<string, string>()) : new Map();
+	for (const file of unread) {
+		const path = placed.get(file.id);
+		texts.push({
+			name: file.name,
+			text: path
+				? `(${file.mime}, ${file.size} bytes: on your computer at ${path}. Open it with your tools, such as bash.)`
+				: `(${file.mime}, ${file.size} bytes: its contents cannot be read here.)`,
+		});
 	}
 	const withFiles = withAttachments(text, files, texts);
 	return images.length ? [{ type: "text", text: withFiles }, ...images] : withFiles;
