@@ -30,6 +30,8 @@ import {
 	acquireComputer,
 	type BotComputersConfig,
 	computerClock,
+	CONTROL_CHECK_IN_MS,
+	controlCheckIn,
 	computerTopic,
 	heartbeatHold,
 	releaseHold,
@@ -233,6 +235,7 @@ function attachScreen(
 		unsubscribe();
 		stopReconnects();
 		clearInterval(renewal);
+		clearInterval(checkIns);
 		vnc.close();
 		client.close(1000, "screen closed");
 		// After any report still under way, which may have just taken a new hold.
@@ -278,6 +281,12 @@ function attachScreen(
 			}),
 		RENEW_MS,
 	);
+	// The owner in control, with this screen in view: they are still on it, so the bot keeps waiting.
+	const checkIn = () =>
+		report(async () => {
+			if (visible && controlled) await controlCheckIn(computers, computer, grant.botId);
+		});
+	const checkIns = setInterval(checkIn, CONTROL_CHECK_IN_MS);
 	report(recheck);
 	vnc.onMessage((data) => {
 		if (!closed) client.send(data);
@@ -288,7 +297,10 @@ function attachScreen(
 			if (closed) return;
 			// Text frames are the page's visibility reports (noVNC sends only binary ones), never input for the computer.
 			if (typeof data === "string") {
-				if (data === "visible" || data === "hidden") report(() => seen(data === "visible"));
+				if (data === "visible" || data === "hidden") {
+					report(() => seen(data === "visible"));
+					if (data === "visible") checkIn();
+				}
 				return;
 			}
 			// A view grant's input is dropped unless the owner holds control; a message no viewer sends closes it.

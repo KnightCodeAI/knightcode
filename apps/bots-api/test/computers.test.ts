@@ -14,9 +14,15 @@ import {
 	budgetChanged,
 	computerAlarm,
 	computerBrowser,
+	computerClientState,
 	computerFillLogin,
 	computerStatus,
+	CONTROL_IDLE_MS,
+	CONTROL_RETURNED,
+	controlCheckIn,
 	heartbeatHold,
+	OWNER_HAS_CONTROL,
+	setComputerControl,
 	openComputerTransport,
 	releaseHold,
 } from "@knightcode/bots-adapters";
@@ -159,6 +165,26 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		// The password field is still the password.
 		await computerFillLogin(config, computer, "b1", { ref: "password", itemId: login.id, field: "password" });
 		expect((fakeOf(computer).browserRequests.filter((request) => request.action === "fill").at(-1) as { secret?: string }).secret).toBe("hunter2");
+	}, 60_000);
+
+	it("refuses the bot's screen actions while the owner holds the screen, and gives it back a minute after they leave", async () => {
+		const { accountId: computer } = await account("Shared", 1_000);
+		await acquire(computer, "b1");
+		const act = () => computerBrowser(config, computer, "b1", { action: "act", ref: "1", do: "click" });
+		await setComputerControl(config, computer, "b1", true);
+		expect(await act()).toEqual({ error: OWNER_HAS_CONTROL });
+		// Looking is fine.
+		expect((await computerBrowser(config, computer, "b1", { action: "snapshot" })).error).toBeUndefined();
+		// Their screen in view keeps checking in: the bot keeps waiting.
+		now += CONTROL_IDLE_MS - 5_000;
+		await controlCheckIn(config, computer, "b1");
+		now += CONTROL_IDLE_MS - 5_000;
+		expect(await act()).toEqual({ error: OWNER_HAS_CONTROL });
+		// No check-in for over a minute: the screen goes back, and the bot is told to look before acting.
+		now += CONTROL_IDLE_MS;
+		expect(await act()).toEqual({ error: CONTROL_RETURNED });
+		expect((await computerClientState(config, computer)).screens).toContainEqual({ botId: "b1", controller: "bot" });
+		expect((await act()).error).toBeUndefined();
 	}, 60_000);
 
 	it("stays awake while a bot run holds it", async () => {

@@ -71,6 +71,48 @@ export interface BotComputersConfig {
 export const computerClock = (config: Pick<BotComputersConfig, "now">) => config.now?.() ?? Date.now();
 const clock = computerClock;
 
+/**
+ * One actor on a screen at a time: while the owner holds a bot's screen, the bot's actions on it are refused (looking is
+ * not). An open screen in view checks in for the owner every CONTROL_CHECK_IN_MS; once nobody has for CONTROL_IDLE_MS
+ * (the owner closed the tab or looked away), the screen goes back to the bot at its next action, which is refused once
+ * so the bot looks at the screen the owner may have changed before acting on it.
+ */
+export const CONTROL_CHECK_IN_MS = 20_000;
+export const CONTROL_IDLE_MS = 60_000;
+const controlSeenKey = (botId: string) => `control_seen:${botId}`;
+export const OWNER_HAS_CONTROL =
+	"The owner has taken control of your screen, so your actions on it wait until they hand it back. Tell them what you need, or work on something else.";
+export const CONTROL_RETURNED =
+	"The owner left your screen, so it is yours again. Look at it first (browser_snapshot or computer_screenshot): they may have changed it.";
+
+/** The owner is on the bot's screen with control now. */
+export async function controlCheckIn(config: BotComputersConfig, computer: string, botId: string): Promise<void> {
+	const { accountId } = parseComputerName(computer);
+	await inAccount(config, accountId, (sql) =>
+		setComputerMeta(sql, accountId, computer, controlSeenKey(botId), String(clock(config))),
+	);
+}
+
+/**
+ * Why the bot may not act on its screen now, or undefined when it may: the owner holds it, or has just left it (the
+ * screen is handed back, and this one action is refused so the bot looks first).
+ */
+export async function screenBusy(
+	config: BotComputersConfig,
+	computer: string,
+	botId: string,
+): Promise<string | undefined> {
+	const { accountId } = parseComputerName(computer);
+	const state = await inAccount(config, accountId, async (sql) => ({
+		controllers: JSON.parse((await computerMeta(sql, computer, "controllers")) ?? "{}") as Record<string, string>,
+		seen: Number((await computerMeta(sql, computer, controlSeenKey(botId))) ?? 0),
+	}));
+	if (state.controllers[botId] !== "user") return undefined;
+	if (clock(config) - state.seen <= CONTROL_IDLE_MS) return OWNER_HAS_CONTROL;
+	await handBackControl(config, computer, botId);
+	return CONTROL_RETURNED;
+}
+
 /** Why a hold was refused. */
 export type HoldRefused = { refused: "spending_limit" | "maintenance" };
 
@@ -231,6 +273,11 @@ export async function computerBrowser(
 	if (!(await holds(config, computer, botId))) return { error: "The computer is not running for this bot." };
 	if (!provider.browser) return { error: "This computer has no browser." };
 	if (request.action === "fill") return { error: "Fill logins with fillLogin." };
+	// Reading the page is always fine; changing it waits while the owner has the screen.
+	if (request.action !== "snapshot" && request.action !== "location") {
+		const busy = await screenBusy(config, computer, botId);
+		if (busy) return { error: busy };
+	}
 	// Home routing through the desktop app: the page comes over the owner's own connection.
 	const routed =
 		request.action === "navigate" && config.home
@@ -256,6 +303,8 @@ export async function computerFillCard(
 	const provider = config.provider(computer);
 	if (!(await holds(config, computer, botId))) return { error: "The computer is not running for this bot." };
 	if (!provider.browser) return { error: "This computer has no browser." };
+	const busy = await screenBusy(config, computer, botId);
+	if (busy) return { error: busy };
 	const result = await provider.browser(computer, await botUserFor(botId), {
 		action: "fill",
 		ref: input.ref,
@@ -284,6 +333,8 @@ export async function computerFillLogin(
 		(candidate) => candidate.id === input.itemId && candidate.kind === "login",
 	);
 	if (!item) return { error: "No login with that id in the vault." };
+	const busy = await screenBusy(config, computer, botId);
+	if (busy) return { error: busy };
 	const page = await provider.browser(computer, botUser, { action: "location" });
 	if (!page.url || !originMatches(page.url, item.origin))
 		return { error: `This page is not ${item.origin ?? "the login's site"}; the login was not filled.` };
@@ -317,6 +368,11 @@ export async function computerDesktop(
 	const provider = config.provider(computer);
 	if (!(await holds(config, computer, botId))) return { error: "The computer is not running for this bot." };
 	if (!provider.desktop) return { error: "This computer has no desktop." };
+	// A screenshot is only looking; anything else waits while the owner has the screen.
+	if (request.action !== "screenshot") {
+		const busy = await screenBusy(config, computer, botId);
+		if (busy) return { error: busy };
+	}
 	const result = await provider.desktop(computer, await botUserFor(botId), request);
 	if ("x" in request && !result.error)
 		await pointed(
@@ -419,6 +475,8 @@ export async function setComputerControl(
 		>;
 		controllers[botId] = take ? "user" : "bot";
 		await setComputerMeta(sql, accountId, computer, "controllers", JSON.stringify(controllers));
+		// Taking it counts as being on it: the minute before it goes back starts now.
+		if (take) await setComputerMeta(sql, accountId, computer, controlSeenKey(botId), String(clock(config)));
 	});
 	await screensRecheck(config, computer);
 	return computerClientState(config, computer);

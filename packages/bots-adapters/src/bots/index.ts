@@ -92,13 +92,18 @@ export {
 	computerFillCard,
 	computerFillLogin,
 	computerStatus,
+	CONTROL_IDLE_MS,
+	CONTROL_RETURNED,
+	controlCheckIn,
 	heartbeatHold,
 	type HoldRefused,
 	openComputerTransport,
 	releaseHold,
 	revokeScreens,
 	saveComputer,
+	screenBusy,
 	setComputerControl,
+	OWNER_HAS_CONTROL,
 	startMaintenance,
 } from "./computers.ts";
 export {
