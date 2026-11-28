@@ -724,6 +724,14 @@ export const ROUTES = [
 	// Routines, runs, usage
 	route("listRoutines", "GET", "/api/routines", Obj({ botId: Opt(Id) }), Obj({ routines: Type.Array(RoutineSchema) })),
 	route("getRoutine", "GET", "/api/routines/:id", Obj({ id: Id }), RoutineSchema),
+	/** The runs the account's routines have scheduled from `from` to `to` (up to six weeks), in time order. */
+	route(
+		"routineCalendar",
+		"GET",
+		"/api/routine-calendar",
+		Obj({ from: Type.Number(), to: Type.Number() }),
+		Obj({ runs: Type.Array(Obj({ routineId: Id, botId: Id, at: Type.Number() })) }),
+	),
 	route("createRoutine", "POST", "/api/routines", Obj({ botId: Id, ...RoutineFields }), RoutineSchema),
 	route(
 		"updateRoutine",

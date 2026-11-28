@@ -7,7 +7,7 @@ import { codingClientRuns, codingRun } from "@knightcode/bots-core/runs";
 import { accountAllows } from "@knightcode/bots-core/billing";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { accountBotIds, BotError, meta, ownedBot } from "@knightcode/bots-core/bots";
-import { clientRuns, indexRoutine, mintWebhook, RoutineConflict, routineNow, RoutineStore } from "@knightcode/bots-core/routines";
+import { CALENDAR_SPAN_MS, clientRuns, indexRoutine, mintWebhook, RoutineConflict, routineCalendar, routineNow, RoutineStore } from "@knightcode/bots-core/routines";
 import type { Sql } from "@knightcode/bots-ports";
 import type { Run } from "@knightcode/bots-protocol";
 import type { Handlers, RouteDependencies } from "./routes.ts";
@@ -66,6 +66,14 @@ export const ROUTINE_HANDLERS: Handlers = {
 			for (const id of ids) routines.push(...(await new RoutineStore(sql, principal.accountId, id).list()));
 			return { routines };
 		}),
+	routineCalendar: async (deps, principal, { from, to }) => {
+		if (!(to > from) || to - from > CALENDAR_SPAN_MS) throw new HttpError(400, "invalid", "give a span of up to six weeks");
+		return inAccount(deps, principal, async (sql) => {
+			const routines = [];
+			for (const id of await accountBotIds(sql)) routines.push(...(await new RoutineStore(sql, principal.accountId, id).list()));
+			return { runs: routineCalendar(routines, from, to) };
+		});
+	},
 	getRoutine: async (deps, principal, { id }) =>
 		inAccount(deps, principal, async (sql) => {
 			const routine = await new RoutineStore(sql, principal.accountId, await routineBot(sql, id)).get(id);

@@ -1051,6 +1051,13 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 
 		// Routines, runs, usage
 		listRoutines: ({ botId }) => ({ routines: state.routines.filter((r) => botId === undefined || r.botId === botId) }),
+		// The fake keeps no schedules: each active routine's next run, when it falls in the span.
+		routineCalendar: ({ from, to }) => ({
+			runs: state.routines
+				.filter((r) => r.active && r.nextRunAt !== undefined && r.nextRunAt >= from && r.nextRunAt < to)
+				.map((r) => ({ routineId: r.id, botId: r.botId, at: r.nextRunAt! }))
+				.sort((x, y) => x.at - y.at),
+		}),
 		getRoutine: ({ id }) => find(state.routines, id, "routine"),
 		createRoutine: ({ endsAt, until, ...fields }) => {
 			bot(fields.botId);

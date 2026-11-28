@@ -25,6 +25,7 @@ import { PagesLibrary } from "./pages/Library.tsx";
 import { PageView } from "./pages/PageView.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { SkillsLibrary } from "./skills/Library.tsx";
+import { RoutineCalendar } from "./routines/RoutineCalendar.tsx";
 import { trackScrollHover } from "./primitives/scrollbars.ts";
 import { ToastProvider } from "./primitives/Toast.tsx";
 import { applyThemePreference } from "./theme.ts";
@@ -229,6 +230,7 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 			{route.name === "new" && <CreateBot tab={route.tab} onClose={backToChat} />}
 			{route.name === "connectors" && <Catalog appId={route.appId} onClose={backToChat} />}
 			{route.name === "skills" && <SkillsLibrary onClose={backToChat} />}
+			{route.name === "routines" && <RoutineCalendar onClose={backToChat} />}
 			{/* One element for both routes: moving between them must not remount (and re-animate) the dialog. */}
 			{(route.name === "settings" || route.name === "activity") && (
 				<SettingsDialog view={route.name === "activity" ? "activity" : route.section} onClose={backToChat} />
@@ -318,6 +320,7 @@ function isOverlay(route: Route): boolean {
 		route.name === "new" ||
 		route.name === "connectors" ||
 		route.name === "skills" ||
+		route.name === "routines" ||
 		route.name === "settings" ||
 		route.name === "activity"
 	);

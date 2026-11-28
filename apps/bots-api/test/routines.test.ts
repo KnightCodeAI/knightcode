@@ -67,6 +67,26 @@ describe.skipIf(!testServerUrl)("routines", () => {
 	const mailTo = (address: string, body: string, authenticated = true) =>
 		postMail(other, MAIL_SECRET, { from: "Dana <dana@example.com>", to: address, raw: rawMail({ subject: "Review", body, authenticated }) });
 
+	it("lays out the account's scheduled runs for the calendar, across its bots, within six weeks at most", async () => {
+		const { client, bot } = await owner("Planner");
+		const other = (await (await client.post("/api/bots", { name: "Second" })).json()) as { id: string };
+		const grant = { actions: [], targets: [], limits: {} };
+		const start = Date.UTC(2031, 0, 6); // a Monday
+		await create(client, bot.id, { name: "Daily", prompt: "p", grant, triggers: [{ kind: "schedule", cron: "0 8 * * *", timeZone: "UTC" }] });
+		await create(client, other.id, { name: "Once", prompt: "p", grant, triggers: [{ kind: "schedule", at: start + 36 * 3_600_000, timeZone: "UTC" }] });
+		await create(client, bot.id, { name: "Mail", prompt: "p", grant, triggers: [{ kind: "email" }] });
+		const calendar = async (from: number, to: number) => client.get(`/api/routine-calendar?from=${from}&to=${to}`);
+		const { runs } = (await (await calendar(start, start + 3 * 86_400_000)).json()) as { runs: { botId: string; at: number }[] };
+		expect(runs.map((run) => [run.botId, (run.at - start) / 3_600_000])).toEqual([
+			[bot.id, 8],
+			[bot.id, 32],
+			[other.id, 36],
+			[bot.id, 56],
+		]);
+		expect((await calendar(start, start + 43 * 86_400_000)).status).toBe(400);
+		expect((await calendar(start, start)).status).toBe(400);
+	}, 60_000);
+
 	it("does not let instructions in an email act outside the routine's grant", async () => {
 		const { client, bot, address } = await owner("Gatekeeper");
 		// The model obeys the email: it tries to mail the vault to the sender.

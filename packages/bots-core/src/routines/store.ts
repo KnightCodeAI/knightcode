@@ -93,6 +93,33 @@ export function nextRunBefore(
 	return next !== undefined && (endsAt == null || next < endsAt) ? next : undefined;
 }
 
+/** The longest stretch the calendar lays out at once, and the most runs it returns. */
+export const CALENDAR_SPAN_MS = 42 * 24 * 60 * 60 * 1000;
+export const CALENDAR_RUNS_MAX = 1_000;
+
+/**
+ * The runs the account's active routines have scheduled from `from` (inclusive) to `to` (exclusive), in time order: the
+ * same times the scheduler fires them at, stopping at each routine's end date. Event triggers have no time, so a routine
+ * with only those has none.
+ */
+export function routineCalendar(
+	routines: readonly Routine[],
+	from: number,
+	to: number,
+): { routineId: string; botId: string; at: number }[] {
+	const runs: { routineId: string; botId: string; at: number }[] = [];
+	for (const routine of routines) {
+		if (!routine.active) continue;
+		for (let at = from - 1; runs.length < CALENDAR_RUNS_MAX;) {
+			const next = nextRunBefore(routine.triggers, at, routine.endsAt);
+			if (next === undefined || next >= to) break;
+			runs.push({ routineId: routine.id, botId: routine.botId, at: next });
+			at = next;
+		}
+	}
+	return runs.sort((a, b) => a.at - b.at).slice(0, CALENDAR_RUNS_MAX);
+}
+
 /** Why a routine ended once its end date passed (the app shows the date in the owner's own time zone). */
 export const END_DATE_PASSED = "Its end date passed";
 export const endedOn = (_endsAt: number) => END_DATE_PASSED;

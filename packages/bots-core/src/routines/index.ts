@@ -20,6 +20,8 @@ export {
 	END_DATE_PASSED,
 	endedOn,
 	nextRunBefore,
+	CALENDAR_SPAN_MS,
+	routineCalendar,
 	nextScheduledAt,
 	RoutineConflict,
 	routineDeadline,

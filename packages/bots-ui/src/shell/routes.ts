@@ -26,6 +26,7 @@ export type Route =
 	| { name: "new"; tab: "create" | "templates" | "import" }
 	| { name: "connectors"; appId?: string }
 	| { name: "skills" }
+	| { name: "routines" }
 	| { name: "settings"; section: SettingsSection }
 	| { name: "inbox" }
 	| { name: "activity" }
@@ -74,6 +75,7 @@ export function parseRoute(pathname: string, search = ""): Route {
 	}
 	if (first === "connectors") return { name: "connectors", appId: second };
 	if (first === "skills") return { name: "skills" };
+	if (first === "routines" && !second) return { name: "routines" };
 	if (first === "settings")
 		return { name: "settings", section: second && SECTIONS.has(second) ? (second as SettingsSection) : "account" };
 	if (first === "inbox") return { name: "inbox" };
@@ -101,6 +103,8 @@ export function formatRoute(route: Route): string {
 			return route.tab === "create" ? "/new" : `/new?tab=${route.tab}`;
 		case "connectors":
 			return route.appId ? `/connectors/${enc(route.appId)}` : "/connectors";
+		case "routines":
+			return "/routines";
 		case "skills":
 			return "/skills";
 		case "settings":

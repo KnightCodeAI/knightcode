@@ -1,6 +1,6 @@
 // A bot's routines at the top of its details: each opens its editor; New routine adds one, also when there are none.
 import { type Bot, isReminder, type Routine } from "@knightcode/bots-protocol";
-import { Plus } from "../icons/index.ts";
+import { CalendarClock, Plus } from "../icons/index.ts";
 import { navigate } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
 
@@ -24,9 +24,14 @@ export function RoutineList({ bot }: { bot: Bot }) {
 	const head = (
 		<div className="kb-group__title kb-group__title--action">
 			<span>Routines</span>
-			<button type="button" className="kb-browser__more" onClick={() => navigate(routinePath(bot.id))}>
-				<Plus size={12} /> New routine
-			</button>
+			<span className="kb-group__actions">
+				<button type="button" className="kb-browser__more" onClick={() => navigate({ name: "routines" })}>
+					<CalendarClock size={12} /> Calendar
+				</button>
+				<button type="button" className="kb-browser__more" onClick={() => navigate(routinePath(bot.id))}>
+					<Plus size={12} /> New routine
+				</button>
+			</span>
 		</div>
 	);
 	// Empty, New routine is still here: otherwise the editor opens only from chat or the search palette.
