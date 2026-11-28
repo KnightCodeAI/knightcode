@@ -184,7 +184,8 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await postTelegramUpdate(front, -4104, "yes", undefined, { type: "group", from: 564 });
 		await new Promise((resolve) => setTimeout(resolve, 3_000));
 		expect(await pending()).toHaveLength(1);
-		await postTelegramUpdate(front, 564, "no");
+		// A no in another language, with words after it, declines.
+		await postTelegramUpdate(front, 564, "Não, não envies.");
 		await expect.poll(sent, { timeout: 30_000 }).toEqual(expect.arrayContaining([expect.stringMatching(/^Declined: Email erin@example\.com/)]));
 		expect(((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals.map((a) => a.state).sort()).toEqual(["allowed", "denied"].sort());
 	}, 90_000);
