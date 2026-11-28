@@ -1,7 +1,7 @@
 // The account as the client sees it, and its getting-started checklist and catch-up. Copied from the Worker's
 // UserObject (account, updateAccount, onboarding, markOnboarding, catchUpNow, touch); the plan and the inbox
 // arrive with billing and the inbox topics in phase 3b, so a new account reads as on no plan with nothing waiting.
-import type { Account, Onboarding } from "@knightcode/bots-protocol";
+import { type Account, KEPT_OUT_MAX, keptOutAppName, type Onboarding } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { readDoc, updateDoc, writeDoc } from "./docs.ts";
 import { AccountState, type Profile } from "./state.ts";
@@ -33,6 +33,7 @@ export async function readAccount(sql: Sql, accountId: string): Promise<Account>
 		...(profile.defaultModel ? { defaultModel: profile.defaultModel } : {}),
 		helperModels: profile.helperModels,
 		favoriteModels: profile.favoriteModels ?? [],
+		...(profile.keptOutApps?.length ? { keptOutApps: profile.keptOutApps } : {}),
 		createdAt: Number(row?.created_at ?? 0),
 	};
 }
@@ -41,9 +42,11 @@ export async function readAccount(sql: Sql, accountId: string): Promise<Account>
 export async function updateAccount(
 	sql: Sql,
 	accountId: string,
-	patch: Partial<Pick<Account, "name" | "timeZone" | "defaultModel" | "helperModels" | "favoriteModels">>,
+	patch: Partial<
+		Pick<Account, "name" | "timeZone" | "defaultModel" | "helperModels" | "favoriteModels" | "keptOutApps">
+	>,
 ): Promise<Account> {
-	const { favoriteModels, ...rest } = patch;
+	const { favoriteModels, keptOutApps, ...rest } = patch;
 	const seen = new Set<string>();
 	const unique = favoriteModels?.filter(({ provider, modelId }) => {
 		const key = JSON.stringify([provider, modelId]);
@@ -52,9 +55,16 @@ export async function updateAccount(
 	const change: Partial<Profile> = {
 		...rest,
 		...(unique ? { favoriteModels: unique.map(({ provider, modelId }) => ({ provider, modelId })) } : {}),
+		...(keptOutApps ? { keptOutApps: keptOutList(keptOutApps) } : {}),
 	};
 	await new AccountState(sql, accountId).updateProfile(change);
 	return readAccount(sql, accountId);
+}
+
+/** The keep-out list as saved: each name as keptOutAppName writes it, text that is no app name left out, once each. */
+export function keptOutList(names: readonly string[]): string[] {
+	const kept = names.map(keptOutAppName).filter((name): name is string => name !== undefined);
+	return [...new Set(kept)].slice(0, KEPT_OUT_MAX);
 }
 
 /** The getting-started checklist: what the user has done since signing up, each step marked when it happens. */

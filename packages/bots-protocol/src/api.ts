@@ -133,6 +133,7 @@ export const ROUTES = [
 			defaultModel: Opt(ModelRefSchema),
 			helperModels: Opt(AccountSchema.properties.helperModels),
 			favoriteModels: Opt(AccountSchema.properties.favoriteModels),
+			keptOutApps: AccountSchema.properties.keptOutApps,
 		}),
 		AccountSchema,
 	),

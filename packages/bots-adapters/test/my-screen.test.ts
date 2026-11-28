@@ -113,6 +113,33 @@ describe("the tools", () => {
 		});
 	});
 
+	it("stops in front of the apps the owner keeps bots out of, read again before each step", async () => {
+		expect(keptOutApp("Slack", ["slack"])).toBe("an app the owner keeps bots out of");
+		expect(keptOutApp("slack-helper", ["slack"])).toBeUndefined();
+		// The built-in reason wins for an app on both lists.
+		expect(keptOutApp("cmd", ["cmd"])).toBe("a terminal");
+		const lists = [["slack"], ["slack", "my app.v2+"]];
+		const commands: string[] = [];
+		const [look, act] = myScreenTools(
+			async (_session, command) => {
+				commands.push(command);
+				return {
+					ok: true,
+					output: command.startsWith("echo") ? "Windows_NT" : "1920x1080 1366x768\nQUJD",
+					exitCode: 0,
+				};
+			},
+			async () => lists.shift() ?? [],
+		) as unknown as Tool[];
+		await look!.execute({});
+		await act!.execute({ actions: [{ kind: "click", x: 1, y: 2 }] });
+		const [first, second] = commands.filter((command) => !command.startsWith("echo")).map(decoded);
+		expect(first).toContain("@('^slack$', 'an app the owner keeps bots out of')");
+		expect(first).not.toContain("my app");
+		// A name is matched as written: its dots and plus are not patterns.
+		expect(second).toContain("@('^my app\\.v2\\+$', 'an app the owner keeps bots out of')");
+	});
+
 	it("says so on a computer that is not Windows", async () => {
 		const { look } = toolsWith(() => "%OS%\n");
 		expect(await look.execute({})).toMatchObject({

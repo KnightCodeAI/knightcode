@@ -5,7 +5,8 @@
 // another system the tools say so. Coordinates are the screenshot's pixels; the script scales them to the screen.
 // Before each step the script looks at the app it would land in (the window under a click or scroll, the app in front
 // for typing and keys) and stops in front of a terminal or script host, system settings or a security prompt, a
-// password manager, or the KnightCode app itself, where a bot could answer its own requests.
+// password manager, or the KnightCode app itself, where a bot could answer its own requests; and in front of any app
+// the owner listed in Settings, read again before each step.
 import type { ExecResult } from "@knightcode/bots-core/desktop";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { arr, bool, lit, num, obj, opt, str, union } from "@knightcode/schema";
@@ -33,10 +34,15 @@ export const KEPT_OUT_APPS: readonly (readonly [RegExp, string])[] = [
 	],
 ];
 
-/** What `process` is when a bot's steps stop in front of it; undefined for any other app. */
-export function keptOutApp(process: string): string | undefined {
+/** What an app the owner listed is called when a step stops in front of it. */
+export const OWNER_KEPT_OUT = "an app the owner keeps bots out of";
+
+/** What `process` is when a bot's steps stop in front of it (`own`: the owner's list); undefined for any other app. */
+export function keptOutApp(process: string, own: readonly string[] = []): string | undefined {
 	const name = process.trim().toLowerCase();
-	return KEPT_OUT_APPS.find(([pattern]) => pattern.test(name))?.[1];
+	return (
+		KEPT_OUT_APPS.find(([pattern]) => pattern.test(name))?.[1] ?? (own.includes(name) ? OWNER_KEPT_OUT : undefined)
+	);
 }
 
 /** One step on the owner's screen. */
@@ -47,8 +53,14 @@ export type ScreenAction =
 	| { kind: "scroll"; x: number; y: number; amount: number }
 	| { kind: "wait"; ms: number };
 
-/** The two tools; `exec` runs a command on the owner's computer in `session`. */
-export function myScreenTools(exec: (session: string, command: string) => Promise<ExecResult>): ToolRegistration[] {
+/**
+ * The two tools; `exec` runs a command on the owner's computer in `session`, and `keptOut` reads the apps the owner
+ * keeps bots out of (process names, as the account holds them).
+ */
+export function myScreenTools(
+	exec: (session: string, command: string) => Promise<ExecResult>,
+	keptOut: () => Promise<readonly string[]> = async () => [],
+): ToolRegistration[] {
 	const session = crypto.randomUUID();
 	let windows: boolean | undefined;
 	const onWindows = async () => {
@@ -64,7 +76,7 @@ export function myScreenTools(exec: (session: string, command: string) => Promis
 		const system = await onWindows();
 		if (typeof system !== "boolean") return said(system.error, true);
 		if (!system) return said("Using the screen works on Windows computers for now; here use run_on_my_computer.", true);
-		const result = await exec(session, powershell(`${prelude}\n${SHOT}`));
+		const result = await exec(session, powershell(`${prelude}\n${SHOT}`, await keptOut()));
 		// A step that stopped in front of a kept-out app says so, whichever way the shell reported it.
 		const stopped = /STOPPED: ([^\r\n]*)/.exec(result.ok ? result.output : result.error);
 		if (stopped) return said(stopped[1]!, true);
@@ -97,7 +109,7 @@ export function myScreenTools(exec: (session: string, command: string) => Promis
 		}) as ToolRegistration,
 		defineTool({
 			name: "my_screen_act",
-			description: `Act on the owner's own screen, then see it again: up to ${ACTIONS_MAX} steps in order. click (x, y in the last my_screen picture's pixels; button, double), type (text into what has focus), key (enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1-f12 or one letter; modifiers ctrl, shift, alt), scroll (at x, y; amount: positive up, negative down), wait (ms). Look with my_screen first. Steps stop in front of a terminal, system settings or a security prompt, a password manager or the KnightCode app: ask the owner to do those.`,
+			description: `Act on the owner's own screen, then see it again: up to ${ACTIONS_MAX} steps in order. click (x, y in the last my_screen picture's pixels; button, double), type (text into what has focus), key (enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1-f12 or one letter; modifiers ctrl, shift, alt), scroll (at x, y; amount: positive up, negative down), wait (ms). Look with my_screen first. Steps stop in front of a terminal, system settings or a security prompt, a password manager, the KnightCode app or an app the owner keeps bots out of: ask the owner to do those.`,
 			deferred: true,
 			parameters: obj({
 				actions: arr(
@@ -134,16 +146,22 @@ const said = (text: string, isError = false) => ({
 });
 
 /** A PowerShell script as one command: encoded (UTF-16LE base64), so cmd reads none of it. */
-function powershell(script: string): string {
-	const encoded = Buffer.from(`${SETUP}\n${script}`, "utf16le").toString("base64");
+function powershell(script: string, own: readonly string[]): string {
+	const encoded = Buffer.from(`${setup(own)}\n${script}`, "utf16le").toString("base64");
 	return `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
 }
 
 /** A PowerShell single-quoted string. */
 const quoted = (text: string) => `'${text.replace(/'/g, "''")}'`;
 
-/** Real screen pixels (not DPI-scaled ones), the screen's size, the screenshot's scale, and the kept-out apps check. */
-const SETUP = `$ErrorActionPreference = 'Stop'
+/** A regular expression that matches `name` exactly. */
+const exactly = (name: string) => `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
+
+/**
+ * Real screen pixels (not DPI-scaled ones), the screen's size, the screenshot's scale, and the kept-out apps check:
+ * the built-in ones, then the owner's (`own`).
+ */
+const setup = (own: readonly string[]) => `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace KC -Name U -MemberDefinition @'
@@ -160,7 +178,12 @@ Add-Type -Namespace KC -Name U -MemberDefinition @'
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $s = [Math]::Min(1.0, ${SHOT_WIDTH} / $b.Width)
 function At($x, $y) { [void][KC.U]::SetCursorPos([int]($b.X + $x / $s), [int]($b.Y + $y / $s)) }
-$Kept = @(${KEPT_OUT_APPS.map(([pattern, what]) => `@(${quoted(pattern.source)}, ${quoted(what)})`).join(", ")})
+$Kept = @(${[
+	...KEPT_OUT_APPS.map(([pattern, what]) => [pattern.source, what] as const),
+	...own.map((name) => [exactly(name), OWNER_KEPT_OUT] as const),
+]
+	.map(([pattern, what]) => `@(${quoted(pattern)}, ${quoted(what)})`)
+	.join(", ")})
 function AppOf($h) { $id = [uint32]0; [void][KC.U]::GetWindowThreadProcessId($h, [ref]$id); try { (Get-Process -Id $id -ErrorAction Stop).ProcessName.ToLower() } catch { '' } }
 function Check($name) { foreach ($k in $Kept) { if ($name -match $k[0]) { throw "STOPPED: $($k[1]) ($name) would get this step, and bots do not act there. Ask the owner to do it." } } }
 function Guard { Check (AppOf ([KC.U]::GetForegroundWindow())) }

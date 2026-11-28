@@ -929,3 +929,38 @@
 		width: auto;
 	}
 }
+
+/* Apps bots stay out of: the owner's list as chips that wrap, a field to add one, and a line when a name will not do.
+   A chip that is added fades and settles in; one that is removed goes at once, as the list it leaves should not wait. */
+.kb-kept-out__list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.kb-kept-out__list .kb-chip {
+	opacity: 1;
+	transform: scale(1);
+	transition:
+		opacity 150ms var(--kb-ease-out),
+		transform 150ms var(--kb-ease-out);
+	@starting-style {
+		opacity: 0;
+		transform: scale(0.95);
+	}
+}
+.kb-kept-out__problem {
+	color: var(--kb-color-danger);
+	font-size: var(--kb-font-size-sm);
+	line-height: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-kept-out__list .kb-chip {
+		transform: none;
+		@starting-style {
+			transform: none;
+		}
+	}
+}

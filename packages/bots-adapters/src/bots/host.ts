@@ -36,6 +36,7 @@ import { desktopExec } from "../desktop/desktop.ts";
 import type { DesktopRelay } from "../desktop/relay.ts";
 import { myComputerTool } from "./my-computer.ts";
 import { myScreenTools } from "./my-screen.ts";
+import { readAccount } from "@knightcode/bots-core/account";
 import { availableImageModels, botKnowledge, botOutput, getFile, imageTool } from "@knightcode/bots-core/files";
 import { accountCredentials, vaultDelete } from "@knightcode/bots-core/vault";
 import {
@@ -425,8 +426,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 								computerChecker(gateContext(actions, accountId, botId)),
 							),
 							// Their screen: looking needs no check; typing and keys after outside text are checked first.
-							...myScreenTools((session, command) =>
-								desktopExec(config.desktop!, accountId, { botId, session, command }),
+							...myScreenTools(
+								(session, command) => desktopExec(config.desktop!, accountId, { botId, session, command }),
+								// The owner's keep-out list, read again before each look or step.
+								() => database.account(accountId, async (sql) => (await readAccount(sql, accountId)).keptOutApps ?? []),
 							).map((tool) =>
 								tool.name === "my_screen_act"
 									? checkedComputerTool(tool, computerChecker(gateContext(actions, accountId, botId)))

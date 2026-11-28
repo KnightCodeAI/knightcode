@@ -60,6 +60,22 @@ describe.skipIf(!testServerUrl)("account", () => {
 		expect((await json<{ passkeys: unknown[] }>(await client.get("/api/account/sign-in"))).passkeys).toEqual([]);
 	}, 60_000);
 
+	it("keeps the owner's list of apps bots stay out of, each name as Windows names its process", async () => {
+		const { client } = await accountWithBot(front, "Keeper");
+		expect((await json<{ keptOutApps?: string[] }>(await client.get("/api/account"))).keptOutApps).toBeUndefined();
+		const saved = await json<{ keptOutApps?: string[] }>(
+			await client.patch("/api/account", { keptOutApps: ["Slack.exe", "slack", " Code ", "C:\\bad\\path.exe"] }),
+		);
+		// Written as process names, once each; text that is no app name is left out.
+		expect(saved.keptOutApps).toEqual(["slack", "code"]);
+		expect((await json<{ keptOutApps?: string[] }>(await client.get("/api/account"))).keptOutApps).toEqual(["slack", "code"]);
+		// Other changes leave it as it is; an empty list clears it.
+		await json(await client.patch("/api/account", { name: "Keeper" }));
+		expect((await json<{ keptOutApps?: string[] }>(await client.get("/api/account"))).keptOutApps).toEqual(["slack", "code"]);
+		await json(await client.patch("/api/account", { keptOutApps: [] }));
+		expect((await json<{ keptOutApps?: string[] }>(await client.get("/api/account"))).keptOutApps).toBeUndefined();
+	}, 60_000);
+
 	it("finds bots, pages and skills by what they say", async () => {
 		const { client, bot } = await accountWithBot(front, "Searchable Owl");
 		await json(await client.post("/api/skills", { name: "Owl care", description: "Feeding owls", content: "Mice." }));

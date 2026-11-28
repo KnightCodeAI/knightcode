@@ -67,9 +67,30 @@ export const AccountSchema = Type.Object({
 		groupJudge: Opt(ModelRefSchema),
 	}),
 	favoriteModels: FavoriteModelsSchema,
+	/**
+	 * Apps on the owner's own computer that bots' screen steps stop in front of, beside the built-in ones (terminals,
+	 * system settings, password managers, KnightCode): Windows process names, as keptOutAppName writes them.
+	 */
+	keptOutApps: Opt(Type.Array(Type.String(), { maxItems: 30 })),
 	createdAt: Time,
 });
 export type Account = Static<typeof AccountSchema>;
+
+/** The most apps the owner can keep bots out of, beside the built-in ones. */
+export const KEPT_OUT_MAX = 30;
+
+/**
+ * An app name as the keep-out list holds it: its Windows process name in lower case, without ".exe" ("Slack.exe" is
+ * "slack"); undefined for text that cannot be one.
+ */
+export function keptOutAppName(input: string): string | undefined {
+	const name = input
+		.trim()
+		.toLowerCase()
+		.replace(/\.exe$/, "")
+		.trim();
+	return /^[a-z0-9][a-z0-9 ._+-]{0,63}$/.test(name) ? name : undefined;
+}
 
 /** A handle, or the bot part of a bot's email address: lowercase letters, digits and hyphens, 3 to 20 characters. */
 export const NAME_PATTERN = /^[a-z0-9-]{3,20}$/;
