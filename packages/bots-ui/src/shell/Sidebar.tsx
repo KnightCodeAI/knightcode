@@ -12,6 +12,7 @@ import {
 	Gauge,
 	Inbox,
 	LayoutGridPlus,
+	ListTodo,
 	LogOut,
 	MoreHorizontal,
 	Pause,
@@ -916,6 +917,9 @@ function Footer({ collapsed, onShowArchived }: { collapsed: boolean; onShowArchi
 					</MenuItem>
 					<MenuItem icon={<Sparkles size={14} />} onSelect={() => navigate({ name: "skills" })}>
 						Skills
+					</MenuItem>
+					<MenuItem icon={<ListTodo size={14} />} onSelect={() => navigate({ name: "board" })}>
+						Board
 					</MenuItem>
 					<MenuItem icon={<Archive size={14} />} onSelect={onShowArchived}>
 						Archived bots

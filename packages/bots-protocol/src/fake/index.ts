@@ -5,6 +5,7 @@ import {
 	type Approval,
 	type Bot,
 	type Group,
+	type Ticket,
 	type CatalogEntry,
 	checkName,
 	type ConversationView,
@@ -555,6 +556,40 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 					: [],
 			);
 			return { bots: [...made.values()], groups, unmatchedPlugins: unmatched };
+		},
+		// The board, in memory: tickets oldest first, numbered T-1, T-2...
+		getBoard: () => ({ tickets: (state.board ??= []) }),
+		createTicket: ({ title, description, assigneeBotId }) => {
+			const ticket: Ticket = {
+				id: newId("tk"),
+				ref: `T-${(state.board ??= []).length + 1}`,
+				title,
+				description: description ?? "",
+				status: "todo",
+				...(assigneeBotId ? { assigneeBotId } : {}),
+				createdBy: { kind: "owner" },
+				comments: [],
+				createdAt: now(),
+				updatedAt: now(),
+			};
+			(state.board ??= []).push(ticket);
+			return ticket;
+		},
+		updateTicket: ({ id, assigneeBotId, ...patch }) => {
+			const ticket = find((state.board ??= []), id, "ticket");
+			Object.assign(ticket, defined(patch), { updatedAt: now() });
+			if (assigneeBotId === null) delete ticket.assigneeBotId;
+			else if (assigneeBotId !== undefined) ticket.assigneeBotId = assigneeBotId;
+			return ticket;
+		},
+		commentTicket: ({ id, text }) => {
+			const ticket = find((state.board ??= []), id, "ticket");
+			ticket.comments.push({ author: { kind: "owner" }, text, at: now() });
+			return ticket;
+		},
+		deleteTicket: ({ id }) => {
+			state.board = (state.board ?? []).filter((ticket) => ticket.id !== id);
+			return { ok: true };
 		},
 		importRecipe: (request) => {
 			const { recipe } = request;

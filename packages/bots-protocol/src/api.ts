@@ -8,6 +8,8 @@ import {
 	BillingSchema,
 	BotSchema,
 	CapStateSchema,
+	TicketSchema,
+	TicketStatusSchema,
 	CatalogCategorySchema,
 	CatalogEntrySchema,
 	CatchUpSchema,
@@ -342,6 +344,41 @@ export const ROUTES = [
 		Obj({ team: TeamFileSchema, bots: Selection, model: Opt(ModelRefSchema) }),
 		Obj({ bots: Type.Array(BotSchema), groups: Type.Array(GroupSchema), unmatchedPlugins: Type.Array(Type.String()) }),
 	),
+	// The board: the account's tickets, oldest first.
+	route("getBoard", "GET", "/api/board", None, Obj({ tickets: Type.Array(TicketSchema) })),
+	route(
+		"createTicket",
+		"POST",
+		"/api/board/tickets",
+		Obj({
+			title: Type.String({ minLength: 1, maxLength: 200 }),
+			description: Opt(Type.String({ maxLength: 10_000 })),
+			assigneeBotId: Opt(Id),
+		}),
+		TicketSchema,
+	),
+	/** `assigneeBotId: null` takes it off its bot. */
+	route(
+		"updateTicket",
+		"PATCH",
+		"/api/board/tickets/:id",
+		Obj({
+			id: Id,
+			title: Opt(Type.String({ minLength: 1, maxLength: 200 })),
+			description: Opt(Type.String({ maxLength: 10_000 })),
+			status: Opt(TicketStatusSchema),
+			assigneeBotId: Opt(Type.Union([Id, Type.Null()])),
+		}),
+		TicketSchema,
+	),
+	route(
+		"commentTicket",
+		"POST",
+		"/api/board/tickets/:id/comments",
+		Obj({ id: Id, text: Type.String({ minLength: 1, maxLength: 4_000 }) }),
+		TicketSchema,
+	),
+	route("deleteTicket", "DELETE", "/api/board/tickets/:id", Obj({ id: Id }), Ok),
 	route("listManagedBots", "GET", "/api/bots/:botId/managed", Obj({ botId: Id }), Obj({ bots: Type.Array(BotSchema) })),
 	route(
 		"setManagedBots",

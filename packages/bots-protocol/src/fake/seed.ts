@@ -1,5 +1,6 @@
 // The fake backend's starting world: the bots, threads and records every UI screen is built against.
 import type {
+	Ticket,
 	Account,
 	Approval,
 	ApprovalSettings,
@@ -49,6 +50,8 @@ export interface FakeSeed {
 	models: ModelOption[];
 	bots: Bot[];
 	groups: Group[];
+	/** The board's tickets; absent, an empty board. */
+	board?: Ticket[];
 	sections: Section[];
 	/** The pinned items' order (see `listBots`). */
 	pins?: string[];

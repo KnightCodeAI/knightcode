@@ -29,6 +29,7 @@
 		"./package.json": "./package.json",
 		"./pages": "./src/pages/index.ts",
 		"./payments": "./src/payments/index.ts",
+		"./board": "./src/board/index.ts",
 		"./routines": "./src/routines/index.ts",
 		"./runs": "./src/runs/index.ts",
 		"./skills": "./src/skills/index.ts",

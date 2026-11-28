@@ -13,6 +13,7 @@
 @import "./connectors/connectors.css";
 @import "./skills/skills.css";
 @import "./routines/routines.css";
+@import "./board/board.css";
 @import "./settings/settings.css";
 @import "./pages/pages.css";
 @import "./groups/groups.css";

@@ -62,6 +62,7 @@ import { SKILL_HANDLERS } from "./skill-routes.ts";
 import { ROUTINE_HANDLERS, type RoutineRoutes } from "./routine-routes.ts";
 import { CONNECTOR_HANDLERS, type ConnectorRoutes } from "./connector-routes.ts";
 import { RECIPE_HANDLERS } from "./recipe-routes.ts";
+import { BOARD_HANDLERS } from "./board-routes.ts";
 import { accountModelsWithLocal, type BotNudgesConfig, type DesktopRelay, type LocalModelsConfig, preparationChanged } from "@knightcode/bots-adapters";
 import { ACCOUNT_HANDLERS } from "./account-routes.ts";
 import { THREAD_HANDLERS } from "./thread-routes.ts";
@@ -470,6 +471,7 @@ export const HANDLERS: Handlers = {
 	...CODING_HANDLERS,
 	...COMPUTER_HANDLERS,
 	...RECIPE_HANDLERS,
+	...BOARD_HANDLERS,
 	...ACCOUNT_HANDLERS,
 	...THREAD_HANDLERS,
 	...SETTINGS_HANDLERS,

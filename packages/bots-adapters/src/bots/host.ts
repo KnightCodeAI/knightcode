@@ -62,6 +62,8 @@ import {
 import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
+import { boardTool, ticketPrompt } from "@knightcode/bots-core/board";
+import { wakeRun } from "../runs/wake.ts";
 import { inboxTools } from "@knightcode/bots-core/mail";
 import { followComputerUse, returnFromComputer } from "./computer-model.ts";
 import { skillTools, stepLines } from "@knightcode/bots-core/skills";
@@ -478,6 +480,28 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					saved: async (page) => {
 						await cardsChanged(pool, botId);
 						await appendAccountEvent(pool, accountId, { kind: "page", pageId: page.id, version: page.version });
+					},
+				}),
+				// The owner's board: a ticket handed to another bot wakes it with the ticket.
+				boardTool({
+					database,
+					accountId,
+					botId,
+					bots: () =>
+						database.account(
+							accountId,
+							async (sql) => (await sql.query<{ id: string; name: string }>("SELECT id, name FROM bots")).rows,
+						),
+					assigned: async (ticket, to) => {
+						const name = await database.account(
+							accountId,
+							async (sql) => (await new SettingsStore(sql, accountId, botId).read()).name,
+						);
+						await wakeRun(pool, config.runner(), accountId, to, {
+							requestId: `ticket:${ticket.id}:${ticket.updatedAt}`,
+							content: ticketPrompt(ticket, name),
+							whenBusy: "followUp",
+						});
 					},
 				}),
 				myRoutinesTool({
