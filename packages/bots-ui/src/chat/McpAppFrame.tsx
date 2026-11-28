@@ -1,6 +1,7 @@
 // An interactive panel from an MCP server (MCP Apps). It loads from the sandbox origin the server hands out, never from
 // the app's own origin, and its tool calls go to the API, which applies the same approval policy as the model's own.
 import { useEffect, useRef, useState } from "react";
+import { CircleAlert } from "../icons/index.ts";
 import { currentTheme } from "../theme.ts";
 import { PANEL_MIN_HEIGHT, PanelBridge, parsePanelData } from "./panel-bridge.ts";
 
@@ -20,7 +21,9 @@ export interface McpAppFrameProps {
 export function McpAppFrame({ title, tool, input, result, load, callTool }: McpAppFrameProps) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [src, setSrc] = useState<string>();
-	const [failed, setFailed] = useState(false);
+	// "blocked": its address is not on the sandbox origin, so it never can show; "error": loading failed, it may next time.
+	const [failed, setFailed] = useState<"blocked" | "error">();
+	const [attempt, setAttempt] = useState(0);
 	const [height, setHeight] = useState(PANEL_MIN_HEIGHT * 4);
 	const live = useRef({ callTool, load });
 	live.current = { callTool, load };
@@ -29,14 +32,14 @@ export function McpAppFrame({ title, tool, input, result, load, callTool }: McpA
 		loadWithRetry(() => live.current.load())
 			.then(({ url }) => {
 				if (gone) return;
-				if (!isAllowed(url)) setFailed(true);
+				if (!isAllowed(url)) setFailed("blocked");
 				else setSrc(url);
 			})
-			.catch(() => !gone && setFailed(true));
+			.catch(() => !gone && setFailed("error"));
 		return () => {
 			gone = true;
 		};
-	}, []);
+	}, [attempt]);
 	useEffect(() => {
 		if (!src) return;
 		const origin = new URL(src).origin;
@@ -59,8 +62,39 @@ export function McpAppFrame({ title, tool, input, result, load, callTool }: McpA
 		window.addEventListener("message", listener);
 		return () => window.removeEventListener("message", listener);
 	}, [src, input, result, tool]);
-	if (failed) return <p className="kb-panel-blocked">This panel cannot be shown here.</p>;
-	if (!src) return <div className="kb-app-frame" style={{ height }} aria-busy="true" />;
+	if (failed === "blocked")
+		return (
+			<div className="kb-panel-blocked kb-panel-blocked--notice" role="note">
+				<CircleAlert size={14} aria-hidden />
+				<span>
+					<strong>Panel unavailable.</strong> It cannot open in this app. Ask the bot to describe the result instead.
+				</span>
+			</div>
+		);
+	if (failed === "error")
+		return (
+			<div className="kb-panel-blocked kb-panel-blocked--retry" role="alert">
+				<span>The panel did not load.</span>
+				<button
+					type="button"
+					className="kb-panel-retry"
+					onClick={() => {
+						setFailed(undefined);
+						setAttempt((n) => n + 1);
+					}}
+				>
+					Try again
+				</button>
+			</div>
+		);
+	if (!src)
+		return (
+			<div className="kb-app-frame kb-app-frame--loading" style={{ height }} aria-busy="true">
+				<span className="kb-shimmer" role="status">
+					Loading panel…
+				</span>
+			</div>
+		);
 	return (
 		<iframe
 			ref={frame}

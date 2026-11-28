@@ -26,10 +26,12 @@
 .kb-group__value {
 	color: var(--kb-color-text-secondary);
 }
+/* On the pane's 12px inset, like Memory and the Details sections. */
 .kb-routine {
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-12);
+	padding: 0 var(--kb-space-12);
 	font-size: var(--kb-font-size-sm);
 	line-height: var(--kb-line-height-sm);
 }
@@ -95,17 +97,24 @@
 	font: inherit;
 	font-size: var(--kb-font-size-sm);
 }
+/* A plain section like Triggers above it, not a box with its legend cut into the border. */
 .kb-grant {
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-8);
+	min-width: 0;
 	margin: 0;
-	padding: var(--kb-space-12);
-	border: 1px solid var(--kb-color-border-subtle);
-	border-radius: var(--kb-radius-lg);
+	padding: 0;
+	border: 0;
 }
+/* Floated, a legend takes a line in the flow like any heading. */
 .kb-grant legend {
-	padding: 0 var(--kb-space-4);
+	float: left;
+	width: 100%;
+	padding: 0;
+}
+.kb-grant > .kb-settings__hint {
+	margin: 0;
 }
 .kb-grant__limits {
 	display: flex;
@@ -122,6 +131,7 @@
 	list-style: none;
 }
 .kb-runs__item {
+	position: relative;
 	display: flex;
 	align-items: flex-start;
 	gap: var(--kb-space-10);
@@ -181,6 +191,83 @@
 .kb-runs__open:focus-visible {
 	outline: var(--kb-focus-outline);
 	outline-offset: 2px;
+}
+/* The editor's notes read at the pane's body size, like the Routines empty line. */
+.kb-routine .kb-settings__hint {
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+}
+/* A quiet text action in a heading row ends where the fields below it end (its own padding hangs past). */
+.kb-routine__head > .kb-browser__more {
+	margin-right: calc(-1 * var(--kb-space-8));
+}
+/* The grant's field names are quieter than its own heading. */
+.kb-grant__label {
+	color: var(--kb-color-text-secondary);
+	font-weight: var(--kb-font-weight-regular);
+}
+.kb-grant__limits > .kb-settings__field {
+	flex: 1;
+	min-width: 0;
+}
+
+/* Save stays in reach at the bottom of the pane while the form scrolls under a short fade. */
+.kb-routine__actions {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	/* Out to the pane's edges (its 16px padding and the form's 12px inset), so rows scroll under the whole bar. */
+	margin: 0 calc(-1 * (var(--kb-space-16) + var(--kb-space-12)));
+	padding: var(--kb-space-16) calc(var(--kb-space-16) + var(--kb-space-12)) var(--kb-space-12);
+	background-image: linear-gradient(transparent, var(--kb-color-page) var(--kb-space-12));
+}
+
+/* A run that opens: its title's button stretches over the whole row; the row's own buttons stay above it. */
+.kb-runs__open::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+}
+.kb-runs__item:has(.kb-runs__open) {
+	cursor: pointer;
+}
+.kb-runs__item .kb-pill {
+	position: relative;
+	z-index: 1;
+}
+.kb-runs__chevron {
+	flex: none;
+	align-self: center;
+	color: var(--kb-color-text-secondary);
+}
+.kb-runs__item:has(.kb-runs__open):hover {
+	background-color: var(--kb-color-fill-hover);
+}
+/* Phone width: Open chat moves under the run's text, so the title keeps the row's width. */
+@media (width <= 639px) {
+	.kb-runs__item:has(.kb-pill) {
+		flex-wrap: wrap;
+	}
+	.kb-runs__item:has(.kb-pill) .kb-runs__main {
+		flex: 1 1 calc(100% - 48px);
+	}
+	.kb-runs__item .kb-pill {
+		order: 3;
+		margin-left: 18px;
+	}
+
+}
+/* A failed row's next step, in its details line: the row itself (and its chevron) opens the chat. */
+.kb-runs__open-hint {
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+}
+/* Open chat sits on the row's middle, so a failed row is no taller than the rest. */
+.kb-runs__item .kb-pill {
+	align-self: center;
 }
 
 /* The routines calendar: a week of seven day columns (a list of days on a narrow screen), each run a quiet row with its

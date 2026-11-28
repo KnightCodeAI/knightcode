@@ -3,7 +3,7 @@ import type { RunStatus, SecurityEvent } from "@knightcode/bots-protocol";
 import { AppWindow, Code2, Database, KeyRound, LogIn, Plug, ShieldCheck } from "../icons/index.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { formatStamp } from "../chat/layout.ts";
-import { SettingsCard, SettingsRow } from "../settings/parts.tsx";
+import { NotLoaded, SettingsCard, SettingsRow } from "../settings/parts.tsx";
 import { Chips } from "../connectors/Catalog.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { RunHistory } from "../routines/RunHistory.tsx";
@@ -119,10 +119,10 @@ const KIND_LABEL: Record<SecurityEvent["kind"], string> = {
 
 /** The account's security log: who signed in, which credentials were added, used and removed, what was connected. */
 function SecurityLog({ botName }: { botName: (id: string) => string | undefined }) {
-	const { data, reload } = useResource("security-events", (api) => api.listSecurityEvents({}));
+	const { data, error, reload } = useResource("security-events", (api) => api.listSecurityEvents({}));
 	// A log is read for what just happened: fetched again each time the tab opens.
 	useEffect(() => void reload(), [reload]);
-	if (!data) return null;
+	if (!data) return <NotLoaded error={error} onRetry={reload} />;
 	if (data.events.length === 0)
 		return (
 			<p className="kb-set-section__hint">

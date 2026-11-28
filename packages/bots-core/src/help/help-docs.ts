@@ -31,7 +31,7 @@ action, once.
 
 Model use is billed by your own AI providers. KnightCode Bots charges for the
 bot's computer time, connected-app calls and linked bank accounts, from your
-credit balance. Set a monthly spending limit in Settings > Usage & Billing; work
+credit balance. Set a monthly spending limit in Settings > Usage & billing; work
 that would go past it stops and tells you. Every purchase a bot makes for you
 needs your passkey.
 `,
@@ -87,7 +87,7 @@ back when it wakes.
 `,
 	connectors: `# Connected apps
 
-Connect Apps lists every app bots can use: the makers' own servers, KnightCode
+Connect apps lists every app bots can use: the makers' own servers, KnightCode
 plugins and a long tail of other apps, as one catalog. Connections belong to
 you; each bot chooses which of them it uses, and asks before using a new one.
 
@@ -115,7 +115,7 @@ you; each bot chooses which of them it uses, and asks before using a new one.
 	"getting-started": `# Getting started
 
 A bot is an assistant with its own chat, memory, files and computer. Create one
-from the sidebar's New Bot button, start from blank or a template, and give it a
+from the sidebar's New bot button, start from blank or a template, and give it a
 name and instructions.
 
 - Your bots run on your own AI provider accounts. Connect them in Settings >

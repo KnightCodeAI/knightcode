@@ -357,7 +357,7 @@ test("long names and long lists stay inside their rows and the window", async ({
 
 test("a routine can use its own model and thinking level", async ({ page }) => {
 	await open(page, "/bots/reviewer/routines/new");
-	await page.getByRole("checkbox", { name: "Use its own model" }).check();
+	await page.getByRole("switch", { name: "Use its own model" }).click();
 	await trigger(page).click();
 	await tab(page, "Anthropic").click();
 	await rows(page).click();

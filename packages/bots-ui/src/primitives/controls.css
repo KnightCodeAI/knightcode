@@ -35,7 +35,7 @@
 	width: 16px;
 	height: 16px;
 	padding: 0;
-	border: 1px solid var(--kb-color-border-strong);
+	border: 1px solid var(--kb-color-border-control);
 	background-color: var(--kb-color-fill);
 	cursor: pointer;
 	outline: none;
@@ -285,14 +285,14 @@
 	width: 100%;
 	min-height: 36px;
 	padding: var(--kb-space-4) var(--kb-space-4) var(--kb-space-4) var(--kb-space-10);
-	border: 1px solid var(--kb-color-border);
+	border: 1px solid var(--kb-color-border-control);
 	border-radius: var(--kb-radius-sm);
 	cursor: text;
 	transition: border-color var(--kb-duration-ring) var(--kb-ease-ring);
 }
 .kb-combo:focus-within,
 .kb-combo[data-open] {
-	border-color: var(--kb-color-border-strong);
+	border-color: var(--kb-color-text-tertiary);
 }
 .kb-combo--multi {
 	padding-left: var(--kb-space-4);

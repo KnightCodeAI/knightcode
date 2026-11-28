@@ -4,7 +4,8 @@
 	place-items: center;
 	min-height: 100dvh;
 	padding: var(--kb-space-16, 16px);
-	background: var(--kb-color-bg, Canvas);
+	/* The app's page colour (there is no --kb-color-bg token, so this fell back to the browser's canvas). */
+	background: var(--kb-color-page, Canvas);
 }
 
 .kb-signin__card {
@@ -40,4 +41,52 @@
 	margin: 0;
 	color: var(--kb-color-danger, #c0392b);
 	font-size: 13px;
+}
+
+/* After a code is sent: change the address, or ask for another code. */
+.kb-signin__links {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--kb-space-12, 12px);
+}
+.kb-signin__link {
+	padding: var(--kb-space-4, 4px) 0;
+	border: 0;
+	background: none;
+	color: var(--kb-color-text-secondary, GrayText);
+	font: inherit;
+	font-size: 13px;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+.kb-signin__link:hover {
+	color: var(--kb-color-text);
+}
+.kb-signin__link:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* One height for every button and the field, so the stack reads as one column. */
+.kb-signin .kb-button,
+.kb-signin .kb-input {
+	min-height: 40px;
+}
+
+/* Touch screens and phone widths: the same buttons and field, tall enough to hit reliably. */
+@media (pointer: coarse), (width <= 639px) {
+	.kb-signin .kb-button,
+	.kb-signin .kb-input {
+		min-height: 44px;
+	}
+}
+
+/* Field labels at the notes' size and colour, the field's text at the buttons' size: two sizes in the column. */
+.kb-signin label {
+	color: var(--kb-color-text-secondary, GrayText);
+	font-size: 13px;
+}
+.kb-signin .kb-input {
+	font-size: var(--kb-font-size-md, 14px);
 }

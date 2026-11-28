@@ -13,7 +13,7 @@ import { useResource, useStore } from "../state/store.ts";
 import { GrantEditor } from "./GrantEditor.tsx";
 import { RunHistory } from "./RunHistory.tsx";
 import { AddTrigger, TriggerCard } from "./TriggerPicker.tsx";
-import { Checkbox } from "../primitives/Checkbox.tsx";
+import { Confirm } from "../primitives/Confirm.tsx";
 
 const EMPTY_GRANT: Grant = { actions: [], targets: [], limits: {} };
 
@@ -62,6 +62,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	const [until, setUntil] = useState(routine?.until ?? "");
 	const [tellOnly, setTellOnly] = useState(routine?.tellOnly === true);
 	const [busy, setBusy] = useState(false);
+	const [deleting, setDeleting] = useState(false);
 	// The copy this editor started from: a save from it is refused once the routine changed elsewhere.
 	const [version, setVersion] = useState(routine?.updatedAt);
 	const runsKey = `runs:routine:${routine?.id}`;
@@ -112,23 +113,25 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	};
 	return (
 		<div className="kb-routine">
-			<button type="button" className="kb-browser__back" onClick={back}>
-				<ChevronLeft size={14} />
-				<span>Details</span>
-			</button>
-			<Input
-				aria-label="Routine name"
-				placeholder="Routine name"
-				value={name}
-				onChange={(e) => setName(e.target.value)}
-			/>
-			<Textarea
-				aria-label="What to do"
-				placeholder="What should the bot do each time?"
-				rows={4}
-				value={prompt}
-				onChange={(e) => setPrompt(e.target.value)}
-			/>
+			<div className="kb-subhead">
+				<button type="button" className="kb-subhead__back" aria-label="Back to details" onClick={back}>
+					<ChevronLeft size={16} />
+				</button>
+				<h2 className="kb-subhead__title">{routine ? "Edit routine" : "New routine"}</h2>
+			</div>
+			<label className="kb-settings__field">
+				<span className="kb-settings__label">Name</span>
+				<Input placeholder="Weekday standup notes" value={name} onChange={(e) => setName(e.target.value)} />
+			</label>
+			<label className="kb-settings__field">
+				<span className="kb-settings__label">What to do each time</span>
+				<Textarea
+					placeholder="Summarise yesterday's merged pull requests and post them in #standup."
+					rows={4}
+					value={prompt}
+					onChange={(e) => setPrompt(e.target.value)}
+				/>
+			</label>
 			{routine?.note && <p className="kb-settings__hint">From the import: {routine.note}</p>}
 			<section className="kb-settings__field" aria-label="Triggers">
 				<div className="kb-routine__head">
@@ -146,12 +149,16 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 					/>
 				))}
 			</section>
-			<GrantEditor value={grant} onChange={setGrant} />
+			{/* What outside text may make it do matters only once something outside can start it (not a schedule). */}
+			{(triggers.some((t) => t.kind !== "schedule") || grant.actions.length > 0 || grant.targets.length > 0) && (
+				<GrantEditor value={grant} onChange={setGrant} />
+			)}
+			{/* Both on/off settings take the same switch, on the same row layout. */}
 			<section className="kb-settings__field">
-				<label className="kb-recipe__check">
-					<Checkbox checked={ownModel} onCheckedChange={(checked) => setOwnModel(checked)} />
+				<div className="kb-routine__head">
 					<span>Use its own model</span>
-				</label>
+					<Toggle label="Use its own model" checked={ownModel} onCheckedChange={setOwnModel} />
+				</div>
 				{ownModel && <ModelPicker thinking value={model} onChange={(next) => next && setModel(next)} />}
 			</section>
 			<section className="kb-settings__field" aria-label="When it stops">
@@ -192,16 +199,15 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 				<span>Active</span>
 				<Toggle label="Active" checked={active} onCheckedChange={setActive} />
 			</div>
-			<div className="kb-settings__row">
-				{routine && (
-					<Button
-						variant="secondary"
-						size="sm"
-						onClick={() =>
-							void store.api.deleteRoutine({ id: routine.id }).then(() => (store.reload(`routines:${bot.id}`), back()))
-						}
-					>
+			{/* Pinned to the pane's bottom edge, so saving never needs a scroll past the form. */}
+			<div className="kb-settings__row kb-routine__actions">
+				{routine ? (
+					<Button variant="secondary" size="sm" onClick={() => setDeleting(true)}>
 						Delete
+					</Button>
+				) : (
+					<Button variant="secondary" size="sm" onClick={back}>
+						Cancel
 					</Button>
 				)}
 				{routine && (
@@ -214,7 +220,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 					</Button>
 				)}
 				<Button variant="primary" size="sm" disabled={!fields.name || busy} onClick={() => void save()}>
-					Save
+					Save routine
 				</Button>
 			</div>
 			{routine && (
@@ -222,6 +228,20 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 					<span className="kb-settings__label">Run history</span>
 					{runs !== undefined && <RunHistory runs={runs.runs} onChange={() => store.reload(runsKey)} />}
 				</section>
+			)}
+			{routine && deleting && (
+				<Confirm
+					danger
+					title={`Delete ${routine.name}?`}
+					action="Delete"
+					pending="Deleting…"
+					onConfirm={() =>
+						store.api.deleteRoutine({ id: routine.id }).then(() => (store.reload(`routines:${bot.id}`), back()))
+					}
+					onClose={() => setDeleting(false)}
+				>
+					It will no longer run. This cannot be undone.
+				</Confirm>
 			)}
 		</div>
 	);

@@ -1,7 +1,7 @@
-// One app's page inside Connect Apps: what it is, and either the connect step or, once connected, its usage note,
+// One app's page inside Connect apps: what it is, and either the connect step or, once connected, its usage note,
 // permissions, skills (removable without disconnecting) and Disconnect.
 import type { CatalogEntry } from "@knightcode/bots-protocol";
-import { ChevronLeft, CircleAlert, CircleCheck, KeyRound, X } from "../icons/index.ts";
+import { ChevronLeft, CircleAlert, CircleCheck, KeyRound, Sparkles, X } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { formatAge } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";
@@ -12,6 +12,7 @@ import { AppTile, catalogHref } from "./Catalog.tsx";
 import { ConnectFlow } from "./ConnectFlow.tsx";
 import { ConnectorPermissions } from "./ConnectorPermissions.tsx";
 import { USAGE_NOTE_MAX, UsageNote } from "./UsageNote.tsx";
+import { Confirm } from "../primitives/Confirm.tsx";
 
 /** The page for `appId`. ?connect=1 opens the connect step directly. */
 export function ConnectorPage({ appId }: { appId: string }) {
@@ -57,7 +58,18 @@ export function ConnectorPage({ appId }: { appId: string }) {
 					</Button>
 				)}
 			</div>
-			<p className="kb-connector__description">{entry.description}</p>
+			{waiting && !connecting && (
+				<p className="kb-connector__notice" role="status">
+					<CircleAlert size={14} aria-hidden />
+					{entry.name} needs you to sign in again before bots can use it.
+				</p>
+			)}
+			{/* Catalog text comes from the app's maker; it ends with a full stop like every other line here. */}
+			{entry.description.trim() && (
+				<p className="kb-connector__description">
+					{/[.!?]$/.test(entry.description.trim()) ? entry.description : `${entry.description.trim()}.`}
+				</p>
+			)}
 			{entry.url && (
 				<p className="kb-connector__address" data-ref="server-address">
 					{entry.url}
@@ -68,7 +80,8 @@ export function ConnectorPage({ appId }: { appId: string }) {
 					<div className="kb-settings__label">What it adds</div>
 					<ul className="kb-knowledge__list">
 						{entry.skills.map((skill) => (
-							<li key={`${skill.description}:${skill.name}`} className="kb-knowledge__item">
+							<li key={`${skill.description}:${skill.name}`} className="kb-knowledge__item kb-connector__adds">
+								<Sparkles size={14} aria-hidden />
 								<span className="kb-knowledge__name">{skill.description || skill.name}</span>
 							</li>
 						))}
@@ -226,6 +239,7 @@ const age = (at: number) => {
 function Connected({ entry, onChange }: { entry: CatalogEntry; onChange: () => void }) {
 	const store = useStore();
 	const [note, setNote] = useState(entry.usageNote ?? "");
+	const [removing, setRemoving] = useState<{ id: string; name: string }>();
 	useEffect(() => setNote(entry.usageNote ?? ""), [entry.usageNote]);
 	const { data } = useResource("skills:all", (api) => api.listSkills({}));
 	const skills = (data?.skills ?? []).filter((s) => s.appId === entry.id);
@@ -266,7 +280,7 @@ function Connected({ entry, onChange }: { entry: CatalogEntry; onChange: () => v
 									type="button"
 									className="kb-chip__remove"
 									aria-label={`Remove ${skill.name}`}
-									onClick={() => void store.api.deleteSkill({ id: skill.id }).then(onChange)}
+									onClick={() => setRemoving(skill)}
 								>
 									<X size={12} />
 								</button>
@@ -290,6 +304,18 @@ function Connected({ entry, onChange }: { entry: CatalogEntry; onChange: () => v
 						))}
 					</ul>
 				</section>
+			)}
+			{removing && (
+				<Confirm
+					danger
+					title={`Remove ${removing.name}?`}
+					action="Remove"
+					pending="Removing…"
+					onConfirm={() => store.api.deleteSkill({ id: removing.id }).then(onChange)}
+					onClose={() => setRemoving(undefined)}
+				>
+					Bots stop using this skill. {entry.name} stays connected.
+				</Confirm>
 			)}
 		</>
 	);

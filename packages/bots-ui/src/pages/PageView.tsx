@@ -9,7 +9,7 @@ import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useBots, useResource, useStore } from "../state/store.ts";
 import { ErrorBoundary } from "../primitives/ErrorBoundary.tsx";
-import { pagesHref } from "./Library.tsx";
+import { pageIcon, pagesHref } from "./Library.tsx";
 import { BlockView } from "./blocks/BlockView.tsx";
 import { PageFrame, pageCode } from "./PageFrame.tsx";
 
@@ -54,7 +54,7 @@ export function PageView({ pageId }: { pageId: string }) {
 				</button>
 				<header className="kb-page__head">
 					<h1 className="kb-view__title">
-						{shown.icon && <span className="kb-page__icon">{shown.icon}</span>}
+						{pageIcon(shown.icon) && <span className="kb-page__icon">{pageIcon(shown.icon)}</span>}
 						{shown.title}
 					</h1>
 					<div className="kb-page__actions">

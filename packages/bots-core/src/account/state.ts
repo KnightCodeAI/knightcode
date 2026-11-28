@@ -17,7 +17,13 @@ export type BotFlags = {
 	main?: boolean;
 };
 export type GroupFlags = { pinned?: boolean; unread?: number; needsYou?: boolean; autoAnswer?: boolean };
-export type Sidebar = { sections: Section[]; bots: Record<string, BotFlags>; groups: Record<string, GroupFlags> };
+export type Sidebar = {
+	sections: Section[];
+	/** The pinned items' order; absent in sidebars saved before it existed. */
+	pins?: string[];
+	bots: Record<string, BotFlags>;
+	groups: Record<string, GroupFlags>;
+};
 export type Profile = Pick<Account, "timeZone" | "helperModels"> & {
 	name?: string;
 	defaultModel?: Account["defaultModel"];
@@ -65,6 +71,12 @@ export class AccountState {
 		await updateDoc(this.#sql, this.#accountId, "sidebar", SIDEBAR, (sidebar) => {
 			sidebar.groups[groupId] = { ...sidebar.groups[groupId], ...flags };
 		});
+	}
+	async setPins(itemIds: string[]): Promise<string[]> {
+		await updateDoc(this.#sql, this.#accountId, "sidebar", SIDEBAR, (sidebar) => {
+			sidebar.pins = itemIds;
+		});
+		return itemIds;
 	}
 	async setSections(sections: Section[]): Promise<Section[]> {
 		await updateDoc(this.#sql, this.#accountId, "sidebar", SIDEBAR, (sidebar) => {

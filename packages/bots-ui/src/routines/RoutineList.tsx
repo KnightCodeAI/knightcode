@@ -41,7 +41,7 @@ export function RoutineList({ bot }: { bot: Bot }) {
 			<section className="kb-group">
 				{head}
 				<p className="kb-pane__empty">
-					Routines are recurring tasks this Bot runs on a schedule. Add one here, or ask it in chat.
+					Routines are recurring tasks this bot runs on a schedule. Add one here, or ask it in chat.
 				</p>
 			</section>
 		);

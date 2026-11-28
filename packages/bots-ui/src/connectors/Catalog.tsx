@@ -1,4 +1,4 @@
-// Connect Apps: one searchable catalog grouped by category, with what is recommended first. Entries show the app's
+// Connect apps: one searchable catalog grouped by category, with what is recommended first. Entries show the app's
 // name, icon and maker only; which source supplies an entry is internal and never shown.
 import { CATALOG_CATEGORIES, type CatalogCategory, type CatalogEntry } from "@knightcode/bots-protocol";
 import { ArrowUpRight, ChevronDown, ChevronRight, CircleAlert, Plus, Search } from "../icons/index.ts";
@@ -35,7 +35,7 @@ export function Catalog({ appId, onClose }: { appId?: string; onClose: () => voi
 	const { data } = useResource("catalog", (api) => api.listCatalog({}));
 	const entries = data?.entries ?? [];
 	return (
-		<BrowserDialog title="Connect Apps" onClose={onClose} side={data && <ConnectedButton entries={entries} />}>
+		<BrowserDialog title="Connect apps" onClose={onClose} side={data && <ConnectedButton entries={entries} />}>
 			{/* Nothing listed until the catalog arrives: an empty list would say "No apps connected yet" while loading. */}
 			{appId ? <ConnectorPage appId={appId} /> : data && <CatalogBrowser entries={entries} />}
 		</BrowserDialog>
@@ -264,11 +264,14 @@ export function AppTile({ entry, size = 40 }: { entry: Pick<CatalogEntry, "name"
 /** "N connected": the user's apps, at the top right of the dialog. */
 function ConnectedButton({ entries }: { entries: CatalogEntry[] }) {
 	const mine = entries.filter((e) => e.connection);
+	// An app that needs signing in again is connected but not usable: the count says so rather than hide it.
+	const attention = mine.filter((e) => e.connection?.status === "reconnect").length;
 	return (
 		<button
 			type="button"
 			className="kb-browser__connected"
 			aria-label="Your apps"
+			aria-description={`${mine.length} connected${attention > 0 ? `, ${attention} ${attention === 1 ? "needs" : "need"} attention` : ""}`}
 			data-ref="app-connect"
 			onClick={() => navigate("/connectors?view=connected")}
 		>
@@ -279,7 +282,15 @@ function ConnectedButton({ entries }: { entries: CatalogEntry[] }) {
 					</span>
 				))}
 			</span>
-			<span>{mine.length} connected</span>
+			<span>
+				{mine.length} connected
+				{attention > 0 && (
+					<span className="kb-browser__attention">
+						{" "}
+						· {attention} {attention === 1 ? "needs" : "need"} attention
+					</span>
+				)}
+			</span>
 			<ChevronRight size={16} />
 		</button>
 	);
@@ -442,6 +453,7 @@ export function Section({
 export function Row({
 	icon,
 	title,
+	tag,
 	detail,
 	href,
 	onOpen,
@@ -449,6 +461,8 @@ export function Row({
 }: {
 	icon: ReactNode;
 	title: string;
+	/** A short qualifier after the title (a skill's owner), kept out of the detail so truncation never hides it. */
+	tag?: string;
 	detail?: string;
 	href?: string;
 	onOpen?: () => void;
@@ -459,7 +473,12 @@ export function Row({
 			{icon}
 			<span className="kb-browser__main">
 				<span className="kb-browser__name">{title}</span>
-				{detail && <span className="kb-browser__detail">{detail}</span>}
+				{tag && <span className="kb-browser__tag">{tag}</span>}
+				{detail && (
+					<span className="kb-browser__detail" title={detail}>
+						{detail}
+					</span>
+				)}
 			</span>
 		</>
 	);

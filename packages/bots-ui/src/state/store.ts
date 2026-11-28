@@ -154,6 +154,7 @@ export interface BotList {
 	bots: Bot[];
 	groups: Group[];
 	sections: Section[];
+	pins: string[];
 }
 
 export const BOTS = "bots";

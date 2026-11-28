@@ -43,7 +43,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 			await expect.poll(async () => (await backgrounds())[0]).not.toBe(hovered);
 			for (const logo of await logos.all()) await expect(logo).toHaveCSS("transform", "none");
 			await button.click();
-			await expect(page.getByRole("dialog", { name: "Connect Apps", exact: true })).toBeVisible();
+			await expect(page.getByRole("dialog", { name: "Connect apps", exact: true })).toBeVisible();
 		});
 	});
 }

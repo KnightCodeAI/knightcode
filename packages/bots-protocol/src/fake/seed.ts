@@ -50,6 +50,8 @@ export interface FakeSeed {
 	bots: Bot[];
 	groups: Group[];
 	sections: Section[];
+	/** The pinned items' order (see `listBots`). */
+	pins?: string[];
 	/** Keyed `bot:<id>` or `group:<id>`. */
 	threads: Record<string, ConversationView>;
 	/** What each bot streams when messaged; others get a generic reply. */

@@ -2,6 +2,7 @@
 import type { Bot, Task } from "@knightcode/bots-protocol";
 import { useState } from "react";
 import { formatDay } from "../chat/layout.ts";
+import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { INBOX, useStore } from "../state/store.ts";
 import { Checkbox } from "../primitives/Checkbox.tsx";
@@ -10,6 +11,8 @@ import { Checkbox } from "../primitives/Checkbox.tsx";
 export function TaskList({ tasks, bots }: { tasks: Task[]; bots: Bot[] }) {
 	const store = useStore();
 	const [title, setTitle] = useState("");
+	const [adding, setAdding] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const sorted = [...tasks].sort(
 		(a, b) => Number(a.status === "done") - Number(b.status === "done") || (a.due ?? Infinity) - (b.due ?? Infinity),
 	);
@@ -44,21 +47,42 @@ export function TaskList({ tasks, bots }: { tasks: Task[]; bots: Bot[] }) {
 				})}
 			</ul>
 			<form
+				className="kb-tasks__add"
 				onSubmit={(event) => {
 					event.preventDefault();
 					const trimmed = title.trim();
-					if (!trimmed) return;
-					void store.api.createTask({ title: trimmed }).then(refresh);
-					setTitle("");
+					if (!trimmed || adding) return;
+					setAdding(true);
+					setFailed(false);
+					// The draft stays until the task exists, so a failed add loses nothing.
+					void store.api
+						.createTask({ title: trimmed })
+						.then(
+							() => {
+								setTitle("");
+								refresh();
+							},
+							() => setFailed(true),
+						)
+						.finally(() => setAdding(false));
 				}}
 			>
 				<Input
 					aria-label="Add a task"
 					placeholder="Add a task"
+					readOnly={adding}
 					value={title}
 					onChange={(e) => setTitle(e.target.value)}
 				/>
+				<Button type="submit" size="sm" disabled={!title.trim() || adding}>
+					{adding ? "Adding…" : "Add"}
+				</Button>
 			</form>
+			{failed && (
+				<p className="kb-settings__hint kb-set-error" role="alert">
+					The task was not added. Try again.
+				</p>
+			)}
 		</section>
 	);
 }

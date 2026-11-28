@@ -21,8 +21,8 @@ const ITEMS: Record<OnboardingItem["id"], { title: string; detail: string; to: R
 	},
 	app: { title: "Connect an app", detail: "Mail, calendar, code, files.", to: { name: "connectors" } },
 	approvals: {
-		title: "Choose how bots ask first",
-		detail: "Ask, Auto review or Never ask.",
+		title: "Choose when bots ask for approval",
+		detail: "Ask, Auto-Review or Never ask.",
 		to: { name: "settings", section: "approvals" },
 	},
 	"chat-app": {
@@ -53,10 +53,12 @@ export function Checklist({ items, onSkip }: { items: OnboardingItem[]; onSkip: 
 	const open = openItems(items);
 	return (
 		<div className="kb-view">
-			<div className="kb-view__inner">
+			<div className="kb-view__inner kb-view__inner--narrow">
 				<h1 className="kb-view__title">Get started</h1>
-				<p className="kb-catchup__summary">A few steps and your bots can work on their own.</p>
-				<ul className="kb-list" aria-label="Get started">
+				<p className="kb-view__lead">
+					{open.length === 1 ? "One step left" : `${open.length} steps left`} and your bots can work on their own.
+				</p>
+				<ul className="kb-list kb-list--card" aria-label="Get started">
 					{open.map((item) => {
 						const step = ITEMS[item.id];
 						return (

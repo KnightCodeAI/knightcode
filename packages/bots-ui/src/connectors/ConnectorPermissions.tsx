@@ -4,7 +4,7 @@ import type { ConnectorPermissions as Permissions, PermissionLevel } from "@knig
 import { Select } from "../primitives/Select.tsx";
 
 const LEVELS: { value: PermissionLevel; label: string }[] = [
-	{ value: "auto", label: "Auto review" },
+	{ value: "auto", label: "Auto-Review" },
 	{ value: "approval", label: "Needs approval" },
 	{ value: "blocked", label: "Blocked" },
 ];

@@ -14,6 +14,7 @@ import {
 } from "../icons/index.ts";
 import { useRef, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
+import { Confirm } from "../primitives/Confirm.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../primitives/Menu.tsx";
@@ -46,6 +47,7 @@ export function SkillEditor({ skill, onClose, onSaved }: { skill?: Skill; onClos
 	const [name, setName] = useState(skill?.name ?? "");
 	const [description, setDescription] = useState(skill?.description ?? "");
 	const [content, setContent] = useState(skill?.content ?? "");
+	const [deleting, setDeleting] = useState(false);
 	const [files, setFiles] = useState<Entry[]>(skill?.files ?? []);
 	const [removed, setRemoved] = useState<string[]>([]);
 	const [problem, setProblem] = useState<string>();
@@ -141,11 +143,7 @@ export function SkillEditor({ skill, onClose, onSaved }: { skill?: Skill; onClos
 			footer={
 				<>
 					{skill && !readOnly && (
-						<Button
-							variant="secondary"
-							disabled={saving}
-							onClick={() => void store.api.deleteSkill({ id: skill.id }).then(done)}
-						>
+						<Button variant="secondary" disabled={saving} onClick={() => setDeleting(true)}>
 							Delete
 						</Button>
 					)}
@@ -307,6 +305,18 @@ export function SkillEditor({ skill, onClose, onSaved }: { skill?: Skill; onClos
 					onSave={put}
 					onClose={() => setViewing(undefined)}
 				/>
+			)}
+			{skill && deleting && (
+				<Confirm
+					danger
+					title={`Delete ${skill.name}?`}
+					action="Delete"
+					pending="Deleting…"
+					onConfirm={() => store.api.deleteSkill({ id: skill.id }).then(done)}
+					onClose={() => setDeleting(false)}
+				>
+					Bots stop using it. This cannot be undone.
+				</Confirm>
 			)}
 		</Dialog>
 	);

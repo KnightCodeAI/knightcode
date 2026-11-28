@@ -71,7 +71,7 @@ export function CommandK({ open, onOpenChange }: CommandKProps) {
 		});
 		const botId = route.name === "bot" ? route.botId : undefined;
 		return [
-			action("new-bot", "New Bot", <Plus size={12} />, go({ name: "new", tab: "create" })),
+			action("new-bot", "New bot", <Plus size={12} />, go({ name: "new", tab: "create" })),
 			action("new-group", "New group chat", <Users size={12} />, go({ name: "group", groupId: "new" })),
 			action("shortcuts", "Keyboard shortcuts", <Keyboard size={12} />, () => setShortcuts(true), "Help"),
 			...SETTINGS_NAV.map((item) =>

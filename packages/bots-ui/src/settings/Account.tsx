@@ -161,7 +161,7 @@ export function Account() {
 							/>
 							{web && (
 								<Button variant="secondary" onClick={() => void signOut()}>
-									Sign Out
+									Sign out
 								</Button>
 							)}
 						</div>
@@ -191,7 +191,13 @@ export function Account() {
 							}
 						/>
 					)}
+				</SettingsCard>
+			</SettingsSection>
+			{/* What applies everywhere by default, apart from how the app looks. */}
+			<SettingsSection title="Defaults">
+				<SettingsCard>
 					<SettingsRow
+						first={!web}
 						title="Time zone"
 						control={
 							<Select

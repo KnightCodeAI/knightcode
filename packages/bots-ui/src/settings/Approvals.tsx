@@ -9,7 +9,7 @@ import { Button } from "../primitives/Button.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useBots, useResource, useStore } from "../state/store.ts";
-import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+import { NotLoaded, SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 /** What happens to `target` (a tool name or a site) under `settings`, in words. */
 export function previewAction(
@@ -40,7 +40,7 @@ export function previewAction(
 /** The approvals page. */
 export function Approvals() {
 	const store = useStore();
-	const { data } = useResource("approval-settings", (api) => api.getApprovalSettings({}));
+	const { data, error, reload } = useResource("approval-settings", (api) => api.getApprovalSettings({}));
 	const models = useModels();
 	const bots = useBots().data?.bots ?? [];
 	const botName = (id: string) => bots.find((bot) => bot.id === id)?.name ?? "one bot";
@@ -48,7 +48,7 @@ export function Approvals() {
 	const [rules, setRules] = useState<string>();
 	const save = (patch: Partial<ApprovalSettings>) =>
 		void store.api.updateApprovalSettings(patch).then(() => store.reload("approval-settings"));
-	if (!data) return null;
+	if (!data) return <NotLoaded error={error} onRetry={reload} />;
 	return (
 		<>
 			<SettingsSection>
@@ -224,10 +224,11 @@ function RuleList({
 					aria-label={`Add rule to ${title}`}
 					onClick={() => setAdding(true)}
 				>
-					<Plus size={12} /> Add Rule
+					<Plus size={12} /> Add rule
 				</Button>
 			}
 		>
+			{rules.length === 0 && !adding && <p className="kb-set-section__hint">No rules yet.</p>}
 			{(rules.length > 0 || adding) && (
 				<SettingsCard>
 					{rules.map((rule) => (

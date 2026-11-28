@@ -3,6 +3,7 @@
 import type { Grant } from "@knightcode/bots-protocol";
 import { Input } from "../primitives/Input.tsx";
 import { Checkbox } from "../primitives/Checkbox.tsx";
+import { useId } from "react";
 
 const ACTIONS: [string, string][] = [
 	["github.comment", "Comment on GitHub issues and pull requests"],
@@ -13,6 +14,7 @@ const ACTIONS: [string, string][] = [
 export function GrantEditor({ value, onChange }: { value: Grant; onChange: (grant: Grant) => void }) {
 	const toggle = (action: string, on: boolean) =>
 		onChange({ ...value, actions: on ? [...value.actions, action] : value.actions.filter((a) => a !== action) });
+	const targetsHint = useId();
 	const number = (text: string) => (text.trim() ? Math.max(0, Math.floor(Number(text))) || 0 : undefined);
 	return (
 		<fieldset className="kb-grant">
@@ -28,35 +30,45 @@ export function GrantEditor({ value, onChange }: { value: Grant; onChange: (gran
 					</label>
 				))}
 			</div>
-			<Input
-				aria-label="On these targets"
-				placeholder="On these targets, for example owner/repo, #channel (comma separated)"
-				value={value.targets.join(", ")}
-				onChange={(e) =>
-					onChange({
-						...value,
-						targets: e.target.value
-							.split(",")
-							.map((s) => s.trim())
-							.filter(Boolean),
-					})
-				}
-			/>
+			<label className="kb-settings__field">
+				<span className="kb-settings__label kb-grant__label">Only on these targets</span>
+				<Input
+					placeholder="owner/repo, #channel"
+					aria-describedby={targetsHint}
+					value={value.targets.join(", ")}
+					onChange={(e) =>
+						onChange({
+							...value,
+							targets: e.target.value
+								.split(",")
+								.map((s) => s.trim())
+								.filter(Boolean),
+						})
+					}
+				/>
+				<span id={targetsHint} className="kb-settings__hint">
+					Separate them with commas. The actions above run only on targets listed here.
+				</span>
+			</label>
 			<div className="kb-grant__limits">
-				<Input
-					aria-label="At most per day"
-					placeholder="At most per day"
-					inputMode="numeric"
-					value={value.limits.perDay ?? ""}
-					onChange={(e) => onChange({ ...value, limits: { ...value.limits, perDay: number(e.target.value) } })}
-				/>
-				<Input
-					aria-label="At most per run"
-					placeholder="At most per run"
-					inputMode="numeric"
-					value={value.limits.perRun ?? ""}
-					onChange={(e) => onChange({ ...value, limits: { ...value.limits, perRun: number(e.target.value) } })}
-				/>
+				<label className="kb-settings__field">
+					<span className="kb-settings__label kb-grant__label">Actions per day, at most</span>
+					<Input
+						placeholder="No limit"
+						inputMode="numeric"
+						value={value.limits.perDay ?? ""}
+						onChange={(e) => onChange({ ...value, limits: { ...value.limits, perDay: number(e.target.value) } })}
+					/>
+				</label>
+				<label className="kb-settings__field">
+					<span className="kb-settings__label kb-grant__label">Actions per run, at most</span>
+					<Input
+						placeholder="No limit"
+						inputMode="numeric"
+						value={value.limits.perRun ?? ""}
+						onChange={(e) => onChange({ ...value, limits: { ...value.limits, perRun: number(e.target.value) } })}
+					/>
+				</label>
 			</div>
 		</fieldset>
 	);

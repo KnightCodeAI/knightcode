@@ -216,7 +216,7 @@ export const SCREENS: Record<string, ScreenRoute> = {
 	"x-icon-button-hover": {
 		path: "/bots/finley",
 		interact: async (page) => {
-			await page.getByRole("button", { name: "New Bot" }).hover();
+			await page.getByRole("button", { name: "New bot" }).hover();
 			// The tooltip opens after its delay.
 			await page.waitForTimeout(700);
 		},
@@ -275,7 +275,7 @@ export const SCREENS: Record<string, ScreenRoute> = {
 	"x-avatar-picker": {
 		path: "/bots/finley",
 		interact: async (page, measurement) => {
-			await page.getByRole("button", { name: "New Bot" }).click();
+			await page.getByRole("button", { name: "New bot" }).click();
 			// The dialog picks a colour at random, and each reference capture got its own: choose the one whose swatch
 			// wears the selection ring in this capture.
 			const chosen = measurement?.elements.find(

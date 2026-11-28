@@ -5,6 +5,7 @@ import { Search } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { useDesktopHost } from "../platform.ts";
 import { Button } from "../primitives/Button.tsx";
+import { Confirm } from "../primitives/Confirm.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { useToast } from "../primitives/Toast.tsx";
 import { useResource, useStore } from "../state/store.ts";
@@ -117,30 +118,8 @@ export function ConnectProviders() {
 	);
 	return (
 		<>
-			<SettingsSection title="How providers work">
-				<SettingsCard>
-					<SettingsRow
-						first
-						title="Your accounts, your bill"
-						hint="Bots run on the provider accounts you connect here. The provider bills you directly; KnightCode adds nothing to model costs."
-					/>
-					<SettingsRow
-						title="Shared by every bot"
-						hint="A connection belongs to your account, so all your bots use it. Disconnecting stops them all at once, coding runs included."
-					/>
-					<SettingsRow
-						title="Sign-in or API key"
-						hint="A sign-in uses a subscription you have (such as Claude or ChatGPT) and is kept fresh for you. An API key bills per use. Some sign-ins open only in the desktop app."
-					/>
-					<SettingsRow
-						title="Coding runs"
-						hint="Coding runs on the computer use sign-ins only. Each run gets a short-lived pass for one provider; your login itself never leaves KnightCode."
-					/>
-				</SettingsCard>
-			</SettingsSection>
 			<SettingsSection
-				title="AI providers"
-				hint="Connect one or more. Pick models for bots under General and for coding under Coding."
+				hint="Connect one or more; each provider bills you directly. Pick models for bots under General and for coding under Coding."
 				action={
 					<label className="kb-vault__search">
 						<Search size={14} aria-hidden />
@@ -164,6 +143,28 @@ export function ConnectProviders() {
 						</SettingsSection>
 					),
 			)}
+			{/* The details come after the list: the page is for connecting, and these answer questions afterwards. */}
+			<SettingsSection title="How providers work">
+				<SettingsCard>
+					<SettingsRow
+						first
+						title="Your accounts, your bill"
+						hint="Bots run on the provider accounts you connect here. The provider bills you directly; KnightCode adds nothing to model costs."
+					/>
+					<SettingsRow
+						title="Shared by every bot"
+						hint="A connection belongs to your account, so all your bots use it. Disconnecting stops them all at once, coding runs included."
+					/>
+					<SettingsRow
+						title="Sign-in or API key"
+						hint="A sign-in uses a subscription you have (such as Claude or ChatGPT) and is kept fresh for you. An API key bills per use. Some sign-ins open only in the desktop app."
+					/>
+					<SettingsRow
+						title="Coding runs"
+						hint="Coding runs on the computer use sign-ins only. Each run gets a short-lived pass for one provider; your login itself never leaves KnightCode."
+					/>
+				</SettingsCard>
+			</SettingsSection>
 		</>
 	);
 }
@@ -185,6 +186,8 @@ function ProviderRow({
 	const [key, setKey] = useState("");
 	const [settings, setSettings] = useState<Record<string, string>>({});
 	const [signingIn, setSigningIn] = useState(false);
+	// Disconnecting reaches every bot at once, so it is confirmed first.
+	const [confirming, setConfirming] = useState(false);
 	const [step, setStep] = useState<SignInState>();
 	const [code, setCode] = useState("");
 	const show = (next: SignInState) => {
@@ -206,7 +209,6 @@ function ProviderRow({
 	const connected = provider.status === "connected";
 	const status = [
 		STATUS[provider.status],
-		provider.note,
 		step?.instructions,
 		provider.signIn && !desktop && !provider.webSignIn && !connected && "Subscription sign-in is in the desktop app.",
 	]
@@ -216,7 +218,10 @@ function ProviderRow({
 	const hint = (
 		<>
 			{about && <span className="kb-provider__about">{about}</span>}
-			<span className="kb-provider__status">{status}</span>
+			<span className="kb-provider__status" data-status={provider.status}>
+				{status}
+			</span>
+			{provider.note && <span className="kb-provider__coding">{provider.note}</span>}
 			{coding && <span className="kb-provider__coding">{coding}</span>}
 		</>
 	);
@@ -285,11 +290,7 @@ function ProviderRow({
 		);
 	else if (connected)
 		control = (
-			<Button
-				variant="subtle"
-				size="sm"
-				onClick={() => void store.api.disconnectProvider({ provider: provider.provider }).then(onChange, failed)}
-			>
+			<Button variant="subtle" size="sm" onClick={() => setConfirming(true)}>
 				Disconnect
 			</Button>
 		);
@@ -342,5 +343,21 @@ function ProviderRow({
 				{provider.status === "reconnect" ? "Reconnect" : "Connect"}
 			</Button>
 		);
-	return <SettingsRow title={provider.name} hint={hint} control={control} />;
+	return (
+		<>
+			<SettingsRow title={provider.name} hint={hint} control={control} />
+			{confirming && (
+				<Confirm
+					danger
+					title={`Disconnect ${provider.name}?`}
+					action="Disconnect"
+					pending="Disconnecting…"
+					onConfirm={() => store.api.disconnectProvider({ provider: provider.provider }).then(onChange)}
+					onClose={() => setConfirming(false)}
+				>
+					Every bot stops using {provider.name} at once, coding runs included. You can connect it again later.
+				</Confirm>
+			)}
+		</>
+	);
 }

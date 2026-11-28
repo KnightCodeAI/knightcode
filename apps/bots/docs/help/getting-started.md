@@ -1,7 +1,7 @@
 # Getting started
 
 A bot is an assistant with its own chat, memory, files and computer. Create one
-from the sidebar's New Bot button, start from blank or a template, and give it a
+from the sidebar's New bot button, start from blank or a template, and give it a
 name and instructions.
 
 - Your bots run on your own AI provider accounts. Connect them in Settings >

@@ -2,9 +2,11 @@
 import type { ReactNode, RefObject } from "react";
 import type { Bot, ConversationView } from "@knightcode/bots-protocol";
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { ErrorBoundary } from "../primitives/ErrorBoundary.tsx";
 import { formatStamp, layoutEntries } from "./layout.ts";
 import { type ChatActions, Message } from "./Message.tsx";
+import { SelectionQuote } from "./SelectionQuote.tsx";
 
 export interface TranscriptProps {
 	view: ConversationView | undefined;
@@ -99,6 +101,7 @@ export function Transcript({
 			}}
 		>
 			<div className="kb-transcript__inner">
+				{view && rows.length === 0 && <EmptyThread bot={botId ? bots.get(botId) : undefined} name={botName} />}
 				{rows.map((row) =>
 					row.kind === "day" ? (
 						<div key={row.key} className="kb-entry">
@@ -129,6 +132,18 @@ export function Transcript({
 				)}
 				{tail}
 			</div>
+			<SelectionQuote scroller={scroller} onQuote={actions.quote} />
+		</div>
+	);
+}
+
+/** A thread with nothing in it yet: who is on the other end and what to do first. */
+function EmptyThread({ bot, name }: { bot: Bot | undefined; name: string | undefined }) {
+	return (
+		<div className="kb-transcript__empty" data-ref="transcript-empty">
+			{bot && <BotAvatar bot={bot} size={56} />}
+			<p className="kb-transcript__empty-title">{name ? `Start a chat with ${name}` : "Start the conversation"}</p>
+			<p className="kb-transcript__empty-hint">Ask a question, or hand over a task to work on.</p>
 		</div>
 	);
 }

@@ -31,7 +31,12 @@ export function Maintenance({ computer, bot }: { computer: ComputerState | undef
 				label="More computer actions"
 				align="end"
 				trigger={
-					<button type="button" className="kb-screen__tool" aria-label="More computer actions">
+					<button
+						type="button"
+						className="kb-screen__tool"
+						aria-label="More computer actions"
+						title="More computer actions"
+					>
 						<MoreHorizontal size={16} strokeWidth={1.75} />
 					</button>
 				}

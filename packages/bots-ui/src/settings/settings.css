@@ -48,6 +48,10 @@
 	display: inline-flex;
 	color: var(--kb-color-text-secondary);
 }
+/* The phone's section picker; the side nav does this job on wider screens. */
+.kb-settings-picker {
+	display: none;
+}
 .kb-settings-panel {
 	display: flex;
 	flex: 1;
@@ -71,12 +75,17 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	/* Reserved whether or not the page scrolls, so cards keep one width from section to section. */
+	scrollbar-gutter: stable;
+	/* Rows fade out under the dialog's edge instead of being cut; the content's bottom padding clears the last one. */
+	mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
 }
 .kb-settings-panel__content {
 	display: flex;
 	flex-direction: column;
 	gap: 28px;
-	padding: 22px 32px;
+	/* The bottom clears the body's 24px fade, so the last control can scroll fully into view. */
+	padding: 22px 32px 46px;
 	font-size: var(--kb-font-size-sm);
 	line-height: normal;
 }
@@ -85,7 +94,8 @@
 .kb-plan-card {
 	display: flex;
 	gap: 14px;
-	padding: var(--kb-space-16);
+	/* 14px like the settings rows, so its words share their left edge. */
+	padding: 14px;
 	border-radius: var(--kb-radius-lg);
 	background-color: var(--kb-color-page);
 	box-shadow: 0 0 0 1px var(--kb-color-fill);
@@ -150,9 +160,11 @@
 	line-height: var(--kb-line-height-xs);
 	font-weight: var(--kb-font-weight-regular);
 }
+/* The same hairline edge as the settings cards, so they hold their shape on the light theme. */
 .kb-usage-meter-card {
 	border-radius: 14px;
 	background-color: var(--kb-color-surface);
+	box-shadow: var(--kb-shadow-card);
 }
 .kb-usage-meter {
 	display: flex;
@@ -224,6 +236,7 @@
 .kb-usage-card {
 	border-radius: 14px;
 	background-color: var(--kb-color-surface);
+	box-shadow: var(--kb-shadow-card);
 }
 .kb-usage-card--rows {
 	padding: var(--kb-space-8) 0;
@@ -323,6 +336,12 @@
 	gap: var(--kb-space-16);
 	padding: 0 var(--kb-space-4) 0 14px;
 }
+/* A note set straight in a section or page (not under a heading) keeps the headings' inset. */
+.kb-set-section > .kb-set-section__hint,
+.kb-settings-panel__content > .kb-set-section__hint {
+	margin: 0;
+	padding: 0 14px;
+}
 .kb-set-section__head--hint {
 	align-items: flex-end;
 	padding-right: 0;
@@ -394,6 +413,8 @@
 	padding: var(--kb-space-8) 0;
 	border-radius: 14px;
 	background-color: var(--kb-color-surface);
+	/* A hairline edge: on the light theme a white card on the near-white page had none. */
+	box-shadow: var(--kb-shadow-card);
 }
 .kb-set-row {
 	display: flex;
@@ -402,6 +423,13 @@
 	gap: var(--kb-space-8) 20px;
 	min-height: 48px;
 	padding: var(--kb-space-10) 14px;
+}
+/* A bot's email address stays on one line (its Copy button holds the whole of it). */
+.kb-set-address {
+	display: block;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 .kb-set-row__copy {
 	display: flex;
@@ -475,13 +503,15 @@
 .kb-set-end {
 	align-items: flex-end;
 }
+.kb-set-error {
+	color: var(--kb-color-danger);
+}
 
-/* A header with an action (Vault's New item): 68 px tall, as measured */
+/* Same height as a plain header, the button sitting on the title's line, so titles do not move between sections. */
 .kb-settings-panel__header--action {
 	display: flex;
-	align-items: center;
+	align-items: flex-end;
 	justify-content: space-between;
-	height: 68px;
 }
 .kb-set-header-button.kb-button {
 	background-color: var(--kb-color-inverse);
@@ -590,10 +620,13 @@
 	margin-left: auto;
 	/* The border's pixel comes out of the padding, so the field stays where it was measured. */
 	padding: 0 8px 0 9px;
-	border: 1px solid var(--kb-color-border);
+	border: 1px solid var(--kb-color-border-control);
 	border-radius: var(--kb-radius-full);
 	background-color: var(--kb-color-fill);
 	color: var(--kb-color-text-tertiary);
+}
+.kb-vault__search:focus-within {
+	border-color: var(--kb-color-text-tertiary);
 }
 .kb-vault__search input {
 	width: 119px;
@@ -618,7 +651,34 @@
 	display: block;
 }
 .kb-provider__about {
+	color: var(--kb-color-text-secondary);
+}
+.kb-provider__status {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-6);
 	color: var(--kb-color-text);
+}
+/* Every state has its dot: green when connected, the quiet grey otherwise, so no state reads louder than another. */
+.kb-provider__status::before {
+	content: "";
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-text-tertiary);
+}
+.kb-provider__status:not([data-status="connected"]) {
+	color: var(--kb-color-text-secondary);
+}
+.kb-provider__status[data-status="connected"]::before {
+	background-color: var(--kb-avatar-green);
+}
+.kb-provider__status[data-status="reconnect"]::before {
+	background-color: var(--kb-color-danger);
+}
+.kb-provider__coding {
+	color: var(--kb-color-text-tertiary);
 }
 
 /* Billing */
@@ -898,14 +958,172 @@
 /* Phone width (MobileNav's PHONE_QUERY): a row's control goes under its text instead of squeezing it to a word a line
    and running off the edge (an API key field, Save and Sign in side by side). */
 @media (width <= 639px) {
+	/* A section heading's control (the provider search) goes under the heading and its hint, at full width. */
+	.kb-set-section__head {
+		flex-wrap: wrap;
+		gap: var(--kb-space-8);
+	}
+	.kb-set-section__head > .kb-vault__search {
+		flex: 1 1 100%;
+		margin-left: 0;
+	}
+	.kb-set-section__head > .kb-vault__search input {
+		flex: 1;
+		width: auto;
+	}
+	/* A connected provider's Disconnect sits on its name's line; the description and notes run full width below. */
+	.kb-set-row:has(.kb-provider__status[data-status="connected"]) {
+		position: relative;
+	}
+	.kb-set-row:has(.kb-provider__status[data-status="connected"]) .kb-set-row__control {
+		position: absolute;
+		top: 6px;
+		right: 14px;
+	}
+	.kb-set-row:has(.kb-provider__status[data-status="connected"]) .kb-set-row__title {
+		min-height: 32px;
+		padding-right: 110px;
+		align-items: center;
+	}
+	/* Activity: status chips get the row; the date range goes on a line of its own under them. */
+	.kb-activity__filters {
+		flex-wrap: wrap;
+		justify-content: flex-start;
+	}
+	/* The nav gives way to the section picker above the page (here, not in shell.css: this file loads later and its
+	   desktop rules would win). The picker stops short of the dialog's close button. */
+	.kb-settings-dialog__layout {
+		flex-direction: column;
+	}
+	.kb-settings-nav {
+		display: none;
+	}
+	/* Stacked under the picker, the panel must be allowed to shrink, or it grows to its content inside the dialog's
+	   clipped box and the page cannot scroll (rows past the fold, and pinned bars, were out of reach). */
+	.kb-settings-panel {
+		min-height: 0;
+	}
+	.kb-settings-picker {
+		display: flex;
+		padding: var(--kb-space-12) 52px 0 var(--kb-space-16);
+	}
+	.kb-settings-picker .kb-select__trigger {
+		flex: 1;
+		justify-content: space-between;
+		height: 36px;
+	}
+	/* The picker already names the section: the page title would say it twice. It stays for screen readers. */
+	.kb-settings-panel__header:not(.kb-settings-panel__header--action) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	.kb-settings-panel__header--action .kb-settings-panel__title {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	/* The header's button ends where the cards do: the body below reserves a scrollbar gutter, so this does too. */
+	.kb-settings-panel__header--action {
+		justify-content: flex-end;
+		overflow: hidden;
+		scrollbar-gutter: stable;
+	}
+	/* Name and address get the card's width; the buttons wrap onto a row of their own under them. */
+	.kb-account-card {
+		flex-wrap: wrap;
+	}
+	.kb-account-card__body {
+		flex: 1 1 0;
+	}
+	.kb-account-card__meta {
+		flex-wrap: wrap;
+		overflow-wrap: anywhere;
+	}
+	.kb-account-card__actions {
+		flex: 1 1 100%;
+		flex-wrap: wrap;
+	}
+	.kb-settings-panel__header {
+		height: auto;
+		padding: var(--kb-space-12) var(--kb-space-16) var(--kb-space-4);
+	}
+	.kb-settings-panel__content {
+		padding: var(--kb-space-16);
+	}
+	/* The plan card's picture would squeeze its words into a column a word wide: the words take the row alone. */
+	.kb-plan-card__art {
+		display: none;
+	}
+	.kb-plan-card__copy {
+		width: auto;
+	}
+	/* A short control (a select, a toggle) stays beside its words; a wide one wraps under them, right-aligned. */
 	.kb-set-row {
 		flex-wrap: wrap;
 	}
+	.kb-set-row__copy {
+		flex: 1 1 160px;
+	}
+	/* A row with only a short title (Telegram's Bot) sizes its words to themselves, so its controls fit beside them. */
+	.kb-set-row:not(:has(.kb-set-row__hint)) .kb-set-row__copy {
+		flex-basis: auto;
+	}
+	/* Payments' limits stay one row per bot: the name takes what the two fields leave, cut short if it must be. */
+	.kb-set-row:has(.kb-limits) {
+		flex-wrap: nowrap;
+	}
+	.kb-set-row:has(.kb-limits) .kb-set-row__copy {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.kb-set-row:has(.kb-limits) .kb-set-row__title span {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.kb-set-row:has(.kb-limits) .kb-set-row__control {
+		flex: none;
+		margin-left: 0;
+	}
+	/* Narrower fields leave the bot's name room to be read (beats the base rule further down this file). */
+	.kb-set-row .kb-limits {
+		grid-template-columns: repeat(2, 80px);
+	}
+	/* An address is the row's content: on a phone it wraps to a second line rather than being cut. */
+	.kb-set-address {
+		white-space: normal;
+	}
+	.kb-set-address__part {
+		white-space: nowrap;
+	}
+	/* The header names the columns in a word each. */
+	.kb-limits__head .kb-limits__long {
+		display: none;
+	}
+	.kb-limits__head .kb-limits__short {
+		display: inline;
+		white-space: nowrap;
+	}
+
+	/* A row with a hint (a provider, a model choice) gives its words the full width; the control goes under them. */
+	.kb-set-row:has(.kb-set-row__hint):not(
+			:has(.kb-set-row__control > .kb-switch, .kb-set-row__control > .kb-hover-actions__button, .kb-set-row__control > .kb-icon-button)
+		)
+		.kb-set-row__copy {
+		flex-basis: 100%;
+	}
 	.kb-set-row__control {
-		flex: 1 1 100%;
+		flex: 0 1 auto;
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		min-width: 0;
+		margin-left: auto;
 	}
 	.kb-set-inline--wrap {
 		flex: 1 1 100%;
@@ -928,6 +1146,57 @@
 		flex: 1;
 		width: auto;
 	}
+}
+
+/* A page whose data did not load: the notice and Try again, in the page's own column. */
+.kb-not-loaded {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-12);
+}
+
+/* Payments' limits per bot: two equal columns, named once in a header row over the fields. */
+.kb-limits {
+	display: grid;
+	grid-template-columns: repeat(2, 112px);
+	gap: var(--kb-space-8);
+}
+.kb-limits__head {
+	min-height: 32px;
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+}
+/* Over each field's text: its 10px padding and 1px border. */
+.kb-limits__head .kb-limits > span {
+	padding-left: 11px;
+}
+.kb-limits__save {
+	position: sticky;
+	/* Above the panel's 24px bottom fade, so the action and its status are never dimmed by it. */
+	bottom: 24px;
+	z-index: 1;
+	border-top: 1px solid var(--kb-color-border-subtle);
+	border-radius: 0 0 14px 14px;
+	background-color: var(--kb-color-surface);
+	/* Rows fade out just above the bar, so a half-hidden one reads as "more above", not as cut. */
+	/* A fade above it, and the card's colour filling the 24px below it, so no row peeks out under the bar. */
+	box-shadow:
+		0 -28px 20px -8px var(--kb-color-surface),
+		0 24px 0 0 var(--kb-color-surface);
+}
+/* The header's short column names are for phones. */
+.kb-limits__short {
+	display: none;
+}
+/* Vault's Add variable starts on its section's 14px text inset, its + under the hint's first letter. */
+.kb-vault__add {
+	margin-left: 14px;
+	padding-left: 0;
+}
+/* A form's submit sits at its right edge, as a pill like every other settings action. */
+.kb-set-submit.kb-button {
+	align-self: flex-end;
 }
 
 /* Apps bots stay out of: the owner's list as chips that wrap, a field to add one, and a line when a name will not do.

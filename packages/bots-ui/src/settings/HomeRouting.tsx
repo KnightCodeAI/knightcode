@@ -7,13 +7,13 @@ import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useResource, useStore } from "../state/store.ts";
-import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+import { NotLoaded, SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 export function HomeRouting() {
 	const store = useStore();
-	const { data } = useResource("home-routing", (api) => api.getHomeRouting({}));
+	const { data, error, reload } = useResource("home-routing", (api) => api.getHomeRouting({}));
 	const [host, setHost] = useState("");
-	if (!data) return null;
+	if (!data) return <NotLoaded error={error} onRetry={reload} />;
 	const save = (patch: Partial<Routing>) =>
 		void store.api.updateHomeRouting(patch).then(() => store.reload("home-routing"));
 	return (

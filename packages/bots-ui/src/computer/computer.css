@@ -321,17 +321,8 @@
 	min-width: 0;
 	animation: kb-stage-in 0.16s ease-out;
 }
-.kb-stage__lines[data-out] {
-	pointer-events: none;
-	animation: kb-stage-out 0.16s ease-out forwards;
-}
 @keyframes kb-stage-in {
 	from {
-		opacity: 0;
-	}
-}
-@keyframes kb-stage-out {
-	to {
 		opacity: 0;
 	}
 }
@@ -347,7 +338,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.kb-stage__title[data-still] {
+.kb-stage__title {
 	color: var(--kb-color-text);
 	font-weight: var(--kb-font-weight-medium);
 }
@@ -409,6 +400,25 @@
 	line-height: var(--kb-line-height-xs);
 	opacity: 0;
 	transition: opacity var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-computer__wake {
+	position: absolute;
+	bottom: var(--kb-space-16);
+	left: 50%;
+	padding: var(--kb-space-6) var(--kb-space-12);
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-fill-active);
+	box-shadow: var(--kb-shadow-button);
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	white-space: nowrap;
+	translate: -50% 0;
+	transition: background-color var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-computer__open:hover .kb-computer__wake,
+.kb-computer__open:focus-visible .kb-computer__wake {
+	background-color: var(--kb-color-fill-strong);
 }
 .kb-computer__open:hover .kb-computer__pill,
 .kb-computer__open:focus-visible .kb-computer__pill {
@@ -897,12 +907,27 @@
 	.kb-bot-cursor__glyph[data-pressed] {
 		animation: none;
 	}
-	.kb-stage__lines,
-	.kb-stage__lines[data-out] {
+	.kb-stage__lines {
 		animation-duration: 1ms;
 	}
 	.kb-computer-full__hint[data-shown] {
 		animation: none;
 		opacity: 0.7;
+	}
+}
+
+/* Touch screens and phone widths: the tools spread out so each 28px button can take a 44px target without
+   touching the next. */
+@media (pointer: coarse), (width <= 639px) {
+	.kb-computer__tools {
+		gap: var(--kb-space-16);
+	}
+	.kb-computer__tools > * {
+		position: relative;
+	}
+	.kb-computer__tools > *::after {
+		content: "";
+		position: absolute;
+		inset: -8px;
 	}
 }

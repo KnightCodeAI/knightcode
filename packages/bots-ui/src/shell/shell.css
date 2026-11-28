@@ -352,6 +352,545 @@
 	}
 }
 
+/*
+ * Pinned: tiles at the top of the list, as many to a row as fit, then a hairline. While nothing is pinned the area is
+ * folded away; dragging an item from the list unfolds it as a dashed place to drop.
+ */
+.kb-pins-wrap {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		grid-template-rows var(--kb-duration-enter) var(--kb-ease-fade),
+		opacity var(--kb-duration-base) ease-out;
+}
+.kb-pins-wrap[data-open] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+	pointer-events: auto;
+}
+/* Clipped only for the fold; the margin leaves room for avatars, whose motion overflows their box. */
+.kb-pins-wrap__inner {
+	position: relative;
+	min-height: 0;
+	padding-bottom: var(--kb-space-12);
+	overflow: clip;
+	overflow-clip-margin: var(--kb-space-8);
+}
+.kb-pins-wrap__inner::after {
+	content: "";
+	position: absolute;
+	right: var(--kb-space-8);
+	bottom: var(--kb-space-6);
+	left: var(--kb-space-8);
+	height: 1px;
+	background-color: var(--kb-color-border-subtle);
+}
+.kb-pins-wrap__inner:has(> .kb-pins[data-empty])::after {
+	display: none;
+}
+.kb-pins {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+	gap: var(--kb-space-4);
+	border-radius: var(--kb-radius-lg);
+	outline: 1px dashed transparent;
+	outline-offset: 2px;
+	transition:
+		outline-color var(--kb-duration-base) ease-out,
+		background-color var(--kb-duration-base) ease-out,
+		border-color var(--kb-duration-base) ease-out;
+}
+.kb-pins[data-armed]:not([data-empty]) {
+	outline-color: var(--kb-color-border-strong);
+}
+.kb-pins[data-empty] {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 96px;
+	border: 1px dashed var(--kb-color-border-strong);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-wide);
+}
+.kb-pins[data-over] {
+	outline-color: var(--kb-color-accent);
+	border-color: var(--kb-color-accent);
+	background-color: color-mix(in srgb, var(--kb-color-accent) 10%, transparent);
+	color: var(--kb-color-text);
+}
+.kb-pins__hint {
+	display: inline-flex;
+	pointer-events: none;
+}
+
+.kb-pin-tile-wrap {
+	position: relative;
+	min-width: 0;
+}
+.kb-pin-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--kb-space-6);
+	padding: var(--kb-space-8) var(--kb-space-4) var(--kb-space-6);
+	border-radius: var(--kb-radius-lg);
+	color: var(--kb-color-text);
+	text-decoration: none;
+	transition:
+		background-color var(--kb-duration-hover) var(--kb-ease-hover),
+		transform 160ms var(--kb-ease-out);
+}
+.kb-pin-tile[aria-current="page"] {
+	background-color: var(--kb-color-fill-active);
+}
+.kb-pin-tile:active {
+	transform: scale(0.97);
+}
+.kb-pin-tile__avatar {
+	--kb-avatar-box: 44px;
+	--kb-badge-at: 32px;
+	--kb-badge-size: 12px;
+	--kb-badge-gap: 1.5px;
+	position: relative;
+	width: 44px;
+	height: 44px;
+}
+.kb-pin-tile__name {
+	max-width: 100%;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	letter-spacing: var(--kb-tracking-wide);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.kb-pin-tile[aria-current="page"] .kb-pin-tile__name {
+	color: var(--kb-color-text);
+}
+.kb-pin-tile__more {
+	position: absolute;
+	top: var(--kb-space-2);
+	right: var(--kb-space-2);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-surface);
+	color: var(--kb-color-text-secondary);
+	opacity: 0;
+	cursor: pointer;
+	transition: opacity var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-pin-tile-wrap:focus-within .kb-pin-tile__more,
+.kb-pin-tile__more[data-state="open"] {
+	opacity: 1;
+}
+@media (hover: hover) {
+	.kb-pin-tile:hover {
+		background-color: var(--kb-color-fill-hover);
+	}
+	.kb-pin-tile-wrap:hover .kb-pin-tile__more {
+		opacity: 1;
+	}
+}
+
+/* The accent dot on an avatar's corner: needs you, or unread. Ringed in the sidebar's colour to sit off the face. */
+.kb-avatar-dot {
+	position: absolute;
+	right: -1px;
+	bottom: -1px;
+	width: 12px;
+	height: 12px;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-accent);
+	box-shadow: 0 0 0 2.5px var(--kb-color-sidebar);
+	pointer-events: none;
+}
+
+/* Drag: the held item's own spot dims; the spot the ghost flies to hides its avatar until the ghost lands. */
+.kb-sidebar [data-away] {
+	opacity: 0.35;
+	transition: opacity var(--kb-duration-base) ease-out;
+}
+.kb-sidebar [data-landing] [data-avatar-box] {
+	opacity: 0;
+}
+:root[data-kb-dragging],
+:root[data-kb-dragging] * {
+	cursor: grabbing !important;
+	user-select: none;
+}
+.kb-pin-ghost {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 10010;
+	pointer-events: none;
+	will-change: transform;
+}
+.kb-pin-ghost__card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--kb-space-6);
+	width: 84px;
+	padding: var(--kb-space-10) var(--kb-space-6) var(--kb-space-8);
+	border-radius: var(--kb-radius-menu);
+	background-color: color-mix(in srgb, var(--kb-color-surface) 88%, transparent);
+	box-shadow:
+		var(--kb-shadow-menu-ring),
+		0 12px 32px rgb(0 0 0 / 0.35);
+	backdrop-filter: blur(8px);
+	animation: kb-ghost-lift 180ms var(--kb-ease-out);
+	transition:
+		background-color 160ms ease-out,
+		box-shadow 160ms ease-out;
+}
+.kb-pin-ghost__card:not(:has(.kb-pin-ghost__name)) {
+	width: auto;
+	padding: var(--kb-space-6);
+	border-radius: var(--kb-radius-lg);
+}
+.kb-pin-ghost__avatar {
+	position: relative;
+	display: block;
+}
+.kb-pin-ghost__name {
+	max-width: 100%;
+	overflow: hidden;
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	letter-spacing: var(--kb-tracking-wide);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	transition: opacity 100ms ease-out;
+}
+/* Landing: the lift (card, shadow, name) drops away so only the avatar settles into place. */
+.kb-pin-ghost[data-landing] .kb-pin-ghost__card {
+	background-color: transparent;
+	box-shadow: none;
+	backdrop-filter: none;
+}
+.kb-pin-ghost[data-landing] .kb-pin-ghost__name {
+	opacity: 0;
+}
+@keyframes kb-ghost-lift {
+	from {
+		opacity: 0;
+		transform: scale(0.9);
+	}
+}
+
+/*
+ * The collapsed rail: avatars alone, with new bot, connect apps and the account at the foot. Everything sits at fixed
+ * offsets from the left edge (centred on 40px) rather than centred in the column, so it holds still while the column
+ * animates between widths.
+ */
+.kb-sidebar[data-collapsed] .kb-sidebar__header {
+	justify-content: flex-start;
+	padding-inline: var(--kb-space-16);
+}
+.kb-sidebar[data-collapsed] .kb-sidebar__header-start {
+	margin-right: 0;
+}
+.kb-sidebar[data-collapsed] .kb-sidebar__list {
+	padding: var(--kb-space-4) var(--kb-space-16) var(--kb-space-24);
+}
+.kb-sidebar[data-collapsed] .kb-sidebar__rows {
+	align-items: flex-start;
+	gap: var(--kb-space-6);
+}
+.kb-sidebar[data-collapsed] .kb-sidebar__section {
+	padding: var(--kb-space-4) 0;
+}
+.kb-pins--rail {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--kb-space-6);
+}
+.kb-pins--rail[data-empty] {
+	width: 48px;
+	height: 48px;
+}
+.kb-sidebar[data-collapsed] .kb-pins-wrap__inner::after,
+.kb-rail-separator {
+	right: auto;
+	left: var(--kb-space-8);
+	width: 32px;
+	height: 1px;
+	background-color: var(--kb-color-border);
+}
+.kb-rail-separator {
+	flex: none;
+	margin: var(--kb-space-4) 0 var(--kb-space-4) var(--kb-space-8);
+	border: 0;
+}
+/* The pinned area's line sits midway between the last pin and the next item: 10px each side (15px of padding less
+   the line's 4px inset and its own pixel; then the 6px row gap and the 4px inset below), as for section rules. */
+.kb-sidebar[data-collapsed] .kb-pins-wrap__inner {
+	padding-bottom: 15px;
+}
+.kb-sidebar[data-collapsed] .kb-pins-wrap__inner::after {
+	bottom: var(--kb-space-4);
+}
+/* The first section needs no divider of its own: the pinned area's hairline, or the list's top, already separates it. */
+.kb-pins-wrap + .kb-sidebar__rows > .kb-rail-separator:first-child {
+	display: none;
+}
+.kb-rail-item-wrap {
+	position: relative;
+}
+.kb-rail-item {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 48px;
+	height: 48px;
+	border-radius: var(--kb-radius-lg);
+	transition:
+		background-color var(--kb-duration-hover) var(--kb-ease-hover),
+		transform 160ms var(--kb-ease-out);
+}
+.kb-rail-item[aria-current="page"] {
+	background-color: var(--kb-color-fill-active);
+}
+.kb-rail-item:active {
+	transform: scale(0.95);
+}
+@media (hover: hover) {
+	.kb-rail-item:hover {
+		background-color: var(--kb-color-fill-hover);
+	}
+}
+.kb-rail-item__avatar {
+	--kb-avatar-box: 36px;
+	--kb-badge-at: 26px;
+	--kb-badge-size: 10px;
+	--kb-badge-gap: 1.5px;
+	position: relative;
+	width: 36px;
+	height: 36px;
+}
+.kb-rail-item__avatar .kb-avatar-dot {
+	width: 11px;
+	height: 11px;
+}
+/* Where a right-click opens the bot's menu: just past the item's top-right corner. */
+.kb-rail-item__anchor {
+	position: absolute;
+	top: var(--kb-space-4);
+	right: 0;
+	width: 0;
+	height: 0;
+}
+.kb-sidebar[data-collapsed] .kb-sidebar__footer {
+	align-items: flex-start;
+	padding: var(--kb-space-8) 0 var(--kb-space-16) var(--kb-space-22);
+}
+.kb-sidebar[data-collapsed] .kb-sidebar__account-row {
+	flex-direction: column;
+	gap: var(--kb-space-4);
+}
+
+/* A rail item's name and latest message, beside it on hover. After the first, the next opens at once. */
+.kb-rail-card {
+	z-index: 10003;
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4);
+	width: 240px;
+	padding: var(--kb-space-10) var(--kb-space-12);
+	border-radius: var(--kb-radius-lg);
+	background-color: var(--kb-color-surface);
+	box-shadow:
+		var(--kb-shadow-menu-ring),
+		0 8px 24px rgb(0 0 0 / 0.3);
+	transform-origin: var(--radix-tooltip-content-transform-origin);
+	animation: kb-pop-in 160ms var(--kb-ease-quint);
+}
+.kb-rail-card[data-state="instant-open"] {
+	animation: none;
+}
+.kb-rail-card[data-state="closed"] {
+	animation: kb-tip-out 100ms var(--kb-ease-quint) forwards;
+}
+.kb-rail-card__title {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	min-width: 0;
+}
+.kb-rail-card__name {
+	overflow: hidden;
+	color: var(--kb-color-text-strong);
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-md);
+	font-weight: var(--kb-font-weight-medium);
+	letter-spacing: var(--kb-tracking-base);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.kb-rail-card__preview {
+	display: -webkit-box;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	letter-spacing: var(--kb-tracking-wide);
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+
+/*
+ * The list fades out at the bottom while more items wait below it. Collapsed and scrolled down, it also fades under
+ * the top edge and a button takes it back up. The fade lengths are typed so they ease in and out.
+ */
+@property --kb-fade-top {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+@property --kb-fade-bottom {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+.kb-sidebar__list-wrap {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+.kb-sidebar__list {
+	-webkit-mask-image: linear-gradient(
+		to bottom,
+		transparent,
+		#000 var(--kb-fade-top),
+		#000 calc(100% - var(--kb-fade-bottom)),
+		transparent
+	);
+	mask-image: linear-gradient(
+		to bottom,
+		transparent,
+		#000 var(--kb-fade-top),
+		#000 calc(100% - var(--kb-fade-bottom)),
+		transparent
+	);
+	transition:
+		--kb-fade-top var(--kb-duration-enter) ease-out,
+		--kb-fade-bottom var(--kb-duration-enter) ease-out;
+}
+.kb-sidebar__list[data-scrolled] {
+	--kb-fade-top: 64px;
+}
+.kb-sidebar__list[data-more] {
+	--kb-fade-bottom: 56px;
+}
+.kb-rail-top {
+	position: absolute;
+	top: var(--kb-space-8);
+	left: var(--kb-space-24);
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-accent);
+	box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+	color: var(--kb-color-on-accent);
+	cursor: pointer;
+	animation: kb-rail-top-in 180ms var(--kb-ease-out);
+	transition: transform 160ms var(--kb-ease-out);
+}
+.kb-rail-top:active {
+	transform: scale(0.94);
+}
+@keyframes kb-rail-top-in {
+	from {
+		opacity: 0;
+		transform: translateY(-4px) scale(0.9);
+	}
+}
+/*
+ * Folding between rail and full width: the column eases to its new width (the same length and curve as the avatars'
+ * glide in Sidebar.tsx). The content is laid out at the final width from the first frame and clipped by the column,
+ * so the pinned grid never reflows mid-way; text and the footer fade in once the avatars are on their way.
+ */
+.kb-shell:has(> .kb-sidebar[data-folding]) {
+	transition: grid-template-columns 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.kb-sidebar[data-folding] {
+	overflow-x: clip;
+}
+.kb-sidebar[data-folding] > :is(.kb-sidebar__header, .kb-sidebar__list-wrap, .kb-sidebar__footer) {
+	min-width: var(--kb-layout-sidebar);
+}
+.kb-sidebar[data-folding]
+	:is(
+		.kb-row__body,
+		.kb-pin-tile__name,
+		.kb-sidebar__section,
+		.kb-sidebar__header > .kb-icon-button,
+		.kb-sidebar__footer,
+		.kb-rail-separator
+	) {
+	animation: kb-fold-in 200ms ease-out 60ms both;
+}
+.kb-sidebar[data-folding] .kb-pins-wrap__inner::after {
+	animation: kb-fold-in 200ms ease-out 60ms both;
+}
+/* The pinned area clips only for its own open and close; gliding avatars come from well outside it. */
+.kb-sidebar[data-folding] .kb-pins-wrap[data-open] .kb-pins-wrap__inner {
+	overflow: visible;
+}
+.kb-sidebar[data-folding] :is(.kb-row, .kb-rail-item, .kb-pin-tile)[aria-current="page"] {
+	animation: kb-fold-fill 280ms ease-out both;
+}
+@keyframes kb-fold-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes kb-fold-fill {
+	from {
+		background-color: transparent;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-shell:has(> .kb-sidebar[data-folding]) {
+		transition: none;
+	}
+	.kb-sidebar[data-folding] * {
+		animation: none;
+	}
+	.kb-pins-wrap,
+	.kb-pin-tile,
+	.kb-rail-item {
+		transition: none;
+	}
+	.kb-pin-ghost__card,
+	.kb-rail-card,
+	.kb-rail-top {
+		animation: none;
+	}
+}
+
 /* Chat column */
 .kb-chat {
 	position: relative;

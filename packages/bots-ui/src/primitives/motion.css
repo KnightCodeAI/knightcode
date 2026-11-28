@@ -129,7 +129,7 @@
 	width: var(--kb-tab-width, 0);
 	height: var(--kb-tab-height, 0);
 	border-radius: var(--kb-radius-full);
-	background-color: var(--kb-color-fill);
+	background-color: var(--kb-color-fill-active);
 	transform: translateX(var(--kb-tab-left, 0));
 	transition:
 		transform 250ms var(--kb-ease-quint),

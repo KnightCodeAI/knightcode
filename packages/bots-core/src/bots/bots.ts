@@ -137,16 +137,20 @@ export async function accountBotIds(sql: Sql): Promise<string[]> {
 	return rows.map((row) => row.id);
 }
 
-/** The bots, archived or not, and the sidebar's sections. Groups arrive with their topic. */
+/** The bots, archived or not, and the sidebar's sections and pin order. Groups arrive with their topic. */
 export async function listBots(
 	sql: Sql,
 	accountId: string,
 	archived = false,
-): Promise<{ bots: Bot[]; sections: Section[] }> {
+): Promise<{ bots: Bot[]; sections: Section[]; pins: string[] }> {
 	const sidebar = await new AccountState(sql, accountId).sidebar();
 	const bots: Bot[] = [];
 	for (const id of await accountBotIds(sql)) bots.push(await botEntity(sql, accountId, id, sidebar));
-	return { bots: bots.filter((bot) => bot.archived === archived), sections: sidebar.sections };
+	return {
+		bots: bots.filter((bot) => bot.archived === archived),
+		sections: sidebar.sections,
+		pins: sidebar.pins ?? [],
+	};
 }
 
 /** The client's fields as settings (the account's sidebar flags are not the bot's). */

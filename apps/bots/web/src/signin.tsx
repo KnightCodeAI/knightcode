@@ -14,40 +14,82 @@ const ERRORS: Record<string, string> = {
 	signups_closed: "Registration is closed.",
 };
 
+/** A server failure is not the person's mistake: their code or passkey may be fine, so it is not blamed. */
+const UNAVAILABLE = "Sign-in is unavailable right now. Your details are kept; try again in a moment.";
+
 export function SignIn() {
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
-	const [sent, setSent] = useState(false);
+	// The address the code went to: verification and the code step use it, whatever the field holds later.
+	const [sentTo, setSentTo] = useState<string>();
+	const sent = sentTo !== undefined;
 	const [error, setError] = useState(() => ERRORS[new URLSearchParams(location.search).get("error") ?? ""] ?? "");
+	// A request in flight: its button says so and the form cannot be sent twice.
+	// "send" is a code on its way (first or again), "verify" the code being checked: each says so on its own control.
+	const [busy, setBusy] = useState<"passkey" | "send" | "verify">();
+	const pending = busy !== undefined;
 	const post = (path: string, body: unknown) =>
 		fetch(path, { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
-	const sendCode = async (event: FormEvent) => {
-		event.preventDefault();
-		const response = await post("/auth/email", { email });
-		if (response.ok) setSent(true);
-		else if (response.status === 429) setError("Too many codes; wait a little.");
-		else if (response.status === 403) setError(ERRORS.signups_closed!);
-		else setError("We could not send a code to that address.");
+	/** Runs one request with the form locked; a dropped connection says so instead of leaving the button stuck. */
+	const submit = async (which: "passkey" | "send" | "verify", work: () => Promise<void>) => {
+		setError("");
+		setBusy(which);
+		try {
+			await work();
+		} catch {
+			setError("Could not reach KnightCode Bots. Check your connection and try again.");
+		} finally {
+			setBusy(undefined);
+		}
 	};
-	const verify = async (event: FormEvent) => {
+	const sendCode = (event: { preventDefault: () => void }) => {
 		event.preventDefault();
-		const response = await post("/auth/email/verify", { email, code, next: next() });
-		if (!response.ok) return setError("That code is not right, or it expired.");
-		const body = (await response.json().catch(() => ({}))) as { next?: string };
-		location.assign(body.next ?? next());
+		void submit("send", async () => {
+			const to = sentTo ?? email;
+			const response = await post("/auth/email", { email: to });
+			if (response.ok) setSentTo(to);
+			else if (response.status === 429) setError("Too many codes; wait a little.");
+			else if (response.status === 403) setError(ERRORS.signups_closed!);
+			else if (response.status >= 500) setError(UNAVAILABLE);
+			else setError("We could not send a code to that address.");
+		});
+	};
+	const verify = (event: FormEvent) => {
+		event.preventDefault();
+		void submit("verify", async () => {
+			const response = await post("/auth/email/verify", { email: sentTo, code, next: next() });
+			if (!response.ok)
+				return setError(response.status >= 500 ? UNAVAILABLE : "That code is not right, or it expired.");
+			const body = (await response.json().catch(() => ({}))) as { next?: string };
+			location.assign(body.next ?? next());
+		});
 	};
 	const oauth = (provider: "github" | "google") => location.assign(`/auth/${provider}?next=${encodeURIComponent(next())}`);
-	const passkey = async () => {
-		setError("");
-		const options: unknown = await (await post("/auth/passkey/options", {})).json();
-		// The server sends the options as JSON (base64url fields); the browser wants bytes, and the assertion goes back as JSON.
-		const parse = (globalThis.PublicKeyCredential as { parseRequestOptionsFromJSON?: (json: unknown) => PublicKeyCredentialRequestOptions } | undefined)?.parseRequestOptionsFromJSON;
-		const publicKey = parse ? parse(options) : (options as PublicKeyCredentialRequestOptions);
-		const credential = (await navigator.credentials?.get({ publicKey }).catch(() => null)) as (Credential & { toJSON?: () => unknown }) | null;
-		if (!credential) return setError("Passkey sign-in was cancelled.");
-		const response = await post("/auth/passkey", credential.toJSON?.() ?? credential);
-		if (!response.ok) return setError("That passkey does not belong to an account here.");
-		location.assign(next());
+	const passkey = () => {
+		if (!globalThis.PublicKeyCredential || !navigator.credentials)
+			return setError("This browser cannot use passkeys. Continue with GitHub, Google or email instead.");
+		void submit("passkey", async () => {
+			const options: unknown = await (await post("/auth/passkey/options", {})).json();
+			// The server sends the options as JSON (base64url fields); the browser wants bytes, and the assertion goes back as JSON.
+			const parse = (globalThis.PublicKeyCredential as { parseRequestOptionsFromJSON?: (json: unknown) => PublicKeyCredentialRequestOptions } | undefined)?.parseRequestOptionsFromJSON;
+			const publicKey = parse ? parse(options) : (options as PublicKeyCredentialRequestOptions);
+			let credential: (Credential & { toJSON?: () => unknown }) | null;
+			try {
+				credential = (await navigator.credentials.get({ publicKey })) as (Credential & { toJSON?: () => unknown }) | null;
+			} catch (failure) {
+				// The browser's own dialog closed or timed out ("NotAllowedError"); anything else is a real failure.
+				return setError(
+					failure instanceof DOMException && failure.name === "NotAllowedError"
+						? "Passkey sign-in was cancelled."
+						: "The passkey could not be used here. Try again, or continue with GitHub, Google or email.",
+				);
+			}
+			if (!credential) return setError("Passkey sign-in was cancelled.");
+			const response = await post("/auth/passkey", credential.toJSON?.() ?? credential);
+			if (!response.ok)
+				return setError(response.status >= 500 ? UNAVAILABLE : "That passkey does not belong to an account here.");
+			location.assign(next());
+		});
 	};
 	return (
 		<main className="kb-signin">
@@ -62,19 +104,33 @@ export function SignIn() {
 					Continue with GitHub
 				</Button>
 				<Button onClick={() => oauth("google")}>Continue with Google</Button>
-				<Button onClick={() => void passkey()}>Sign in with a passkey</Button>
+				<Button disabled={pending} onClick={passkey}>
+					{busy === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
+				</Button>
 				<div className="kb-signin__or">or</div>
 				{sent ? (
 					<form className="kb-signin__form" onSubmit={verify}>
-						<label htmlFor="kb-signin-code">The code we sent to {email}</label>
-						<Input id="kb-signin-code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} />
-						<Button type="submit">Sign in</Button>
+						<label htmlFor="kb-signin-code">The code we sent to {sentTo}</label>
+						<Input id="kb-signin-code" inputMode="numeric" autoComplete="one-time-code" placeholder="6-digit code" required value={code} onChange={(event) => setCode(event.target.value)} />
+						<Button type="submit" disabled={pending}>
+							{busy === "verify" ? "Signing in…" : "Sign in"}
+						</Button>
+						<div className="kb-signin__links">
+							<button type="button" className="kb-signin__link" disabled={pending} onClick={() => { setSentTo(undefined); setCode(""); setError(""); }}>
+								Use a different email
+							</button>
+							<button type="button" className="kb-signin__link" disabled={pending} onClick={(event) => sendCode(event)}>
+								{busy === "send" ? "Sending a new code…" : "Send a new code"}
+							</button>
+						</div>
 					</form>
 				) : (
 					<form className="kb-signin__form" onSubmit={sendCode}>
 						<label htmlFor="kb-signin-email">Email</label>
-						<Input id="kb-signin-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-						<Button type="submit">Email me a code</Button>
+						<Input id="kb-signin-email" type="email" autoComplete="email" placeholder="you@example.com" required readOnly={busy === "send"} value={email} onChange={(event) => setEmail(event.target.value)} />
+						<Button type="submit" disabled={pending}>
+							{busy === "send" ? "Sending a code…" : "Email me a code"}
+						</Button>
 					</form>
 				)}
 			</div>

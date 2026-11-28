@@ -24,7 +24,7 @@ test("sign in with GitHub, create a bot on the fake model server, chat, and keep
 
 		await page.goto("/new");
 		await page.getByRole("textbox", { name: "Bot name" }).fill("Echo");
-		await page.getByRole("button", { name: "Create", exact: true }).click();
+		await page.getByRole("button", { name: "Create bot", exact: true }).click();
 		// A reply long enough to watch it stream in.
 		const reply = `Here is a longer answer, ${Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ")}, and that is all.`;
 		await context.request.post(`${process.env.BOTS_FAKE_MODEL_URL!.replace(/\/v1$/, "")}/__script`, { data: { replies: [reply] } });

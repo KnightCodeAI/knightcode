@@ -1,6 +1,7 @@
 // Runs with their status, time and result; a running one can be stopped. Used per routine and in Activity.
 import type { Run } from "@knightcode/bots-protocol";
 import { formatDay } from "../chat/layout.ts";
+import { ChevronRight } from "../icons/index.ts";
 import { useStore } from "../state/store.ts";
 
 const STATUS: Record<Run["status"], string> = {
@@ -60,7 +61,12 @@ export function RunHistory({
 							{STATUS[run.status]} · {formatDay(run.startedAt)} · {runDuration(run)}
 						</span>
 						{run.summary && <span className="kb-runs__summary">{run.summary}</span>}
+						{run.status === "failed" && onOpen && (
+							<span className="kb-runs__open-hint">Open the chat to see what went wrong.</span>
+						)}
 					</div>
+					{/* The whole row opens (its title's button covers it); every row's chevron says so, in one column. */}
+					{onOpen && <ChevronRight size={14} className="kb-runs__chevron" aria-hidden />}
 					{run.status === "running" && (
 						<button
 							type="button"

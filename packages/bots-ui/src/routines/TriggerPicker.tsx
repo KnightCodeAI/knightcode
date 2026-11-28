@@ -52,9 +52,10 @@ export function AddTrigger({ onAdd }: { onAdd: (trigger: Trigger) => void }) {
 		<Menu
 			label="Trigger kinds"
 			trigger={
-				<Button variant="secondary" size="sm" aria-label="Add trigger">
-					<Plus size={14} /> Add trigger
-				</Button>
+				// The same quiet text action as New routine beside the Routines heading.
+				<button type="button" className="kb-browser__more" aria-label="Add trigger">
+					<Plus size={12} /> Add trigger
+				</button>
 			}
 		>
 			{TRIGGER_KINDS.map((k) => (

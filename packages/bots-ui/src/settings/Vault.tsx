@@ -13,6 +13,7 @@ import { navigate, useQueryParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { OnePassword } from "./OnePassword.tsx";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+import { Confirm } from "../primitives/Confirm.tsx";
 
 const KINDS: { value: VaultItem["kind"] | "all"; label: string }[] = [
 	{ value: "all", label: "All" },
@@ -54,6 +55,8 @@ export function Vault() {
 	const { data } = useResource("vault", (api) => api.listVault({}));
 	const [kind, setKind] = useState<VaultItem["kind"] | "all">("all");
 	const [query, setQuery] = useState("");
+	// A stored credential goes for good: deleting one is asked first.
+	const [deleting, setDeleting] = useState<VaultItem>();
 	const creating = useQueryParam("new");
 	const items = data?.items ?? [];
 	const needle = query.trim().toLowerCase();
@@ -119,7 +122,8 @@ export function Vault() {
 									type="button"
 									className="kb-hover-actions__button"
 									aria-label={`Delete ${item.name}`}
-									onClick={() => void store.api.deleteVault({ id: item.id }).then(() => store.reload("vault"))}
+									title={`Delete ${item.name}`}
+									onClick={() => setDeleting(item)}
 								>
 									<Trash2 size={14} />
 								</button>
@@ -132,7 +136,15 @@ export function Vault() {
 				title="Command variables"
 				hint="Exported to a bot's own shell. The bot's commands can read them."
 			>
-				<p className="kb-set-section__hint">Add one with New item and the Variable kind.</p>
+				<div>
+					<button
+						type="button"
+						className="kb-browser__more kb-vault__add"
+						onClick={() => navigate("/settings/vault?new=env")}
+					>
+						<Plus size={12} /> Add variable
+					</button>
+				</div>
 			</SettingsSection>
 			<OnePassword />
 			{creating !== null && (
@@ -140,6 +152,18 @@ export function Vault() {
 					initialKind={NEW_KINDS.some((k) => k.value === creating) ? (creating as VaultItem["kind"]) : "api"}
 					onClose={() => navigate("/settings/vault")}
 				/>
+			)}
+			{deleting && (
+				<Confirm
+					danger
+					title={`Delete ${deleting.name}?`}
+					action="Delete"
+					pending="Deleting…"
+					onConfirm={() => store.api.deleteVault({ id: deleting.id }).then(() => store.reload("vault"))}
+					onClose={() => setDeleting(undefined)}
+				>
+					Bots can no longer use it. This cannot be undone.
+				</Confirm>
 			)}
 		</>
 	);

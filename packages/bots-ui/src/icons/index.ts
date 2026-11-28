@@ -161,6 +161,12 @@ export const ListTodo = createIcon("ListTodo", [
 	"M8.03 15.818L9.481 17.268A9.3 9.3 0 0 1 12.308 14.207L12.371 14.165",
 	"M13 7h8M13 13h8M13 19h8",
 ]);
+export const LayoutGridPlus = createIcon("LayoutGridPlus", [
+	"M5.5 3h2A2.5 2.5 0 0 1 10 5.5v2A2.5 2.5 0 0 1 7.5 10h-2A2.5 2.5 0 0 1 3 7.5v-2A2.5 2.5 0 0 1 5.5 3Z",
+	"M16.5 3h2A2.5 2.5 0 0 1 21 5.5v2a2.5 2.5 0 0 1-2.5 2.5h-2A2.5 2.5 0 0 1 14 7.5v-2A2.5 2.5 0 0 1 16.5 3Z",
+	"M5.5 14h2a2.5 2.5 0 0 1 2.5 2.5v2A2.5 2.5 0 0 1 7.5 21h-2A2.5 2.5 0 0 1 3 18.5v-2A2.5 2.5 0 0 1 5.5 14Z",
+	"M17.5 14v7M14 17.5h7",
+]);
 export const Lock = createIcon("Lock", pika.LockCloseIcon);
 export const LogIn = createIcon("LogIn", pika.LogInRightIcon);
 export const LogOut = createIcon("LogOut", pika.LogOutRightIcon);

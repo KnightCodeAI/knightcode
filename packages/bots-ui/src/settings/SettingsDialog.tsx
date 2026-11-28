@@ -33,12 +33,13 @@ import { Preparation } from "./Preparation.tsx";
 import { Tailscale } from "./Tailscale.tsx";
 import { ThisComputer } from "./ThisComputer.tsx";
 import { NewVaultItem, Vault } from "./Vault.tsx";
+import { Select } from "../primitives/Select.tsx";
 
 export type SettingsView = SettingsSection | "activity";
 
 type NavId = Exclude<SettingsView, "billing">;
 
-/** The sections, in nav order; billing opens the Usage & Billing page. */
+/** The sections, in nav order; billing opens the Usage & billing page. */
 export const SETTINGS_NAV: {
 	id: NavId;
 	label: string;
@@ -53,7 +54,7 @@ export const SETTINGS_NAV: {
 	{ id: "vault", label: "Vault", icon: <KeyRound size={15} />, page: () => <Vault />, action: () => <NewVaultItem /> },
 	{
 		id: "usage",
-		label: "Usage & Billing",
+		label: "Usage & billing",
 		icon: <BarChart3 size={15} />,
 		page: () => (
 			<>
@@ -119,6 +120,15 @@ export function SettingsDialog({ view, onClose }: { view: SettingsView; onClose:
 						);
 					})}
 				</nav>
+				{/* At phone width the eleven sections do not fit a row: one picker names the section you are in. */}
+				<div className="kb-settings-picker">
+					<Select
+						label="Settings section"
+						value={current.id}
+						onValueChange={(id) => open(id as NavId)}
+						options={SETTINGS_NAV.map((item) => ({ value: item.id, label: item.label }))}
+					/>
+				</div>
 				<section className="kb-settings-panel" aria-labelledby="kb-settings-title" data-ref="panel">
 					<header
 						className={

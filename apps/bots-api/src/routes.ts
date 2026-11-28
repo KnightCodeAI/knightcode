@@ -424,6 +424,9 @@ export const HANDLERS: Handlers = {
 		);
 		return changed(deps, principal, bot);
 	},
+	setPins: async (deps, principal, { itemIds }) => ({
+		itemIds: await inAccount(deps, principal, (sql) => new AccountState(sql, principal.accountId).setPins(itemIds)),
+	}),
 	setSections: async (deps, principal, { sections }) => ({
 		sections: await inAccount(deps, principal, (sql) => new AccountState(sql, principal.accountId).setSections(sections)),
 	}),

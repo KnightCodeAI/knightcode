@@ -104,7 +104,7 @@ test("a view-only screen failure can be retried without giving the iframe pointe
 	const preview = page.locator("[data-ref=screen-layer]");
 	// The reference's words for a screen that failed; a reason worth saying (no computer time left) replaces them.
 	await expect(preview.getByRole("alert")).toHaveText("Can't reach the screen");
-	await preview.getByRole("button", { name: "Try Again", exact: true }).click();
+	await preview.getByRole("button", { name: "Try again", exact: true }).click();
 	await expect(preview.getByRole("alert")).toHaveCount(0);
 	await expect(preview.locator("iframe")).toHaveCSS("pointer-events", "none");
 	await expect(preview.locator("[data-ref=screen-viewer]")).toHaveAttribute("aria-busy", "false");

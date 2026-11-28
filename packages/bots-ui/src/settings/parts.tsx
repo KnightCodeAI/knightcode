@@ -1,7 +1,9 @@
 // The pieces every settings page is built from, as measured: a section with a small heading, a card, and rows with a
 // title, an optional hint, and a control on the right. Titles carry a "copy link" button that shows on hover.
-import { Link } from "../icons/index.ts";
+import { CircleAlert, Link } from "../icons/index.ts";
 import { type ReactNode, useState } from "react";
+import { Button } from "../primitives/Button.tsx";
+import { Alert } from "../primitives/Feedback.tsx";
 
 /** A stable anchor id for a title. */
 export const anchorOf = (text: string) =>
@@ -95,6 +97,26 @@ export function SettingsRow({
 					{control}
 				</div>
 			)}
+		</div>
+	);
+}
+
+/**
+ * What a page shows before its data is there: nothing while it loads (a fast load should not flash a skeleton), and
+ * once loading failed, what went wrong and a way to try again, instead of a blank page.
+ */
+export function NotLoaded({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+	if (!error) return null;
+	return (
+		<div className="kb-not-loaded">
+			<Alert tone="danger" icon={<CircleAlert size={16} />} title="This page could not load">
+				Check your connection, then try again.
+			</Alert>
+			<div>
+				<Button size="sm" onClick={onRetry}>
+					Try again
+				</Button>
+			</div>
 		</div>
 	);
 }

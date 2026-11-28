@@ -9,11 +9,11 @@ import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { useBots, useResource, useStore } from "../state/store.ts";
-import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+import { NotLoaded, SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 export function Channels() {
 	const store = useStore();
-	const { data } = useResource("channels", (api) => api.getChannels({}));
+	const { data, error, reload } = useResource("channels", (api) => api.getChannels({}));
 	const { data: bots } = useBots();
 	const active = (bots?.bots ?? []).filter((b) => !b.archived);
 	const [telegramBot, setTelegramBot] = useState<string>();
@@ -26,7 +26,7 @@ export function Channels() {
 	const tgBot = telegramBot ?? active[0]?.id;
 	const slackBot = dmBot ?? active[0]?.id;
 	const roomBot = channelBot ?? active[0]?.id;
-	if (!data) return null;
+	if (!data) return <NotLoaded error={error} onRetry={reload} />;
 	return (
 		<>
 			<SettingsSection title="Email" hint="Each bot has its own address. Renaming keeps the old one delivering.">
@@ -35,12 +35,20 @@ export function Channels() {
 						<SettingsRow
 							key={a.botId}
 							title={a.name ?? name(a.botId)}
-							hint={a.address}
+							hint={
+								// It may break before the "@", never inside the handle.
+								<span className="kb-set-address">
+									<span className="kb-set-address__part">{a.address.split("@")[0]}</span>
+									<wbr />
+									<span className="kb-set-address__part">@{a.address.split("@").slice(1).join("@")}</span>
+								</span>
+							}
 							control={
 								<button
 									type="button"
 									className="kb-hover-actions__button"
 									aria-label={`Copy ${a.address}`}
+									title="Copy address"
 									onClick={() => void navigator.clipboard?.writeText(a.address)}
 								>
 									<Copy size={14} />

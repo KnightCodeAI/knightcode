@@ -26,6 +26,7 @@ import { PageView } from "./pages/PageView.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { SkillsLibrary } from "./skills/Library.tsx";
 import { RoutineCalendar } from "./routines/RoutineCalendar.tsx";
+import { Button } from "./primitives/Button.tsx";
 import { trackScrollHover } from "./primitives/scrollbars.ts";
 import { ToastProvider } from "./primitives/Toast.tsx";
 import { applyThemePreference } from "./theme.ts";
@@ -136,6 +137,7 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 			const bots = sidebarBotOrder(
 				(data?.bots ?? []).filter((b) => !b.archived),
 				data?.sections ?? [],
+				data?.pins ?? [],
 			);
 			if (bots.length < 2) return;
 			const back = tab ? event.shiftKey : event.key === "ArrowUp";
@@ -146,7 +148,7 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [data?.bots, data?.sections]);
+	}, [data?.bots, data?.sections, data?.pins]);
 	const catchUp = useCatchUp(route.name === "home");
 	const onboarding = useOnboarding(route.name === "home" && catchUp === null);
 	const toChat = useCallback(
@@ -174,8 +176,8 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 		route.name === "bot" ? route.botId : isOverlay(route) || view ? (lastBot.current ?? firstBot?.id) : undefined;
 	const bot = data?.bots.find((b) => b.id === botId);
 	const group = route.name === "group" ? data?.groups.find((g) => g.id === route.groupId) : undefined;
-	const pane =
-		route.name === "bot" ? route.pane : route.name === "page" || route.name === "pages" ? "library" : "closed";
+	// The pages list spans every bot, so no one bot's pane sits beside it; an open page shows its bot's library.
+	const pane = route.name === "bot" ? route.pane : route.name === "page" ? "library" : "closed";
 	// On a phone the chat comes first: only a bot's own pane routes (?pane=details or a tab) open the pane.
 	const phone = useIsPhone();
 	const shownPane = phone && route.name !== "bot" ? "closed" : pane;
@@ -331,9 +333,14 @@ function MainView({ route, loading }: { route: Route; loading: boolean }) {
 	if (route.name === "not-found" || route.name === "bot" || route.name === "group")
 		return (
 			<div className="kb-view">
-				<div className="kb-view__inner">
+				<div className="kb-view__inner kb-view__inner--narrow">
 					<h1 className="kb-view__title">Nothing here</h1>
-					<p style={{ color: "var(--kb-color-text-secondary)" }}>This page does not exist, or the bot was deleted.</p>
+					<p className="kb-view__lead">This page does not exist, or the bot was deleted.</p>
+					<div>
+						<Button variant="primary" onClick={() => navigate("/")}>
+							Back to your bots
+						</Button>
+					</div>
 				</div>
 			</div>
 		);

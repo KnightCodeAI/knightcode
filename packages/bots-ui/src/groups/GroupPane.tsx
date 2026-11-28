@@ -170,7 +170,7 @@ function GroupDetails({ group }: { group: Group }) {
 						/>
 					</li>
 				</ul>
-				<p className="kb-settings__hint">
+				<p className="kb-settings__hint kb-group__note">
 					{group.autoAnswer
 						? "A message that mentions no one goes to the bot whose purpose fits it best, or the lead when none does. Any bot can bring others in."
 						: "The lead answers when no one is mentioned and can bring others in."}{" "}
@@ -276,7 +276,7 @@ function GroupMembers({ group }: { group: Group }) {
 			{group.memberIds.length >= MAX_MEMBERS ? (
 				<p className="kb-group-members__hint">A group holds at most {MAX_MEMBERS} bots.</p>
 			) : available.length === 0 ? (
-				<p className="kb-group-members__hint">Create more Bots to add them here</p>
+				<p className="kb-group-members__hint">Create more bots to add them here.</p>
 			) : (
 				<Popover
 					label="Add member"
@@ -288,7 +288,7 @@ function GroupMembers({ group }: { group: Group }) {
 					}}
 					trigger={
 						<button type="button" className="kb-group-members__add" disabled={saving}>
-							<Plus size={16} /> Add Member
+							<Plus size={16} /> Add member
 						</button>
 					}
 				>

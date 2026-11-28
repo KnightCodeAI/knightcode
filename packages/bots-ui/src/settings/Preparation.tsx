@@ -6,19 +6,19 @@ import { Button } from "../primitives/Button.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useResource, useStore } from "../state/store.ts";
-import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+import { NotLoaded, SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 const RESOURCE = "preparation-settings";
 
 /** The preparation page. */
 export function Preparation() {
 	const store = useStore();
-	const { data } = useResource(RESOURCE, (api) => api.getPreparationSettings({}));
+	const { data, error, reload } = useResource(RESOURCE, (api) => api.getPreparationSettings({}));
 	const [rule, setRule] = useState<string>();
 	const [allowance, setAllowance] = useState<string>();
 	const save = (patch: Partial<PreparationSettings>) =>
 		void store.api.updatePreparationSettings(patch).then(() => store.reload(RESOURCE));
-	if (!data) return null;
+	if (!data) return <NotLoaded error={error} onRetry={reload} />;
 	const { settings, spentUsd } = data;
 	const quiet = settings.quietHours;
 	return (

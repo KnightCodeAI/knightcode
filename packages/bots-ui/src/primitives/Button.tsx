@@ -1,8 +1,10 @@
 // Text buttons: primary (inverse fill), secondary (dialog actions) and subtle (settings rows).
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 import { cx } from "./cx.ts";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+	/** The button element, for focusing it (React 19 passes `ref` as a prop). */
+	ref?: Ref<HTMLButtonElement>;
 	variant?: "primary" | "secondary" | "subtle";
 	/** `sm` is the 13 px settings size; `md` the 14 px card and dialog size. */
 	size?: "sm" | "md";

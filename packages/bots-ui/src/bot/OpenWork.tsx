@@ -2,6 +2,7 @@
 import type { Bot } from "@knightcode/bots-protocol";
 import { X } from "../icons/index.ts";
 import { useState } from "react";
+import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { Checkbox } from "../primitives/Checkbox.tsx";
@@ -12,6 +13,8 @@ export function OpenWork({ bot }: { bot: Bot }) {
 	const key = `open-work:${bot.id}`;
 	const { data } = useResource(key, (api) => api.listOpenWork({ botId: bot.id }));
 	const [text, setText] = useState("");
+	const [adding, setAdding] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const refresh = () => store.reload(key);
 	const items = data?.items ?? [];
 	return (
@@ -41,21 +44,42 @@ export function OpenWork({ bot }: { bot: Bot }) {
 				))}
 			</ul>
 			<form
+				className="kb-tasks__add"
 				onSubmit={(event) => {
 					event.preventDefault();
 					const trimmed = text.trim();
-					if (!trimmed) return;
-					void store.api.addOpenWork({ botId: bot.id, text: trimmed }).then(refresh);
-					setText("");
+					if (!trimmed || adding) return;
+					setAdding(true);
+					setFailed(false);
+					// The draft stays until the item exists, so a failed add loses nothing.
+					void store.api
+						.addOpenWork({ botId: bot.id, text: trimmed })
+						.then(
+							() => {
+								setText("");
+								refresh();
+							},
+							() => setFailed(true),
+						)
+						.finally(() => setAdding(false));
 				}}
 			>
 				<Input
 					aria-label="Add open work"
 					placeholder="Add something to track"
+					readOnly={adding}
 					value={text}
 					onChange={(event) => setText(event.target.value)}
 				/>
+				<Button type="submit" size="sm" disabled={!text.trim() || adding}>
+					{adding ? "Adding…" : "Add"}
+				</Button>
 			</form>
+			{failed && (
+				<p className="kb-settings__hint kb-set-error" role="alert">
+					It was not added. Try again.
+				</p>
+			)}
 		</div>
 	);
 }

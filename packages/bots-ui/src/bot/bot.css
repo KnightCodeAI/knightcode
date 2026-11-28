@@ -28,6 +28,19 @@
 	flex-direction: column;
 	gap: var(--kb-space-12);
 }
+/* The preview keeps clear of the header (see below); the form's gaps give back that room, so every swatch row
+   still fits the dialog's fixed height. */
+.kb-create .kb-create__form {
+	gap: var(--kb-space-8);
+}
+.kb-create .kb-avatar-picker {
+	gap: var(--kb-space-6);
+}
+/* Three rows of shapes exactly (3 x 48px, 2 x 8px gaps, 2px above and below), no spare band under the last. */
+.kb-create .kb-avatar-picker__shapes {
+	height: 164px;
+	padding-block: var(--kb-space-2);
+}
 /* Keep the measured avatar position; the full-width area above the name field owns its cursor attention. */
 .kb-create__preview {
 	display: flex;
@@ -36,7 +49,8 @@
 	justify-content: center;
 	width: 100%;
 	height: 147px;
-	margin: -25.5px 0;
+	/* The tallest shapes (and their motion) reach the box's edges: it keeps clear of the header and the name field. */
+	margin: -18px 0 -12px;
 	line-height: 0;
 }
 .kb-create__avatar {
@@ -49,10 +63,8 @@
 .kb-create__name:focus-visible {
 	outline: none;
 }
-.kb-create__name,
-.kb-create__name:focus {
+.kb-create__name {
 	margin: var(--kb-space-4) 0;
-	border-color: var(--kb-color-border);
 	text-align: center;
 }
 .kb-create__note,
@@ -121,7 +133,8 @@
 }
 /* The ring uses the animated body's silhouette, not the button's circular box. */
 .kb-avatar-picker__shape[aria-checked="true"] [data-avatar-outline] {
-	opacity: 0.3;
+	/* As strong as the chosen colour's ring, so the chosen shape is as easy to find. */
+	opacity: 0.6;
 }
 .kb-avatar-picker__mark {
 	position: relative;
@@ -177,7 +190,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-2);
-	padding: var(--kb-space-8);
+	padding: var(--kb-space-8) var(--kb-space-8) var(--kb-space-32);
+	/* The list fades into the footer as settings pages do, so a cut-off row reads as "more below". */
+	mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
 }
 .kb-templates__import,
 .kb-templates__item {
@@ -228,13 +243,15 @@
 .kb-templates__name {
 	font-weight: var(--kb-font-weight-medium);
 }
+/* Up to two lines, never cut mid-word on one line: the description is what tells templates apart. */
 .kb-templates__description {
+	display: -webkit-box;
 	overflow: hidden;
 	color: var(--kb-color-text-secondary);
 	font-size: var(--kb-font-size-xs);
 	line-height: var(--kb-line-height-xs);
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
 }
 .kb-templates__chevron {
 	color: var(--kb-color-text-tertiary);
@@ -664,6 +681,10 @@
 	align-items: flex-start;
 	gap: var(--kb-space-6);
 }
+/* The add field spans the column like the routine form's fields. */
+.kb-open-work > form {
+	align-self: stretch;
+}
 .kb-knowledge__list,
 .kb-open-work__list,
 .kb-memory__list {
@@ -695,8 +716,9 @@
 	text-decoration: line-through;
 }
 
-/* Memory, in the details pane */
+/* Memory, in the details pane: on the Details sections' 12px inset. */
 .kb-memory {
+	padding: 0 var(--kb-space-12);
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-16);
@@ -774,6 +796,29 @@
 .kb-memory__let-go > summary {
 	cursor: pointer;
 	margin-bottom: var(--kb-space-4);
+}
+
+/* Phone width: every shape shows, rows as wide as the dialog allows, nothing hidden in a scroll. */
+@media (width <= 639px) {
+	/* Five to a row (5 x 48px + 4 x 8px), so the thirteen shapes end in a centred row of three, not a stray pair. */
+	.kb-avatar-picker__shapes {
+		height: auto;
+		max-width: 272px;
+		margin: 0 auto;
+		padding: var(--kb-space-6) 0;
+		overflow: visible;
+	}
+}
+
+/* Phone width: the tabs take their own row above Cancel and Create bot instead of being squeezed against the edge. */
+@media (width <= 639px) {
+	.kb-create .kb-dialog__footer {
+		flex-wrap: wrap;
+		row-gap: var(--kb-space-8);
+	}
+	.kb-create .kb-dialog__footer > :first-child:not(.kb-button) {
+		flex: 1 1 100%;
+	}
 }
 
 /* The bot's site rules: a choice of any site or only listed ones, then each list as chips that wrap with a field to

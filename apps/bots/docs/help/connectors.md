@@ -1,6 +1,6 @@
 # Connected apps
 
-Connect Apps lists every app bots can use: the makers' own servers, KnightCode
+Connect apps lists every app bots can use: the makers' own servers, KnightCode
 plugins and a long tail of other apps, as one catalog. Connections belong to
 you; each bot chooses which of them it uses, and asks before using a new one.
 

@@ -5,7 +5,8 @@ import type { Skill } from "@knightcode/bots-protocol";
 import { ArrowUpRight, Plus, Sparkles, Upload } from "../icons/index.ts";
 import { useState } from "react";
 import { BrowserDialog, Chips, Row, SearchRow, Section } from "../connectors/Catalog.tsx";
-import { useResource, useStore } from "../state/store.ts";
+import { BotAvatar } from "../avatar/BotAvatar.tsx";
+import { useBots, useResource, useStore } from "../state/store.ts";
 import { FromGitHub } from "./FromGitHub.tsx";
 import { SkillEditor } from "./SkillEditor.tsx";
 import { UploadSkills } from "./UploadSkills.tsx";
@@ -20,6 +21,16 @@ const GROUPS: { id: Exclude<Filter, "all">; title: string; matches: (skill: Skil
 
 /** The Skills dialog. */
 export function SkillsLibrary({ onClose }: { onClose: () => void }) {
+	const { data: botList } = useBots();
+	const ownerBot = (skill: Skill) =>
+		skill.scope === "bot" ? botList?.bots.find((bot) => bot.id === skill.botId) : undefined;
+	// Two skills can share a name (one for every bot, one a bot keeps): the owner tells them apart.
+	const ownerOf = (skill: Skill) =>
+		skill.scope === "user"
+			? "All bots"
+			: skill.scope === "bot"
+				? (botList?.bots.find((bot) => bot.id === skill.botId)?.name ?? "A bot")
+				: undefined;
 	const store = useStore();
 	const { data } = useResource("skills:all", (api) => api.listSkills({}));
 	const [query, setQuery] = useState("");
@@ -73,11 +84,19 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 							<Row
 								key={skill.id}
 								icon={
-									<span className="kb-app-tile kb-app-tile--skill" data-app-icon="" aria-hidden>
-										<Sparkles size={18} strokeWidth={1.75} />
-									</span>
+									// A bot's own skill wears that bot's face, so it never looks like a copy of a same-named one.
+									ownerBot(skill) ? (
+										<span className="kb-app-tile kb-app-tile--bot" data-avatar-box="" aria-hidden>
+											<BotAvatar bot={ownerBot(skill)!} size={28} />
+										</span>
+									) : (
+										<span className="kb-app-tile kb-app-tile--skill" data-app-icon="" aria-hidden>
+											<Sparkles size={18} strokeWidth={1.75} />
+										</span>
+									)
 								}
 								title={skill.name}
+								tag={ownerOf(skill)}
 								detail={[
 									skill.files?.length ? (skill.files.length === 1 ? "1 file" : `${skill.files.length} files`) : "",
 									skill.description,
@@ -103,7 +122,7 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 										<button
 											type="button"
 											className="kb-pill"
-											aria-label={`Edit ${skill.name}`}
+											aria-label={`Edit ${skill.name}${ownerOf(skill) ? ` (${ownerOf(skill)})` : ""}`}
 											onClick={() => setEditing(skill)}
 										>
 											Edit

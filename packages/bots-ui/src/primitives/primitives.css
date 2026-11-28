@@ -339,6 +339,26 @@
 .kb-switch[data-state="checked"] .kb-switch__thumb {
 	background-color: var(--kb-color-on-accent);
 }
+/* Light theme: an off knob is white on the grey track, like the on knob, so off never looks heavier than on. */
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme="dark"]) .kb-switch__thumb {
+		background-color: var(--kb-color-surface);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+	}
+	/* The off track carries an outline, so a white knob on a white card still reads as a control. */
+	:root:not([data-theme="dark"]) .kb-switch:not([data-state="checked"]) {
+		background-color: var(--kb-color-fill-strong);
+		box-shadow: inset 0 0 0 1.5px var(--kb-color-border-control);
+	}
+}
+[data-theme="light"] .kb-switch__thumb {
+	background-color: var(--kb-color-surface);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}
+[data-theme="light"] .kb-switch:not([data-state="checked"]) {
+	background-color: var(--kb-color-fill-strong);
+	box-shadow: inset 0 0 0 1.5px var(--kb-color-border-control);
+}
 
 /* Tabs */
 .kb-tabs__list {
@@ -369,7 +389,7 @@
 	color: var(--kb-color-text);
 }
 .kb-tabs__tab[data-state="active"] {
-	background-color: var(--kb-color-fill);
+	background-color: var(--kb-color-fill-active);
 	color: var(--kb-color-text);
 }
 
@@ -407,7 +427,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	padding: var(--kb-space-8) var(--kb-space-10);
-	border: 1px solid var(--kb-color-border);
+	border: 1px solid var(--kb-color-border-control);
 	border-radius: var(--kb-radius-sm);
 	background-color: transparent;
 	color: var(--kb-color-text);
@@ -432,9 +452,10 @@
 .kb-textarea:focus-visible {
 	outline: none;
 }
+/* Focus darkens the outline past its resting 3:1 in both themes. */
 .kb-input:focus,
 .kb-textarea:focus {
-	border-color: var(--kb-color-border-strong);
+	border-color: var(--kb-color-text-tertiary);
 }
 .kb-input[aria-invalid="true"],
 .kb-textarea[aria-invalid="true"] {
@@ -551,4 +572,29 @@
 	.kb-skeleton {
 		animation: none;
 	}
+}
+
+/* Touch screens: small controls keep their look but take a bigger target through an invisible pseudo-element. Each
+   grows only where it has room, so neighbouring targets never overlap. */
+@media (pointer: coarse) {
+	.kb-tabs__tab {
+		position: relative;
+	}
+	/* Tabs sit 2px apart: taller, not wider. */
+	.kb-tabs__tab::after {
+		content: "";
+		position: absolute;
+		inset: -10px -1px;
+	}
+	/* Already positioned at the dialog's corner. */
+	.kb-dialog__close::after {
+		content: "";
+		position: absolute;
+		inset: -6px;
+	}
+}
+
+/* An action that cannot be undone (Delete, Disconnect): the secondary pill with its label in the danger colour. */
+.kb-button--danger.kb-button {
+	color: var(--kb-color-danger);
 }

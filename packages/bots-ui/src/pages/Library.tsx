@@ -1,9 +1,10 @@
 // The pages library: every page, searchable, pinned ones first, with its owner bot and last update.
-import { Pin, Search } from "../icons/index.ts";
+import { ChevronRight, FileText, Pin, Search } from "../icons/index.ts";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { formatDay } from "../chat/layout.ts";
 import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
 import { useBots, useResource } from "../state/store.ts";
+import { NotLoaded } from "../settings/parts.tsx";
 
 /** The library as last shown (its search), for a page's back button. */
 let lastPages = "/pages";
@@ -14,7 +15,7 @@ export function PagesLibrary() {
 	const query = useQueryParam("q") ?? "";
 	const setQuery = (value: string) => setQueryParam("q", value || null, { replace: true });
 	lastPages = query ? `/pages?${new URLSearchParams({ q: query })}` : "/pages";
-	const { data } = useResource("pages", (api) => api.listPages({}));
+	const { data, error, reload } = useResource("pages", (api) => api.listPages({}));
 	const { data: bots } = useBots();
 	const needle = query.trim().toLowerCase();
 	const pages = (data?.pages ?? [])
@@ -34,7 +35,9 @@ export function PagesLibrary() {
 						onChange={(e) => setQuery(e.target.value)}
 					/>
 				</label>
-				{data === undefined ? null : pages.length === 0 ? (
+				{data === undefined ? (
+					<NotLoaded error={error} onRetry={reload} />
+				) : pages.length === 0 ? (
 					<p className="kb-settings__hint">
 						{needle ? `No pages match "${query}".` : "Pages your bots make show up here."}
 					</p>
@@ -59,7 +62,9 @@ export function PagesLibrary() {
 										)}
 										<span className="kb-list__main">
 											<span className="kb-list__title">
-												{page.icon && <span className="kb-page__icon">{page.icon}</span>}
+												<span className="kb-page__icon kb-page__icon--slot">
+													{pageIcon(page.icon) ?? <FileText size={14} className="kb-page__icon-none" aria-hidden />}
+												</span>
 												{page.title}
 											</span>
 											<span className="kb-list__meta">
@@ -67,6 +72,7 @@ export function PagesLibrary() {
 											</span>
 										</span>
 										{page.pinned && <Pin size={14} className="kb-list__pin" aria-label="Pinned" />}
+										<ChevronRight size={14} className="kb-list__chevron" aria-hidden />
 									</a>
 								</li>
 							);
@@ -76,4 +82,13 @@ export function PagesLibrary() {
 			</div>
 		</div>
 	);
+}
+
+/**
+ * A page's icon when it is one real character (an emoji), else none: an icon lost in an encoding round trip arrives as
+ * "??" or U+FFFD and would print as such.
+ */
+export function pageIcon(icon: string | undefined): string | undefined {
+	if (!icon || /^[?�\s]+$/.test(icon)) return undefined;
+	return [...new Intl.Segmenter().segment(icon)].length === 1 ? icon : undefined;
 }

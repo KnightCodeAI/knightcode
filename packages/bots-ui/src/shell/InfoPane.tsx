@@ -41,6 +41,8 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 	const store = useStore();
 	const closed = view === "closed";
 	const tab = closed ? "details" : TAB_OF[view];
+	// A routine open for editing gets the pane to itself: its own header, no avatar or tabs above the form.
+	const editingRoutine = view === "routine-new" || (view === "routines" && routineId !== undefined);
 	return (
 		<aside
 			className="kb-pane"
@@ -67,28 +69,26 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 			</header>
 			{bot && (
 				<div className="kb-pane__scroll">
-					<PaneHead bot={bot} />
-					<div className="kb-pane__tabs">
-						<Tabs
-							label="Conversation details"
-							value={tab}
-							onValueChange={(next) => navigate({ name: "bot", botId: bot.id, pane: next as Tab })}
-							listClassName="kb-pane__tablist"
-							refs={{ list: "info-tabs", active: "info-tab-active", inactive: "info-tab" }}
-							items={[
-								{ value: "details", label: "Details" },
-								{ value: "library", label: "Library" },
-								{ value: "computer", label: "Computer" },
-							]}
-						/>
-					</div>
+					{!editingRoutine && <PaneHead bot={bot} />}
+					{!editingRoutine && (
+						<div className="kb-pane__tabs">
+							<Tabs
+								label="Conversation details"
+								value={tab}
+								onValueChange={(next) => navigate({ name: "bot", botId: bot.id, pane: next as Tab })}
+								listClassName="kb-pane__tablist"
+								refs={{ list: "info-tabs", active: "info-tab-active", inactive: "info-tab" }}
+								items={[
+									{ value: "details", label: "Details" },
+									{ value: "library", label: "Library" },
+									{ value: "computer", label: "Computer" },
+								]}
+							/>
+						</div>
+					)}
 					<div className="kb-pane__panel" role="tabpanel" data-ref="info-tabpanel">
-						{(view === "routine-new" || (view === "routines" && routineId)) && (
-							<RoutineEditor bot={bot} routineId={view === "routine-new" ? undefined : routineId} />
-						)}
-						{tab === "details" && view !== "routine-new" && !(view === "routines" && routineId) && (
-							<Details bot={bot} />
-						)}
+						{editingRoutine && <RoutineEditor bot={bot} routineId={view === "routine-new" ? undefined : routineId} />}
+						{tab === "details" && !editingRoutine && <Details bot={bot} />}
 						{view === "memory" && <MemoryViewer bot={bot} />}
 						{view === "library" && <PaneLibrary bot={bot} />}
 						{/* The list's end, as measured: a 1 px marker after the content. */}
@@ -161,7 +161,7 @@ function Details({ bot }: { bot: Bot }) {
 		<div className="kb-pane__stack" data-ref="empty-text">
 			<RoutineList bot={bot} />
 			<section className="kb-group" data-ref="settings-group">
-				<div className="kb-group__title">Model</div>
+				<div className="kb-group__title">Settings</div>
 				<ul className="kb-group__list">
 					<li className="kb-group__row">
 						<span>Model</span>

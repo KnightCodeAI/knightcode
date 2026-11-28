@@ -1,6 +1,6 @@
 // The Computer tab, measured from the reference. The bot's screen as a small frame with its caption: asleep until
 // pressed, then waking, then the live screen (pressing it opens the full view; an "Open" pill shows on hover), or a
-// line saying the screen can't be reached, with Try Again. While the bot works its pointer is drawn over the frame.
+// line saying the screen can't be reached, with Try again. While the bot works its pointer is drawn over the frame.
 // Under the caption sit the computer's tools (terminal, files, maintenance), which the reference does not have.
 // The full view (?full=1) covers the window: the screen, Watching / Take control (pressing the screen while watching
 // pulses Take control), and Teach a task (?teach=1, from the composer's + menu). ?control=1 (a takeover card) opens it
@@ -179,6 +179,12 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 						aria-disabled={action === "waking" || undefined}
 						onClick={() => (action === "open" ? open() : action === "wake" ? setWoken(true) : undefined)}
 					>
+						{/* Asleep, the frame says what clicking it does: the whole frame stays the button. */}
+						{action === "wake" && (
+							<span className="kb-computer__wake" aria-hidden="true">
+								Wake computer
+							</span>
+						)}
 						{action === "open" && !recordingHere && (
 							<span className="kb-computer__pill">
 								<Maximize2 size={12} strokeWidth={2} aria-hidden="true" />
@@ -214,6 +220,7 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 					type="button"
 					className="kb-screen__tool"
 					aria-label="Terminal"
+					title="Terminal"
 					aria-pressed={dock === "terminal"}
 					onClick={() => setDock((current) => (current === "terminal" ? undefined : "terminal"))}
 				>
@@ -223,6 +230,7 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 					type="button"
 					className="kb-screen__tool"
 					aria-label="Files"
+					title="Files"
 					aria-pressed={dock === "files"}
 					onClick={() => setDock((current) => (current === "files" ? undefined : "files"))}
 				>
@@ -373,13 +381,6 @@ function PreviewStage({
 	computer: ComputerState | undefined;
 	onRetry: () => void;
 }) {
-	// The last stage drawn: when the kind changes, its words fade out while the new ones fade in.
-	const [shown, setShown] = useState(stage);
-	const [leaving, setLeaving] = useState<{ id: number; stage: Exclude<Stage, { kind: "live" }> }>();
-	if (shown !== stage) {
-		if (shown.kind !== stage.kind) setLeaving({ id: (leaving?.id ?? 0) + 1, stage: shown });
-		setShown(stage);
-	}
 	const theme = useResolvedTheme();
 	// Measured: a screen it cannot reach leaves the mark neutral, not upset; only asleep and busy jobs change it.
 	const state = stage.kind === "asleep" ? "sleeping" : computer?.job ? "progress" : "idle";
@@ -404,18 +405,7 @@ function PreviewStage({
 				</span>
 			</span>
 			<span className="kb-stage__words">
-				{leaving && (
-					<span
-						key={`out-${leaving.id}`}
-						className="kb-stage__lines"
-						data-out
-						aria-hidden="true"
-						inert
-						onAnimationEnd={() => setLeaving(undefined)}
-					>
-						<StageLines stage={leaving.stage} onRetry={onRetry} />
-					</span>
-				)}
+				{/* One line at a time: a new stage's words replace the old ones and fade in, never over them. */}
 				<span key={stage.kind} className="kb-stage__lines">
 					<StageLines stage={stage} onRetry={onRetry} />
 				</span>
@@ -451,7 +441,7 @@ function StageLines({ stage, onRetry }: { stage: Exclude<Stage, { kind: "live" }
 						</button>
 					)}
 					<button type="button" className="kb-stage__retry" onClick={onRetry}>
-						Try Again
+						Try again
 					</button>
 				</span>
 			)}

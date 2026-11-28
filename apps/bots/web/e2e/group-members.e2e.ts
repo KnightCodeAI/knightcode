@@ -30,7 +30,7 @@ test("members open bots and can be removed and searched back into the group", as
 	await expect(pane.getByRole("button", { name: "Open Chief of Staff", exact: true })).toHaveCount(0);
 	await pane.getByRole("button", { name: "Open Reviewer", exact: true }).hover();
 	await expect(pane.getByRole("button", { name: "Remove Reviewer", exact: true })).toBeDisabled();
-	await pane.getByRole("button", { name: "Add Member", exact: true }).click();
+	await pane.getByRole("button", { name: "Add member", exact: true }).click();
 	const picker = page.getByRole("dialog", { name: "Add member" });
 	const search = picker.getByRole("textbox", { name: "Search Bots" });
 	await expect(search).toBeFocused();
@@ -48,11 +48,11 @@ test("members open bots and can be removed and searched back into the group", as
 test("members show an empty add state when all bots have joined", async ({ page }) => {
 	await page.goto("/groups/all-hands?pane=members");
 	const pane = page.getByRole("complementary", { name: "Group details" });
-	await expect(pane.getByText("Create more Bots to add them here")).toBeVisible();
-	await expect(pane.getByRole("button", { name: "Add Member", exact: true })).toHaveCount(0);
+	await expect(pane.getByText("Create more bots to add them here.")).toBeVisible();
+	await expect(pane.getByRole("button", { name: "Add member", exact: true })).toHaveCount(0);
 	await pane.getByRole("button", { name: "Open Reviewer", exact: true }).hover();
 	await pane.getByRole("button", { name: "Remove Reviewer", exact: true }).click();
-	await pane.getByRole("button", { name: "Add Member", exact: true }).click();
+	await pane.getByRole("button", { name: "Add member", exact: true }).click();
 	const picker = page.getByRole("dialog", { name: "Add member" });
 	await expect(picker.getByRole("button", { name: "Reviewer", exact: true })).toBeVisible();
 	await picker.getByRole("textbox", { name: "Search Bots" }).press("Escape");

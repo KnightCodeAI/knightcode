@@ -115,7 +115,7 @@ export function Usage() {
 				? `Renews on ${formatDay(billing.renewsAt)}.`
 				: plan === "lapsed"
 					? "Your plan has lapsed."
-					: "No plan yet.";
+					: "";
 	return (
 		<>
 			<PlanCard />
@@ -136,17 +136,20 @@ export function Usage() {
 								</div>
 							</div>
 							<div className="kb-usage-meter__bottom">
-								<div
-									className="kb-usage-meter__track"
-									role="meter"
-									aria-label={`Computer hours this month: ${percent}% used`}
-									aria-valuemin={0}
-									aria-valuemax={100}
-									aria-valuenow={percent}
-									data-ref="usage-meter-track"
-								>
-									<span className="kb-usage-meter__fill" style={{ width: `${percent}%` }} />
-								</div>
+								{/* A bar needs a whole to fill: without included hours an empty one read as nothing used. */}
+								{included > 0 && (
+									<div
+										className="kb-usage-meter__track"
+										role="meter"
+										aria-label={`Computer hours this month: ${percent}% used`}
+										aria-valuemin={0}
+										aria-valuemax={100}
+										aria-valuenow={percent}
+										data-ref="usage-meter-track"
+									>
+										<span className="kb-usage-meter__fill" style={{ width: `${percent}%` }} />
+									</div>
+								)}
 								<span className="kb-usage-meter__caption">Resets in {resets === 1 ? "1 day" : `${resets} days`}</span>
 							</div>
 						</div>
@@ -162,7 +165,9 @@ export function Usage() {
 						<div className="kb-usage-row">
 							<div className="kb-usage-row__copy">
 								<span>Spending limit</span>
-								<span className="kb-usage-row__hint">Most credits can spend in a month</span>
+								<span className="kb-usage-row__hint">
+									Monthly limit on computer credits. Bot purchases have their own limits in Payments.
+								</span>
 							</div>
 							<Select
 								label="Spending limit"
@@ -186,9 +191,10 @@ export function Usage() {
 					<div className="kb-usage-card kb-usage-card--plan">
 						<div className="kb-usage-row kb-usage-row--plain" data-ref="settings-row">
 							<div className="kb-usage-row__copy">
-								<span>Current plan: {PLAN_LABELS[plan]}</span>
+								{/* Without a plan the hint already says so: the title does not repeat "None". */}
+								<span>{plan === "none" ? "No plan" : `Current plan: ${PLAN_LABELS[plan]}`}</span>
 								<span className="kb-usage-row__hint">
-									{planHint} {formatCredits(billing?.credits ?? 0)} in credits.
+									{[planHint, `${formatCredits(billing?.credits ?? 0)} in credits.`].filter(Boolean).join(" ")}
 								</span>
 							</div>
 						</div>

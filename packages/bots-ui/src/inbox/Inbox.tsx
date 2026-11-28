@@ -1,10 +1,12 @@
 // The inbox: one list across every bot of what waits on the user (approvals, questions, takeovers, results to review,
 // failed runs, prepared work), grouped by bot in sidebar order with pinned items on top, then tasks.
 import type { Bot, InboxItem } from "@knightcode/bots-protocol";
-import { Check, Circle, Pin, PinOff } from "../icons/index.ts";
+import { Check, Circle, MoreHorizontal, Pin, PinOff } from "../icons/index.ts";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
-import { formatDay, formatTime } from "../chat/layout.ts";
+import { formatStamp } from "../chat/layout.ts";
 import { Chips } from "../connectors/Catalog.tsx";
+import { Button } from "../primitives/Button.tsx";
+import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
 import { INBOX, useBots, useResource, useStore } from "../state/store.ts";
 import { TaskList } from "./TaskList.tsx";
@@ -55,6 +57,9 @@ export function Inbox() {
 		void store.api.updateInboxItem({ id: item.id, ...patch }).then(() => store.reload(INBOX));
 	const open = (item: InboxItem) => {
 		if (!item.read) update(item, { read: true });
+		// A note waiting to be kept links to the note ("note:<bot>:<name>", bots-core memory/notes.ts), not to a chat
+		// message: it is kept or deleted in the bot's Memory, so that is where it opens.
+		if (item.entryId?.startsWith("note:")) return navigate({ name: "bot", botId: item.botId, pane: "memory" });
 		navigate(
 			item.entryId
 				? `/bots/${encodeURIComponent(item.botId)}?entry=${encodeURIComponent(item.entryId)}`
@@ -94,44 +99,53 @@ export function Inbox() {
 								return (
 									<li key={item.id} className="kb-inbox__item" data-unread={item.read ? undefined : ""}>
 										<button type="button" className="kb-list__row" onClick={() => open(item)}>
-											{!item.read && <span className="kb-inbox__dot" aria-label="Unread" />}
+											{/* The slot stays when read, so titles line up whether or not a dot shows. */}
+											<span
+												className="kb-inbox__dot"
+												{...(item.read ? { "aria-hidden": true } : { "aria-label": "Unread", "data-on": "" })}
+											/>
 											<span className="kb-list__main">
 												<span className="kb-list__title">{item.title}</span>
 												<span className="kb-list__meta">
-													{bot?.name ?? "A bot"} · {KIND_LABELS[item.kind]} · {formatDay(item.createdAt)}{" "}
-													{formatTime(item.createdAt)}
-													{item.detail ? ` · ${item.detail}` : ""}
+													{/* Under a bot's own heading its name would repeat; pinned items mix bots, so they keep it. */}
+													{group.bot ? "" : `${bot?.name ?? "A bot"} · `}
+													{KIND_LABELS[item.kind]} · {formatStamp(item.createdAt)}
 												</span>
+												{item.detail && <span className="kb-list__detail">{item.detail}</span>}
 											</span>
 										</button>
-										<div className="kb-inbox__actions">
-											<button
-												type="button"
-												className="kb-hover-actions__button"
-												aria-label={item.pinned ? "Unpin" : "Pin"}
-												onClick={() => update(item, { pinned: !item.pinned })}
-											>
-												{item.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-											</button>
-											<button
-												type="button"
-												className="kb-hover-actions__button"
-												aria-label={item.read ? "Mark unread" : "Mark read"}
-												onClick={() => update(item, { read: !item.read })}
-											>
-												<Circle size={12} />
-											</button>
-											{!item.done && (
-												<button
-													type="button"
-													className="kb-hover-actions__button"
-													aria-label="Mark done"
-													onClick={() => update(item, { done: true })}
-												>
-													<Check size={14} />
+										{/* A note waiting on a decision says so where it is seen, not only in its detail text. */}
+										{item.entryId?.startsWith("note:") && !item.done && (
+											<Button size="sm" className="kb-inbox__review" onClick={() => open(item)}>
+												Review memory
+											</Button>
+										)}
+										{/* One labelled menu for the row's other actions, the same at every width (no hover-only icons). */}
+										<Menu
+											label={`More actions for ${item.title}`}
+											align="end"
+											className="kb-inbox__menu"
+											trigger={
+												<button type="button" className="kb-inbox__more" aria-label={`More actions for ${item.title}`}>
+													<MoreHorizontal size={16} />
 												</button>
+											}
+										>
+											<MenuItem
+												icon={item.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+												onSelect={() => update(item, { pinned: !item.pinned })}
+											>
+												{item.pinned ? "Unpin" : "Pin"}
+											</MenuItem>
+											<MenuItem icon={<Circle size={12} />} onSelect={() => update(item, { read: !item.read })}>
+												{item.read ? "Mark unread" : "Mark read"}
+											</MenuItem>
+											{!item.done && (
+												<MenuItem icon={<Check size={14} />} onSelect={() => update(item, { done: true })}>
+													Mark done
+												</MenuItem>
 											)}
-										</div>
+										</Menu>
 									</li>
 								);
 							})}

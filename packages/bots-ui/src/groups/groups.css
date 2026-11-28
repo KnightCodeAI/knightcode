@@ -86,7 +86,7 @@
 	background-color: var(--kb-color-fill-hover);
 }
 .kb-group-members__hint {
-	margin: 16px 10px;
+	margin: 16px 12px;
 	color: var(--kb-color-text-tertiary);
 	font-size: var(--kb-font-size-xs);
 	line-height: var(--kb-line-height-sm);

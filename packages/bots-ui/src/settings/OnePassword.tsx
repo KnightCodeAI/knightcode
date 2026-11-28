@@ -16,7 +16,7 @@ export function onePasswordRow(data: OnePasswordState | undefined): { title: str
 	if (data?.available === false)
 		return {
 			title: "Not available yet",
-			hint: "1Password lets only partner agent services fill logins for now, so bots cannot use it yet. Save a website login above instead: bots fill it without seeing it.",
+			hint: "1Password lets only partner agent services fill logins for now, so bots cannot use it yet. Add a website login from New item instead: bots fill it without seeing it.",
 			connect: false,
 		};
 	return {

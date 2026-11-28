@@ -8,7 +8,7 @@ import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
-import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+import { NotLoaded, SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 const KEY = "coding-settings";
 
@@ -28,7 +28,7 @@ const openInstall = (data: CodingSettings) =>
 
 export function Coding() {
 	const store = useStore();
-	const { data } = useResource(KEY, (api) => api.getCodingSettings({}));
+	const { data, error, reload } = useResource(KEY, (api) => api.getCodingSettings({}));
 	const models = useModels();
 	// Installing happens on GitHub: coming back to this window shows the new installation.
 	useEffect(() => {
@@ -36,7 +36,7 @@ export function Coding() {
 		window.addEventListener("focus", onFocus);
 		return () => window.removeEventListener("focus", onFocus);
 	}, [store]);
-	if (!data) return null;
+	if (!data) return <NotLoaded error={error} onRetry={reload} />;
 	const usable = models.filter((model) => data.signedIn.includes(model.provider));
 	return (
 		<>

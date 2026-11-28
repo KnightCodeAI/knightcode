@@ -2,10 +2,11 @@
 // bot shares. Notes older than a day show their age, since they may be out of date. Notes the bot let go (forgotten,
 // merged, contradicted, duplicated or past their last day) are listed apart, to bring back or delete for good.
 import type { Bot, Note } from "@knightcode/bots-protocol";
-import { Download, Trash2 } from "../icons/index.ts";
+import { ChevronLeft, Download, Trash2 } from "../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { useToast } from "../primitives/Toast.tsx";
+import { navigate } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { OpenWork } from "./OpenWork.tsx";
 import { Checkbox } from "../primitives/Checkbox.tsx";
@@ -39,7 +40,11 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 	const toast = useToast();
 	const key = `notes:${bot.id}`;
 	const { data } = useResource(key, (api) => api.listNotes({ botId: bot.id }));
-	const { data: shared } = useResource("memory:shared", (api) => api.getSharedMemory({}));
+	const {
+		data: shared,
+		error: sharedError,
+		reload: reloadShared,
+	} = useResource("memory:shared", (api) => api.getSharedMemory({}));
 	const [chosen, setChosen] = useState<string[]>([]);
 	const [open, setOpen] = useState<string>();
 	// Notes waiting for the owner's OK come first; notes let go are listed apart.
@@ -70,6 +75,17 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 	};
 	return (
 		<div className="kb-memory">
+			<div className="kb-subhead">
+				<button
+					type="button"
+					className="kb-subhead__back"
+					aria-label="Back to library"
+					onClick={() => navigate({ name: "bot", botId: bot.id, pane: "library" })}
+				>
+					<ChevronLeft size={16} />
+				</button>
+				<h2 className="kb-subhead__title">Memory</h2>
+			</div>
 			<section className="kb-memory__section" aria-labelledby="memory-notes">
 				<div className="kb-memory__head">
 					<h3 id="memory-notes" className="kb-memory__title">
@@ -202,6 +218,17 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 					Shared with all my bots
 				</h3>
 				{shared?.summary && <p className="kb-memory__summary">{shared.summary}</p>}
+				{shared && !shared.summary && shared.notes.length === 0 && (
+					<p className="kb-settings__hint">Nothing shared yet.</p>
+				)}
+				{!shared && sharedError !== undefined && (
+					<p className="kb-settings__hint" role="alert">
+						Could not load what your bots share.{" "}
+						<button type="button" className="kb-link-button" onClick={reloadShared}>
+							Try again
+						</button>
+					</p>
+				)}
 				<ul className="kb-memory__list">
 					{(shared?.notes ?? []).map((note) => (
 						<li key={note.name} className="kb-memory__note">

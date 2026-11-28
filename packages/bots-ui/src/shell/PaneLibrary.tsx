@@ -41,7 +41,7 @@ export function PaneLibrary({ bot }: { bot: Bot }) {
 	].sort((a, b) => b.at - a.at);
 	// Nothing until both lists arrive: "show up here" while they load says the bot made nothing.
 	if (pages === undefined || files === undefined) return null;
-	if (items.length === 0) return <p className="kb-pane__empty">Pages, files, and apps this Bot makes show up here</p>;
+	if (items.length === 0) return <p className="kb-pane__empty">Pages, files, and apps this bot makes show up here</p>;
 	const now = Date.now();
 	const groups = [
 		{ key: "pinned", label: "Pinned", items: items.filter((item) => item.pinned) },
@@ -102,7 +102,14 @@ function PageRow({ page, bot }: { page: PageSummary; bot: Bot }) {
 			title={page.title}
 			keepFocus={sharing || deleting}
 			lead={<PageMark />}
-			accessory={share?.access === "link" && <Globe size={14} aria-label="Anyone with the link" />}
+			accessory={
+				share?.access === "link" && (
+					// An icon draws no hover text of its own: the span carries the name for pointers.
+					<span title="Anyone with the link" className="kb-library__globe">
+						<Globe size={14} aria-label="Anyone with the link" />
+					</span>
+				)
+			}
 			onOpen={open}
 			card={
 				<LibraryCard

@@ -6,6 +6,7 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 
 const SHORTCUTS: [string, string][] = [
 	[`${MOD} K`, "Search bots, chats, pages and settings"],
+	[`${MOD} \\`, "Fold the sidebar to avatars, or unfold it"],
 	["Enter", "Send the message"],
 	["Shift Enter", "New line in the message"],
 	["@", "Mention a bot or an app"],
