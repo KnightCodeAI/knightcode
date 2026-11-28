@@ -30,13 +30,18 @@ export type Asker = (member: string, request: TurnRequest, turnId: string) => Pr
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 10;
 
-/** Who answers a message: those @mentioned, everyone for @everyone (or @all, @所有人), else the lead. */
-export function addressees(text: string, members: { id: string; name: string }[], lead: string): string[] {
+/** The members a message names: those @mentioned, everyone for @everyone (or @all, @所有人); none otherwise. */
+export function namedIn(text: string, members: { id: string; name: string }[]): string[] {
 	if (/@(?:everyone|all)\b|@所有人/i.test(text)) return members.map((member) => member.id);
-	const named = members.filter((member) =>
-		new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text),
-	);
-	return named.length > 0 ? named.map((member) => member.id) : [lead];
+	return members
+		.filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text))
+		.map((member) => member.id);
+}
+
+/** Who answers a message: those it names (namedIn), else the lead. */
+export function addressees(text: string, members: { id: string; name: string }[], lead: string): string[] {
+	const named = namedIn(text, members);
+	return named.length > 0 ? named : [lead];
 }
 
 /** One account's group messages and turns. */

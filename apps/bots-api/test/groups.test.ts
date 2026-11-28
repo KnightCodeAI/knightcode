@@ -138,6 +138,35 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		expect((await harness.database.query("SELECT 1 FROM group_messages WHERE group_id = $1", [group.id])).rowCount).toBe(0);
 	}, 90_000);
 
+	it("with Auto answer, a message naming no one goes to the member the router picks, and to the lead when it picks none", async () => {
+		const { client, bots } = await team(["Quill", "Rover"]);
+		const [quill, rover] = bots;
+		const group = await groupOf(client, "Desk", [quill!.id, rover!.id]);
+		const auto = (await (await client.patch(`/api/groups/${group.id}`, { autoAnswer: true })).json()) as Group;
+		expect(auto.autoAnswer).toBe(true);
+		await script({ forBot: { "the router": ["Rover", "LEAD"], Rover: ["Two trains at 9 and 11."], Quill: ["Noted."] } });
+		const socket = await uiSocket(front, await socketTicket(client));
+		const latest = () => socket.groupView(group.id);
+		socket.send({ type: "subscribe", groupId: group.id });
+		await expect.poll(latest, { timeout: 10_000 }).toBeDefined();
+		const said = () =>
+			(latest()?.entries ?? []).flatMap((entry) =>
+				entry.kind === "message" ? [`${entry.botId ?? "user"}: ${entry.text}`] : entry.kind === "event" ? [`event: ${entry.text}`] : [],
+			);
+		socket.send({ type: "submit", groupId: group.id, text: "Find me a train to Leeds", requestId: "r-auto-1" });
+		await expect
+			.poll(said, { timeout: 30_000 })
+			.toEqual(["user: Find me a train to Leeds", "event: Auto answer picked Rover", `${rover!.id}: Two trains at 9 and 11.`]);
+		await expect.poll(() => latest()?.running, { timeout: 10_000 }).toBe(false);
+		// The router picks no one: the lead answers, with no note.
+		socket.send({ type: "submit", groupId: group.id, text: "thanks", requestId: "r-auto-2" });
+		await expect.poll(() => said().slice(3), { timeout: 30_000 }).toEqual(["user: thanks", `${quill!.id}: Noted.`]);
+		await expect.poll(() => latest()?.running, { timeout: 10_000 }).toBe(false);
+		// Off again: the group reads as before.
+		expect(((await (await client.patch(`/api/groups/${group.id}`, { autoAnswer: false })).json()) as Group).autoAnswer).toBeUndefined();
+		socket.ws.close();
+	}, 90_000);
+
 	const message = (from: string, fromName: string, to: string, hop: number, id = `msg_${crypto.randomUUID()}`): BotMessage => ({
 		id,
 		fromBot: from,

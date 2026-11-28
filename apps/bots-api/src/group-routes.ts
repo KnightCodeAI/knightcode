@@ -43,14 +43,18 @@ export const GROUP_HANDLERS: Handlers = {
 		return changed(deps, principal, id);
 	},
 	getGroup: async (deps, principal, { groupId }) => groupFor(deps, principal, groupId),
-	updateGroup: async (deps, principal, { groupId, name, memberIds, leadId, turnBudget, pinned }) => {
+	updateGroup: async (deps, principal, { groupId, name, memberIds, leadId, turnBudget, autoAnswer, pinned }) => {
 		const group = await groupFor(deps, principal, groupId);
 		const members = memberIds ?? group.memberIds;
 		if (!members.includes(leadId ?? group.leadId)) throw new HttpError(400, "invalid", "the lead must be a member");
 		await inAccount(deps, principal, async (sql) => {
 			for (const botId of memberIds ?? []) await ownedBot(sql, botId);
 			await updateGroup(sql, group, { ...(name !== undefined ? { name } : {}), ...(leadId !== undefined ? { leadId } : {}), ...(memberIds ? { memberIds } : {}), ...(turnBudget !== undefined ? { turnBudget } : {}) });
-			if (pinned !== undefined) await new AccountState(sql, principal.accountId).setGroupFlags(groupId, { pinned });
+			if (pinned !== undefined || autoAnswer !== undefined)
+				await new AccountState(sql, principal.accountId).setGroupFlags(groupId, {
+					...(pinned !== undefined ? { pinned } : {}),
+					...(autoAnswer !== undefined ? { autoAnswer } : {}),
+				});
 		});
 		return changed(deps, principal, groupId);
 	},

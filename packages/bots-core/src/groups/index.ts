@@ -12,6 +12,7 @@ export {
 	nextHop,
 	type SendResult,
 } from "./message-bot.ts";
+export { ROUTE_CONTEXT, type RouteMember, routedMember, routePrompt } from "./auto-answer.ts";
 export {
 	addressees,
 	type Asker,
@@ -22,6 +23,7 @@ export {
 	handoffTarget,
 	MAX_MEMBERS,
 	MIN_MEMBERS,
+	namedIn,
 	splitHandoff,
 	type TurnAnswer,
 	type TurnOutcome,

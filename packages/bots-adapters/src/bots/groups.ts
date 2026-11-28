@@ -1,5 +1,6 @@
 // Group chats on Node (spec section 11): the owner's message starts the group's run, which asks the members for turns
-// one at a time (those addressed, then whoever a member hands the next step to, within the turn budget); each turn is
+// one at a time (those addressed, or with Auto answer the member a model picks for a message naming no one, then
+// whoever a member hands the next step to, within the turn budget); each turn is
 // one answer from the member's own model and instructions, or a pass. One run per group at a time, under the lease
 // `group:<id>`; a message sent while one runs is not taken, as on the Worker. Every change signals `group:<id>`, so open
 // chats on any process read the thread again. Copied from the Worker's user/hub.ts (#groupFrame) and BotObject
@@ -13,12 +14,17 @@ import {
 	groupOf,
 	GroupTurns,
 	handoffTarget,
+	namedIn,
 	pageOf,
+	ROUTE_CONTEXT,
+	type RouteMember,
+	routedMember,
+	routePrompt,
 	splitHandoff,
 	type TurnAnswer,
 } from "@knightcode/bots-core/groups";
 import { modelHelper } from "@knightcode/bots-core/memory";
-import { readDoc } from "@knightcode/bots-core/account";
+import { AccountState, readDoc } from "@knightcode/bots-core/account";
 import type { Reactions } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, LeaseHeldError, publish, topics, withLease } from "@knightcode/bots-db";
@@ -36,6 +42,8 @@ export interface BotGroupsConfig {
 
 /** How long one member may take over its turn. */
 const TURN_MS = 120_000;
+/** How long Auto answer's pick may take before the lead answers instead. */
+const ROUTE_MS = 15_000;
 /** The group run's lease; renewed while the run goes on. */
 const GROUP_LEASE_MS = 60_000;
 
@@ -113,6 +121,16 @@ export async function runGroup(
 			// Named by the owner (or everyone), or handed the next step: they answer rather than pass. The lead answering an
 			// unaddressed message may still pass.
 			const addressed = new Set(/@/.test(text) ? queue : []);
+			// Auto answer: a message naming no one goes to the member a model picks; the lead when it picks none.
+			if (group.autoAnswer && namedIn(text, members).length === 0 && members.length > 1) {
+				const picked = await pickAnswerer(config, accountId, groupId, group.leadId, members, names, text);
+				if (picked) {
+					queue.splice(0, queue.length, picked);
+					addressed.add(picked);
+					await turns.post(groupId, GROUP_EVENT, `Auto answer picked ${names.get(picked) ?? picked}`);
+					await groupChanged(config, accountId, groupId);
+				}
+			}
 			for (let taken = 0; queue.length > 0 && taken < GROUP_TURN_BUDGET; taken++) {
 				const member = queue.shift()!;
 				const windingDown = taken >= GROUP_TURN_BUDGET - 2;
@@ -158,6 +176,58 @@ export async function runGroup(
 	// The run is over: open chats see it stop.
 	await groupChanged(config, accountId, groupId);
 	return true;
+}
+
+/**
+ * Auto answer's pick for a message that names no member: one model call (the account's group judge, else the lead's own
+ * model) given the members' names and purposes and the last few messages. Undefined, so the lead answers, when it picks
+ * no one, names someone who is not a member, fails or takes too long.
+ */
+async function pickAnswerer(
+	config: BotGroupsConfig,
+	accountId: string,
+	groupId: string,
+	leadId: string,
+	members: readonly { id: string; name: string }[],
+	names: ReadonlyMap<string, string>,
+	text: string,
+): Promise<string | undefined> {
+	try {
+		const { route, model, history } = await config.database.account(accountId, async (sql) => {
+			const route: RouteMember[] = [];
+			for (const member of members) {
+				const settings = await new SettingsStore(sql, accountId, member.id).read();
+				route.push({ id: member.id, name: member.name, ...(settings.purpose ? { purpose: settings.purpose } : {}) });
+			}
+			const judge = (await new AccountState(sql, accountId).profile()).helperModels.groupJudge;
+			const { rows } = await sql.query<{ author: string; text: string }>(
+				"SELECT author, text FROM group_messages WHERE group_id = $1 AND author <> $2 ORDER BY seq DESC LIMIT $3",
+				[groupId, GROUP_EVENT, ROUTE_CONTEXT + 1],
+			);
+			return { route, model: judge ?? (await botModel(sql, leadId)), history: rows.reverse() };
+		});
+		if (!model) return undefined;
+		// The newest row is the message being routed.
+		const recent = history
+			.slice(0, -1)
+			.map((row) => ({
+				author: row.author === "user" ? "Owner" : (names.get(row.author) ?? row.author),
+				text: row.text,
+			}));
+		const { system, user } = routePrompt(route, recent, text);
+		const helper = modelHelper(
+			accountModels(config.models, accountCredentials(config.database, config.kek, accountId)),
+			model,
+		);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const answer = await Promise.race([
+			helper(system, user),
+			new Promise<string>((resolve) => (timer = setTimeout(() => resolve("LEAD"), ROUTE_MS))),
+		]).finally(() => clearTimeout(timer));
+		return routedMember(answer, route);
+	} catch {
+		return undefined;
+	}
 }
 
 /**

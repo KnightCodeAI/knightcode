@@ -245,6 +245,8 @@ export const GroupSchema = Type.Object({
 	memberIds: Type.Array(Id, { minItems: 2, maxItems: 10 }),
 	leadId: Id,
 	turnBudget: Type.Number(),
+	/** A message that names no member goes to the one whose purpose fits it best (a model picks), not to the lead. */
+	autoAnswer: Opt(Type.Boolean()),
 	pinned: Type.Boolean(),
 	unread: Type.Number(),
 	needsYou: Type.Boolean(),

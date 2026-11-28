@@ -13,7 +13,7 @@ import { BOTS, type BotList, useBots, useConversation, useStore } from "../state
 import { GroupAvatar } from "./GroupAvatar.tsx";
 import { MAX_MEMBERS, MIN_MEMBERS } from "./CreateGroup.tsx";
 
-type GroupPatch = Partial<Pick<Group, "name" | "leadId" | "turnBudget" | "memberIds">>;
+type GroupPatch = Partial<Pick<Group, "name" | "leadId" | "turnBudget" | "memberIds" | "autoAnswer">>;
 
 /** Keeps the group conversation visible while browsing details, shared files or members. */
 export function GroupPane({ group, view }: { group: Group; view: GroupPaneView | "closed" }) {
@@ -119,6 +119,20 @@ function GroupDetails({ group }: { group: Group }) {
 						/>
 					</li>
 					<li className="kb-group__row">
+						<span>When no one is mentioned</span>
+						<Select
+							label="When no one is mentioned"
+							value={group.autoAnswer ? "auto" : "lead"}
+							disabled={saving}
+							dataRef="group-answerer"
+							onValueChange={(value) => void update({ autoAnswer: value === "auto" })}
+							options={[
+								{ value: "lead", label: "The lead answers" },
+								{ value: "auto", label: "Best fit answers" },
+							]}
+						/>
+					</li>
+					<li className="kb-group__row">
 						<span>Turns per message</span>
 						<Select
 							label="Turns per message"
@@ -132,8 +146,10 @@ function GroupDetails({ group }: { group: Group }) {
 					</li>
 				</ul>
 				<p className="kb-settings__hint">
-					The lead answers when no one is mentioned and can bring others in. After the turn limit, bots are asked to
-					wrap up.
+					{group.autoAnswer
+						? "A message that mentions no one goes to the bot whose purpose fits it best, or the lead when none does. Any bot can bring others in."
+						: "The lead answers when no one is mentioned and can bring others in."}{" "}
+					After the turn limit, bots are asked to wrap up.
 				</p>
 			</section>
 			{error && (

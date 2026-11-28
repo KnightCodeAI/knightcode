@@ -16,7 +16,7 @@ export type BotFlags = {
 	needsYou?: boolean;
 	main?: boolean;
 };
-export type GroupFlags = { pinned?: boolean; unread?: number; needsYou?: boolean };
+export type GroupFlags = { pinned?: boolean; unread?: number; needsYou?: boolean; autoAnswer?: boolean };
 export type Sidebar = { sections: Section[]; bots: Record<string, BotFlags>; groups: Record<string, GroupFlags> };
 export type Profile = Pick<Account, "timeZone" | "helperModels"> & {
 	name?: string;

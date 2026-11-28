@@ -892,6 +892,7 @@ export const ROUTES = [
 			memberIds: Opt(GroupSchema.properties.memberIds),
 			leadId: Opt(Id),
 			turnBudget: Opt(Type.Number()),
+			autoAnswer: Opt(Type.Boolean()),
 			pinned: Opt(Type.Boolean()),
 		}),
 		GroupSchema,

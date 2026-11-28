@@ -30,6 +30,7 @@ const toGroup = (row: Row, flags: GroupFlags = {}): Group => ({
 	memberIds: row.members,
 	leadId: row.lead_bot,
 	turnBudget: row.turn_budget,
+	...(flags.autoAnswer ? { autoAnswer: true } : {}),
 	pinned: flags.pinned ?? false,
 	unread: flags.unread ?? 0,
 	needsYou: flags.needsYou ?? false,
