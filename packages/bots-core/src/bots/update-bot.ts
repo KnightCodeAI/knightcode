@@ -1,10 +1,12 @@
 // A bot changing its own settings from chat (update_bot): it reads them with no fields, may narrow its powers (computer
 // access off, approvals to "ask"), and may change its name, purpose, instructions, model and thinking unless outside
-// text is in the run. Widening a power is the owner's, in the bot's settings. Copied from the Worker's
+// text is in the run. It may also keep itself off sites, or to fewer sites, in the owner's words ("stay off reddit"),
+// never the other way. Widening a power is the owner's, in the bot's settings. Copied from the Worker's
 // tools/settings-tool.ts (updateBot, updateBotTool, WidensPowers, OutsideText); its edge changed to the async store and
 // the async model check.
 import { defineTool } from "@knightcode/durable";
-import { bool, lit, obj, opt, str, union } from "@knightcode/schema";
+import { arr, bool, lit, obj, opt, str, union } from "@knightcode/schema";
+import { siteName } from "@knightcode/bots-protocol";
 import type { BotSettings, SettingsStore } from "./settings.ts";
 
 export class WidensPowers extends Error {
@@ -29,6 +31,10 @@ export type UpdateBotInput = Partial<
 	appIds?: string[];
 	/** "provider/modelId", one of the owner's own models. */
 	model?: string;
+	/** Sites to add to the ones it never opens. */
+	neverSites?: string[];
+	/** Keeps it to only these sites: each must be one it may open now. */
+	onlySites?: string[];
 };
 
 export interface UpdateRules {
@@ -55,6 +61,27 @@ export async function updateBotFromChat(
 		// Only to "ask", the strictest mode, from chat.
 		if (input.approvals !== "ask" && input.approvals !== current.approvals) throw new WidensPowers("approvals");
 		next.approvals = input.approvals;
+	}
+	// Its sites only ever narrow: more sites it never opens, or an only list within what it may open now.
+	if (input.neverSites !== undefined || input.onlySites !== undefined) {
+		const clean = (sites: readonly string[]) => {
+			const named = sites.map((site) => [site, siteName(site)] as const);
+			const bad = named.find(([, name]) => !name);
+			if (bad) throw new Error(`"${bad[0]}" is not a site; write it like example.com.`);
+			return [...new Set(named.map(([, name]) => name!))];
+		};
+		const sites = { ...current.sites };
+		if (input.neverSites?.length)
+			sites.never = [...new Set([...(sites.never ?? []), ...clean(input.neverSites)])].slice(0, 100);
+		if (input.onlySites !== undefined) {
+			const only = clean(input.onlySites);
+			const within = (site: string, list: readonly string[]) =>
+				list.some((allowed) => site === allowed || site.endsWith(`.${allowed}`));
+			if (current.sites?.only && only.some((site) => !within(site, current.sites!.only!)))
+				throw new WidensPowers("the sites it may open");
+			sites.only = only;
+		}
+		next.sites = sites;
 	}
 	const changesMore =
 		input.name !== undefined ||
@@ -98,7 +125,8 @@ export async function updateBotFromChat(
 export function updateBotTool(update: (input: UpdateBotInput) => Promise<BotSettings>) {
 	return defineTool({
 		name: "update_bot",
-		description: "Read (no fields) or change your settings. Powers (computer access, approvals) can only go down here.",
+		description:
+			"Read (no fields) or change your settings. Powers (computer access, approvals, the sites you may open) can only go down here: when the owner asks you to stay off a site, add it with neverSites; to keep to some sites only, give onlySites.",
 		parameters: obj({
 			name: opt(str()),
 			purpose: opt(str()),
@@ -107,6 +135,8 @@ export function updateBotTool(update: (input: UpdateBotInput) => Promise<BotSett
 			thinking: opt(str()),
 			computerAccess: opt(bool()),
 			approvals: opt(union([lit("never"), lit("auto"), lit("ask"), lit("default")])),
+			neverSites: opt(arr(str({ description: "Sites to stay off from now on, e.g. reddit.com" }))),
+			onlySites: opt(arr(str({ description: "Keep to only these sites from now on" }))),
 		}),
 		execute: async (args) => {
 			try {

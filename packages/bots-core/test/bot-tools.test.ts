@@ -259,3 +259,22 @@ it("hands a fetched picture to a model that reads images, and names it otherwise
 	expect(named.output).toHaveLength(1);
 	expect(named.output[0]!.text).toContain("image/png content is not text");
 });
+
+it("update_bot keeps a bot off sites and to fewer sites, in the owner's words, but never opens more", async () => {
+	const { store } = memoryStore({});
+	// Stay off a site: added to the ones it never opens, as its host.
+	expect((await updateBotFromChat(store, { neverSites: ["https://www.Reddit.com/r/all"] })).sites).toEqual({
+		never: ["reddit.com"],
+	});
+	// Any site, so keeping to a few narrows it.
+	expect((await updateBotFromChat(store, { onlySites: ["trainline.com", "nationalrail.co.uk"] })).sites).toEqual({
+		never: ["reddit.com"],
+		only: ["trainline.com", "nationalrail.co.uk"],
+	});
+	// Fewer, or a subdomain of one it has, is narrower; a new site is wider.
+	expect((await updateBotFromChat(store, { onlySites: ["book.trainline.com"] })).sites?.only).toEqual([
+		"book.trainline.com",
+	]);
+	await expect(updateBotFromChat(store, { onlySites: ["google.com"] })).rejects.toThrow(WidensPowers);
+	await expect(updateBotFromChat(store, { neverSites: ["not a site"] })).rejects.toThrow(/not a site/);
+});

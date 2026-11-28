@@ -143,20 +143,30 @@ const LABEL = {
 	model: "model",
 	thinking: "thinking",
 	computerAccess: "computer access",
+	sites: "sites",
 } as const;
 
 /** One card in the chat showing what the bot changed, with Undo; none when nothing shown changed. */
 async function changeCard(sql: Sql, accountId: string, botId: string, before: BotSettings, next: BotSettings) {
-	const shown = (value: unknown) =>
-		value === undefined
-			? "none"
-			: typeof value === "boolean"
-				? value
-					? "on"
-					: "off"
-				: typeof value === "object" && value
-					? Object.values(value).join("/")
-					: String(value);
+	const sitesShown = (sites: BotSettings["sites"]) =>
+		[
+			sites?.only ? `only: ${sites.only.join(", ") || "none"}` : "",
+			sites?.never?.length ? `never: ${sites.never.join(", ")}` : "",
+		]
+			.filter(Boolean)
+			.join("; ") || "any site";
+	const shown = (value: unknown, field?: string) =>
+		field === "sites"
+			? sitesShown(value as BotSettings["sites"])
+			: value === undefined
+				? "none"
+				: typeof value === "boolean"
+					? value
+						? "on"
+						: "off"
+					: typeof value === "object" && value
+						? Object.values(value).join("/")
+						: String(value);
 	const fields = (Object.keys(LABEL) as (keyof typeof LABEL)[]).filter(
 		(field) => JSON.stringify(next[field]) !== JSON.stringify(before[field]),
 	);
@@ -165,8 +175,8 @@ async function changeCard(sql: Sql, accountId: string, botId: string, before: Bo
 	await addCard(sql, accountId, botId, {
 		type: "settings-change",
 		field: fields.map((field) => LABEL[field]).join(", "),
-		before: clip(fields.map((field) => shown(before[field])).join(" · ")),
-		after: clip(fields.map((field) => shown(next[field])).join(" · ")),
+		before: clip(fields.map((field) => shown(before[field], field)).join(" · ")),
+		after: clip(fields.map((field) => shown(next[field], field)).join(" · ")),
 		undone: false,
 	});
 }
