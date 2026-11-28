@@ -32,6 +32,22 @@ export const KEPT_OUT_APPS: readonly (readonly [RegExp, string])[] = [
 		/^(1password|bitwarden|keepass|keepassxc|lastpass|dashlane|keeper.*|enpass|nordpass|roboform.*|protonpass|proton pass)$/,
 		"a password manager",
 	],
+	[/^(ledger live|exodus|electrum.*|trezor suite|.*wallet.*)$/, "a crypto wallet"],
+];
+
+/**
+ * Apps a bot may look at and scroll on the owner's screen but not click, type or press keys in: a click or a keystroke
+ * there could open any site signed in as the owner, or run a command.
+ */
+export const VIEW_ONLY_APPS: readonly (readonly [RegExp, string])[] = [
+	[
+		/^(chrome|msedge|firefox|brave|opera|vivaldi|arc|librewolf|zen|chromium|iexplore|waterfox|thorium)$/,
+		"a web browser (use your own computer's browser for websites)",
+	],
+	[
+		/^(code|code - insiders|cursor|windsurf|zed|devenv|idea64|pycharm64|webstorm64|rider64|clion64|goland64|phpstorm64|rubymine64|datagrip64|sublime_text)$/,
+		"a code editor that can run commands",
+	],
 ];
 
 /** What an app the owner listed is called when a step stops in front of it. */
@@ -43,6 +59,12 @@ export function keptOutApp(process: string, own: readonly string[] = []): string
 	return (
 		KEPT_OUT_APPS.find(([pattern]) => pattern.test(name))?.[1] ?? (own.includes(name) ? OWNER_KEPT_OUT : undefined)
 	);
+}
+
+/** What `process` is when a bot may only look at it (VIEW_ONLY_APPS); undefined for any other app. */
+export function viewOnlyApp(process: string): string | undefined {
+	const name = process.trim().toLowerCase();
+	return VIEW_ONLY_APPS.find(([pattern]) => pattern.test(name))?.[1];
 }
 
 /** One step on the owner's screen. */
@@ -109,7 +131,7 @@ export function myScreenTools(
 		}) as ToolRegistration,
 		defineTool({
 			name: "my_screen_act",
-			description: `Act on the owner's own screen, then see it again: up to ${ACTIONS_MAX} steps in order. click (x, y in the last my_screen picture's pixels; button, double), type (text into what has focus), key (enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1-f12 or one letter; modifiers ctrl, shift, alt), scroll (at x, y; amount: positive up, negative down), wait (ms). Look with my_screen first. Steps stop in front of a terminal, system settings or a security prompt, a password manager, the KnightCode app or an app the owner keeps bots out of: ask the owner to do those.`,
+			description: `Act on the owner's own screen, then see it again: up to ${ACTIONS_MAX} steps in order. click (x, y in the last my_screen picture's pixels; button, double), type (text into what has focus), key (enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1-f12 or one letter; modifiers ctrl, shift, alt), scroll (at x, y; amount: positive up, negative down), wait (ms). Look with my_screen first. Steps stop in front of a terminal, system settings or a security prompt, a password manager, a crypto wallet, the KnightCode app or an app the owner keeps bots out of; in a web browser or a code editor you may only look and scroll. Ask the owner to do those.`,
 			deferred: true,
 			parameters: obj({
 				actions: arr(
@@ -184,10 +206,11 @@ $Kept = @(${[
 ]
 	.map(([pattern, what]) => `@(${quoted(pattern)}, ${quoted(what)})`)
 	.join(", ")})
+$View = @(${VIEW_ONLY_APPS.map(([pattern, what]) => `@(${quoted(pattern.source)}, ${quoted(what)})`).join(", ")})
 function AppOf($h) { $id = [uint32]0; [void][KC.U]::GetWindowThreadProcessId($h, [ref]$id); try { (Get-Process -Id $id -ErrorAction Stop).ProcessName.ToLower() } catch { '' } }
-function Check($name) { foreach ($k in $Kept) { if ($name -match $k[0]) { throw "STOPPED: $($k[1]) ($name) would get this step, and bots do not act there. Ask the owner to do it." } } }
-function Guard { Check (AppOf ([KC.U]::GetForegroundWindow())) }
-function GuardAt($x, $y) { $p = New-Object 'KC.U+P'; $p.X = [int]($b.X + $x / $s); $p.Y = [int]($b.Y + $y / $s); Check (AppOf ([KC.U]::GetAncestor([KC.U]::WindowFromPoint($p), 2))) }`;
+function Check($name, $look) { foreach ($k in $Kept) { if ($name -match $k[0]) { throw "STOPPED: $($k[1]) ($name) would get this step, and bots do not act there. Ask the owner to do it." } }; if (-not $look) { foreach ($k in $View) { if ($name -match $k[0]) { throw "STOPPED: $($k[1]) ($name) would get this step, and bots only look at it, or scroll it, on the owner's screen. Ask the owner to do it." } } } }
+function Guard { Check (AppOf ([KC.U]::GetForegroundWindow())) $false }
+function GuardAt($x, $y, $look = $false) { $p = New-Object 'KC.U+P'; $p.X = [int]($b.X + $x / $s); $p.Y = [int]($b.Y + $y / $s); Check (AppOf ([KC.U]::GetAncestor([KC.U]::WindowFromPoint($p), 2))) $look }`;
 
 /** The screen as a JPEG at most SHOT_WIDTH wide: "<screen> <image>" sizes, then the base64. */
 const SHOT = `Start-Sleep -Milliseconds 300
@@ -226,11 +249,12 @@ const sendKeysText = (text: string) =>
 /** The steps as PowerShell lines; throws, saying what is wrong, for a step that cannot be done. */
 export function actScript(actions: readonly ScreenAction[]): string {
 	if (actions.length === 0 || actions.length > ACTIONS_MAX) throw new Error(`Give 1 to ${ACTIONS_MAX} steps.`);
-	const point = (action: { x?: number; y?: number }) => {
+	// A scroll only looks: it may land in a view-only app; a click may not.
+	const point = (action: { x?: number; y?: number }, look = false) => {
 		if (!Number.isFinite(action.x) || !Number.isFinite(action.y)) throw new Error("A click or scroll needs x and y.");
 		const at = `${Math.round(action.x!)} ${Math.round(action.y!)}`;
 		// The window under the point is the one the click or scroll lands in.
-		return `GuardAt ${at}; At ${at}`;
+		return `GuardAt ${at}${look ? " $true" : ""}; At ${at}`;
 	};
 	const lines: string[] = [];
 	for (const action of actions) {
@@ -262,7 +286,10 @@ export function actScript(actions: readonly ScreenAction[]): string {
 				break;
 			}
 			case "scroll":
-				lines.push(point(action), `[KC.U]::mouse_event(0x0800, 0, 0, ${Math.round((action.amount ?? -3) * 120)}, 0)`);
+				lines.push(
+					point(action, true),
+					`[KC.U]::mouse_event(0x0800, 0, 0, ${Math.round((action.amount ?? -3) * 120)}, 0)`,
+				);
 				break;
 			case "wait":
 				lines.push(`Start-Sleep -Milliseconds ${Math.min(Math.max(Math.round(action.ms ?? 500), 0), 10_000)}`);

@@ -2,7 +2,7 @@
 // screenshot, text typed literally), a system that is not Windows is told so, and the screenshot is read from output
 // that has stderr after it.
 import { describe, expect, it } from "vitest";
-import { actScript, keptOutApp, myScreenTools } from "../src/bots/my-screen.ts";
+import { actScript, keptOutApp, myScreenTools, viewOnlyApp } from "../src/bots/my-screen.ts";
 
 type Tool = {
 	name: string;
@@ -66,7 +66,8 @@ describe("steps as a script", () => {
 			"GuardAt 1 2; At 1 2",
 			"Guard",
 			"Guard",
-			"GuardAt 3 4; At 3 4",
+			// A scroll only looks: it may land in a view-only app.
+			"GuardAt 3 4 $true; At 3 4",
 		]);
 	});
 });
@@ -83,6 +84,15 @@ describe("apps bots stay out of", () => {
 		for (const app of ["chrome", "msedge", "excel", "notepad", "explorer", "winword", "slack"])
 			expect(keptOutApp(app), app).toBeUndefined();
 	});
+});
+
+it("keeps bots out of crypto wallets, and lets them only look at and scroll browsers and code editors", () => {
+	expect(keptOutApp("Exodus")).toBe("a crypto wallet");
+	expect(keptOutApp("Ledger Live")).toBe("a crypto wallet");
+	expect(viewOnlyApp("chrome")).toMatch(/a web browser/);
+	expect(viewOnlyApp("Code")).toBe("a code editor that can run commands");
+	expect(viewOnlyApp("notepad")).toBeUndefined();
+	expect(keptOutApp("chrome")).toBeUndefined();
 });
 
 describe("the tools", () => {
