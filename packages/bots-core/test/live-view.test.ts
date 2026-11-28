@@ -101,6 +101,9 @@ it("tells a schedule's last run before its end date that it is the last, and no 
 	// A scheduled run works on without questions and ends with a report that stands on its own.
 	expect(tuesday.content).toMatch(/runs with nobody watching: do not stop to ask/);
 	expect(tuesday.content).toMatch(/read your last paragraph: if it promises work you have not done, do it now/);
+	// A run with nothing to tell stays silent.
+	expect(tuesday.content).toMatch(/nothing the owner needs to hear .* reply with exactly PASS/);
+	expect(tested).not.toMatch(/exactly PASS/);
 });
 
 it("offers Try again only on the chat's latest entry, while the bot is not working", async () => {

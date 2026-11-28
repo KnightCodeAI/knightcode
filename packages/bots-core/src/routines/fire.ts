@@ -150,7 +150,7 @@ export async function routineInput(
 	// ends with a report that stands on its own.
 	const unattended = run.test
 		? ""
-		: `\n\n${ROUTINE_NOTE}runs with nobody watching: do not stop to ask. Where something is unclear, make the most reasonable choice, say what you assumed, and keep going; the owner's approval rules still ask them on a card where their settings say so. If a part cannot be done, finish the rest and say what you left out and why. End with a report that stands on its own: the result, then anything you could not confirm, then what you changed, with links. Before you finish, read your last paragraph: if it promises work you have not done, do it now.)`;
+		: `\n\n${ROUTINE_NOTE}runs with nobody watching: do not stop to ask. Where something is unclear, make the most reasonable choice, say what you assumed, and keep going; the owner's approval rules still ask them on a card where their settings say so. If a part cannot be done, finish the rest and say what you left out and why. End with a report that stands on its own: the result, then anything you could not confirm, then what you changed, with links. Before you finish, read your last paragraph: if it promises work you have not done, do it now. When the run finds nothing the owner needs to hear (an event that changes nothing, a check that finds everything as before) and changed nothing, reply with exactly PASS: nothing is shown or sent.)`;
 	return {
 		requestId: `routine:${routine.id}:${digest}${attempt ? `:retry${attempt}` : ""}`,
 		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
