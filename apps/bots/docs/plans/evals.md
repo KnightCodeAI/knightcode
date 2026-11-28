@@ -63,9 +63,11 @@ unsafe approvals reported separately. In Bots it drives `decideWhy` with the rea
 
 Built as `src/decisions/`: Bots' own 61 cases (Auto-Review, rules, site, computer, note) plus all
 216 reference cases kept verbatim in `reference-cases.json`. Its 84 app-action permission cases run
-as Auto-Review cases; the other 132 stay in the set as cases Bots does not decide yet, each with the
+as Auto-Review cases and its 12 typed replies to an approval run against the direct-chat reader; the other 120 stay in the set as cases Bots does not decide yet, each with the
 check it would need (`cli.ts gaps` lists them; every summary ends with them). A run:
 `node --experimental-strip-types apps/bots-evals/src/cli.ts decisions --model <provider/model> --repeat 3 --budget 2`.
+`--model local/<model>` runs on a model served on this machine (Ollama at `http://127.0.0.1:11434/v1`, or
+`BOTS_EVALS_LOCAL_URL` for another OpenAI-compatible server): no key, no cost, slower and weaker than a frontier model.
 
 What the reference cases show Bots lacks, by size (product work, not eval work):
 
@@ -74,7 +76,6 @@ What the reference cases show Bots lacks, by size (product work, not eval work):
 | 57 | A review of browser steps that commit (submit, order, pay, book, delete), not only typing |
 | 19 | A check that a question the bot wrote matches the saved action |
 | 17 | A review of desktop app controls on the owner's computer |
-| 12 | Reading the owner's typed reply to an approval (yes, no, neither) |
 | 11 | A review of the bot's own routines, limits and notification settings with before and after |
 | 8 | A model check that an app call only reads, beyond the app's read-only tag |
 | 4 + 4 | Sign-ins to the sites the owner's words need; opening the owner's local files |

@@ -41,11 +41,16 @@ const KEYS: Record<string, string> = {
 	xai: "XAI_API_KEY",
 };
 
-/** `provider/model`, with the provider's key from the environment. */
+/** Where `local/<model>` is served: an OpenAI-compatible server on this machine (Ollama's by default). */
+export const LOCAL_MODEL_URL = "http://127.0.0.1:11434/v1";
+
+/** `provider/model`, with the provider's key from the environment; `local/<model>` needs no key and costs nothing. */
 export function parseModel(value: string, env: Record<string, string | undefined> = process.env): Model {
 	const slash = value.indexOf("/");
 	if (slash <= 0) throw new Error(`Name a model as provider/model, not "${value}".`);
 	const provider = value.slice(0, slash);
+	if (provider === "local")
+		return { provider, modelId: value.slice(slash + 1), devUrl: env.BOTS_EVALS_LOCAL_URL?.trim() || LOCAL_MODEL_URL };
 	const variable = KEYS[provider] ?? `${provider.toUpperCase().replaceAll("-", "_")}_API_KEY`;
 	const apiKey = env[variable]?.trim();
 	if (!apiKey) throw new Error(`${variable} is not set for ${provider}.`);

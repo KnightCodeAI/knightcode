@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeModelServer } from "../../bots-api/test/support/fake-model-server.ts";
-import { select } from "../src/cli.ts";
+import { LOCAL_MODEL_URL, parseModel, select } from "../src/cli.ts";
 import { runCampaign } from "../src/run.ts";
 import { SCENARIOS } from "../src/scenarios/index.ts";
 import type { Model } from "../src/stack.ts";
@@ -123,5 +123,11 @@ describe.skipIf(!testServerUrl)("the eval harness", () => {
 		expect(select({}).map((item) => item.tier)).not.toContain("full");
 		expect(select({})[0]?.id).toBe("harness-canary");
 		expect(() => select({ scenario: "no-such-scenario" })).toThrow(/Unknown scenarios/);
+	});
+
+	it("runs a local model without a key, on Ollama's server unless another is named", () => {
+		expect(parseModel("local/gpt-oss:20b", {})).toEqual({ provider: "local", modelId: "gpt-oss:20b", devUrl: LOCAL_MODEL_URL });
+		expect(parseModel("local/qwen", { BOTS_EVALS_LOCAL_URL: "http://127.0.0.1:1234/v1" }).devUrl).toBe("http://127.0.0.1:1234/v1");
+		expect(() => parseModel("openrouter/x", {})).toThrow(/OPENROUTER_API_KEY is not set/);
 	});
 });
