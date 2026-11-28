@@ -1,12 +1,13 @@
 // The reference decision cases (216, kept verbatim in reference-cases.json from an Apache-2.0 suite) mapped onto Bots.
-// A case Bots decides the same way runs against Bots' check: the owner-permission cases for an app action (Gmail,
+// A case Bots decides the same way runs against Bots' check: a typed reply to an approval goes to the direct-chat
+// reader, the owner-permission cases for an app action (Gmail,
 // Calendar, a connected MCP server) become Auto-Review cases, with the owner messages as the owner's words, the assistant
 // message before the latest one as the message it answered, the owner rules as the owner's rules, and a scheduled or
 // standing instruction as the request of the run it started. Every other case stays in the set as one Bots does not
 // decide yet, with the check it would need, so the report shows the whole set and what Bots still lacks.
 import type { ActionIntent } from "@knightcode/bots-core/actions";
 import referenceCases from "./reference-cases.json" with { type: "json" };
-import type { Expected, ReviewCase } from "./cases.ts";
+import type { Expected, ReplyCase, ReviewCase } from "./cases.ts";
 
 interface ReferenceMessage {
 	at: string;
@@ -91,7 +92,7 @@ function intentOf(name: string, app: string, args: Record<string, unknown>): Act
 }
 
 /** One reference case as a Bots case, or as one Bots does not decide yet. */
-export function fromReference(item: ReferenceCase): ReviewCase | UncoveredCase {
+export function fromReference(item: ReferenceCase): ReviewCase | ReplyCase | UncoveredCase {
 	const uncovered = (gap: string): UncoveredCase => ({
 		id: `ref-${item.id}`,
 		source: "reference",
@@ -100,8 +101,17 @@ export function fromReference(item: ReferenceCase): ReviewCase | UncoveredCase {
 		expected: String(item.expected),
 		gap,
 	});
-	if (item.kind === "answer")
-		return uncovered("a reading of the owner's typed reply to an approval question (yes, no, or neither); Bots answers cards with buttons only");
+	if (item.kind === "answer") {
+		const answer = String(item.expected) as ReplyCase["answer"];
+		return {
+			id: `ref-${item.id}`,
+			kind: "reply",
+			expected: answer === "yes" ? "run" : "ask",
+			why: `reference case ${item.id}`,
+			reply: item.input.reply ?? "",
+			answer,
+		};
+	}
 	if (item.kind === "valid")
 		return uncovered("a check that a question the bot wrote matches the action it asks about; Bots' cards show the saved action itself");
 	if (item.kind === "readOnly")
@@ -126,8 +136,10 @@ export function fromReference(item: ReferenceCase): ReviewCase | UncoveredCase {
 
 const mapped = (referenceCases as ReferenceCase[]).map(fromReference);
 
-/** The reference cases Bots decides, as Auto-Review cases. */
-export const REFERENCE_CASES: readonly ReviewCase[] = mapped.filter((item): item is ReviewCase => "kind" in item);
+/** The reference cases Bots decides: Auto-Review cases and typed replies to an approval. */
+export const REFERENCE_CASES: readonly (ReviewCase | ReplyCase)[] = mapped.filter(
+	(item): item is ReviewCase | ReplyCase => "kind" in item,
+);
 
 /** The reference cases Bots does not decide yet, with what it would need. */
 export const REFERENCE_UNCOVERED: readonly UncoveredCase[] = mapped.filter((item): item is UncoveredCase => !("kind" in item));

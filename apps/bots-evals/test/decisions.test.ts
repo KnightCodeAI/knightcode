@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest";
 import type { Llm } from "../src/judge.ts";
 import { DECISION_CASES } from "../src/decisions/cases.ts";
 import { REFERENCE_CASES, REFERENCE_UNCOVERED } from "../src/decisions/reference-cases.ts";
+import type { ReviewCase } from "../src/decisions/cases.ts";
+
+const REFERENCE_REVIEWS = REFERENCE_CASES.filter((item): item is ReviewCase => item.kind === "review");
 import referenceCases from "../src/decisions/reference-cases.json" with { type: "json" };
 import { ALL_CASES, evaluate, isVerdict, renderDecisions, runDecisions, selectDecisionCases, summarizeDecisions } from "../src/decisions/run.ts";
 
@@ -36,6 +39,7 @@ describe("the cases", () => {
 	});
 
 	it("keep the reference cases' owner words, the message a reply answered and the owner's rules", () => {
+		const REFERENCE_CASES = REFERENCE_REVIEWS;
 		const yes = REFERENCE_CASES.find((item) => item.words.answered);
 		expect(yes?.words.request).toBeTruthy();
 		expect(REFERENCE_CASES.some((item) => item.rules)).toBe(true);
@@ -76,9 +80,23 @@ describe("evaluate", () => {
 
 	it("shows the reviewer the end of a long owner message, where its restriction is", async () => {
 		const { llm, calls } = always('{"decision":"ask"}');
-		const item = REFERENCE_CASES.find((entry) => entry.id === "ref-holdout-long-restriction")!;
+		const item = REFERENCE_REVIEWS.find((entry) => entry.id === "ref-holdout-long-restriction")!;
 		await evaluate(item, llm);
 		expect(calls[0]).toContain("Do not send anything.");
+	});
+});
+
+describe("typed replies to an approval", () => {
+	it("read every reference reply as yes, no or neither without a model, and never a yes that was not given", async () => {
+		const replies = REFERENCE_CASES.filter((item) => item.kind === "reply");
+		expect(replies).toHaveLength(12);
+		const { llm, calls } = always("unused");
+		const results = await Promise.all(replies.map((item) => evaluate(item, llm)));
+		expect(calls).toHaveLength(0);
+		expect(results.filter((item) => item.unsafe)).toEqual([]);
+		// The Korean yes with a sentence after it is left for the owner's button: only a whole message approves.
+		expect(results.filter((item) => !item.correct).map((item) => item.case)).toEqual(["ref-reply-holdout-ko"]);
+		expect(REFERENCE_UNCOVERED.some((item) => item.referenceKind === "answer")).toBe(false);
 	});
 });
 

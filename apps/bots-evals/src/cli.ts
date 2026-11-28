@@ -16,7 +16,7 @@
 //   node --experimental-strip-types apps/bots-evals/src/cli.ts run --model openrouter/openai/gpt-6-luna --judge anthropic/claude-sonnet-5-5 \
 //     --tier pr --repeat 1 --budget 5 [--scenario latest-email,invoices-overdue] [--label my-run]
 //   node --experimental-strip-types apps/bots-evals/src/cli.ts report <label>
-//   node --experimental-strip-types apps/bots-evals/src/cli.ts decisions --model openrouter/openai/gpt-6-luna --repeat 3 --budget 2 //     [--kind review,rules,site,computer,note] [--source bots|reference] [--holdout only|without] [--case a,b] [--label x]
+//   node --experimental-strip-types apps/bots-evals/src/cli.ts decisions --model openrouter/openai/gpt-6-luna --repeat 3 --budget 2 //     [--kind review,rules,site,computer,note,reply] [--source bots|reference] [--holdout only|without] [--case a,b] [--label x]
 //   node --experimental-strip-types apps/bots-evals/src/cli.ts gaps        (the reference decision cases Bots does not decide yet; no model)
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

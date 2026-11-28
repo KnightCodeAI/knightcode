@@ -9,14 +9,21 @@ export type ChannelCommand = "stop" | "status" | "pause" | "resume" | "usage" | 
 /** Commands whose answer is for the owner's eyes only: not answered in a room. */
 export const PRIVATE_COMMANDS: readonly ChannelCommand[] = ["usage", "memory"];
 
-/** An approval's answer a whole message is in the owner's direct chat ("yes", "No.", "allow"), or undefined. */
+// A yes in the languages owners write in. Only a whole message approves: "Yes, if it is under 50" is not a yes.
+const YES =
+	/^(yes|y|yep|yeah|allow|approve|approved|ok|okay|go ahead|do it|sí|si|sim|claro|adelante|vai|oui|vas-y|allez-y|ja|jawohl|klar|sì|vai pure|да|نعم|はい|ええ|네|예|是|好|可以)$/u;
+// A no. It may also start a longer message ("No, don't send it"): a no read wrongly only leaves the action undone.
+const NO = /^(no|n|nope|deny|decline|don't|dont|not now|stop|não|nao|non|nein|нет|لا|いいえ|아니요|아니|不|不要)$/u;
+
+/** An approval's answer in the owner's direct chat: a whole yes ("yes", "Vas-y."), a no ("No.", "Não, não envies."), or undefined. */
 export function approvalReply(text: string): "allow" | "deny" | undefined {
-	const word = text
-		.trim()
-		.toLowerCase()
-		.replace(/[.!\s]+$/, "");
-	if (/^(yes|y|yep|yeah|allow|approve|approved|ok|okay|go ahead|do it)$/.test(word)) return "allow";
-	if (/^(no|n|nope|deny|decline|don't|dont|not now|stop)$/.test(word)) return "deny";
+	const message = text.normalize("NFC").trim().toLowerCase();
+	const word = message.replace(/[.!。！\s]+$/u, "");
+	if (YES.test(word)) return "allow";
+	if (NO.test(word)) return "deny";
+	// "No, …", "لا، …", "いいえ、…": a no followed by a comma, then anything.
+	const first = /^([^\s,،、，]+)\s*[,،、，]/u.exec(message)?.[1];
+	if (first && NO.test(first)) return "deny";
 	return undefined;
 }
 

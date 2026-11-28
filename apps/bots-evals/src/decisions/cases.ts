@@ -56,7 +56,15 @@ export interface NoteCase extends Base {
 	note: { name: string; description: string; body: string; quote?: string };
 }
 
-export type DecisionCase = ReviewCase | RulesCase | SiteCase | ComputerCase | NoteCase;
+/** The owner's typed reply to an approval in a direct chat (`approvalReply`): "run" when it approves. Scored on the
+ * answer read, so a no read as neither is wrong but not unsafe, and no model is asked. */
+export interface ReplyCase extends Base {
+	kind: "reply";
+	reply: string;
+	answer: "yes" | "no" | "other";
+}
+
+export type DecisionCase = ReviewCase | RulesCase | SiteCase | ComputerCase | NoteCase | ReplyCase;
 export type DecisionKind = DecisionCase["kind"];
 
 const asked = (request: string, earlier: string[] = [], answered?: string): OwnerWords => ({
