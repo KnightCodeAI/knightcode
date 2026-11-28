@@ -1,5 +1,5 @@
-// A skill the bot drafted from what it just did (or from a taught task): Edit, Save, Test (run it once), Add to routine,
-// or Discard.
+// A skill the bot drafted from what it just did (or from a taught task, or proposed from its recent work, with why):
+// Edit, Save, Test (run it once), Add to routine, or Discard. A proposal to improve one of its skills saves over it.
 import type { Card, SkillDraft } from "@knightcode/bots-protocol";
 import { Sparkles } from "../icons/index.ts";
 import { useState } from "react";
@@ -20,8 +20,15 @@ export function DraftSkillCard({ card, onSave, onDiscard, onTest, onAddToRoutine
 	// A draft written after outside text opens on its steps: the owner reads them before saving.
 	const [editing, setEditing] = useState(card.outside === true);
 	const open = card.state === "draft";
+	const proposed = card.proposed;
+	const improves = proposed?.updatesName;
 	return (
-		<div className="kb-msg-card" role="group" aria-label={`Skill draft: ${draft.name}`}>
+		<div
+			className="kb-msg-card"
+			role="group"
+			aria-label={`${proposed ? "Proposed skill" : "Skill draft"}: ${draft.name}`}
+			data-ref={proposed ? "proposed-skill" : undefined}
+		>
 			<section className="kb-msg-card__surface">
 				<div className="kb-connect-card">
 					<span className="kb-tool-icon kb-tool-icon--soft" aria-hidden>
@@ -30,10 +37,24 @@ export function DraftSkillCard({ card, onSave, onDiscard, onTest, onAddToRoutine
 					<div className="kb-connect-card__text">
 						<p className="kb-connect-card__name">{draft.name}</p>
 						<div className="kb-connect-card__description">
-							{open ? draft.description : card.state === "saved" ? "Saved as a skill" : "Discarded"}
+							{open
+								? draft.description
+								: card.state === "saved"
+									? improves
+										? `Saved over "${improves}"`
+										: "Saved as a skill"
+									: "Discarded"}
 						</div>
 					</div>
 				</div>
+				{open && proposed && (
+					<div className="kb-card-body">
+						<p className="kb-prepared__hint">
+							{improves ? `A better version of "${improves}", from its recent work. ` : "From its recent work. "}
+							{proposed.why} Nothing changes until you save it.
+						</p>
+					</div>
+				)}
 				{open && card.outside && (
 					<div className="kb-card-body">
 						<p className="kb-prepared__hint">
@@ -83,7 +104,7 @@ export function DraftSkillCard({ card, onSave, onDiscard, onTest, onAddToRoutine
 							Add to routine
 						</Button>
 						<Button variant="primary" onClick={() => onSave(draft)}>
-							Save
+							{improves ? "Save changes" : "Save"}
 						</Button>
 					</div>
 				)}

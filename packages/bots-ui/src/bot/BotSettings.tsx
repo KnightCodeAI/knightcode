@@ -37,6 +37,7 @@ type Patch = Partial<
 		| "disabledTools"
 		| "sites"
 		| "caps"
+		| "suggestSkills"
 	>
 >;
 
@@ -185,6 +186,16 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 						label={`${bot.name}'s caps`}
 						limits={bot.caps}
 						onSave={(caps) => update({ caps }).then(() => store.reload("usage-caps"))}
+					/>
+				</Field>
+				<Field
+					label="Suggest skills from its work"
+					hint="After a stretch of work, it reviews what it did and may propose a skill, or a better version of one of its own, as a card in the chat. Nothing is kept until you save it."
+				>
+					<Toggle
+						label="Suggest skills from its work"
+						checked={bot.suggestSkills ?? false}
+						onCheckedChange={(suggestSkills) => void update({ suggestSkills })}
 					/>
 				</Field>
 				<Field label="Notifications">

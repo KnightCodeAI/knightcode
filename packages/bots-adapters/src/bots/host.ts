@@ -64,7 +64,7 @@ import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { inboxTools } from "@knightcode/bots-core/mail";
 import { followComputerUse, returnFromComputer } from "./computer-model.ts";
-import { skillTools } from "@knightcode/bots-core/skills";
+import { skillTools, stepLines } from "@knightcode/bots-core/skills";
 import { isQuiet, LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
 	appendAccountEvent,
@@ -95,6 +95,7 @@ import { ownerCards } from "./owner-cards.ts";
 import { botVaultTools } from "./vault.ts";
 import { botCodingTool, type CodingStartConfig } from "./coding.ts";
 import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
+import { reviewSkills } from "./skill-review.ts";
 import { accountConnectors, botApps, checkBotTool } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
 import { type BotPaymentsConfig, purchaseCredential } from "./payments.ts";
@@ -779,7 +780,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.catch((error: unknown) => console.error(`bot ${botId}: end of work`, error));
 			// What the run spent, per model, for the usage page; a routine's run counts for its routine. A model reached
 			// through a subscription sign-in costs nothing per token: the plan covers it, so it shows no dollar cost.
-			const deltas = usageByModel(entry?.responses.splice(0) ?? []);
+			const responses = entry?.responses.splice(0) ?? [];
+			const deltas = usageByModel(responses);
+			// Its tool steps, for skills proposed from its work.
+			const steps = stepLines(responses);
 			if (deltas.length > 0)
 				await (async () => {
 					const plans = new Set(
@@ -840,7 +844,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 						noteChecker(gateContext(actions, accountId, botId)),
 					),
 				)
-				.catch((error: unknown) => console.error(`bot ${botId}: after run`, error));
+				.catch((error: unknown) => console.error(`bot ${botId}: after run`, error))
+				// A skill proposed from its recent work, when the owner asked for that and enough work has gathered.
+				.then(async () => void (await reviewSkills({ ...memoryConfig, pool }, accountId, botId, steps)))
+				.catch((error: unknown) => console.error(`bot ${botId}: skill review`, error));
 			delivering.set(botId, next);
 			await next;
 			if (delivering.get(botId) === next) delivering.delete(botId);

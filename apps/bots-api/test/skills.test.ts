@@ -12,7 +12,7 @@ import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Routine, Skill } from "@knightcode/bots-protocol";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { accountWithBot, type ApiHarness, type Browser, openApiHarness } from "./support/api-harness.ts";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -233,6 +233,46 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(going).not.toContain("[turn ends]");
 		expect(computer.files.size).toBe(0);
 	}, 60_000);
+
+	it("proposes a skill from a bot's recent work only when the owner turned that on, and saves it when they do", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Learner");
+		const models = harness.models.url.replace(/\/v1$/, "");
+		const script = (body: unknown) => fetch(`${models}/__script`, { method: "POST", body: JSON.stringify(body) });
+		const steps = Array.from({ length: 10 }, (_, i) => ({ tool: "set_status", args: { status: `step ${i + 1}` } }));
+		const proposal = { proposal: { action: "create", name: "Train booking", description: "Use when booking a train", content: "1. Search.\n2. Take the default seat.", why: "The owner asked not to be asked about seats." } };
+		const cards = async () =>
+			(await scopedDatabase(pool).account(accountId, (sql) => hostEntries(sql, bot.id))).flatMap((entry) => (entry.kind === "card" && entry.card.type === "skill-draft" ? [entry] : []));
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		const work = async (text: string) => {
+			socket.send({ type: "submit", botId: bot.id, text, requestId: `r-${crypto.randomUUID()}` });
+			await expect.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text === `Done: ${text}`), { timeout: 30_000 }).toBe(true);
+			await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		};
+		// Off: ten steps, nothing proposed.
+		await script({ forBot: { Learner: [...steps, "Done: book a train"], "the skill reviewer for Learner": [JSON.stringify(proposal)] } });
+		await work("book a train");
+		await new Promise((resolve) => setTimeout(resolve, 1_500));
+		expect(await cards()).toEqual([]);
+		// On: the next ten steps bring one proposal, with why, and nothing is saved yet.
+		await client.patch(`/api/bots/${bot.id}`, { suggestSkills: true });
+		await script({ forBot: { Learner: [...steps, "Done: book another"] } });
+		await work("book another");
+		await expect.poll(async () => (await cards()).length, { timeout: 15_000 }).toBe(1);
+		const [card] = await cards();
+		expect(card!.kind === "card" && card!.card).toMatchObject({ type: "skill-draft", state: "draft", draft: { name: "Train booking" }, proposed: { why: "The owner asked not to be asked about seats." } });
+		expect((await skillsOf(client)).some((skill) => skill.name === "Train booking")).toBe(false);
+		// The reviewer read the owner's words and the steps.
+		const { requests } = (await (await fetch(`${models}/__requests`)).json()) as { requests: { bot?: string; user: string }[] };
+		const review = requests.find((request) => request.bot === "the skill reviewer for Learner")!;
+		expect(review.user).toContain("Owner: book another");
+		expect(review.user.match(/- set_status/g)).toHaveLength(10);
+		// Saved by the owner: the bot's own skill.
+		expect((await client.post(`/api/bots/${bot.id}/entries/${card!.id}/save-skill`, proposal.proposal)).status).toBe(200);
+		expect((await skillsOf(client)).find((skill) => skill.name === "Train booking")?.botId).toBe(bot.id);
+		socket.ws.close();
+	}, 90_000);
 
 	it("saves, updates and deletes only the bot's own skills, and lists what it really has", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Toolsmith");

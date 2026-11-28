@@ -75,7 +75,13 @@ export const THREAD_HANDLERS: Handlers = {
 		const skill = await inBot(deps, principal, botId, async (sql) => {
 			const card = await cardOf(sql, botId, entryId);
 			if (card.type !== "skill-draft") throw new HttpError(400, "invalid", "that card is not a skill draft");
-			const saved = await new SkillLibrary(sql, principal.accountId).add({ ...draft, scope: "bot", botId });
+			const library = new SkillLibrary(sql, principal.accountId);
+			// A proposal to improve one of the bot's own skills changes it, while it is still that bot's.
+			const target = card.proposed?.updates ? await library.get(card.proposed.updates) : undefined;
+			const saved =
+				target?.scope === "bot" && target.botId === botId
+					? await library.update(target.id, draft)
+					: await library.add({ ...draft, scope: "bot", botId });
 			await patchCard(sql, botId, entryId, () => ({ ...card, state: "saved" }));
 			await new Teaching(sql, principal.accountId, botId).forgetDrafted();
 			return saved;

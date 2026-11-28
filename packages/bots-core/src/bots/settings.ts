@@ -30,6 +30,8 @@ export interface BotSettings {
 	sites?: { only?: string[]; never?: string[] };
 	/** Usage caps on this bot alone (see CapLimits). */
 	caps?: { dailyUsd?: number; monthlyUsd?: number; dailyTokens?: number; monthlyTokens?: number };
+	/** It proposes skills from its recent work (see skills/review.ts). */
+	suggestSkills?: boolean;
 	/** The bot's model, when changed from what it was created with. */
 	model?: { provider: string; modelId: string };
 	thinking?: string;

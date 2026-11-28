@@ -113,6 +113,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		...(settings.privateComputer ? { privateComputer: true } : {}),
 		...(settings.sites && (settings.sites.only || settings.sites.never?.length) ? { sites: settings.sites } : {}),
 		...(settings.caps && Object.keys(settings.caps).length ? { caps: settings.caps } : {}),
+		...(settings.suggestSkills ? { suggestSkills: true } : {}),
 		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
 		...(settings.manager ? { manager: true } : {}),
 		...(last ? { lastActivityAt: Number(last) } : {}),
@@ -164,6 +165,7 @@ function fromClient(patch: Partial<Bot>): Partial<BotSettings> {
 	if (patch.privateComputer !== undefined) out.privateComputer = patch.privateComputer;
 	if (patch.sites !== undefined) out.sites = siteRules(patch.sites);
 	if (patch.caps !== undefined) out.caps = capLimits(patch.caps);
+	if (patch.suggestSkills !== undefined) out.suggestSkills = patch.suggestSkills;
 	if (patch.avatar !== undefined) out.avatar = patch.avatar;
 	if (patch.model !== undefined) {
 		out.model = { provider: patch.model.provider, modelId: patch.model.modelId };

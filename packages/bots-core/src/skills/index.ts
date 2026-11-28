@@ -22,3 +22,12 @@ export {
 export { checkUploads, SkillError, type SkillInput, SkillLibrary } from "./library.ts";
 export { draftFromDemonstration, type TeachEvent, Teaching } from "./teach.ts";
 export { type AbilitiesContext, skillTools } from "./tools.ts";
+export {
+	parseReview,
+	type Proposal,
+	REVIEW_STEPS,
+	reviewPrompt,
+	type ReviewSkill,
+	STEP_LOG_MAX,
+	stepLines,
+} from "./review.ts";

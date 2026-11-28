@@ -294,6 +294,8 @@ export const BotSchema = Type.Object({
 	sites: Opt(SiteRulesSchema),
 	/** Usage caps on this bot alone; absent: none. */
 	caps: Opt(CapLimitsSchema),
+	/** It proposes skills from its recent work, as cards the owner saves or dismisses. Off unless turned on. */
+	suggestSkills: Opt(Type.Boolean()),
 	status: BotStatusSchema,
 	pinned: Type.Boolean(),
 	archived: Type.Boolean(),
@@ -1136,6 +1138,11 @@ export const CardSchema = Type.Union([
 		state: Lit(["draft", "saved", "discarded"] as const),
 		/** The bot wrote it while outside text was in its run: the owner reads the steps before it is kept. */
 		outside: Opt(Type.Boolean()),
+		/**
+		 * Proposed from the bot's recent work (its "Suggest skills" setting): why, and the bot's own skill it improves
+		 * (saving then changes that skill rather than adding one).
+		 */
+		proposed: Opt(Type.Object({ why: Type.String(), updates: Opt(Id), updatesName: Opt(Type.String()) })),
 	}),
 	/** A routine the bot scheduled: the chat shows its live state with Edit, Pause or Resume, and Undo. */
 	Type.Object({ type: Type.Literal("routine"), routineId: Id, botId: Id, name: Type.String() }),
