@@ -5,9 +5,10 @@
 // change of model is idempotent by nature.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { Grant } from "@knightcode/bots-protocol";
-import type { AgentChange, UserInput } from "@knightcode/durable";
-import { type Fanout, inAccount, topics } from "@knightcode/bots-db";
+import { type AgentChange, InboxDoc, type UserInput } from "@knightcode/durable";
+import { type Fanout, inAccount, publish, topics } from "@knightcode/bots-db";
 import { isPaused } from "@knightcode/bots-core/bots";
+import { addHostEntry } from "@knightcode/bots-core/threads";
 import type { Sql } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "./runner.ts";
@@ -41,7 +42,12 @@ export type BotInput =
 	/** A note for the model only, written into the chat's transcript without starting a run (a nudge it sent). */
 	| { kind: "note"; requestId: string; entryKind: string; text: string }
 	/** An automatic preparation check: run in the bot's separate observer conversation (`requestId` is the check's id). */
-	| { kind: "observe"; requestId: string; prompt: string };
+	| { kind: "observe"; requestId: string; prompt: string }
+	/**
+	 * A routine queued behind the run under way for too long: its queued input (`submission`) joins that run after its
+	 * next step instead of waiting for it to end; the chat says so (`note`).
+	 */
+	| { kind: "handover"; requestId: string; submission: string; note: string };
 
 /** Commits `input` for the bot, then wakes the bot here or tells the process running it. */
 export async function wakeRun(
@@ -121,7 +127,27 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 				context,
 			);
 		else if (input.kind === "observe") await hooks?.observe?.(bot, input);
-		else {
+		else if (input.kind === "handover") {
+			// Still queued as a follow-up: it steers the running turn from its next step. Already started, nothing to do.
+			const steered = await root.commit(async (tx) => {
+				const item = (await tx.doc(InboxDoc, root.id)).items.find(
+					(candidate) => String(candidate.id) === input.submission && candidate.mode === "followUp",
+				);
+				if (item) (item as { mode: string }).mode = "steer";
+				return item !== undefined;
+			}, context);
+			if (steered) {
+				await inAccount(pool, bot.accountId, (db) =>
+					addHostEntry(db as Sql, bot.accountId, bot.botId, {
+						kind: "event",
+						id: `event-${input.requestId}`,
+						text: input.note,
+						createdAt: Date.now(),
+					}),
+				);
+				await publish(pool, { topic: topics.botCards(bot.botId) });
+			}
+		} else {
 			await hooks?.beforeSubmit?.(bot, input);
 			// Admission is idempotent by request id: an input taken again after a crash finds its submission.
 			const submission = await root.submit(

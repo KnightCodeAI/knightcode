@@ -7,7 +7,7 @@
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { passInGroups: string[] }           bots that pass on their group turns
 // A Reply is text, { tool, args } for a tool call, { fail, status } for a request the provider refuses (an HTTP error
-// with that message, 400 unless given), or { delay, text } for a model that sends nothing for `delay` ms, then the text; an argument "{{last.<field>}}" takes that field of the previous tool result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
+// with that message, 400 unless given), or { delay, text } (or { delay, tool, args }) for a model that sends nothing for `delay` ms, then the text (or the call); an argument "{{last.<field>}}" takes that field of the previous tool result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
 // GET /__echo answers with the request's own headers (a service that reflects what it was sent).
 // GET /__seen?text=<t> counts the requests whose body held <t>.
@@ -22,7 +22,8 @@ export type Reply =
 	| string
 	| { tool: string; args: Record<string, unknown> }
 	| { fail: string; status?: number }
-	| { delay: number; text: string };
+	| { delay: number; text: string }
+	| { delay: number; tool: string; args: Record<string, unknown> };
 
 const read = (request: IncomingMessage) =>
 	new Promise<string>((resolve) => {
@@ -102,7 +103,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		// A model slow to start: nothing at all for `delay` ms, then an ordinary reply.
 		if (typeof reply !== "string" && "delay" in reply) {
 			await new Promise((resolve) => setTimeout(resolve, reply.delay));
-			reply = reply.text;
+			reply = "text" in reply ? reply.text : { tool: reply.tool, args: reply.args };
 		}
 		if (typeof reply !== "string") {
 			const previous = [...body.messages].reverse().find((message) => message.role === "tool");

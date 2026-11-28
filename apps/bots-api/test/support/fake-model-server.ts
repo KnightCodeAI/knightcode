@@ -11,7 +11,7 @@
 //   { passInGroups: string[] }           bots that pass on their group turns
 //   { memoryFor: { [text]: string } }   the notes-after-a-run helper's answer for the run whose transcript has <text>,
 //                                        once (another bot's late helper call never takes it)
-// A Reply is text, { tool, args, say? } for a tool call (with words said before it), or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request, or { text, delayMs } for a slow answer; an argument "{{last.<field>}}" takes that field of the previous tool
+// A Reply is text, { tool, args, say? } for a tool call (with words said before it), or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request, or { text, delayMs } for a slow answer (delayMs on a tool reply slows the call); an argument "{{last.<field>}}" takes that field of the previous tool
 // result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
 // GET /__echo answers with the request's own headers (a service that reflects what it was sent).
@@ -23,7 +23,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 export const FAKE_MODELS = ["fake-model", "fake-fast"];
 const WORD_MS = 40;
 
-type ToolReply = { tool: string; args: Record<string, unknown>; say?: string };
+type ToolReply = { tool: string; args: Record<string, unknown>; say?: string ; delayMs?: number };
 export type Reply = string | ToolReply | { calls: ToolReply[] } | { error: string; status?: number } | { text: string; delayMs: number };
 
 const read = (request: IncomingMessage) =>
@@ -117,11 +117,14 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		// A provider that refuses the request (a bad key, say): its error as an HTTP answer.
 		if (typeof reply !== "string" && "error" in reply) return json(reply.status ?? 401, { error: { message: reply.error } });
 		// A model that takes its time: the text after the delay (a client that gives up first closes the request).
-		if (typeof reply !== "string" && "delayMs" in reply) {
+		if (typeof reply !== "string" && "text" in reply) {
 			const { text, delayMs } = reply;
 			await new Promise((resolve) => setTimeout(resolve, delayMs));
 			reply = text;
 		}
+		// A slow call: the call after the delay.
+		if (typeof reply !== "string" && "tool" in reply && reply.delayMs)
+			await new Promise((resolve) => setTimeout(resolve, reply.delayMs));
 		if (typeof reply !== "string") {
 			const previous = [...body.messages].reverse().find((message) => message.role === "tool");
 			// Words said before the calls (progress), when the script gives them.

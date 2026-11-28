@@ -13,7 +13,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { accountWithBot, type ApiHarness, type Browser, openApiHarness, postMail, rawMail } from "./support/api-harness.ts";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness, postMail, rawMail, socketTicket, uiSocket } from "./support/api-harness.ts";
 
 const MAIL_SECRET = "test-inbound-mail-secret";
 const noGrant = { actions: [], targets: [], limits: {} };
@@ -59,13 +59,51 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		await made.client.put(`/api/bots/${made.bot.id}/address`, { local: name.toLowerCase() });
 		return { ...made, handle, address: `${name.toLowerCase()}.${handle}@bots.knightcode.dev` };
 	};
-	const answering = (bot: string, replies: (string | { tool: string; args: Record<string, unknown> })[]) =>
+	const answering = (bot: string, replies: (string | { tool: string; args: Record<string, unknown>; delayMs?: number })[]) =>
 		fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { [bot]: replies } }) });
 	const create = async (client: Browser, botId: string, fields: Omit<Routine, "id" | "botId" | "active" | "updatedAt"> & { active?: boolean }) =>
 		(await (await client.post("/api/routines", { botId, active: true, ...fields })).json()) as Routine;
 	const runsOf = async (client: Browser, routineId: string) => ((await (await client.get(`/api/runs?routineId=${routineId}`)).json()) as { runs: Run[] }).runs;
 	const mailTo = (address: string, body: string, authenticated = true) =>
 		postMail(other, MAIL_SECRET, { from: "Dana <dana@example.com>", to: address, raw: rawMail({ subject: "Review", body, authenticated }) });
+
+	it("hands a routine that waited five minutes behind a long turn to that turn, which does it after its next step", async () => {
+		let now = Date.UTC(2026, 0, 5, 10, 58);
+		setRoutineClock(() => now);
+		const { client, bot, accountId } = await owner("Busy");
+		await create(client, bot.id, { name: "Inbox sweep", prompt: "Sweep the inbox.", triggers: [{ kind: "schedule", cron: "0 11 * * *", timeZone: "UTC" }], grant: reviewGrant });
+		// A long turn: a step, then a slow one, then the answer, then what the routine asks.
+		await answering("Busy", [
+			{ tool: "set_status", args: { status: "Starting the long job" } },
+			{ tool: "set_status", args: { status: "Still on the long job" }, delayMs: 8_000 },
+			"Finished the long job.",
+		]);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Do the long job", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 10_000 }).toBe(true);
+		// 11:00: the routine comes due while the turn works, and queues behind it.
+		now = Date.UTC(2026, 0, 5, 11, 0, 30);
+		await fireDue(routines, accountId, bot.id);
+		await expect.poll(async () => (await harness.database.query("SELECT 1 FROM bot_meta WHERE bot_id = $1 AND key = 'routine_handover_at' AND value <> ''", [bot.id])).rowCount, { timeout: 10_000 }).toBe(1);
+		// Its input is admitted as a follow-up before the handover is due.
+		await expect.poll(async () => JSON.parse((await harness.database.query<{ value: string }>("SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'routine_input'", [bot.id])).rows[0]?.value ?? "{}").submission, { timeout: 10_000 }).toBeDefined();
+		// Five minutes on, still working: handed to the turn.
+		now += 5 * 60_000;
+		await fireDue(routines, accountId, bot.id);
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "event" && entry.text === 'Routine "Inbox sweep" waited 5 minutes behind the work under way, so it was handed to it.'), { timeout: 15_000 })
+			.toBe(true);
+		// The turn read the routine after its slow step, before it answered: one run did both (a follow-up would come after
+		// the answer, in a run of its own).
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		const said = (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "message" ? [`${entry.role}: ${entry.text.slice(0, 40)}`] : []));
+		const routineAt = said.findIndex((line) => line.startsWith('user: Routine "Inbox sweep" is running now'));
+		expect(routineAt).toBeGreaterThan(0);
+		expect(said.indexOf("assistant: Finished the long job.")).toBeGreaterThan(routineAt);
+		socket.ws.close();
+	}, 90_000);
 
 	it("holds a bot's routines at its usage cap, says so once, still runs the owner's Test, and fires again once raised", async () => {
 		let now = Date.UTC(2026, 0, 5, 10, 30);

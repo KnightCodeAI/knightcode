@@ -347,10 +347,19 @@ export class RoutineStore {
 	}
 }
 
-/** The bot's earliest due time: an active routine's schedule or a retry. Runs in the account's scope. */
+/** How long a routine waits behind the run under way before it is handed to that run. */
+export const HANDOVER_MS = 5 * 60_000;
+/** The bot_meta keys of a routine waiting to be handed over: when, and which input. */
+export const HANDOVER_AT = "routine_handover_at";
+export const HANDOVER = "routine_handover";
+
+/**
+ * The bot's earliest due time: an active routine's schedule, a retry, or a waiting routine's handover. Runs in the
+ * account's scope.
+ */
 export async function routineDeadline(sql: Sql, botId: string): Promise<number | undefined> {
 	const { rows } = await sql.query<{ at: string | null }>(
-		"SELECT LEAST((SELECT MIN(next_at) FROM routines WHERE bot_id = $1 AND active AND next_at IS NOT NULL), (SELECT MIN(due_at) FROM routine_retries WHERE bot_id = $1 AND due_at IS NOT NULL)) AS at",
+		`SELECT LEAST((SELECT MIN(next_at) FROM routines WHERE bot_id = $1 AND active AND next_at IS NOT NULL), (SELECT MIN(due_at) FROM routine_retries WHERE bot_id = $1 AND due_at IS NOT NULL), (SELECT NULLIF(value, '')::bigint FROM bot_meta WHERE bot_id = $1 AND key = '${HANDOVER_AT}')) AS at`,
 		[botId],
 	);
 	return rows[0]?.at ? Number(rows[0].at) : undefined;

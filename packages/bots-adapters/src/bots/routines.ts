@@ -12,6 +12,9 @@ import { noteCap } from "./caps.ts";
 import { isPaused, meta, setMeta } from "@knightcode/bots-core/bots";
 import {
 	endedOn,
+	HANDOVER,
+	HANDOVER_AT,
+	HANDOVER_MS,
 	indexRoutine,
 	nextRunBefore,
 	outsideSourceOf,
@@ -69,8 +72,11 @@ export async function fireRoutine(
 	run: RoutineRunSpec,
 	attempt = 0,
 ): Promise<void> {
-	if (await config.database.account(accountId, (sql) => fireIn(sql, accountId, routine, run, attempt)))
+	if (await config.database.account(accountId, (sql) => fireIn(sql, accountId, routine, run, attempt))) {
 		await wakeBot(config.pool, config.runner(), accountId, routine.botId);
+		// A routine queued behind work under way has a handover due: the alarm covers it.
+		await rearmBot(config, accountId, routine.botId);
+	}
 }
 
 /**
@@ -120,7 +126,13 @@ async function fireIn(
 	if (!(await store.underRate(routine.id, routineNow(), TRIGGERS_PER_MINUTE))) return false;
 	const input = await routineInput(routine, run, attempt);
 	// A run that starts while the bot is idle starts clean; an event's run carries the outside mark.
-	if ((await meta(sql, botId, "status")) !== "working") await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
+	const busy = (await meta(sql, botId, "status")) === "working";
+	if (!busy) await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
+	// Queued behind the run under way: if that run is still going in HANDOVER_MS, this routine is handed to it.
+	if (busy) {
+		await setMeta(sql, accountId, botId, HANDOVER_AT, String(routineNow() + HANDOVER_MS));
+		await setMeta(sql, accountId, botId, HANDOVER, JSON.stringify({ requestId: input.requestId, name: routine.name }));
+	}
 	if (run.event) await markOutside(sql, accountId, botId, RUN_KEY, outsideSourceOf(run.event));
 	await setMeta(sql, accountId, botId, "owner_request", input.ownerRequest);
 	// Which input is this routine's, so its outcome (done, or failed and retried) is known when the work ends.
@@ -237,6 +249,26 @@ export async function fireDue(config: BotRoutinesConfig, accountId: string, botI
 				)
 			)
 				count++;
+		}
+		// A routine that waited HANDOVER_MS behind the run under way joins it, if it is still queued.
+		const handoverAt = Number((await meta(sql, botId, HANDOVER_AT)) || 0);
+		if (handoverAt && handoverAt <= now) {
+			const waiting = JSON.parse((await meta(sql, botId, HANDOVER)) || "null") as {
+				requestId: string;
+				name: string;
+			} | null;
+			const pending = JSON.parse((await meta(sql, botId, "routine_input")) || "null") as PendingRoutine | null;
+			await setMeta(sql, accountId, botId, HANDOVER_AT, "");
+			await setMeta(sql, accountId, botId, HANDOVER, "");
+			if (waiting && pending?.requestId === waiting.requestId && pending.submission) {
+				await queueInput(sql, accountId, botId, {
+					kind: "handover",
+					requestId: `handover:${waiting.requestId}`,
+					submission: pending.submission,
+					note: `Routine "${waiting.name}" waited ${HANDOVER_MS / 60_000} minutes behind the work under way, so it was handed to it.`,
+				});
+				count++;
+			}
 		}
 		const { rows: due } = await sql.query<{ id: string }>(
 			"SELECT id FROM routines WHERE bot_id = $1 AND active AND next_at IS NOT NULL AND next_at <= $2 ORDER BY next_at FOR UPDATE SKIP LOCKED",
