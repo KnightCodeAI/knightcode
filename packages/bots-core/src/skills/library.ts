@@ -3,6 +3,7 @@
 // files (an Agent Skills folder). Copied from the Worker's skills/library.ts and the storage half of skills/files.ts;
 // their edges changed from the user object's SQLite to `Sql` in the account's scope, file bodies as bytea (sent and read
 // as base64, since `Sql` carries no bytes). Run a change that must be whole (a skill with its files) in one transaction.
+import { readDoc, updateDoc } from "../account/docs.ts";
 import type { Skill, SkillFile, SkillFileUpload, SkillScope } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { SKILL_BYTES_MAX, SKILL_FILE_MAX, SKILL_FILES_MAX, skillFilePath, toBase64, uploadBytes } from "./files.ts";
@@ -50,6 +51,12 @@ const toSkill = (row: Row, files: SkillFile[] = []): Skill => ({
 	...(row.owner_edited ? { ownerEdited: true } : {}),
 	updatedAt: Number(row.updated_at),
 });
+
+/** The account document holding when each skill was last read. */
+const SKILL_USE = "skill-use";
+const USE_EVERY_MS = 24 * 60 * 60 * 1000;
+const withUse = (skill: Skill, used: Record<string, number>): Skill =>
+	used[skill.id] ? { ...skill, usedAt: used[skill.id]! } : skill;
 
 const refuse = <T>(work: () => T): T => {
 	try {
@@ -157,7 +164,26 @@ export class SkillLibrary {
 
 	async get(id: string): Promise<Skill | undefined> {
 		const { rows } = await this.#sql.query<Row>("SELECT * FROM skills WHERE id = $1", [id]);
-		return rows[0] && toSkill(rows[0], await listFiles(this.#sql, id));
+		return rows[0] && withUse(toSkill(rows[0], await listFiles(this.#sql, id)), await this.#used());
+	}
+
+	/** When each skill was last read, by id. */
+	#used(): Promise<Record<string, number>> {
+		return readDoc(this.#sql, this.#accountId, SKILL_USE, () => ({}) as Record<string, number>);
+	}
+
+	/** Notes that a bot read the skill now; a skill read earlier today is left as it was (one write a day at most). */
+	async markUsed(id: string, now = Date.now()): Promise<void> {
+		if (now - ((await this.#used())[id] ?? 0) < USE_EVERY_MS) return;
+		await updateDoc(
+			this.#sql,
+			this.#accountId,
+			SKILL_USE,
+			() => ({}) as Record<string, number>,
+			(used) => {
+				used[id] = now;
+			},
+		);
 	}
 
 	/**
@@ -173,8 +199,9 @@ export class SkillLibrary {
 			files.set(row.skill_id, [...(files.get(row.skill_id) ?? []), { path: row.path, size: row.size }]);
 		const { rows } = await this.#sql.query<Row>("SELECT * FROM skills ORDER BY name");
 		const q = filter.q?.toLowerCase();
+		const used = await this.#used();
 		return rows
-			.map((row) => toSkill(row, files.get(row.id)))
+			.map((row) => withUse(toSkill(row, files.get(row.id)), used))
 			.filter(
 				(skill) =>
 					(!filter.scope || skill.scope === filter.scope) &&

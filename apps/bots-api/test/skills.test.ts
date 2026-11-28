@@ -274,6 +274,21 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		socket.ws.close();
 	}, 90_000);
 
+	it("notes when a bot last read a skill, once a day at most, and lists it with the skill", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Reader");
+		await client.post("/api/skills", { name: "Expenses", description: "Use when filing expenses", content: "1. Scan the receipt." });
+		const used = async () => (await skillsOf(client)).find((skill) => skill.name === "Expenses")?.usedAt;
+		expect(await used()).toBeUndefined();
+		const run = toolsOf(accountId, bot.id);
+		expect(await run("read_skill", { name: "Expenses" })).toContain("Scan the receipt");
+		const first = await used();
+		expect(first).toBeGreaterThan(Date.now() - 60_000);
+		// Read again the same day: the time stays as it was (one write a day at most).
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		await run("read_skill", { name: "Expenses" });
+		expect(await used()).toBe(first);
+	}, 60_000);
+
 	it("saves, updates and deletes only the bot's own skills, and lists what it really has", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Toolsmith");
 		await client.post("/api/skills", { name: "Weekly report", description: "Every Friday", content: "1. Collect." });

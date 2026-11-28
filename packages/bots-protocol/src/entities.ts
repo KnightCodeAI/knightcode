@@ -647,6 +647,8 @@ export const SkillSchema = Type.Object({
 	/** A bot's skill the owner edited: the bot no longer changes it without asking. */
 	ownerEdited: Opt(Type.Boolean()),
 	updatedAt: Time,
+	/** When a bot last read it (noted at most once a day); absent when no bot has yet. */
+	usedAt: Opt(Time),
 });
 export type Skill = Static<typeof SkillSchema>;
 

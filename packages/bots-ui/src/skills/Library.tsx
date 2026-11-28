@@ -99,6 +99,7 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 								tag={ownerOf(skill)}
 								detail={[
 									skill.files?.length ? (skill.files.length === 1 ? "1 file" : `${skill.files.length} files`) : "",
+									usedText(skill.usedAt),
 									skill.description,
 								]
 									.filter(Boolean)
@@ -145,4 +146,14 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 			{upload && <UploadSkills onClose={() => setUpload(false)} onAdded={refresh} />}
 		</BrowserDialog>
 	);
+}
+
+/** When a bot last used the skill, in a few words: "Used today", "Used 3 days ago", "Not used yet". */
+export function usedText(usedAt: number | undefined, now = Date.now()): string {
+	if (!usedAt) return "Not used yet";
+	const days = Math.floor((now - usedAt) / 86_400_000);
+	if (days < 1) return "Used today";
+	if (days === 1) return "Used yesterday";
+	if (days < 30) return `Used ${days} days ago`;
+	return `Last used ${new Date(usedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 }

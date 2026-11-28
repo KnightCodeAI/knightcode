@@ -146,6 +146,10 @@ export function skillTools(context: AbilitiesContext): {
 						}`,
 						true,
 					);
+				// When it was last used, for the owner's library (at most one write a day).
+				await context.database
+					.account(context.accountId, (sql) => new SkillLibrary(sql, context.accountId).markUsed(skill.id))
+					.catch((error: unknown) => console.error("skill use", error));
 				const files = skill.files ?? [];
 				const env = context.computer ? (api as { env?: ExecutionEnv } | undefined)?.env : undefined;
 				const needsComputer = files.some((entry) => !isReference(entry.path));
