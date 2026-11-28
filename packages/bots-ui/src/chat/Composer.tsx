@@ -44,6 +44,8 @@ export interface ComposerProps {
 	history?: { open: boolean; count: number; onToggle: () => void };
 	/** The bot takes no messages now (it is paused; `above` says so): Send keeps the draft and sends nothing. */
 	blocked?: boolean;
+	/** Shown before the buttons beside Send: the bot's model, when the owner turned that on. */
+	model?: ReactNode;
 }
 
 type Trigger = { char: "@" | "/"; start: number; query: string };
@@ -63,6 +65,7 @@ export function Composer({
 	shareFor,
 	history,
 	blocked,
+	model,
 }: ComposerProps) {
 	const [text, setText] = useState(() => takeDraftFor(shareFor) ?? "");
 	// Shared while this chat was already open: added to what is typed, not sent.
@@ -88,6 +91,7 @@ export function Composer({
 	const surface = useRef<HTMLDivElement>(null);
 	const frame = useRef<HTMLDivElement>(null);
 	const body = useRef<HTMLDivElement>(null);
+	const trailing = useRef<HTMLDivElement>(null);
 
 	// The box eases to its content's height rather than jumping a line at a time: the frame holds a pixel height (a
 	// transition cannot run between two automatic heights) that follows the content as it is measured.
@@ -99,6 +103,18 @@ export function Composer({
 			outer.style.height = `${inner.offsetHeight}px`;
 		});
 		observer.observe(inner);
+		return () => observer.disconnect();
+	}, []);
+
+	// The text stays clear of the buttons beside Send, however many there are and however long the model's name.
+	useLayoutEffect(() => {
+		const outer = form.current;
+		const end = trailing.current;
+		if (!outer || !end) return;
+		const observer = new ResizeObserver(() => {
+			outer.style.setProperty("--kb-composer-end", `${end.offsetWidth + 16}px`);
+		});
+		observer.observe(end);
 		return () => observer.disconnect();
 	}, []);
 
@@ -369,7 +385,8 @@ export function Composer({
 						}}
 					/>
 				</div>
-				<div className="kb-composer__trailing">
+				<div ref={trailing} className="kb-composer__trailing">
+					{model && <span className="kb-composer__model">{model}</span>}
 					{history && (
 						<button
 							type="button"

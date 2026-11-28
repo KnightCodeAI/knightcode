@@ -18,7 +18,7 @@ import { ExchangeHeader, ExchangeSheet } from "./Exchange.tsx";
 import { confirmSpend } from "./spend.ts";
 import type { ChatActions } from "./Message.tsx";
 import { Transcript } from "./Transcript.tsx";
-import { useModels } from "../bot/ModelPicker.tsx";
+import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 
 export interface ChatViewProps {
 	bot: Bot;
@@ -275,6 +275,24 @@ export function Thread({
 	};
 
 	const streamReplies = usePref("streamReplies");
+	// The bot's model beside Send, in a chat with one bot, when the owner turned it on in Settings.
+	const modelInComposer = usePref("modelInComposer");
+	const chatBot = botId ? bots.get(botId) : undefined;
+	const composerModel =
+		modelInComposer && chatBot ? (
+			<ModelPicker
+				thinking
+				value={chatBot.model}
+				dataRef="composer-model"
+				onChange={(model) => {
+					if (!model) return;
+					void store.api
+						.updateBot({ botId: chatBot.id, model })
+						.then(refreshBots)
+						.catch(() => toast({ text: "The model did not change. Try again." }));
+				}}
+			/>
+		) : undefined;
 	const sent: HistoryMessage[] = (view?.entries ?? []).flatMap((e) =>
 		e.kind === "message" && e.role === "user" ? [{ id: e.id, text: e.text }] : [],
 	);
@@ -346,6 +364,7 @@ export function Thread({
 					onSend={(text, draft) => void send(text, draft)}
 					onStop={() => store.socket.stop(target)}
 					blocked={pausedBot !== undefined}
+					model={composerModel}
 					mentions={mentions}
 					skills={skills}
 					context={context}

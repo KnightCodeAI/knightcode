@@ -10,9 +10,16 @@ export interface Prefs {
 	streamReplies: boolean;
 	/** Ask before opening a link to another site. */
 	confirmLinks: boolean;
+	/** Show the bot's model and thinking beside Send in a chat with one bot, to change them there. */
+	modelInComposer: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { sendWithEnter: true, streamReplies: true, confirmLinks: false };
+export const DEFAULT_PREFS: Prefs = {
+	sendWithEnter: true,
+	streamReplies: true,
+	confirmLinks: false,
+	modelInComposer: false,
+};
 
 const KEY = "kb.prefs";
 const listeners = new Set<() => void>();

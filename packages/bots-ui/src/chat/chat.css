@@ -520,7 +520,8 @@
 	display: flex;
 	align-items: center;
 	min-height: 42px;
-	padding: 0 80px 0 44px;
+	/* Clear of the buttons beside Send, which Composer measures (two buttons by default). */
+	padding: 0 var(--kb-composer-end, 80px) 0 44px;
 }
 .kb-composer__field:focus-visible {
 	outline: none;
@@ -559,6 +560,48 @@
 }
 .kb-composer__trailing {
 	right: var(--kb-space-8);
+}
+
+/* The bot's model beside Send, when the owner turned it on: a quiet trigger that reads as part of the bar, not a
+   field. It answers a press at once and opens without motion, as a control used many times a day should. */
+.kb-composer__model {
+	display: inline-flex;
+	min-width: 0;
+	max-width: 240px;
+}
+.kb-composer__model .kb-model-picker__trigger {
+	height: 28px;
+	min-width: 0;
+	padding: 0 var(--kb-space-8);
+	gap: var(--kb-space-6);
+	border-color: transparent;
+	border-radius: 14px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	transition:
+		background-color 150ms ease,
+		color 150ms ease,
+		transform 120ms var(--kb-ease-out);
+}
+.kb-composer__model .kb-model-picker__value {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+	.kb-composer__model .kb-model-picker__trigger:hover {
+		background: var(--kb-color-surface-hover, rgb(127 127 127 / 0.12));
+		color: var(--kb-color-text);
+	}
+}
+.kb-composer__model .kb-model-picker__trigger:active {
+	transform: scale(0.97);
+}
+.kb-composer__model .kb-model-picker__trigger[aria-expanded="true"] {
+	background: var(--kb-color-surface-hover, rgb(127 127 127 / 0.12));
+	color: var(--kb-color-text);
 }
 .kb-composer-button {
 	display: inline-flex;

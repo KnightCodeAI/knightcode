@@ -234,6 +234,11 @@ export function Account() {
 						title="Ask before opening links"
 						hint="Show where a link to another site goes before it opens."
 					/>
+					<PrefRow
+						name="modelInComposer"
+						title="Model in the message box"
+						hint="Show the bot's model and thinking beside Send in a chat with one bot, and change them there."
+					/>
 				</SettingsCard>
 			</SettingsSection>
 			<SettingsSection title="Sign-in">
