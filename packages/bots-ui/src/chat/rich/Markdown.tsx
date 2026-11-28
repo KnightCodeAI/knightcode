@@ -2,6 +2,8 @@
 // source is shown as text.
 import { type Token, type Tokens, lexer } from "marked";
 import { type ReactNode, useMemo, useState } from "react";
+import { parseAnswerCard } from "@knightcode/bots-protocol";
+import { AnswerCard } from "./AnswerCard.tsx";
 import { Chart, parseChartSpec } from "./Chart.tsx";
 import { Mermaid } from "./Mermaid.tsx";
 
@@ -67,6 +69,8 @@ function block(token: Token, key: number): ReactNode {
 			if (lang === "mermaid") return <Mermaid key={key} source={code.text} />;
 			const spec = lang === "chart" ? parseChartSpec(code.text) : undefined;
 			if (spec) return <Chart key={key} spec={spec} />;
+			const card = lang === "card" ? parseAnswerCard(code.text) : undefined;
+			if (card) return <AnswerCard key={key} card={card} />;
 			return (
 				<pre key={key}>
 					<code>{code.text}</code>

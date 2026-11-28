@@ -18,6 +18,7 @@ import { ExchangeHeader, ExchangeSheet } from "./Exchange.tsx";
 import { confirmSpend } from "./spend.ts";
 import type { ChatActions } from "./Message.tsx";
 import { Transcript } from "./Transcript.tsx";
+import { AnswerSend } from "./rich/AnswerCard.tsx";
 import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 
 export interface ChatViewProps {
@@ -328,25 +329,28 @@ export function Thread({
 				{openPage ? (
 					<PageStage pageId={openPage} onClose={() => setQueryParam("page", null)} />
 				) : (
-					<Transcript
-						view={streamReplies || !shown ? shown : withoutStreaming(shown)}
-						bots={bots}
-						botId={botId}
-						botName={name}
-						actions={actions}
-						focus={entry}
-						tail={
-							tail ?? (
-								<Working
-									view={view}
-									bot={botId ? bots.get(botId) : undefined}
-									onStop={() => store.socket.stop(target)}
-								/>
-							)
-						}
-						scrollerRef={transcript}
-						onAtBottom={setAtBottom}
-					/>
+					// A card's chosen option goes as the owner's reply, as if typed.
+					<AnswerSend.Provider value={(text) => void send(text, { files: [] })}>
+						<Transcript
+							view={streamReplies || !shown ? shown : withoutStreaming(shown)}
+							bots={bots}
+							botId={botId}
+							botName={name}
+							actions={actions}
+							focus={entry}
+							tail={
+								tail ?? (
+									<Working
+										view={view}
+										bot={botId ? bots.get(botId) : undefined}
+										onStop={() => store.socket.stop(target)}
+									/>
+								)
+							}
+							scrollerRef={transcript}
+							onAtBottom={setAtBottom}
+						/>
+					</AnswerSend.Provider>
 				)}
 				{!openPage && (
 					<ChatHistory

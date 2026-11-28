@@ -1,6 +1,7 @@
 // Chart pictures: the chart's SVG drawn to a PNG with resvg (its WebAssembly build), in the app's own font. Copied from
 // the Worker's charts/render.ts; its edge changed from the Worker's bundled wasm and font imports to the same files
 // read from the installed packages once per process.
+import { answerCardsAsText } from "@knightcode/bots-protocol";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import {
@@ -53,7 +54,9 @@ export async function chartPng(spec: ChartSpec): Promise<Uint8Array> {
  * cannot be drawn (another script's letters, too many charts, a failed render). `named`: the text says "[Chart: …]"
  * where a picture stood, for email, whose pictures are attachments; a chat app shows the picture with its title.
  */
-export async function replyWithCharts(text: string, named = true): Promise<{ text: string; images: OutboundImage[] }> {
+export async function replyWithCharts(reply: string, named = true): Promise<{ text: string; images: OutboundImage[] }> {
+	// Answer cards go as their text: a chat app has no card to draw.
+	const text = answerCardsAsText(reply);
 	const marks: string[] = [];
 	const found = extractCharts(text, (index) => (marks[index] = `\u0000chart${index}\u0000`));
 	const images: OutboundImage[] = [];

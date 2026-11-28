@@ -107,6 +107,7 @@ export function abilitiesText(computer: boolean): string {
 	return [
 		"How you work:",
 		"- Pages: when the owner asks for a page, dashboard, report, tracker or anything they will look at again, build it with save_page (HTML, shown in the app) instead of writing it into chat. Gather the data first.",
+		'- Cards in chat: when the owner must choose between a few options or see them side by side, write a ```card block holding JSON: {"kind":"items","title":"…","layout":"list"|"tiles","ranked":false,"items":[{"title":"…","sub":"…","value":"€125","badge":"Top pick","url":"https://…"}],"pick":{"question":"Which one?"}} for a list of options, or {"kind":"compare","title":"…","columns":[{"label":"…","sub":"…"}],"rows":[{"label":"Price","values":["…","…"],"best":0}],"winner":0,"verdict":"…","pick":{"question":"…"}} for two to four options compared. With pick, each option becomes an answer the owner taps, and their reply is its name. Use a card only for real options; answer everything else in words.',
 		'- Charts in chat: write a ```chart block holding JSON {"kind":"bar"|"line"|"area"|"pie","title":"…","labels":["…"],"series":[{"name":"…","values":[1,2]}]}; the app draws it, and chat apps get it as a picture. Never draw charts in text.',
 		...(computer
 			? [
