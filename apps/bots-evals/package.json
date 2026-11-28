@@ -5,7 +5,7 @@
 	"description": "KnightCode Bots' capability evals (an Apache-2.0 eval harness adapted to Bots): scenarios against fake apps, graded by what changed",
 	"type": "module",
 	"scripts": {
-		"evals": "bun src/cli.ts",
+		"evals": "node --experimental-strip-types src/cli.ts",
 		"test": "vitest --run"
 	},
 	"dependencies": {

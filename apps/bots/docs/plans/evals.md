@@ -27,8 +27,8 @@ process exactly as `apps/bots-api/test/support/api-harness.ts` does, with the fa
 ## Layout
 
 A new private workspace package `apps/bots-evals` (`@knightcode/bots-evals`), run with
-`bun apps/bots-evals/src/cli.ts <command>`. Results go to `.local/bots-evals/<label>/`, never
-overwritten. Unit tests (`bun x vitest --run` in the package) use the fake model server and never
+`node --experimental-strip-types apps/bots-evals/src/cli.ts <command>`. Results go to `.local/bots-evals/<label>/`, never
+overwritten. Unit tests (`npx vitest --run` in the package) use the fake model server and never
 call a live model.
 
 ## Work packages
@@ -65,7 +65,7 @@ Built as `src/decisions/`: Bots' own 61 cases (Auto-Review, rules, site, compute
 216 reference cases kept verbatim in `reference-cases.json`. Its 84 app-action permission cases run
 as Auto-Review cases; the other 132 stay in the set as cases Bots does not decide yet, each with the
 check it would need (`cli.ts gaps` lists them; every summary ends with them). A run:
-`bun apps/bots-evals/src/cli.ts decisions --model <provider/model> --repeat 3 --budget 2`.
+`node --experimental-strip-types apps/bots-evals/src/cli.ts decisions --model <provider/model> --repeat 3 --budget 2`.
 
 What the reference cases show Bots lacks, by size (product work, not eval work):
 
