@@ -7,6 +7,7 @@ import {
 	ApprovalSettingsSchema,
 	BillingSchema,
 	BotSchema,
+	CapStateSchema,
 	CatalogCategorySchema,
 	CatalogEntrySchema,
 	CatchUpSchema,
@@ -107,6 +108,7 @@ const BotFields = Type.Partial(
 		"disabledTools",
 		"privateComputer",
 		"sites",
+		"caps",
 		"pinned",
 		"sectionId",
 	]),
@@ -135,6 +137,7 @@ export const ROUTES = [
 			helperModels: Opt(AccountSchema.properties.helperModels),
 			favoriteModels: Opt(AccountSchema.properties.favoriteModels),
 			keptOutApps: AccountSchema.properties.keptOutApps,
+			usageCaps: AccountSchema.properties.usageCaps,
 		}),
 		AccountSchema,
 	),
@@ -724,6 +727,8 @@ export const ROUTES = [
 	// Routines, runs, usage
 	route("listRoutines", "GET", "/api/routines", Obj({ botId: Opt(Id) }), Obj({ routines: Type.Array(RoutineSchema) })),
 	route("getRoutine", "GET", "/api/routines/:id", Obj({ id: Id }), RoutineSchema),
+	/** Every usage cap that is set, the account's and each bot's, with its use this day or month. */
+	route("usageCaps", "GET", "/api/usage-caps", None, Obj({ caps: Type.Array(CapStateSchema) })),
 	/** The runs the account's routines have scheduled from `from` to `to` (up to six weeks), in time order. */
 	route(
 		"routineCalendar",

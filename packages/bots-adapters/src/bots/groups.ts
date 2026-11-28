@@ -23,6 +23,7 @@ import {
 	splitHandoff,
 	type TurnAnswer,
 } from "@knightcode/bots-core/groups";
+import { reachedCap } from "@knightcode/bots-core/billing";
 import { modelHelper } from "@knightcode/bots-core/memory";
 import { AccountState, readDoc } from "@knightcode/bots-core/account";
 import type { Reactions } from "@knightcode/bots-core/threads";
@@ -107,11 +108,13 @@ export async function runGroup(
 			);
 			const names = new Map(rows.map((row) => [row.id, row.name] as const));
 			await groupChanged(config, accountId, groupId);
-			// A paused member sits this message out; the others answer.
+			// A paused member sits this message out, as does one at a usage cap that stops the owner's own messages too; the
+			// others answer.
 			const paused = new Set(
 				await config.database.account(accountId, async (sql) => {
 					const out: string[] = [];
-					for (const id of group.memberIds) if (await isPaused(sql, accountId, id)) out.push(id);
+					for (const id of group.memberIds)
+						if ((await isPaused(sql, accountId, id)) || (await reachedCap(sql, accountId, id, true))) out.push(id);
 					return out;
 				}),
 			);
@@ -208,12 +211,10 @@ async function pickAnswerer(
 		});
 		if (!model) return undefined;
 		// The newest row is the message being routed.
-		const recent = history
-			.slice(0, -1)
-			.map((row) => ({
-				author: row.author === "user" ? "Owner" : (names.get(row.author) ?? row.author),
-				text: row.text,
-			}));
+		const recent = history.slice(0, -1).map((row) => ({
+			author: row.author === "user" ? "Owner" : (names.get(row.author) ?? row.author),
+			text: row.text,
+		}));
 		const { system, user } = routePrompt(route, recent, text);
 		const helper = modelHelper(
 			accountModels(config.models, accountCredentials(config.database, config.kek, accountId)),

@@ -250,6 +250,35 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		again.ws.close();
 	}, 90_000);
 
+	it("holds messages from other bots at a usage cap, and the owner's own only when their caps stop everything", async () => {
+		const { client, accountId, bots } = await team(["Spender", "Sender"]);
+		const [spender, sender] = bots;
+		await harness.database.query("INSERT INTO usage (account_id, bot_id, model, input, output, cost, at) VALUES ($1, $2, 'fake/fake-model', 4000, 1000, 0, $3)", [accountId, spender!.id, Date.now()]);
+		// 5,000 tokens today against all bots' 1,000-token daily cap: a model with no price counts in tokens.
+		await client.patch("/api/account", { usageCaps: { account: { dailyTokens: 1000 } } });
+		const sent = await sendBotMessage(messages, accountId, sender!.id, { toBot: spender!.id, text: "Can you help?", intent: "request" });
+		expect(sent).toMatchObject({ ok: false, reason: expect.stringMatching(/^Nothing was sent to Spender: your bots' daily cap \(1,000 tokens\) is reached.*Do not retry/) });
+		// The owner's own message still runs by default.
+		const asked = async () => ((await (await fetch(`${models()}/__requests`)).json()) as { requests: { bot?: string }[] }).requests.filter((request) => request.bot === "Spender").length;
+		const before = await asked();
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: spender!.id });
+		await expect.poll(() => socket.view(spender!.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: spender!.id, text: "Still there?", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(asked, { timeout: 30_000 }).toBeGreaterThan(before);
+		await expect.poll(() => socket.view(spender!.id)?.running, { timeout: 30_000 }).toBe(false);
+		// Set to stop everything: the owner's message is held, and the chat says why.
+		const account = (await (await client.patch("/api/account", { usageCaps: { account: { dailyTokens: 1000 }, stops: "everything" } })).json()) as { usageCaps?: object };
+		expect(account.usageCaps).toEqual({ account: { dailyTokens: 1000 }, stops: "everything" });
+		const held = await asked();
+		socket.send({ type: "submit", botId: spender!.id, text: "And now?", requestId: `r-${crypto.randomUUID()}` });
+		await expect
+			.poll(() => socket.view(spender!.id)?.entries.some((entry) => entry.kind === "event" && /stop your own messages too/.test(entry.text)), { timeout: 10_000 })
+			.toBe(true);
+		expect(await asked()).toBe(held);
+		socket.ws.close();
+	}, 90_000);
+
 	it("drops a duplicate message id and refuses another account's bot", async () => {
 		const { accountId, bots } = await team(["DupA", "DupB"]);
 		const [a, b] = bots;

@@ -5,6 +5,8 @@
 // durable conversation whose only extension is the observer's: it reads and saves, and can change nothing), the
 // allowance reserved before each of its requests, and the `nudges` job that is its heartbeat.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
+import { reachedCap } from "@knightcode/bots-core/billing";
+import { noteCap } from "./caps.ts";
 import type { AssistantMessage } from "@knightcode/ai";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import {
@@ -153,6 +155,12 @@ export function botNudges(config: BotNudgesConfig, accountId: string, botId: str
 		queueCheck: (sql, checkId, prompt) =>
 			queueInput(sql, accountId, botId, { kind: "observe", requestId: checkId, prompt }),
 		attention: (input, signal) => attention(config, accountId, botId, input, signal),
+		// A reached usage cap holds preparation: nobody is waiting on it.
+		held: async (sql) => {
+			const cap = await reachedCap(sql, accountId, botId, false);
+			if (cap) await noteCap(sql, accountId, botId, cap, "Automatic preparation did not check its sources.");
+			return cap !== undefined;
+		},
 	});
 }
 

@@ -7,6 +7,7 @@ import { Select } from "../primitives/Select.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useBots, useResource, useStore } from "../state/store.ts";
 import { formatDay } from "../chat/layout.ts";
+import { UsageCaps } from "./UsageCaps.tsx";
 
 const LIMITS = [
 	{ value: "none", label: "None" },
@@ -200,6 +201,7 @@ export function Usage() {
 					</div>
 				</section>
 			</div>
+			{bots && <UsageCaps bots={bots.bots} />}
 			{/* After the bots load, so each row shows its bot's name rather than its id. */}
 			{bots && archived && (
 				<UsageByBot

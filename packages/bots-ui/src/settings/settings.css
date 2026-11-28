@@ -964,3 +964,103 @@
 		}
 	}
 }
+
+/* Usage caps: four small fields per set of caps (a dollar sign inside the dollar ones), then each cap's use as a line
+   and a bar that is quiet below 80%, amber from there and red once reached. Fields wrap on a narrow screen. */
+.kb-caps__row {
+	flex-wrap: wrap;
+	gap: var(--kb-space-12);
+}
+.kb-caps__editor {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-6);
+	min-width: 0;
+}
+.kb-caps__fields {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(96px, 1fr));
+	gap: var(--kb-space-8);
+}
+.kb-caps__field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4);
+	min-width: 0;
+}
+.kb-caps__field-name {
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	white-space: nowrap;
+}
+.kb-caps__input {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+.kb-caps__input .kb-input {
+	width: 100%;
+	height: 32px;
+	font-variant-numeric: tabular-nums;
+}
+.kb-caps__input[data-unit="usd"] .kb-input {
+	padding-inline-start: 20px;
+}
+.kb-caps__prefix {
+	position: absolute;
+	inset-inline-start: 9px;
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-sm);
+	pointer-events: none;
+}
+.kb-caps__problem {
+	color: var(--kb-color-danger);
+	font-size: var(--kb-font-size-sm);
+	line-height: 18px;
+}
+.kb-caps__uses {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-12);
+	margin: var(--kb-space-12) 0 0;
+	padding: 0 var(--kb-space-4);
+	list-style: none;
+}
+.kb-caps__use {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.kb-caps__use-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--kb-space-4) var(--kb-space-12);
+	font-size: var(--kb-font-size-sm);
+}
+.kb-caps__who {
+	color: var(--kb-color-text);
+}
+.kb-caps__amount {
+	color: var(--kb-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+.kb-caps__caption {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-caps__use[data-tone="close"] .kb-caps__fill {
+	background-color: rgb(217 145 30);
+}
+.kb-caps__use[data-tone="reached"] .kb-caps__fill {
+	background-color: var(--kb-color-danger);
+}
+.kb-caps__use[data-tone="reached"] .kb-caps__caption {
+	color: var(--kb-color-danger);
+}
+@media (max-width: 640px) {
+	.kb-caps__fields {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}

@@ -67,6 +67,42 @@ describe.skipIf(!testServerUrl)("routines", () => {
 	const mailTo = (address: string, body: string, authenticated = true) =>
 		postMail(other, MAIL_SECRET, { from: "Dana <dana@example.com>", to: address, raw: rawMail({ subject: "Review", body, authenticated }) });
 
+	it("holds a bot's routines at its usage cap, says so once, still runs the owner's Test, and fires again once raised", async () => {
+		let now = Date.UTC(2026, 0, 5, 10, 30);
+		setRoutineClock(() => now);
+		const { client, bot, accountId } = await owner("Capped");
+		const routine = await create(client, bot.id, { name: "Hourly", prompt: "Check the queue.", triggers: [{ kind: "schedule", cron: "0 * * * *", timeZone: "UTC" }], grant: reviewGrant });
+		// $1.50 spent today against a $1 daily cap.
+		await harness.database.query("INSERT INTO usage (account_id, bot_id, model, input, output, cost, at) VALUES ($1, $2, 'fake/fake-model', 1000, 500, 1.5, $3)", [accountId, bot.id, Date.now()]);
+		const capped = (await (await client.patch(`/api/bots/${bot.id}`, { caps: { dailyUsd: 1, monthlyTokens: 1_000_000.4, dailyTokens: 0 } })).json()) as { caps?: object };
+		// Kept as given, tokens whole; a cap of 0 is none.
+		expect(capped.caps).toEqual({ dailyUsd: 1, monthlyTokens: 1_000_000 });
+		const { caps } = (await (await client.get("/api/usage-caps")).json()) as { caps: { id: string; used: number; reached: boolean; percent: number }[] };
+		expect(caps).toEqual([
+			expect.objectContaining({ id: `bot:${bot.id}:day:usd`, used: 1.5, reached: true, percent: 150 }),
+			expect.objectContaining({ id: `bot:${bot.id}:month:tokens`, used: 1500, reached: false }),
+		]);
+		now += 60 * 60_000;
+		await fireDue(routines, accountId, bot.id);
+		await fireDue(routines, accountId, bot.id);
+		expect(await runsOf(client, routine.id)).toHaveLength(0);
+		// One note in the bot's chat for this cap and day, however many firings it held.
+		const notes = async () =>
+			(await harness.database.query<{ entry: { text: string } }>("SELECT entry FROM host_entries WHERE bot_id = $1 AND id LIKE 'cap-%'", [bot.id])).rows.map((row) => row.entry.text);
+		expect(await notes()).toEqual([expect.stringMatching(/^Capped's daily cap \(\$1\.00\) is reached\. Routine "Hourly" did not run\. Work nobody is waiting on .* until it resets at midnight UTC/)]);
+		// The held firing is let go: the next is due later, not piled up.
+		expect(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine).nextRunAt).toBe(Date.UTC(2026, 0, 5, 12, 0));
+		// The owner's Test run is work they wait on.
+		expect((await client.post(`/api/routines/${routine.id}/test`, {})).status).toBe(200);
+		expect(await runsOf(client, routine.id)).toHaveLength(1);
+		// Raised, the next firing runs.
+		await client.patch(`/api/bots/${bot.id}`, { caps: { dailyUsd: 5 } });
+		now += 60 * 60_000;
+		await fireDue(routines, accountId, bot.id);
+		expect(await runsOf(client, routine.id)).toHaveLength(2);
+		expect(await notes()).toHaveLength(1);
+	}, 60_000);
+
 	it("lays out the account's scheduled runs for the calendar, across its bots, within six weeks at most", async () => {
 		const { client, bot } = await owner("Planner");
 		const other = (await (await client.post("/api/bots", { name: "Second" })).json()) as { id: string };

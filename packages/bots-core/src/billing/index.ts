@@ -48,6 +48,16 @@ export {
 	type UsageTotal,
 } from "./usage.ts";
 export {
+	blockingCap,
+	CAP_WARN_PERCENT,
+	capLimits,
+	capName,
+	capResets,
+	capNotice,
+	capStates,
+	reachedCap,
+} from "./caps.ts";
+export {
 	type BillingChange,
 	billingChanges,
 	type PlanDates,

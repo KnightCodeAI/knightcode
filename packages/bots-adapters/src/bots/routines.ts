@@ -7,7 +7,8 @@
 // routines/triggers.ts (dispatchEvent); their edges changed from the object to Postgres and the runner.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { clearOutside, markOutside } from "@knightcode/bots-core/approvals";
-import { accountAllows } from "@knightcode/bots-core/billing";
+import { accountAllows, reachedCap } from "@knightcode/bots-core/billing";
+import { noteCap } from "./caps.ts";
 import { isPaused, meta, setMeta } from "@knightcode/bots-core/bots";
 import {
 	endedOn,
@@ -95,6 +96,17 @@ async function fireIn(
 			routine.id,
 		]);
 		return false;
+	}
+	// A reached usage cap holds a routine nobody started by hand: a scheduled firing is let go, as for a paused bot, and the
+	// bot's chat says so once per cap and period (true then, so the bot is woken to show it). The owner's Test run is work
+	// they wait on.
+	const cap = await reachedCap(sql, accountId, botId, run.test === true);
+	if (cap) {
+		await sql.query("UPDATE routines SET next_at = $1 WHERE id = $2", [
+			nextRunBefore(routine.triggers, routineNow(), routine.endsAt) ?? null,
+			routine.id,
+		]);
+		return noteCap(sql, accountId, botId, cap, `Routine "${routine.name}" did not run.`);
 	}
 	const store = new RoutineStore(sql, accountId, botId);
 	// Its end date passed: nothing more starts, and it turns itself off (an owner's Test run still runs).

@@ -4,6 +4,7 @@
 // their edges changed from object stubs and D1 to `Sql` in the account's transaction. A bot another bot manages
 // (claimManaged, managerUpdate, createManagedRoutine's check) is the Worker's BotObject's too.
 import { type Bot, type Section, SITE_RULES_MAX, type SiteRules, siteName } from "@knightcode/bots-protocol";
+import { capLimits } from "../billing/caps.ts";
 import type { Sql } from "@knightcode/bots-ports";
 import { markOnboarding, readAccount } from "../account/account.ts";
 import { AccountState, type BotFlags, type Sidebar } from "../account/state.ts";
@@ -111,6 +112,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		...(settings.disabledTools?.length ? { disabledTools: settings.disabledTools } : {}),
 		...(settings.privateComputer ? { privateComputer: true } : {}),
 		...(settings.sites && (settings.sites.only || settings.sites.never?.length) ? { sites: settings.sites } : {}),
+		...(settings.caps && Object.keys(settings.caps).length ? { caps: settings.caps } : {}),
 		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
 		...(settings.manager ? { manager: true } : {}),
 		...(last ? { lastActivityAt: Number(last) } : {}),
@@ -161,6 +163,7 @@ function fromClient(patch: Partial<Bot>): Partial<BotSettings> {
 	if (patch.disabledTools !== undefined) out.disabledTools = [...new Set(patch.disabledTools)].slice(0, 200);
 	if (patch.privateComputer !== undefined) out.privateComputer = patch.privateComputer;
 	if (patch.sites !== undefined) out.sites = siteRules(patch.sites);
+	if (patch.caps !== undefined) out.caps = capLimits(patch.caps);
 	if (patch.avatar !== undefined) out.avatar = patch.avatar;
 	if (patch.model !== undefined) {
 		out.model = { provider: patch.model.provider, modelId: patch.model.modelId };

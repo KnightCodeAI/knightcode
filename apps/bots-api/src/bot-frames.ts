@@ -11,9 +11,11 @@ import {
 	type BotRunner,
 	type OwnerAnswerConfig,
 	ownerSpoke,
+	wakeBot,
 	wakeRun,
 } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
+import { capName, capResets, reachedCap } from "@knightcode/bots-core/billing";
 import {
 	accountModels,
 	botModel,
@@ -55,6 +57,7 @@ export async function botFrame(
 	const { accountId } = principal;
 	await work.database.account(accountId, (sql) => ownedBot(sql, botId));
 	if (frame.type === "submit" && (await pausedNote(work, accountId, botId))) return;
+	if (frame.type === "submit" && (await cappedNote(work, accountId, botId))) return;
 	if (frame.type === "submit") {
 		// What the person answered travels with the message, so the model reads it and the transcript shows it.
 		const replied = frame.replyTo
@@ -94,6 +97,32 @@ async function pausedNote(work: BotWork, accountId: string, botId: string): Prom
 	});
 	if (added) await cardsChanged(work.pool, botId);
 	return added === true;
+}
+
+/**
+ * A usage cap the owner set to stop everything, reached: their message does not start the bot, and the chat says why
+ * (one note, moved to the end each time). True when the message is held.
+ */
+async function cappedNote(work: BotWork, accountId: string, botId: string): Promise<boolean> {
+	const held = await work.database.account(accountId, async (sql) => {
+		const cap = await reachedCap(sql, accountId, botId, true);
+		if (!cap) return false;
+		const name = (await new SettingsStore(sql, accountId, botId).read()).name;
+		const said = capName(cap, name);
+		await addHostEntry(sql, accountId, botId, {
+			kind: "event",
+			id: `capped-${botId}`,
+			text: `${said[0]!.toUpperCase()}${said.slice(1)} is reached, and your caps stop your own messages too, so this one was not sent to the model. Raise the cap in Settings, Usage, or send it again ${capResets(cap)}.`,
+			createdAt: Date.now(),
+		});
+		return true;
+	});
+	if (held) {
+		await cardsChanged(work.pool, botId);
+		// Opened, so the note shows even while the bot runs nowhere.
+		await wakeBot(work.pool, work.runner, accountId, botId);
+	}
+	return held;
 }
 
 /**

@@ -18,6 +18,7 @@ import { InstructionsHistory } from "./InstructionsHistory.tsx";
 import { KnowledgeFiles } from "./KnowledgeFiles.tsx";
 import { ManagedBots } from "./ManagedBots.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
+import { CapFields } from "../usage/UsageCaps.tsx";
 
 type Patch = Partial<
 	Pick<
@@ -35,6 +36,7 @@ type Patch = Partial<
 		| "appIds"
 		| "disabledTools"
 		| "sites"
+		| "caps"
 	>
 >;
 
@@ -174,6 +176,16 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 					hint="The sites it may open and read, on the web and in its browser. A site includes its subdomains. Commands it runs on its computer are not limited by this."
 				>
 					<BotSites bot={bot} onChange={(sites) => update({ sites })} />
+				</Field>
+				<Field
+					label="Usage caps"
+					hint="Limits on this bot's model use. When one is reached, work nobody is waiting on stops (see Settings, Usage). Empty is no cap."
+				>
+					<CapFields
+						label={`${bot.name}'s caps`}
+						limits={bot.caps}
+						onSave={(caps) => update({ caps }).then(() => store.reload("usage-caps"))}
+					/>
 				</Field>
 				<Field label="Notifications">
 					<Select

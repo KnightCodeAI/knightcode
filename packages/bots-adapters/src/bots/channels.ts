@@ -32,6 +32,8 @@ import {
 	waitingNotice,
 } from "@knightcode/bots-core/channels";
 import { isQuiet } from "@knightcode/bots-core/threads";
+import { capName, capResets, reachedCap } from "@knightcode/bots-core/billing";
+import { noteCap } from "./caps.ts";
 import { isPaused, meta, pausedText, SettingsStore } from "@knightcode/bots-core/bots";
 import { botWaitingCount } from "@knightcode/bots-core/inbox";
 import { NotesStore, OpenWork } from "@knightcode/bots-core/memory";
@@ -40,7 +42,7 @@ import { mailThread } from "@knightcode/bots-core/mail";
 import type { Database } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
-import { type BotInput, wakeRun } from "../runs/wake.ts";
+import { type BotInput, wakeBot, wakeRun } from "../runs/wake.ts";
 import { replyWithCharts } from "../channels/charts.ts";
 import { ownerSpoke, RUN_KEY } from "./actions.ts";
 import { setPaused } from "./pause.ts";
@@ -107,6 +109,33 @@ export async function channelToBot(
 				.catch((error: unknown) => console.error(`bot ${botId}: paused reply`, error));
 		return;
 	}
+	// A reached usage cap holds messages from other people, and the owner's own too when they chose so.
+	const capped = await database.account(accountId, async (sql) => {
+		const cap = await reachedCap(sql, accountId, botId, !options.outside);
+		if (!cap) return undefined;
+		const first = await noteCap(
+			sql,
+			accountId,
+			botId,
+			cap,
+			`A message in ${CHANNEL_NAMES[inbound.channel] ?? inbound.channel} was not answered.`,
+		);
+		const name = (await new SettingsStore(sql, accountId, botId).read()).name;
+		return {
+			first,
+			text: `${name} can't answer now: ${capName(cap, name)} is reached. It answers again ${capResets(cap)}.`,
+		};
+	});
+	if (capped) {
+		// The owner hears it in their direct chat every time; a room hears it once per cap and period.
+		if (commands && inbound.channel !== "email" && (link.mode === "direct" ? !options.outside : capped.first))
+			await commands.senders[link.channel]
+				.send(link, { text: capped.text })
+				.catch((error: unknown) => console.error(`bot ${botId}: cap reply`, error));
+		// The note shows in the bot's chat even while it is open nowhere.
+		if (capped.first) await wakeBot(pool, runner, accountId, botId);
+		return;
+	}
 	const requestId = channelRequestId(inbound);
 	const rules = await database.account(accountId, async (sql) => {
 		if (options.outside)
@@ -120,6 +149,9 @@ export async function channelToBot(
 		content: channelInputText(link, inbound, options.outside, rules),
 	});
 }
+
+/** Each chat app as a sentence names it. */
+const CHANNEL_NAMES: Record<string, string> = { telegram: "Telegram", slack: "Slack", email: "email" };
 
 /** Carries out an owner's chat-app command and says what happened. */
 async function answerCommand(

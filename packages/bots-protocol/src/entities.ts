@@ -49,6 +49,43 @@ export type FileRef = Static<typeof FileRefSchema>;
 export const PlanStateSchema = Lit(["none", "trial", "active", "lapsed"] as const);
 export type PlanState = Static<typeof PlanStateSchema>;
 
+/** Usage caps on model use, per day and per month, in dollars and in tokens; an absent field is no cap. */
+export const CapLimitsSchema = Type.Object({
+	dailyUsd: Opt(Type.Number({ minimum: 0, maximum: 1_000_000 })),
+	monthlyUsd: Opt(Type.Number({ minimum: 0, maximum: 1_000_000 })),
+	dailyTokens: Opt(Type.Number({ minimum: 0, maximum: 1_000_000_000_000 })),
+	monthlyTokens: Opt(Type.Number({ minimum: 0, maximum: 1_000_000_000_000 })),
+});
+export type CapLimits = Static<typeof CapLimitsSchema>;
+
+/**
+ * The account's usage caps: on all its bots together, and what a reached cap stops: work nobody is waiting on (the
+ * default) or the owner's own messages too.
+ */
+export const UsageCapsSchema = Type.Object({
+	account: Opt(CapLimitsSchema),
+	stops: Opt(Type.Union([Type.Literal("unattended"), Type.Literal("everything")])),
+});
+export type UsageCaps = Static<typeof UsageCapsSchema>;
+
+/** One cap measured against its use this UTC day or month. */
+export const CapStateSchema = Type.Object({
+	/** "account:day:usd", "bot:<id>:month:tokens": one cap, whatever its limit. */
+	id: Type.String(),
+	scope: Type.Union([Type.Literal("account"), Type.Literal("bot")]),
+	botId: Opt(Type.String()),
+	period: Type.Union([Type.Literal("day"), Type.Literal("month")]),
+	unit: Type.Union([Type.Literal("usd"), Type.Literal("tokens")]),
+	limit: Type.Number(),
+	used: Type.Number(),
+	percent: Type.Number(),
+	warn: Type.Boolean(),
+	reached: Type.Boolean(),
+	/** When the day or month rolls over and the cap counts from zero again. */
+	resetsAt: Type.Number(),
+});
+export type CapState = Static<typeof CapStateSchema>;
+
 export const AccountSchema = Type.Object({
 	id: Id,
 	workspaceId: Id,
@@ -72,6 +109,7 @@ export const AccountSchema = Type.Object({
 	 * system settings, password managers, KnightCode): Windows process names, as keptOutAppName writes them.
 	 */
 	keptOutApps: Opt(Type.Array(Type.String(), { maxItems: 30 })),
+	usageCaps: Opt(UsageCapsSchema),
 	createdAt: Time,
 });
 export type Account = Static<typeof AccountSchema>;
@@ -254,6 +292,8 @@ export const BotSchema = Type.Object({
 	privateComputer: Opt(Type.Boolean()),
 	/** The owner's rules for the sites it opens and reads; absent: any site. */
 	sites: Opt(SiteRulesSchema),
+	/** Usage caps on this bot alone; absent: none. */
+	caps: Opt(CapLimitsSchema),
 	status: BotStatusSchema,
 	pinned: Type.Boolean(),
 	archived: Type.Boolean(),

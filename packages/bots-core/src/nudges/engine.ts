@@ -56,6 +56,8 @@ export interface EngineDeps {
 	queueCheck(sql: Sql, checkId: string, prompt: string): Promise<void>;
 	/** The batch check: whether the observer must look. Undefined when there is no model for it. */
 	attention?(input: object, signal: AbortSignal): Promise<boolean>;
+	/** In due()'s transaction: whether work nobody is waiting on is held now (a usage cap is reached); no check starts. */
+	held?(sql: Sql): Promise<boolean>;
 }
 
 /** What one source read returns to the observer. */
@@ -1096,6 +1098,7 @@ export function nudgeEngine(deps: EngineDeps) {
 				[botId],
 			);
 			if (prefs.paused) return undefined;
+			if (await deps.held?.(sql)) return undefined;
 			const busy =
 				(await sql.query("SELECT 1 FROM nudge_checks WHERE bot_id=$1 AND status='running' LIMIT 1", [botId])).rows
 					.length > 0;

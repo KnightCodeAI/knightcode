@@ -24,6 +24,7 @@ export type Profile = Pick<Account, "timeZone" | "helperModels"> & {
 	/** Absent in profiles saved before favorites existed. */
 	favoriteModels?: Account["favoriteModels"];
 	keptOutApps?: string[];
+	usageCaps?: Account["usageCaps"];
 };
 
 const SIDEBAR = (): Sidebar => ({ sections: [], bots: {}, groups: {} });

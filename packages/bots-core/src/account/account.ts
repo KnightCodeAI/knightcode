@@ -3,6 +3,7 @@
 // arrive with billing and the inbox topics in phase 3b, so a new account reads as on no plan with nothing waiting.
 import { type Account, KEPT_OUT_MAX, keptOutAppName, type Onboarding } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
+import { capLimits } from "../billing/caps.ts";
 import { readDoc, updateDoc, writeDoc } from "./docs.ts";
 import { AccountState, type Profile } from "./state.ts";
 
@@ -34,6 +35,7 @@ export async function readAccount(sql: Sql, accountId: string): Promise<Account>
 		helperModels: profile.helperModels,
 		favoriteModels: profile.favoriteModels ?? [],
 		...(profile.keptOutApps?.length ? { keptOutApps: profile.keptOutApps } : {}),
+		...(profile.usageCaps ? { usageCaps: profile.usageCaps } : {}),
 		createdAt: Number(row?.created_at ?? 0),
 	};
 }
@@ -43,10 +45,13 @@ export async function updateAccount(
 	sql: Sql,
 	accountId: string,
 	patch: Partial<
-		Pick<Account, "name" | "timeZone" | "defaultModel" | "helperModels" | "favoriteModels" | "keptOutApps">
+		Pick<
+			Account,
+			"name" | "timeZone" | "defaultModel" | "helperModels" | "favoriteModels" | "keptOutApps" | "usageCaps"
+		>
 	>,
 ): Promise<Account> {
-	const { favoriteModels, keptOutApps, ...rest } = patch;
+	const { favoriteModels, keptOutApps, usageCaps, ...rest } = patch;
 	const seen = new Set<string>();
 	const unique = favoriteModels?.filter(({ provider, modelId }) => {
 		const key = JSON.stringify([provider, modelId]);
@@ -56,6 +61,14 @@ export async function updateAccount(
 		...rest,
 		...(unique ? { favoriteModels: unique.map(({ provider, modelId }) => ({ provider, modelId })) } : {}),
 		...(keptOutApps ? { keptOutApps: keptOutList(keptOutApps) } : {}),
+		...(usageCaps
+			? {
+					usageCaps: {
+						account: capLimits(usageCaps.account),
+						...(usageCaps.stops === "everything" ? { stops: "everything" as const } : {}),
+					},
+				}
+			: {}),
 	};
 	await new AccountState(sql, accountId).updateProfile(change);
 	return readAccount(sql, accountId);

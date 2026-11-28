@@ -1050,6 +1050,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		},
 
 		// Routines, runs, usage
+		// The fake keeps no usage ledger, so it measures no caps.
+		usageCaps: () => ({ caps: [] }),
 		listRoutines: ({ botId }) => ({ routines: state.routines.filter((r) => botId === undefined || r.botId === botId) }),
 		// The fake keeps no schedules: each active routine's next run, when it falls in the span.
 		routineCalendar: ({ from, to }) => ({

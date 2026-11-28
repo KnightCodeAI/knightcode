@@ -8,6 +8,8 @@
 // scope, the runner's inputs and the host's hooks.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { markOutside } from "@knightcode/bots-core/approvals";
+import { capName, capResets, reachedCap } from "@knightcode/bots-core/billing";
+import { noteCap } from "./caps.ts";
 import { isPaused, meta, noteActivity, SettingsStore, setMeta } from "@knightcode/bots-core/bots";
 import { type BotMessage, MESSAGE_MAX, type SendResult } from "@knightcode/bots-core/groups";
 import { type FileStore, getFile, putFile } from "@knightcode/bots-core/files";
@@ -17,7 +19,7 @@ import { previewLine } from "@knightcode/bots-protocol";
 import type { Database } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
-import { type BotInput, wakeRun } from "../runs/wake.ts";
+import { type BotInput, wakeBot, wakeRun } from "../runs/wake.ts";
 import { cardsChanged, RUN_KEY } from "./actions.ts";
 import { botComputerName } from "./bot-computer.ts";
 import { acquireComputer, type BotComputersConfig, onComputer, releaseHold } from "./computers.ts";
@@ -94,6 +96,22 @@ export async function sendBotMessage(
 			ok: false,
 			reason: `${pausedName} is paused by the owner, so nothing was sent. Do not try to reach it another way; tell the owner if you need it.`,
 		};
+	// A usage cap the recipient has reached holds messages from other bots: nobody is waiting on that work.
+	const capped = await config.database.account(accountId, async (sql) => {
+		const cap = await reachedCap(sql, accountId, message.toBot, false);
+		if (!cap) return undefined;
+		const name = (await new SettingsStore(sql, accountId, message.toBot).read()).name;
+		const noted = await noteCap(sql, accountId, message.toBot, cap, "A message from another bot was not taken.");
+		return {
+			noted,
+			reason: `Nothing was sent to ${name}: ${capName(cap, name)} is reached, and nobody is waiting on this work. It starts again by itself ${capResets(cap)}. Say that in one line and stop. Do not retry, and do not hand this to another bot to work around the cap.`,
+		};
+	});
+	if (capped) {
+		// The note shows in the recipient's chat even while it is open nowhere.
+		if (capped.noted) await wakeBot(config.pool, config.runner(), accountId, message.toBot);
+		return { ok: false, reason: capped.reason };
+	}
 	const hop = (await chainHop(config.database, accountId, fromBot)) + 1;
 	const fromName = await config.database.account(
 		accountId,

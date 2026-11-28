@@ -10,6 +10,7 @@ import {
 	billingView,
 	markCancelAtPeriodEnd,
 	setAutoTopUp,
+	capStates,
 	setSpendingLimit,
 	usageRows,
 } from "@knightcode/bots-core/billing";
@@ -107,6 +108,7 @@ export const BILLING_HANDLERS: Handlers = {
 		return billingOf(deps, principal);
 	},
 	listUsage: async (deps, principal, { from, to }) => ({ rows: await inAccount(deps, principal, (sql) => usageRows(sql, from, to)) }),
+	usageCaps: async (deps, principal) => ({ caps: await inAccount(deps, principal, (sql) => capStates(sql, principal.accountId)) }),
 
 	getPayments: async (deps, principal) =>
 		inAccount(deps, principal, (sql) =>
