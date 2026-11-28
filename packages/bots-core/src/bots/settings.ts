@@ -26,6 +26,8 @@ export interface BotSettings {
 	manager?: boolean;
 	/** Who made the newest change, when another bot did ("Updated by <bot>"). */
 	updatedBy?: string;
+	/** The owner's rules for the sites it opens and reads (see SiteRules); absent: any site. */
+	sites?: { only?: string[]; never?: string[] };
 	/** The bot's model, when changed from what it was created with. */
 	model?: { provider: string; modelId: string };
 	thinking?: string;

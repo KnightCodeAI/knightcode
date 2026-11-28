@@ -3,7 +3,7 @@
 // botEntity, the handlers' logic) and BotObject (claim, create, entity, fromClient, register, instructionVersions);
 // their edges changed from object stubs and D1 to `Sql` in the account's transaction. A bot another bot manages
 // (claimManaged, managerUpdate, createManagedRoutine's check) is the Worker's BotObject's too.
-import type { Bot, Section } from "@knightcode/bots-protocol";
+import { type Bot, type Section, SITE_RULES_MAX, type SiteRules, siteName } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { markOnboarding, readAccount } from "../account/account.ts";
 import { AccountState, type BotFlags, type Sidebar } from "../account/state.ts";
@@ -110,6 +110,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		appIds: settings.appIds ?? [],
 		...(settings.disabledTools?.length ? { disabledTools: settings.disabledTools } : {}),
 		...(settings.privateComputer ? { privateComputer: true } : {}),
+		...(settings.sites && (settings.sites.only || settings.sites.never?.length) ? { sites: settings.sites } : {}),
 		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
 		...(settings.manager ? { manager: true } : {}),
 		...(last ? { lastActivityAt: Number(last) } : {}),
@@ -159,12 +160,21 @@ function fromClient(patch: Partial<Bot>): Partial<BotSettings> {
 	if (patch.appIds !== undefined) out.appIds = patch.appIds;
 	if (patch.disabledTools !== undefined) out.disabledTools = [...new Set(patch.disabledTools)].slice(0, 200);
 	if (patch.privateComputer !== undefined) out.privateComputer = patch.privateComputer;
+	if (patch.sites !== undefined) out.sites = siteRules(patch.sites);
 	if (patch.avatar !== undefined) out.avatar = patch.avatar;
 	if (patch.model !== undefined) {
 		out.model = { provider: patch.model.provider, modelId: patch.model.modelId };
 		if (patch.model.thinking !== undefined) out.thinking = patch.model.thinking;
 	}
 	return out;
+}
+
+/** Site rules as saved: each site as siteName writes it, once each; `only` kept (even empty) only when it was sent. */
+function siteRules(rules: SiteRules): NonNullable<BotSettings["sites"]> {
+	const clean = (sites: readonly string[]) =>
+		[...new Set(sites.map(siteName).filter((site): site is string => site !== undefined))].slice(0, SITE_RULES_MAX);
+	const never = clean(rules.never ?? []);
+	return { ...(rules.only ? { only: clean(rules.only) } : {}), ...(never.length ? { never } : {}) };
 }
 
 /** Keeps the `bots` row in step with the settings (name and purpose are what other bots read). */

@@ -106,6 +106,7 @@ const BotFields = Type.Partial(
 		"showTools",
 		"disabledTools",
 		"privateComputer",
+		"sites",
 		"pinned",
 		"sectionId",
 	]),

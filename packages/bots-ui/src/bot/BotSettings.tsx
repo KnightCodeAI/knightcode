@@ -1,8 +1,9 @@
 // Everything about one bot that is not in the details pane: avatar, name, what it is for, instructions and their
-// history, model, knowledge files, notifications, tools shown, and export. Opened from the pane's avatar, the row
+// history, model, knowledge files, the sites it may open, notifications, tools shown, and export. Opened from the pane's avatar, the row
 // menu, or /bots/<id>/settings?edit=1. Credentials, tools and approval rules stay out of chat; here they are explicit.
-import { ApiError, type Bot, type Notify } from "@knightcode/bots-protocol";
+import { ApiError, type Bot, type Notify, SITE_RULES_MAX, type SiteRules, siteName } from "@knightcode/bots-protocol";
 import { useEffect, useState } from "react";
+import { X } from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
 import { AppTile } from "../connectors/Catalog.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
@@ -33,6 +34,7 @@ type Patch = Partial<
 		| "privateComputer"
 		| "appIds"
 		| "disabledTools"
+		| "sites"
 	>
 >;
 
@@ -167,6 +169,12 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 				<Field label="Tools" hint="Turn off what this bot should never use. Connected apps have their own permissions.">
 					<BotTools bot={bot} onChange={(disabledTools) => void update({ disabledTools })} />
 				</Field>
+				<Field
+					label="Sites"
+					hint="The sites it may open and read, on the web and in its browser. A site includes its subdomains. Commands it runs on its computer are not limited by this."
+				>
+					<BotSites bot={bot} onChange={(sites) => update({ sites })} />
+				</Field>
 				<Field label="Notifications">
 					<Select
 						label="Notifications"
@@ -279,6 +287,120 @@ function BotTools({ bot, onChange }: { bot: Bot; onChange: (disabled: string[]) 
 				))}
 			</ul>
 		</details>
+	);
+}
+
+/** The bot's site rules: any site or only those listed, and the sites it never opens. */
+function BotSites({ bot, onChange }: { bot: Bot; onChange: (sites: SiteRules) => Promise<void> }) {
+	const sites = bot.sites ?? {};
+	const save = (next: SiteRules) => onChange(next);
+	return (
+		<div className="kb-sites" data-ref="bot-sites">
+			<Select
+				label="Sites it may open"
+				dataRef="bot-sites-mode"
+				value={sites.only ? "only" : "any"}
+				onValueChange={(mode) =>
+					void save({
+						...(mode === "only" ? { only: sites.only ?? [] } : {}),
+						...(sites.never?.length ? { never: sites.never } : {}),
+					})
+				}
+				options={[
+					{ value: "any", label: "Any site" },
+					{ value: "only", label: "Only the sites I list" },
+				]}
+			/>
+			{sites.only && (
+				<SiteList
+					title="Only these"
+					empty="None yet: it cannot open any site until you add one."
+					sites={sites.only}
+					onChange={(only) => save({ only, ...(sites.never?.length ? { never: sites.never } : {}) })}
+				/>
+			)}
+			<SiteList
+				title="Never these"
+				empty="None."
+				sites={sites.never ?? []}
+				onChange={(never) => save({ ...(sites.only ? { only: sites.only } : {}), never })}
+			/>
+		</div>
+	);
+}
+
+/** One list of sites as chips, with a field to add one. */
+function SiteList({
+	title,
+	empty,
+	sites,
+	onChange,
+}: {
+	title: string;
+	empty: string;
+	sites: readonly string[];
+	onChange: (sites: string[]) => Promise<void>;
+}) {
+	const [draft, setDraft] = useState("");
+	const [problem, setProblem] = useState<string>();
+	const saved = (next: string[]) => void onChange(next).catch(() => setProblem("That did not save. Try again."));
+	const add = () => {
+		const site = siteName(draft);
+		if (!site) return setProblem("Write a site like trainline.com, or paste its address.");
+		setProblem(undefined);
+		setDraft("");
+		if (sites.includes(site)) return;
+		if (sites.length >= SITE_RULES_MAX) return setProblem(`A list holds up to ${SITE_RULES_MAX} sites.`);
+		saved([...sites, site]);
+	};
+	return (
+		<div className="kb-sites__list">
+			<span className="kb-sites__title">{title}</span>
+			{sites.length > 0 ? (
+				<ul className="kb-sites__chips" aria-label={title}>
+					{sites.map((site) => (
+						<li key={site} className="kb-chip">
+							<span className="kb-chip__label">{site}</span>
+							<button
+								type="button"
+								className="kb-chip__remove"
+								aria-label={`Remove ${site} from ${title.toLowerCase()}`}
+								onClick={() => saved(sites.filter((other) => other !== site))}
+							>
+								<X size={12} />
+							</button>
+						</li>
+					))}
+				</ul>
+			) : (
+				<span className="kb-settings__hint">{empty}</span>
+			)}
+			<form
+				className="kb-sites__add"
+				onSubmit={(event) => {
+					event.preventDefault();
+					add();
+				}}
+			>
+				<Input
+					aria-label={`Add to ${title.toLowerCase()}`}
+					placeholder="example.com"
+					value={draft}
+					onChange={(event) => {
+						setDraft(event.target.value);
+						setProblem(undefined);
+					}}
+				/>
+				<Button size="sm" type="submit" disabled={!draft.trim()}>
+					Add
+				</Button>
+			</form>
+			{problem && (
+				<span className="kb-sites__problem" role="alert">
+					{problem}
+				</span>
+			)}
+		</div>
 	);
 }
 

@@ -36,6 +36,7 @@ import {
 import { COMPUTER_CHECK_INSTRUCTIONS, computerActionShown, decideComputerAction } from "./computer-check.ts";
 import { decideWhy, modelReviewer, modelRulesCheck, reviewerCall, ruleMatches } from "./policy.ts";
 import { decideSite, modelSiteReview } from "./site-check.ts";
+import { siteRuleRefusal } from "./site-rules.ts";
 import { approvalSettings, LIST_RULES_MAX, updateApprovalSettings } from "./settings.ts";
 
 /** What deciding and delivering one bot's actions runs on. */
@@ -434,9 +435,15 @@ export function siteChecker(
 ): ((url: string) => Promise<string | undefined>) & { trust(urls: readonly string[]): void } {
 	const passed = new Set<string>();
 	const check = async (url: string) => {
+		const { database, accountId, botId } = context;
+		// The owner's site rules for this bot hold always, outside text or not.
+		const refused = siteRuleRefusal(
+			url,
+			(await database.account(accountId, (sql) => new SettingsStore(sql, accountId, botId).read())).sites,
+		);
+		if (refused) return refused;
 		const outside = await context.outside();
 		if (!outside) return undefined;
-		const { database, accountId, botId } = context;
 		const reviewer = await context.reviewer?.();
 		const rules = await database.account(accountId, (sql) => approvalSettings(sql, accountId));
 		return decideSite(url, {

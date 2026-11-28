@@ -130,14 +130,23 @@ export async function webFetch(
 	access: WebAccess = {},
 ): Promise<{ url: string; status: number; title?: string; text: string; image?: { data: string; mimeType: string } }> {
 	if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https addresses can be fetched.");
-	// Every hop is checked by what the name resolves to, not only how it is spelled (connectors' guarded fetch).
+	// Every hop is checked by what the name resolves to, not only how it is spelled (connectors' guarded fetch). The
+	// address of the last hop is where the page came from, after any redirects.
+	let landed = url;
+	const transport = access.transport ?? fetch;
 	const response = await guardedFetch(
 		url,
 		{
 			headers: { "user-agent": USER_AGENT, accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" },
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 		},
-		{ allowPrivate: [], ...(access.transport ? { fetch: access.transport } : {}) },
+		{
+			allowPrivate: [],
+			fetch: (hop: URL, init: RequestInit) => {
+				landed = hop.href;
+				return transport(hop, init);
+			},
+		},
 	);
 	const type = response.headers.get("content-type") ?? "";
 	const mime = type.split(";", 1)[0]!.trim().toLowerCase();
@@ -146,16 +155,16 @@ export async function webFetch(
 		const bytes = await readBytes(response, MAX_IMAGE_BYTES + 1);
 		if (bytes.length <= MAX_IMAGE_BYTES)
 			return {
-				url: response.url || url,
+				url: landed,
 				status: response.status,
 				text: `(${mime}, ${bytes.length} bytes: the picture follows)`,
 				image: { data: toBase64(bytes), mimeType: mime },
 			};
-		return { url: response.url || url, status: response.status, text: `(${mime} too large to look at: over 4 MB)` };
+		return { url: landed, status: response.status, text: `(${mime} too large to look at: over 4 MB)` };
 	}
 	if (!/text|json|xml|javascript/.test(type) && type) {
 		await response.body?.cancel();
-		return { url: response.url || url, status: response.status, text: `(${type} content is not text)` };
+		return { url: landed, status: response.status, text: `(${type} content is not text)` };
 	}
 	const body = await readCapped(response);
 	// JSON (and XML, plain text) stays as it came; only HTML is turned into readable text.
@@ -163,7 +172,7 @@ export async function webFetch(
 	const title = html ? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body)?.[1] : undefined;
 	const text = html ? htmlToText(body) : body;
 	return {
-		url: response.url || url,
+		url: landed,
 		status: response.status,
 		...(title ? { title: decodeEntities(title).trim() } : {}),
 		text: clip(text, MAX_TEXT),
@@ -303,7 +312,12 @@ export const webTools = (entered: () => Promise<void> = async () => {}, computer
 			execute: async ({ url }) => {
 				const refused = await access.checkSite?.(url);
 				if (refused) return failure(refused);
-				return webFetch(url, access).then(fetched, failure);
+				return webFetch(url, access).then(async (page) => {
+					// A redirect to another site is checked too, before its text reaches the bot.
+					const host = (address: string) => URL.parse(address)?.hostname;
+					const landed = host(page.url) !== host(url) ? await access.checkSite?.(page.url) : undefined;
+					return landed ? failure(landed) : fetched(page);
+				}, failure);
 			},
 		}),
 	];

@@ -196,6 +196,41 @@ export type Onboarding = Static<typeof OnboardingSchema>;
 export const BotStatusSchema = Lit(["idle", "working", "sleeping"] as const);
 export type BotStatus = Static<typeof BotStatusSchema>;
 
+/**
+ * The owner's rules for the sites a bot opens and reads (web reads and its browser): with `only`, just those sites
+ * (an empty list: none); `never` sites are refused either way. Each is a site name as siteName writes it, and covers
+ * its subdomains.
+ */
+export const SiteRulesSchema = Type.Object({
+	only: Opt(Type.Array(Type.String(), { maxItems: 100 })),
+	never: Opt(Type.Array(Type.String(), { maxItems: 100 })),
+});
+export type SiteRules = Static<typeof SiteRulesSchema>;
+
+/** The most sites one list of a bot's site rules holds. */
+export const SITE_RULES_MAX = 100;
+
+/**
+ * A site as the rules hold it: the host of what was written, in lower case, without "www." ("https://www.Example.com/a"
+ * is "example.com"); undefined for text that names no site.
+ */
+export function siteName(input: string): string | undefined {
+	let host = input.trim().toLowerCase();
+	if (!host) return undefined;
+	try {
+		host = new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(host) ? host : `https://${host}`).hostname;
+	} catch {
+		return undefined;
+	}
+	host = host
+		.replace(/^\*\./, "")
+		.replace(/^www\./, "")
+		.replace(/\.$/, "");
+	return /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z0-9-]{2,63}$/.test(host) || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)
+		? host
+		: undefined;
+}
+
 export const BotSchema = Type.Object({
 	id: Id,
 	name: Type.String({ minLength: 1 }),
@@ -217,6 +252,8 @@ export const BotSchema = Type.Object({
 	disabledTools: Opt(Type.Array(Type.String())),
 	/** The bot has a computer of its own instead of its own user on the account's shared computer. */
 	privateComputer: Opt(Type.Boolean()),
+	/** The owner's rules for the sites it opens and reads; absent: any site. */
+	sites: Opt(SiteRulesSchema),
 	status: BotStatusSchema,
 	pinned: Type.Boolean(),
 	archived: Type.Boolean(),
