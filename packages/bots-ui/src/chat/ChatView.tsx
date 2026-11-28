@@ -18,6 +18,7 @@ import { ExchangeHeader, ExchangeSheet } from "./Exchange.tsx";
 import { confirmSpend } from "./spend.ts";
 import type { ChatActions } from "./Message.tsx";
 import { Transcript } from "./Transcript.tsx";
+import { useModels } from "../bot/ModelPicker.tsx";
 
 export interface ChatViewProps {
 	bot: Bot;
@@ -316,7 +317,15 @@ export function Thread({
 						botName={name}
 						actions={actions}
 						focus={entry}
-						tail={tail ?? <Working view={view} bot={botId ? bots.get(botId) : undefined} />}
+						tail={
+							tail ?? (
+								<Working
+									view={view}
+									bot={botId ? bots.get(botId) : undefined}
+									onStop={() => store.socket.stop(target)}
+								/>
+							)
+						}
 						scrollerRef={transcript}
 						onAtBottom={setAtBottom}
 					/>
@@ -445,10 +454,48 @@ function useHeldText(text: string, live: boolean, hold = 1200): string {
 	return shown;
 }
 
+/** How long a run may go without a word, a step or a status from the model before the chat says so. */
+export const SLOW_START_MS = 20_000;
+
+/**
+ * Whether the run going now has had nothing from the model for SLOW_START_MS: no reply, no step, no status. Whatever
+ * arrives ends it; a new run starts the count again.
+ */
+function useSlowStart(view: ConversationView | undefined): boolean {
+	const running = view?.running ?? false;
+	const startedAt = useRef<number | undefined>(undefined);
+	const seen = useRef(0);
+	if (!running) startedAt.current = undefined;
+	else if (startedAt.current === undefined) {
+		startedAt.current = Date.now();
+		seen.current = view?.entries.length ?? 0;
+	}
+	// Anything after the run began that is not the owner's own message is the model at work.
+	const answered =
+		Boolean(view?.activity) ||
+		(view?.entries ?? []).slice(seen.current).some((entry) => !(entry.kind === "message" && entry.role === "user"));
+	const [slow, setSlow] = useState(false);
+	useEffect(() => {
+		if (!running || answered) {
+			setSlow(false);
+			return;
+		}
+		const timer = setTimeout(() => setSlow(true), Math.max(0, startedAt.current! + SLOW_START_MS - Date.now()));
+		return () => clearTimeout(timer);
+	}, [running, answered]);
+	return running && !answered && slow;
+}
+
 /** While the bot works and its reply has not started streaming (tools, the computer): its avatar and what it is doing. */
-function Working({ view, bot }: { view: ConversationView | undefined; bot?: Bot }) {
+function Working({ view, bot, onStop }: { view: ConversationView | undefined; bot?: Bot; onStop?: () => void }) {
 	const last = view?.entries.at(-1);
 	const running = view?.running ?? false;
+	const slow = useSlowStart(view);
+	const models = useModels();
+	const model = bot?.model
+		? (models.find((option) => option.provider === bot.model!.provider && option.modelId === bot.model!.modelId)
+				?.name ?? bot.model.modelId)
+		: "The model";
 	// One phrase per run, drawn while idle so the next run opens on it.
 	const [thinking, setThinking] = useState(pickThinking);
 	useEffect(() => {
@@ -464,14 +511,37 @@ function Working({ view, bot }: { view: ConversationView | undefined; bot?: Bot 
 	// The face at work beside the words, not the thinking dots: the words already say it is thinking.
 	const state = threadState(view);
 	return (
-		<div className="kb-activity-mark" role="status" data-ref="working">
-			{bot && (
-				<span className="kb-activity-mark__avatar" data-avatar-box="">
-					<BotAvatar bot={bot} state={state === "thinking" || state === undefined ? "working" : state} size={28} />
-				</span>
+		<>
+			<div className="kb-activity-mark" role="status" data-ref="working">
+				{bot && (
+					<span className="kb-activity-mark__avatar" data-avatar-box="">
+						<BotAvatar bot={bot} state={state === "thinking" || state === undefined ? "working" : state} size={28} />
+					</span>
+				)}
+				<span className="kb-activity-mark__label kb-shimmer">{label}</span>
+			</div>
+			{slow && (
+				<div className="kb-slow-start" role="status" data-ref="slow-start">
+					<span>{model} hasn't started answering. It may be busy.</span>
+					<span className="kb-slow-start__actions">
+						{onStop && (
+							<Button size="sm" variant="secondary" onClick={onStop}>
+								Stop
+							</Button>
+						)}
+						{bot && (
+							<Button
+								size="sm"
+								variant="secondary"
+								onClick={() => navigate(`/bots/${encodeURIComponent(bot.id)}/settings`)}
+							>
+								Change model
+							</Button>
+						)}
+					</span>
+				</div>
 			)}
-			<span className="kb-activity-mark__label kb-shimmer">{label}</span>
-		</div>
+		</>
 	);
 }
 

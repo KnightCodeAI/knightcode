@@ -719,6 +719,41 @@
 	line-height: 22px;
 }
 
+/* The model has sent nothing for a while: one quiet line under the bot at work, with a way out. It eases in, as
+   anything that appears on its own should, and leaves at once when the first words arrive. */
+.kb-slow-start {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--kb-space-4) var(--kb-space-8);
+	margin-top: var(--kb-space-4);
+	padding-inline-start: calc(var(--kb-space-8) + 28px + 8.5px);
+	font-size: var(--kb-font-size-sm);
+	line-height: 20px;
+	color: var(--kb-color-text-secondary);
+	opacity: 1;
+	transform: translateY(0);
+	transition:
+		opacity 200ms var(--kb-ease-out),
+		transform 200ms var(--kb-ease-out);
+	@starting-style {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+}
+.kb-slow-start__actions {
+	display: inline-flex;
+	gap: var(--kb-space-4);
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-slow-start {
+		transform: none;
+		@starting-style {
+			transform: none;
+		}
+	}
+}
+
 /* Replying: the strip tops the field, the field spans the card, and the controls drop to their own row. */
 /* Replying, the composer is a little taller and rounder (measured: radius 18, 114px). */
 .kb-composer--replying {
