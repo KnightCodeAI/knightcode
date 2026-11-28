@@ -1,9 +1,9 @@
 // Approvals: the mode (Ask by default, Auto review with a reviewer model you choose, or Never ask), the Always allow,
 // Always ask and Block lists of exact tools or sites (a card's Always allow is narrowed to its bot and target), and a
-// preview of what happens to an action.
+// preview of what happens to an action. A rule being added shows what it would have changed over the last 30 days.
 import { type ApprovalSettings, type Rule, ruleApplies, ruleText } from "@knightcode/bots-protocol";
 import { Plus, X } from "../icons/index.ts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
@@ -97,6 +97,7 @@ export function Approvals() {
 			<RuleList
 				title="Always allow"
 				hint="These run without asking. Always allow on a card adds the action for that bot and target only."
+				list="allow"
 				rules={data.allow}
 				botName={botName}
 				onChange={(allow) => save({ allow })}
@@ -104,6 +105,7 @@ export function Approvals() {
 			<RuleList
 				title="Always ask"
 				hint="These ask you first in every mode, even in Never ask or a routine's grant."
+				list="ask"
 				rules={data.ask ?? []}
 				botName={botName}
 				onChange={(ask) => save({ ask })}
@@ -111,6 +113,7 @@ export function Approvals() {
 			<RuleList
 				title="Block"
 				hint="Refused without a card, in every mode."
+				list="block"
 				rules={data.block}
 				botName={botName}
 				onChange={(block) => save({ block })}
@@ -188,21 +191,68 @@ export function ruleHint(rule: Rule, botName: (id: string) => string): string {
 	return rule.botId ? `${kind} · ${botName(rule.botId)} only` : `${kind} · every bot`;
 }
 
+const PLACE_WORDS = {
+	refused: "refused",
+	asks: "asked first",
+	runs: "run without asking",
+	mode: "left to your mode",
+} as const;
+
+/** What a rule being added would have changed, read from the server a moment after the owner stops typing. */
+function useReplay(
+	list: "allow" | "ask" | "block",
+	value: string,
+	botName: (id: string) => string,
+): string | undefined {
+	const store = useStore();
+	const [said, setSaid] = useState<string>();
+	useEffect(() => {
+		const trimmed = value.trim();
+		setSaid(undefined);
+		if (!trimmed) return;
+		const timer = setTimeout(() => {
+			const kind = /^https?:\/\//.test(trimmed) ? "site" : "tool";
+			void store.api
+				.replayApprovalRule({ list, rule: { kind, value: trimmed } })
+				.then(({ checked, total, changed }) => {
+					if (checked === 0) return setSaid("No actions in the last 30 days to check it against.");
+					if (total === 0) return setSaid(`It would not have changed any of the last ${checked} actions.`);
+					const shown = changed
+						.slice(0, 3)
+						.map(
+							(item) =>
+								`"${item.title}" (${botName(item.botId)}): ${PLACE_WORDS[item.before]} → ${PLACE_WORDS[item.after]}`,
+						)
+						.join("; ");
+					setSaid(
+						`Over the last 30 days it would have changed ${total} of ${checked} actions: ${shown}${total > 3 ? "; and more" : ""}.`,
+					);
+				})
+				.catch(() => setSaid(undefined));
+		}, 400);
+		return () => clearTimeout(timer);
+	}, [store, list, value, botName]);
+	return said;
+}
+
 function RuleList({
 	title,
 	hint,
+	list,
 	rules,
 	botName,
 	onChange,
 }: {
 	title: string;
 	hint: string;
+	list: "allow" | "ask" | "block";
 	rules: Rule[];
 	botName: (id: string) => string;
 	onChange: (rules: Rule[]) => void;
 }) {
 	const [adding, setAdding] = useState(false);
 	const [value, setValue] = useState("");
+	const replay = useReplay(list, adding ? value : "", botName);
 	const add = () => {
 		const trimmed = value.trim();
 		if (!trimmed) return;
@@ -267,6 +317,11 @@ function RuleList({
 								Add
 							</Button>
 						</form>
+					)}
+					{adding && replay && (
+						<p className="kb-set-row__hint kb-set-pad" role="status" data-ref="rule-replay">
+							{replay}
+						</p>
 					)}
 				</SettingsCard>
 			)}

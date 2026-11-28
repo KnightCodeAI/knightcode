@@ -591,6 +591,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			state.board = (state.board ?? []).filter((ticket) => ticket.id !== id);
 			return { ok: true };
 		},
+		// The fake keeps no action history to replay.
+		replayApprovalRule: () => ({ checked: 0, total: 0, changed: [] }),
 		importRecipe: (request) => {
 			const { recipe } = request;
 			const shape = AVATAR_SHAPES.find((s) => s === recipe.profile.avatarShape);

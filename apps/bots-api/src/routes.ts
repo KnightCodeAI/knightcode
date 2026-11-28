@@ -43,7 +43,7 @@ import { listGroups } from "@knightcode/bots-core/groups";
 import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { RoutineStore } from "@knightcode/bots-core/routines";
 import { addHostEntry, COMPUTER_DENIED_NOTE, historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
-import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, updateApprovalSettings } from "@knightcode/bots-core/approvals";
+import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, replayRule, updateApprovalSettings } from "@knightcode/bots-core/approvals";
 import { deleteFile, fileRef, type FileStore, fileUrl, listFiles, pinFile, putFile } from "@knightcode/bots-core/files";
 import { appendAccountEvent, framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
@@ -296,6 +296,7 @@ export const HANDLERS: Handlers = {
 	listSecurityEvents: async (deps, principal) => ({ events: await inAccount(deps, principal, (sql) => listSecurityEvents(sql)) }),
 	getApprovalSettings: async (deps, principal) => inAccount(deps, principal, (sql) => approvalSettings(sql, principal.accountId)),
 	updateApprovalSettings: async (deps, principal, patch) => inAccount(deps, principal, (sql) => updateApprovalSettings(sql, principal.accountId, defined(patch))),
+	replayApprovalRule: async (deps, principal, { list, rule }) => inAccount(deps, principal, (sql) => replayRule(sql, principal.accountId, list, rule)),
 
 	listApprovals: async (deps, principal, { botId }) => {
 		const approvals = await inAccount(deps, principal, async (sql) => {

@@ -94,6 +94,39 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		socket.ws.close();
 	}, 60_000);
 
+	it("replays a rule being added over the last 30 days of actions, naming those it would have changed", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Replayer");
+		const act = (title: string, tool: string, target: string, ago: number) =>
+			harness.database.query("INSERT INTO actions (id, account_id, bot_id, intent, state, created_at) VALUES ($1, $2, $3, $4, 'sent', $5)", [
+				`act_${crypto.randomUUID()}`,
+				accountId,
+				bot.id,
+				JSON.stringify({ tool, title, target }),
+				Date.now() - ago,
+			]);
+		const DAY = 86_400_000;
+		await act("Email dana@example.com", "send_email", "dana@example.com", DAY);
+		await act("Email sam@example.com", "send_email", "sam@example.com", 2 * DAY);
+		await act("Comment on acme/app#3", "comment_on_github", "acme/app", 3 * DAY);
+		// Older than 30 days: not read.
+		await act("Email old@example.com", "send_email", "old@example.com", 40 * DAY);
+		const replay = async (list: string, rule: object) =>
+			(await (await client.post("/api/settings/approvals/replay", { list, rule })).json()) as { checked: number; total: number; changed: { title: string; before: string; after: string }[] };
+		const blocked = await replay("block", { kind: "tool", value: "send_email" });
+		expect(blocked).toMatchObject({ checked: 3, total: 2 });
+		expect(blocked.changed.map((item) => [item.title, item.before, item.after])).toEqual([
+			["Email dana@example.com", "mode", "refused"],
+			["Email sam@example.com", "mode", "refused"],
+		]);
+		// A rule narrowed to one target changes only that one.
+		expect((await replay("allow", { kind: "tool", value: "send_email", target: "dana@example.com" })).changed.map((item) => item.title)).toEqual(["Email dana@example.com"]);
+		// Already on the list in the same place: nothing changes.
+		await client.patch("/api/settings/approvals", { block: [{ id: "b1", kind: "tool", value: "comment_on_github" }] });
+		expect(await replay("block", { kind: "tool", value: "comment_on_github" })).toMatchObject({ checked: 3, total: 0 });
+		// Block wins over a new Always allow, so allowing what is blocked changes nothing.
+		expect((await replay("allow", { kind: "tool", value: "comment_on_github" })).total).toBe(0);
+	}, 60_000);
+
 	it("the owner's Block list stops an action in every mode, and the Allow list skips the card", async () => {
 		sent.length = 0;
 		const { client, bot } = await accountWithBot(front, "Rules");

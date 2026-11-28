@@ -8,6 +8,7 @@ import {
 	BillingSchema,
 	BotSchema,
 	CapStateSchema,
+	RuleSchema,
 	TicketSchema,
 	TicketStatusSchema,
 	CatalogCategorySchema,
@@ -983,6 +984,39 @@ export const ROUTES = [
 		"/api/settings/approvals",
 		Type.Partial(ApprovalSettingsSchema),
 		ApprovalSettingsSchema,
+	),
+	/** What a new rule on one of the lists would have changed over the bots' actions of the last 30 days. */
+	route(
+		"replayApprovalRule",
+		"POST",
+		"/api/settings/approvals/replay",
+		Obj({
+			list: Type.Union([Type.Literal("allow"), Type.Literal("ask"), Type.Literal("block")]),
+			rule: Type.Omit(RuleSchema, ["id"]),
+		}),
+		Obj({
+			checked: Type.Number(),
+			total: Type.Number(),
+			changed: Type.Array(
+				Obj({
+					title: Type.String(),
+					botId: Id,
+					at: Type.Number(),
+					before: Type.Union([
+						Type.Literal("refused"),
+						Type.Literal("asks"),
+						Type.Literal("runs"),
+						Type.Literal("mode"),
+					]),
+					after: Type.Union([
+						Type.Literal("refused"),
+						Type.Literal("asks"),
+						Type.Literal("runs"),
+						Type.Literal("mode"),
+					]),
+				}),
+			),
+		}),
 	),
 	// Automatic preparation: the account's settings, a bot's prepared work and its sources, and the owner's answers.
 	route(
