@@ -4,6 +4,7 @@ import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarShape } from "../avatars.ts";
 import {
 	type Approval,
 	type Bot,
+	type Group,
 	type CatalogEntry,
 	checkName,
 	type ConversationView,
@@ -16,6 +17,8 @@ import {
 	type Skill,
 } from "../entities.ts";
 import type { WebSocketLike } from "../frames.ts";
+import type { Recipe } from "../recipe.ts";
+import { TEAM_FORMAT, TEAM_VERSION } from "../team.ts";
 import { parse, ProtocolError } from "../validate.ts";
 import { defaultSeed, type FakeSeed } from "./seed.ts";
 import { FakeHub, type ThreadKey } from "./socket.ts";
@@ -390,6 +393,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				return last?.kind === "message" ? { ...g, preview: last.text } : g;
 			}),
 			sections: state.sections,
+			pins: state.pins ?? [],
 		}),
 		createBot: ({ templateId, ...fields }) => {
 			const template = templateId ? state.templates.find((t) => t.id === templateId) : undefined;
@@ -451,6 +455,10 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		archiveBot: ({ botId }) => updateBot(botId, { archived: true, pinned: false }),
 		restoreBot: ({ botId }) => updateBot(botId, { archived: false }),
 		markUnread: ({ botId, unread }) => updateBot(botId, { unread: unread ? Math.max(1, bot(botId).unread) : 0 }),
+		setPins: ({ itemIds }) => {
+			state.pins = itemIds;
+			return { itemIds };
+		},
 		setSections: ({ sections }) => {
 			state.sections = sections;
 			return { sections };
@@ -496,6 +504,57 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 					pluginId: appId,
 				})),
 			};
+		},
+		// A team file of the group's bots and the group, built from each bot's own export (the fake keeps no secrets).
+		exportTeam: ({ groupId }) => {
+			const group = find(state.groups, groupId, "group");
+			return {
+				team: {
+					format: TEAM_FORMAT,
+					version: TEAM_VERSION,
+					name: group.name,
+					bots: group.memberIds.map((id) => ({
+						key: id,
+						purpose: bot(id).purpose,
+						recipe: { ...(handlers.exportBot({ botId: id }) as Recipe), memory: [] },
+					})),
+					groups: [{ name: group.name, members: group.memberIds, lead: group.leadId }],
+				},
+				replaced: 0,
+			};
+		},
+		importTeam: ({ team, bots, model }) => {
+			const made = new Map<string, Bot>();
+			const unmatched: string[] = [];
+			for (const [index, entry] of team.bots.entries()) {
+				if (!bots.includes(index)) continue;
+				const all = (list: readonly unknown[]) => list.map((_, i) => i);
+				const { bot: created, unmatchedPlugins } = handlers.importRecipe({
+					recipe: entry.recipe,
+					origin: "other",
+					memory: [],
+					sharedMemory: [],
+					skills: all(entry.recipe.skills),
+					routines: all(entry.recipe.routines),
+					plugins: all(entry.recipe.plugins),
+					runSetup: false,
+					...(model ? { model } : {}),
+				}) as { bot: Bot; unmatchedPlugins: string[] };
+				unmatched.push(...unmatchedPlugins);
+				made.set(entry.key, created);
+			}
+			const groups = team.groups.flatMap((group) =>
+				group.members.every((key) => made.has(key))
+					? [
+							handlers.createGroup({
+								name: group.name,
+								memberIds: group.members.map((key) => made.get(key)!.id),
+								leadId: made.get(group.lead)!.id,
+							}) as Group,
+						]
+					: [],
+			);
+			return { bots: [...made.values()], groups, unmatchedPlugins: unmatched };
 		},
 		importRecipe: (request) => {
 			const { recipe } = request;

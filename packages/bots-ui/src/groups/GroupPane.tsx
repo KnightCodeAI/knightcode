@@ -99,6 +99,31 @@ function GroupName({ group }: { group: Group }) {
 function GroupDetails({ group }: { group: Group }) {
 	const { data } = useBots();
 	const { update, saving, error } = useGroupUpdate(group);
+	const store = useStore();
+	const [shared, setShared] = useState<string>();
+	// The group and its bots as one team file, saved on this device: others add it from New bot, Import.
+	const share = async () => {
+		try {
+			const { team, replaced } = await store.api.exportTeam({ groupId: group.id });
+			const url = URL.createObjectURL(new Blob([JSON.stringify(team, null, 2)], { type: "application/json" }));
+			const link = Object.assign(document.createElement("a"), {
+				href: url,
+				download: `${
+					group.name
+						.toLowerCase()
+						.replace(/[^a-z0-9]+/g, "-")
+						.replace(/^-|-$/g, "") || "team"
+				}.team.json`,
+			});
+			link.click();
+			URL.revokeObjectURL(url);
+			setShared(
+				`Saved ${group.name}'s team file. It has no chats, memory or keys${replaced ? `, and ${replaced} ${replaced === 1 ? "value that looked secret was" : "values that looked secret were"} taken out` : ""}.`,
+			);
+		} catch {
+			setShared("The team file could not be made. Try again.");
+		}
+	};
 	const members = group.memberIds.map((id) => ({
 		value: id,
 		label: data?.bots.find((bot) => bot.id === id)?.name ?? id,
@@ -151,6 +176,27 @@ function GroupDetails({ group }: { group: Group }) {
 						: "The lead answers when no one is mentioned and can bring others in."}{" "}
 					After the turn limit, bots are asked to wrap up.
 				</p>
+			</section>
+			<section className="kb-group">
+				<div className="kb-group__title">Share</div>
+				<ul className="kb-group__list">
+					<li>
+						<button
+							type="button"
+							className="kb-group__row kb-group__row--button"
+							data-ref="share-team"
+							onClick={() => void share()}
+						>
+							<span>Save as a team file</span>
+							<span className="kb-group__value">Its bots and this chat</span>
+						</button>
+					</li>
+				</ul>
+				{shared && (
+					<p className="kb-settings__hint kb-group__note" role="status">
+						{shared}
+					</p>
+				)}
 			</section>
 			{error && (
 				<p className="kb-create__error" role="alert">

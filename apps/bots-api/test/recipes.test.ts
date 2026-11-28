@@ -100,6 +100,45 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 		expect(byName.plain?.triggers).toEqual([]);
 	}, 60_000);
 
+	it("saves a group and its bots as a team file without memory or secrets, and adds it to another account", async () => {
+		const { client, accountId, bot: writer } = await accountWithBot(front, "Writer");
+		const editor = await json<Bot>(await client.post("/api/bots", { name: "Editor" }));
+		await client.patch(`/api/bots/${writer.id}`, { purpose: "drafts posts", instructions: "Draft posts. The API key is sk-live-abcdefghijklmnopqrstuvwxyz123456." });
+		await scopedDatabase(pool).account(accountId, (sql) =>
+			new NotesStore(sql, accountId, writer.id).write({ name: "home", description: "home", body: "The owner lives in Leeds.", type: "fact" }),
+		);
+		await json(await client.post("/api/skills", { botId: writer.id, name: "House style", description: "Use when drafting", content: "1. Short sentences." }));
+		await json(await client.post("/api/routines", { botId: editor.id, name: "Morning edit", prompt: "Edit the drafts.", triggers: [{ kind: "schedule", cron: "0 9 * * 1-5", timeZone: "Europe/London" }], grant: { actions: [], targets: [], limits: {} }, active: true }));
+		const group = await json<{ id: string }>(await client.post("/api/groups", { name: "Desk", memberIds: [writer.id, editor.id], leadId: writer.id }));
+		const { team, replaced } = await json<{ team: { bots: { key: string; purpose?: string; recipe: Recipe }[]; groups: { name: string; members: string[]; lead: string }[] }; replaced: number }>(
+			await client.get(`/api/groups/${group.id}/team`),
+		);
+		expect(replaced).toBe(1);
+		const [w, e] = team.bots;
+		expect(w!.purpose).toBe("drafts posts");
+		expect(w!.recipe.profile.description).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz123456");
+		expect(w!.recipe.memory).toEqual([]);
+		expect(w!.recipe.skills.map((skill) => skill.name)).toEqual(["House style"]);
+		expect(e!.recipe.routines).toEqual([expect.objectContaining({ name: "Morning edit", schedule: { cron: "0 9 * * 1-5", timeZone: "Europe/London" } })]);
+		expect(team.groups).toEqual([{ name: "Desk", members: [w!.key, e!.key], lead: w!.key }]);
+		// Another account adds it: both bots, the group with its lead, the skill as the bot's own, the routine paused.
+		const other = await accountWithBot(front, "Someone");
+		const added = await json<{ bots: Bot[]; groups: { name: string; memberIds: string[]; leadId: string }[] }>(
+			await other.client.post("/api/teams/import", { team, bots: [0, 1] }),
+		);
+		const [newWriter, newEditor] = added.bots;
+		expect(added.bots.map((bot) => [bot.name, bot.purpose])).toEqual([["Writer", "drafts posts"], ["Editor", ""]]);
+		expect(added.groups).toEqual([expect.objectContaining({ name: "Desk", memberIds: [newWriter!.id, newEditor!.id], leadId: newWriter!.id })]);
+		const skills = await json<{ skills: Skill[] }>(await other.client.get("/api/skills"));
+		expect(skills.skills.find((skill) => skill.name === "House style")).toMatchObject({ scope: "bot", botId: newWriter!.id });
+		const routines = await json<{ routines: Routine[] }>(await other.client.get(`/api/routines?botId=${newEditor!.id}`));
+		expect(routines.routines).toEqual([expect.objectContaining({ name: "Morning edit", active: false, triggers: [{ kind: "schedule", cron: "0 9 * * 1-5", timeZone: "Europe/London" }] })]);
+		// Added again with one bot ticked: it takes the next free name, and the group, missing a bot, is not made.
+		const again = await json<{ bots: Bot[]; groups: unknown[] }>(await other.client.post("/api/teams/import", { team, bots: [0] }));
+		expect(again.bots.map((bot) => bot.name)).toEqual(["Writer 2"]);
+		expect(again.groups).toEqual([]);
+	}, 60_000);
+
 	it("duplicates a bot under the next free name, and restores an earlier version of its instructions", async () => {
 		const { client, bot } = await accountWithBot(front, "scout");
 		expect((await json<Bot>(await client.post(`/api/bots/${bot.id}/duplicate`, {}))).name).toBe("scout copy");

@@ -66,6 +66,7 @@ import {
 } from "./entities.ts";
 import { AvatarSchema } from "./avatars.ts";
 import { RecipeSchema } from "./recipe.ts";
+import { TeamFileSchema } from "./team.ts";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -237,7 +238,13 @@ export const ROUTES = [
 		"GET",
 		"/api/bots",
 		Obj({ archived: Opt(Type.Boolean()) }),
-		Obj({ bots: Type.Array(BotSchema), groups: Type.Array(GroupSchema), sections: Type.Array(SectionSchema) }),
+		Obj({
+			bots: Type.Array(BotSchema),
+			groups: Type.Array(GroupSchema),
+			sections: Type.Array(SectionSchema),
+			/** The order of the pinned bots and groups, as the owner arranged them. Pinning is each item's own flag. */
+			pins: Type.Array(Id),
+		}),
 	),
 	route(
 		"createBot",
@@ -258,6 +265,7 @@ export const ROUTES = [
 	route("pauseBot", "POST", "/api/bots/:botId/pause", Obj({ botId: Id }), BotSchema),
 	route("resumeBot", "POST", "/api/bots/:botId/resume", Obj({ botId: Id }), BotSchema),
 	route("markUnread", "POST", "/api/bots/:botId/unread", Obj({ botId: Id, unread: Type.Boolean() }), BotSchema),
+	route("setPins", "PUT", "/api/pins", Obj({ itemIds: Type.Array(Id) }), Obj({ itemIds: Type.Array(Id) })),
 	route(
 		"setSections",
 		"PUT",
@@ -317,6 +325,22 @@ export const ROUTES = [
 			model: Opt(ModelRefSchema),
 		}),
 		Obj({ bot: BotSchema, unmatchedPlugins: Type.Array(Type.String()) }),
+	),
+	/** A group chat's bots and the group as one team file; `replaced`: secret-shaped values taken out of its text. */
+	route(
+		"exportTeam",
+		"GET",
+		"/api/groups/:groupId/team",
+		Obj({ groupId: Id }),
+		Obj({ team: TeamFileSchema, replaced: Type.Number() }),
+	),
+	/** Adds the ticked bots of a team file (`bots`: their indexes), then each of its groups whose bots all came in. */
+	route(
+		"importTeam",
+		"POST",
+		"/api/teams/import",
+		Obj({ team: TeamFileSchema, bots: Selection, model: Opt(ModelRefSchema) }),
+		Obj({ bots: Type.Array(BotSchema), groups: Type.Array(GroupSchema), unmatchedPlugins: Type.Array(Type.String()) }),
 	),
 	route("listManagedBots", "GET", "/api/bots/:botId/managed", Obj({ botId: Id }), Obj({ bots: Type.Array(BotSchema) })),
 	route(

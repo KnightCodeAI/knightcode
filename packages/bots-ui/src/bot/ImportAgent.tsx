@@ -1,7 +1,8 @@
 // Import an agent from another app: copy a prompt to the old assistant, paste its answer (or pick the file it made),
 // or pick an OpenClaw or Hermes folder (or a zip of one), review every item, then create. Only pasted or picked
-// text is read, on this device; nothing is fetched from anywhere.
-import { parseRecipe, type Recipe } from "@knightcode/bots-protocol";
+// text is read, on this device; nothing is fetched from anywhere. A team file (several bots and their group chats) gets
+// its own review and adds them all at once.
+import { isTeamFile, parseRecipe, parseTeamFile, type Recipe, type TeamFile } from "@knightcode/bots-protocol";
 import { Check, Copy, FileUp, FolderUp } from "../icons/index.ts";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
@@ -19,6 +20,7 @@ import {
 } from "./agent-folder.ts";
 import { describeError } from "./CreateBot.tsx";
 import { cleanRecipe, defaultSelection, RecipePreview, type RecipeSelection } from "./RecipePreview.tsx";
+import { TeamPreview } from "./TeamPreview.tsx";
 
 /** The prompt the user sends to the assistant they are leaving. It asks for exactly the recipe format. */
 export const COPY_PROMPT = `I'm moving you to KnightCode Bots. Write yourself out as one JSON block in exactly this shape, and nothing else:
@@ -55,6 +57,9 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 	const folder = useRef<HTMLInputElement>(null);
 	// What a picked folder or zip held, for the note above the preview.
 	const [found, setFound] = useState<FolderImport & { name: string }>();
+	// A team file, and which of its bots are ticked.
+	const [team, setTeam] = useState<TeamFile>();
+	const [teamBots, setTeamBots] = useState<number[]>([]);
 
 	/** A picked folder or zip: read here, turned into a recipe, and shown in the same preview. */
 	const readAgent = async (work: Promise<ReadAgent>) => {
@@ -81,9 +86,29 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 	const read = (value: string) => {
 		setFound(undefined);
 		setText(value);
+		setTeam(undefined);
 		if (!value.trim()) {
 			setRecipe(undefined);
 			setProblem(undefined);
+			return;
+		}
+		// A team file: its own review.
+		let json: unknown;
+		try {
+			json = JSON.parse(extractJson(value));
+		} catch {
+			json = undefined;
+		}
+		if (isTeamFile(json)) {
+			setRecipe(undefined);
+			try {
+				const parsed = parseTeamFile(json);
+				setTeam(parsed);
+				setTeamBots(parsed.bots.map((_, index) => index));
+				setProblem(undefined);
+			} catch (cause) {
+				setProblem(cause instanceof Error ? cause.message : "This team file could not be read.");
+			}
 			return;
 		}
 		try {
@@ -101,6 +126,23 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 		setOwn(true);
 		setCopied(true);
 		setTimeout(() => setCopied(false), 1500);
+	};
+	const addTeam = async () => {
+		if (!team || teamBots.length === 0) return;
+		setBusy(true);
+		try {
+			const added = await store.api.importTeam({ team, bots: teamBots });
+			store.reload(BOTS);
+			if (added.unmatchedPlugins.length)
+				toast({ text: `Not in the catalog yet: ${added.unmatchedPlugins.join(", ")}` });
+			const group = added.groups[0];
+			if (group) navigate({ name: "group", groupId: group.id });
+			else if (added.bots[0]) navigate({ name: "bot", botId: added.bots[0].id, pane: "closed" });
+		} catch (cause) {
+			setProblem(describeError(cause));
+		} finally {
+			setBusy(false);
+		}
 	};
 	const create = async () => {
 		if (!recipe || !selection) return;
@@ -176,7 +218,7 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 				</div>
 				<Textarea
 					aria-label="Paste"
-					placeholder="Paste the answer or recipe JSON"
+					placeholder="Paste the answer, a recipe or a team file"
 					className="kb-import__paste"
 					value={text}
 					spellCheck={false}
@@ -205,6 +247,7 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 				{recipe && selection && (
 					<RecipePreview recipe={recipe} selection={selection} onChange={setSelection} own={own} />
 				)}
+				{team && <TeamPreview team={team} selected={teamBots} onChange={setTeamBots} />}
 			</div>
 			<footer className="kb-dialog__footer">
 				{tabs}
@@ -212,9 +255,15 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 				<Button variant="secondary" onClick={onCancel}>
 					Cancel
 				</Button>
-				<Button variant="primary" disabled={!recipe || busy} onClick={() => void create()}>
-					Create bot
-				</Button>
+				{team ? (
+					<Button variant="primary" disabled={teamBots.length === 0 || busy} onClick={() => void addTeam()}>
+						{teamBots.length === 1 ? "Add 1 bot" : `Add ${teamBots.length} bots`}
+					</Button>
+				) : (
+					<Button variant="primary" disabled={!recipe || busy} onClick={() => void create()}>
+						Create bot
+					</Button>
+				)}
 			</footer>
 		</>
 	);
