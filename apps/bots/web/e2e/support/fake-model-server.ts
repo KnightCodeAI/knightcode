@@ -94,7 +94,17 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		response.on("finish", () => (logged.end = Date.now()));
 		const inGroup = system.includes("You are in the group chat");
 		let reply: Reply;
-		if (inGroup && bot && passing.has(bot)) reply = "PASS";
+		// The skill preparer (a bot saving a skill), unless scripted: the draft back as it was.
+		const preparing = system.startsWith("You are the skill preparer") && !(bot && forBot.get(bot)?.length);
+		if (preparing) reply = (() => {
+				try {
+					const draft = JSON.parse(textOf(lastUser)) as { description?: string; content?: string };
+					return JSON.stringify({ skill: { description: draft.description, content: draft.content } });
+				} catch {
+					return '{"skill": null}';
+				}
+			})();
+		else if (inGroup && bot && passing.has(bot)) reply = "PASS";
 		else if (bot && forBot.get(bot)?.length) reply = forBot.get(bot)!.shift()!;
 		else reply = scripted.shift() ?? (bot && byBot.has(bot) ? byBot.get(bot)! : `You said: ${textOf(lastUser).slice(0, 300)}`);
 		const id = `chatcmpl-${Date.now()}`;

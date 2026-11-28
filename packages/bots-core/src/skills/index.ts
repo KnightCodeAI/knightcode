@@ -31,3 +31,4 @@ export {
 	STEP_LOG_MAX,
 	stepLines,
 } from "./review.ts";
+export { PREPARE_INSTRUCTIONS, prepareSkill } from "./prepare.ts";

@@ -66,7 +66,7 @@ import { boardTool, ticketPrompt } from "@knightcode/bots-core/board";
 import { wakeRun } from "../runs/wake.ts";
 import { inboxTools } from "@knightcode/bots-core/mail";
 import { followComputerUse, returnFromComputer } from "./computer-model.ts";
-import { skillTools, stepLines } from "@knightcode/bots-core/skills";
+import { prepareSkill, skillTools, stepLines } from "@knightcode/bots-core/skills";
 import { isQuiet, LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
 	appendAccountEvent,
@@ -96,7 +96,7 @@ import { type BotChannelsConfig, channelInputAdmitted, deliverReplies, sendProgr
 import { ownerCards } from "./owner-cards.ts";
 import { botVaultTools } from "./vault.ts";
 import { botCodingTool, type CodingStartConfig } from "./coding.ts";
-import { type BotMemoryConfig, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
+import { type BotMemoryConfig, helperOf, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
 import { reviewSkills } from "./skill-review.ts";
 import { accountConnectors, botApps, checkBotTool } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
@@ -305,6 +305,11 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			accountId,
 			botId,
 			outside,
+			// A skill the bot saves is kept without anything personal, rewritten on its own model; without one, as written.
+			prepare: async (draft) => {
+				const helper = await helperOf(memoryConfig, accountId, botId);
+				return helper ? prepareSkill(helper, draft) : draft;
+			},
 			// A skill's scripts and assets go on its computer, within the same rules as its other computer tools.
 			...(settings.computerAccess && config.computers
 				? { computer: { allowed: computerAllowed(actions, accountId, botId) } }

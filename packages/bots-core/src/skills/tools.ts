@@ -34,6 +34,15 @@ export interface AbilitiesContext {
 	 * whether a card now waits for the owner). A skill's scripts and assets go there, in the run's env.
 	 */
 	computer?: { allowed(): Promise<ComputerRefusal | undefined> };
+	/**
+	 * Rewrites a skill the bot saves without anything personal (prepareSkill); null when nothing reusable remains.
+	 * Absent where the bot has no model to do it with: the skill is saved as written.
+	 */
+	prepare?(draft: {
+		name: string;
+		description: string;
+		content: string;
+	}): Promise<{ description: string; content: string } | null>;
 }
 
 const KNOWLEDGE_MAX = 40_000;
@@ -332,6 +341,23 @@ export function skillTools(context: AbilitiesContext): {
 						"Not saved: a skill cannot hold a password, key, code, card number or a link with a login in it. Use the vault, and name the credential in the steps instead.",
 						true,
 					);
+				// Kept only once nothing personal is left in it: names, numbers and amounts of one task do not belong in a
+				// procedure every later run reads.
+				if (context.prepare && !outside) {
+					let prepared: { description: string; content: string } | null;
+					try {
+						prepared = await context.prepare(fields);
+					} catch {
+						return text("Not saved: the skill could not be checked for personal details. Try saving it again.", true);
+					}
+					if (!prepared)
+						return text(
+							"Not saved: nothing reusable remained once the personal details were taken out. Write the steps as a procedure for any such task, with placeholders such as <order number>.",
+							true,
+						);
+					fields.description = prepared.description;
+					fields.content = prepared.content;
+				}
 				if (
 					!existing &&
 					(await usable()).filter((skill) => skill.scope === "bot" && skill.botId === botId).length >= MAX_OWN_SKILLS
