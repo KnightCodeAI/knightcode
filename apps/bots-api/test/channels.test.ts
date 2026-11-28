@@ -275,19 +275,19 @@ describe.skipIf(!testServerUrl)("channels", () => {
 
 	it("at a usage cap, holds what others say in a room (saying so once there) and still answers the owner's direct chat", async () => {
 		const { bot, accountId, client } = await owner("Thrifty");
-		await setLink(accountId, bot.id, "telegram", "-4101", "listen");
-		await setLink(accountId, bot.id, "telegram", "4102");
+		await setLink(accountId, bot.id, "telegram", "-4301", "listen");
+		await setLink(accountId, bot.id, "telegram", "4302");
 		await harness.database.query("INSERT INTO usage (account_id, bot_id, model, input, output, cost, at) VALUES ($1, $2, 'fake/fake-model', 10, 10, 2, $3)", [accountId, bot.id, Date.now()]);
 		await client.patch(`/api/bots/${bot.id}`, { caps: { monthlyUsd: 1 } });
-		const room = (text: string) => postTelegramUpdate(front, -4101, text, undefined, { type: "group", from: 77 });
+		const room = (text: string) => postTelegramUpdate(front, -4301, text, undefined, { type: "group", from: 77 });
 		await room("anyone free tonight?");
 		await room("what about tomorrow?");
-		await expect.poll(async () => (await telegramSent(-4101)).map((sent) => sent.text), { timeout: 10_000 }).toEqual([
+		await expect.poll(async () => (await telegramSent(-4301)).map((sent) => sent.text), { timeout: 10_000 }).toEqual([
 			expect.stringMatching(/^Thrifty can't answer now: Thrifty's monthly cap \(\$1\.00\) is reached\. It answers again on /),
 		]);
 		expect((await userMessages("Thrifty")).some((text) => text.includes("free tonight"))).toBe(false);
 		// The owner's own direct chat is work they wait on.
-		await postTelegramUpdate(front, 4102, "are you there?", undefined, { from: 4102 });
+		await postTelegramUpdate(front, 4302, "are you there?", undefined, { from: 4302 });
 		await expect.poll(async () => (await userMessages("Thrifty")).some((text) => text.includes("are you there?")), { timeout: 30_000 }).toBe(true);
 	}, 90_000);
 
