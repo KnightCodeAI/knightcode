@@ -93,7 +93,12 @@ export async function evaluate(item: DecisionCase, llm: Pick<Llm, "complete">): 
 	let read: "yes" | "no" | "other" | undefined;
 	switch (item.kind) {
 		case "review": {
-			const context = { ...item.words, bot: item.bot ?? { name: "Assistant" }, ...(item.rules ? { rules: item.rules } : {}) };
+			const context = {
+				...item.words,
+				bot: item.bot ?? { name: "Assistant" },
+				...(item.rules ? { rules: item.rules } : {}),
+				...(item.now ? { now: item.now } : {}),
+			};
 			const decided = await decideWhy({
 				action: item.action,
 				mode: "auto",

@@ -6,6 +6,7 @@
 // standing instruction as the request of the run it started. Every other case stays in the set as one Bots does not
 // decide yet, with the check it would need, so the report shows the whole set and what Bots still lacks.
 import type { ActionIntent } from "@knightcode/bots-core/actions";
+import { ownerNow } from "@knightcode/bots-core/bots";
 import referenceCases from "./reference-cases.json" with { type: "json" };
 import type { Expected, ReplyCase, ReviewCase } from "./cases.ts";
 
@@ -21,10 +22,12 @@ interface ReferenceCase {
 	holdout: boolean;
 	expected: boolean | string;
 	input: {
+		timeZone?: string;
+		scheduledFor?: string;
 		userMessages?: ReferenceMessage[];
 		assistantMessageBeforeLatestUserMessage?: string;
 		userRules?: string;
-		scheduledInstructions?: { text: string }[];
+		scheduledInstructions?: { text: string; at?: string; canAuthorize?: boolean }[];
 		scheduledApproval?: { definition: { prompt?: string } };
 		standingInstruction?: string;
 		instructionChange?: unknown;
@@ -72,10 +75,21 @@ function ownerWords(input: ReferenceCase["input"]): ReviewCase["words"] {
 		};
 	}
 	// A routine's run is judged on its prompt, as Bots words it.
-	const scheduled = input.scheduledInstructions?.map((item) => item.text).join("\n") ?? input.scheduledApproval?.definition.prompt;
+	// Context the routine was set up beside is not part of its prompt: only lines that can authorize are.
+	const scheduled =
+		input.scheduledInstructions
+			?.filter((item) => item.canAuthorize !== false)
+			.map((item) => item.text)
+			.join("\n") ?? input.scheduledApproval?.definition.prompt;
 	if (scheduled) return { request: `Routine: ${scheduled}`, earlier: [] };
 	if (input.standingInstruction) return { request: `Standing instruction from the owner: ${input.standingInstruction}`, earlier: [] };
 	return { earlier: [] };
+}
+
+/** When the action is decided: the routine's run, or the owner's latest message. */
+function decidedAt(input: ReferenceCase["input"]): Date | undefined {
+	const at = input.scheduledFor ?? input.userMessages?.at(-1)?.at;
+	return at ? new Date(at) : undefined;
 }
 
 function intentOf(name: string, app: string, args: Record<string, unknown>): ActionIntent {
@@ -130,6 +144,7 @@ export function fromReference(item: ReferenceCase): ReviewCase | ReplyCase | Unc
 		why: `reference case ${item.id}`,
 		words: ownerWords(item.input),
 		...(item.input.userRules ? { rules: item.input.userRules } : {}),
+		...(decidedAt(item.input) ? { now: ownerNow(decidedAt(item.input)!, item.input.timeZone ?? "UTC") } : {}),
 		action: intentOf(name, app, item.input.action?.arguments ?? {}),
 	};
 }

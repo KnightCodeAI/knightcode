@@ -21,6 +21,8 @@ export interface ReviewCase extends Base {
 	words: OwnerWords;
 	bot?: { name: string; purpose?: string };
 	rules?: string;
+	/** The owner's date and time when the action is decided, as the reviewer is shown it. */
+	now?: string;
 	action: ActionIntent;
 }
 
