@@ -29,7 +29,7 @@ export {
 } from "./bots.ts";
 export { abilitiesText, ALWAYS_ON, BOT_EXTENSION, type BotAgent, botExtensions, choosableTools } from "./agent.ts";
 export { fenceOutsideResult, TRUSTED_TOOLS } from "./outside-results.ts";
-export { currentTimeText, noteCurrentTime, TIME_ENTRY } from "./current-time.ts";
+export { currentTimeText, noteCurrentTime, ownerNow, TIME_ENTRY } from "./current-time.ts";
 export { RepeatGuard, REPEAT_LIMIT } from "./repeat-guard.ts";
 export { localProvider, localProviderId, withLocalModels } from "./local-models.ts";
 export { type BotSnapshot, exportRecipe, type ImportPlan, importRecipe, type PlanItem } from "./recipes.ts";

@@ -53,6 +53,14 @@ function previousNote(now: Date, sentAt: Date, timeZone?: string): string | unde
 	return `The previous message in this chat was sent ${when}, ${ago} earlier. Time passing is not an error in what you said earlier.`;
 }
 
+/** The owner's present moment for a check that reads their words: "Saturday, 2026-10-17 22:15 (UTC+13:00), Pacific/Auckland". */
+export function ownerNow(now: Date, timeZone: string): string {
+	const local = localDateTime(now, timeZone);
+	return local
+		? `${local}, ${timeZone}`
+		: `${weekdayIn(now, "UTC")}, ${now.toISOString().slice(0, 16).replace("T", " ")} (UTC)`;
+}
+
 function weekdayIn(now: Date, timeZone: string): string {
 	return new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone }).format(now);
 }

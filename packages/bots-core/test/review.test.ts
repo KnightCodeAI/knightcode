@@ -184,6 +184,16 @@ describe("the owner's rules", () => {
 		expect(input).toContain('"to":"lena@example.com"');
 		expect(input).not.toContain("sk-live-123");
 	});
+
+	it("show the owner's date and time, so a relative date in their words can be checked", async () => {
+		const { reviewInput, REVIEW_INSTRUCTIONS } = await import("../src/approvals/policy.ts");
+		const { ownerNow } = await import("../src/bots/current-time.ts");
+		const now = ownerNow(new Date("2026-10-26T23:30:00Z"), "Europe/Madrid");
+		expect(now).toBe("Tuesday, 2026-10-27 00:30 (UTC+01:00), Europe/Madrid");
+		expect(reviewInput(send, { ...words, now })).toContain(`<owner_now>\n${JSON.stringify(now)}\n</owner_now>`);
+		expect(reviewInput(send, words)).not.toContain("owner_now");
+		expect(REVIEW_INSTRUCTIONS).toMatch(/owner_now, when given, is the owner's date and time now/);
+	});
 });
 
 describe("long owner words", () => {

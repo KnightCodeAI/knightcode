@@ -19,6 +19,8 @@ import {
 } from "../actions/actions.ts";
 import type { GateResult } from "../actions/action-tools.ts";
 import { ownerTexts, ownerWords } from "../bots/bots.ts";
+import { ownerNow } from "../bots/current-time.ts";
+import { readAccount } from "../account/account.ts";
 import { NOTE_REVIEW_INSTRUCTIONS, noteReviewInput, quoteFound } from "../memory/note-review.ts";
 import type { NoteCheck } from "../memory/tools.ts";
 import { SettingsStore } from "../bots/settings.ts";
@@ -92,7 +94,7 @@ export async function gate(
 	options: { alwaysAsk?: AlwaysAsk; reason?: string } = {},
 ): Promise<GateResult> {
 	const { database, accountId, botId } = context;
-	const { rules, mode, bot, words } = await database.account(accountId, async (sql) => {
+	const { rules, mode, bot, words, timeZone } = await database.account(accountId, async (sql) => {
 		const settings = await new SettingsStore(sql, accountId, botId).read();
 		const rules = await approvalSettings(sql, accountId);
 		// A bot on Default follows the account's mode.
@@ -103,6 +105,7 @@ export async function gate(
 			bot: { name: settings.name, ...(settings.purpose ? { purpose: settings.purpose } : {}) },
 			// What Auto-Review checks the action against: the owner's own words.
 			words: mode === "auto" ? await ownerWords(sql, botId) : { earlier: [] },
+			timeZone: mode === "auto" ? (await readAccount(sql, accountId)).timeZone : undefined,
 		};
 	});
 	const run = await context.runGrant();
@@ -126,7 +129,12 @@ export async function gate(
 					reviewer: modelReviewer(
 						reviewer.models,
 						rules.reviewer ?? reviewer.model,
-						{ ...words, bot, ...(ownerRules ? { rules: ownerRules } : {}) },
+						{
+							...words,
+							bot,
+							...(ownerRules ? { rules: ownerRules } : {}),
+							...(timeZone ? { now: ownerNow(new Date(), timeZone) } : {}),
+						},
 						rules.reviewerBackup ?? undefined,
 					),
 				}
