@@ -7,7 +7,16 @@ import type { Change, CurrentStep, History, MembersShape } from "./history.ts";
 import type { Address, KindShape } from "./host-kind.ts";
 import type { MessageData } from "./message.ts";
 import type { Params, ParamsData } from "./params.ts";
-import type { Grantable, Method, NullSchema, QueriesMember, Schema, Static, Ungranted } from "./schema.ts";
+import type {
+	Grantable,
+	Method,
+	NullSchema,
+	QueriesMember,
+	Schema,
+	StateSchemaOf,
+	Static,
+	Ungranted,
+} from "./schema.ts";
 import type { Snapshot } from "./snapshot.ts";
 
 export type Kind = "remote" | "local";
@@ -106,7 +115,7 @@ export type MembersImplementation<V extends MembersShape, X extends Context = Co
 	]: M extends keyof V["methods"]
 		? MethodFunction<Ungranted<V["methods"][M]>, X>
 		: M extends keyof V["state"]
-			? Watchable<Static<Ungranted<V["state"][M]>>>
+			? Watchable<Static<StateSchemaOf<V["state"][M]>>>
 			: M extends keyof NonNullable<V["keyed"]>
 				? KeyedWatchable<Static<NonNullable<V["keyed"]>[M]>, KeyOfMember<NonNullable<V["keyed"]>[M]>>
 				: M extends keyof NonNullable<V["events"]>
@@ -241,6 +250,11 @@ export type VersionData = {
 	readonly members: MembersData;
 	/** Its grantable members (slice 15 §1): a remote contract's; a caller has one only if its admission granted it. */
 	readonly grantable: ReadonlySet<string>;
+	/**
+	 * Its followed state members (the followed-members work: `listOf`, `whileFollowed`): a holder has their values, and the provider
+	 * runs the reads behind them, only while something follows them.
+	 */
+	readonly followed: ReadonlySet<string>;
 	/** The names an admission may grant at this version, sorted: its grantable members and the flags (the wire's indexes). */
 	readonly grants: readonly string[];
 	/** The changes that produced this version; empty for a base. */
@@ -428,6 +442,14 @@ export function memberOrder(members: MembersData): MemberNames {
 }
 
 const memberOrders = new WeakMap<MembersData, MemberNames>();
+
+/**
+ * The names of `version`'s state members, grantable ones included, sorted: what a hold's followed members are indexes
+ * into (`hold.follows`, `follow`).
+ */
+export function sortedState(version: VersionData): readonly string[] {
+	return memberOrder(version.members).state;
+}
 
 const NO_NAMES: readonly string[] = [];
 

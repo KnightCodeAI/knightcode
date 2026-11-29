@@ -1137,6 +1137,7 @@ export class ChordHost<P extends Principal = Principal, R extends JsonValue = Js
 		this.#routes.set(Kind.kind, route);
 		return {
 			retry: (address) => route.retry(address.key),
+			recover: (address) => route.recover(address.key),
 			suspend: (address) => route.suspend(address.key),
 		};
 	}
