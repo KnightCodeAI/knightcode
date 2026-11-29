@@ -77,7 +77,7 @@ describe("parts", () => {
 
 	// D83: a bound `LIMIT ?` made SQLite compile each page's statement (rows, records, revisions) at every page.
 	it.skipIf(!COUNTS_COMPILES)(
-		"a second export compiles nothing: every page's statement is prepared once (skipped where node:sqlite has no setAuthorizer)",
+		"a second export compiles nothing: every page's statement is prepared once (skipped where compiles cannot be counted)",
 		async () => {
 			const counting = await compileCountingStore();
 			store = await archiveStore(undefined, counting.store);

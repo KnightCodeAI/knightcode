@@ -385,7 +385,7 @@ describe("reads (slice 6b §1.4, §2.4)", () => {
 	// D83: the store binds a scan's limit as `LIMIT +?` (a bare `LIMIT ?` compiled the statement at every call);
 	// `findLatestHeadMarker`'s first-row reads have `LIMIT 1` in their text.
 	it.skipIf(!COUNTS_COMPILES)(
-		"scans of another limit and first-row reads compile nothing once prepared (skipped where node:sqlite has no setAuthorizer)",
+		"scans of another limit and first-row reads compile nothing once prepared (skipped where compiles cannot be counted)",
 		async () => {
 			const { db, compiles } = compileCounting();
 			const store = await openStore(sqliteBackend(db), context);

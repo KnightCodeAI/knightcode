@@ -230,7 +230,7 @@ describe("a joined named query", () => {
 describe("statements compiled per page and per run (D83)", () => {
 	// A bound `LIMIT ?` made SQLite compile a page's statement at every call.
 	it.skipIf(!COUNTS_COMPILES)(
-		"a page of another size compiles nothing once its statement is prepared (skipped where node:sqlite has no setAuthorizer)",
+		"a page of another size compiles nothing once its statement is prepared (skipped where compiles cannot be counted)",
 		async () => {
 			const { store, compiles } = await compileCountingStore();
 			const { host } = await hosted(store);
@@ -248,7 +248,7 @@ describe("statements compiled per page and per run (D83)", () => {
 
 	// A named live query runs in its provider's commit step: its statement too is prepared once (review round 1).
 	it.skipIf(!COUNTS_COMPILES)(
-		"a named live query compiles nothing on a second write by its joined owner (skipped where node:sqlite has no setAuthorizer)",
+		"a named live query compiles nothing on a second write by its joined owner (skipped where compiles cannot be counted)",
 		async () => {
 			const { store, compiles } = await compileCountingStore();
 			const { host } = await hosted(store);

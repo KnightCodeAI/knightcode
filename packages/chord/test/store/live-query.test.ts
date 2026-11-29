@@ -205,7 +205,7 @@ describe("publication", () => {
 
 	// D83: with a bound `LIMIT ?`, SQLite compiled the run's statement again at every commit.
 	it.skipIf(!COUNTS_COMPILES)(
-		"a commit's run compiles no statement: the query's is prepared once (cost guard; skipped where node:sqlite has no setAuthorizer)",
+		"a commit's run compiles no statement: the query's is prepared once (cost guard; skipped where compiles cannot be counted)",
 		async () => {
 			const { store, compiles } = await compileCountingStore();
 			const { board: b, host } = await board(store);

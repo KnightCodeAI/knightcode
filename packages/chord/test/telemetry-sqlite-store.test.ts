@@ -78,7 +78,7 @@ describe("SQLite telemetry reads", () => {
 
 	// D83: a bound `LIMIT ?` made SQLite compile the trace heads' statement at every call.
 	it.skipIf(!COUNTS_COMPILES)(
-		"a page of another limit compiles nothing once its statements are prepared (skipped where node:sqlite has no setAuthorizer)",
+		"a page of another limit compiles nothing once its statements are prepared (skipped where compiles cannot be counted)",
 		async () => {
 			const { db, compiles } = compileCounting();
 			const context = await createSqliteTelemetry(db);

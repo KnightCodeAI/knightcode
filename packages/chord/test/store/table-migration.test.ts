@@ -123,7 +123,7 @@ describe("eager migrations", () => {
 
 	// D83: a bound `LIMIT ?` made SQLite compile the chunk's read at every chunk.
 	it.skipIf(!COUNTS_COMPILES)(
-		"compiles as many statements for five chunks as for two: a chunk's read is prepared once (skipped where node:sqlite has no setAuthorizer)",
+		"compiles as many statements for five chunks as for two: a chunk's read is prepared once (skipped where compiles cannot be counted)",
 		async () => {
 			const compilesFor = async (count: number): Promise<number> => {
 				const counting = await compileCountingStore({ outbox: true });

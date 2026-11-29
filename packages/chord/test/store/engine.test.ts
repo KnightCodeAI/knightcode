@@ -311,7 +311,7 @@ describe("records belonging to a host (schema 3)", () => {
 describe("pages of records and revisions (D83)", () => {
 	// A bound `LIMIT ?` made SQLite compile each page's statement at every call: activation loads and archive pages.
 	it.skipIf(!COUNTS_COMPILES)(
-		"a page of another limit compiles nothing once its statement is prepared (skipped where node:sqlite has no setAuthorizer)",
+		"a page of another limit compiles nothing once its statement is prepared (skipped where compiles cannot be counted)",
 		async () => {
 			const counting = await compileCountingStore();
 			const { store, commit, at, base, create, delta, read } = await engine(counting.store);

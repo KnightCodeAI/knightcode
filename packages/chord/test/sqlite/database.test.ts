@@ -29,7 +29,7 @@ describe("a bound limit", () => {
 	// D83: SQLite's planner reads a bare `LIMIT ?`'s value, so each bind expires the statement and the next run
 	// compiles it again (b1177's 11 µs against 0.9 µs a lookup). If a SQLite version stops doing either, this says so.
 	it.skipIf(!COUNTS_COMPILES)(
-		"is compiled once whatever the limit; a bare LIMIT ? compiles at every run (skipped where node:sqlite has no setAuthorizer)",
+		"is compiled once whatever the limit; a bare LIMIT ? compiles at every run (skipped where compiles cannot be counted)",
 		async () => {
 			const { db, compiles } = compileCounting();
 			await numbers(db);

@@ -206,7 +206,7 @@ describe("statements compiled per run (D83)", () => {
 	// A bound `LIMIT ?` made SQLite compile a window's statement at every run and load: its first page, a `more`'s
 	// rows behind the end, a run through the end.
 	it.skipIf(!COUNTS_COMPILES)(
-		"a window's runs and loads compile nothing once their statements are prepared, whatever their limits (skipped where node:sqlite has no setAuthorizer)",
+		"a window's runs and loads compile nothing once their statements are prepared, whatever their limits (skipped where compiles cannot be counted)",
 		async () => {
 			const counting = await compileCountingStore();
 			const { store, host, rows, screen } = await hosted(3, 20, counting.store);

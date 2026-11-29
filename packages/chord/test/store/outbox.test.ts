@@ -131,7 +131,7 @@ describe("the outbox", () => {
 
 	// D83: a bound `LIMIT ?` made SQLite compile the read's statement at every call (sync reads it per batch).
 	it.skipIf(!COUNTS_COMPILES)(
-		"a read of another limit compiles nothing once its statement is prepared (skipped where node:sqlite has no setAuthorizer)",
+		"a read of another limit compiles nothing once its statement is prepared (skipped where compiles cannot be counted)",
 		async () => {
 			const { store, compiles } = await compileCountingStore({ outbox: true });
 			await created(store);
