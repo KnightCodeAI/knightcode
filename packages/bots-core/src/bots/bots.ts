@@ -475,6 +475,11 @@ export async function ownerWords(sql: Sql, botId: string, now = Date.now()): Pro
 const QUOTE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** The owner's recent messages (the last five, from the past day), for checking that they wrote a note's quote. */
+/** The owner's latest words to this bot, however old: what tells their language. */
+export async function latestOwnerWords(sql: Sql, botId: string): Promise<string | undefined> {
+	return ownerWordList(await meta(sql, botId, "owner_words")).at(-1)?.text;
+}
+
 export async function ownerTexts(sql: Sql, botId: string, now = Date.now()): Promise<string[]> {
 	return ownerWordList(await meta(sql, botId, "owner_words"))
 		.filter((word) => now - word.at <= QUOTE_WINDOW_MS)

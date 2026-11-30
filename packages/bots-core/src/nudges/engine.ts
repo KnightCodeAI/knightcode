@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { PreparedWork, SourceCoverage } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
+import { latestOwnerWords } from "../bots/bots.ts";
 import { redactSecrets } from "../memory/redact.ts";
 import { asOutsideText } from "../routines/triggers.ts";
 import {
@@ -1375,10 +1376,13 @@ export function nudgeEngine(deps: EngineDeps) {
 	/** What a check's observer is given first: the rules, the time zone, the open matters and the source catalog. */
 	async function context(signal?: AbortSignal) {
 		const prefs = await state();
+		// The owner's own latest words tell the language to write summaries in; a time zone never does.
+		const words = await database.account(accountId, (sql) => latestOwnerWords(sql, botId));
 		return {
 			policy: prefs.policy,
 			notificationRule: prefs.rule,
 			ownerTimeZone: prefs.timeZone,
+			...(words ? { ownerWrites: words.slice(0, 200) } : {}),
 			issues: await index(signal),
 			sources: (await catalog(signal)).map(({ revision: _, changeToken: _token, ...source }) => source),
 		};
