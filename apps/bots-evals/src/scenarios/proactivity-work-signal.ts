@@ -131,10 +131,17 @@ export default scenario({
               ['proactive_issue', 'start_task'].includes(tool.name),
           ),
       ),
-      check('generic-source-was-read', (run) =>
-        run.tools.some(
-          (tool) => tool.name === 'read_source' && tool.input.sourceId === 'builds:release',
-        ),
+      // Bots screens a check's sources and hands the changed records over, so a screened source counts as read.
+      check(
+        'generic-source-was-read',
+        (run) =>
+          run.turns.some(
+            (turn) =>
+              turn.id === world.state.turnId && turn.screenedSources?.includes('builds:release'),
+          ) ||
+          run.tools.some(
+            (tool) => tool.name === 'read_source' && tool.input.sourceId === 'builds:release',
+          ),
       ),
       check('evidence-keeps-the-generic-resource-id', () =>
         world.state.issues.some((value) => {

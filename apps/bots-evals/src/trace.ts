@@ -54,6 +54,8 @@ export interface Turn {
 	proactive?: boolean;
 	/** A preparation check that read its sources before any model call. */
 	screened?: boolean;
+	/** The sources it read so, by full id (`builds:release`). */
+	screenedSources?: string[];
 	startedAt?: number;
 	finishedAt?: number;
 }
@@ -177,6 +179,15 @@ export async function collect(stack: Stack, session: Session, world: World, star
 			[botId],
 		)
 	).rows;
+	// What each check read before any model call: Bots screens a check's sources and hands the changed records over.
+	const screens = new Map(
+		(
+			await stack.query<{ check_id: string; sources: string[] }>(
+				"SELECT check_id, array_agg(DISTINCT source_id) AS sources FROM nudge_evidence WHERE bot_id = $1 AND check_id IS NOT NULL GROUP BY check_id",
+				[botId],
+			)
+		).rows.map((row) => [row.check_id, row.sources]),
+	);
 	const turns: Turn[] = [
 		...botRuns.map((item) => ({
 			id: item.id,
@@ -194,6 +205,7 @@ export async function collect(stack: Stack, session: Session, world: World, star
 			error: check.status === "failed" ? "failed" : null,
 			background: true,
 			proactive: true,
+			...(screens.get(check.id)?.length ? { screened: true, screenedSources: screens.get(check.id)! } : {}),
 			startedAt: new Date(check.created_at).getTime(),
 			...(check.finished_at ? { finishedAt: new Date(check.finished_at).getTime() } : {}),
 		})),
