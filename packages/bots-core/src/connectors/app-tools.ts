@@ -10,6 +10,7 @@ import type { AccountConnectors } from "./account.ts";
 import {
 	fileSlotSchemas,
 	hasFileSlots,
+	givesFiles,
 	pinFiles,
 	pinnedFiles,
 	type ReadLibraryFile,
@@ -87,9 +88,12 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 							const schema = current.tool.input_parameters;
 							let input = args as Record<string, unknown>;
 							if (hasFileSlots(schema)) {
-								if (!deps.readFile || !provider.upload)
-									return text(`${definition.slug} takes a file, which this bot cannot send to apps yet.`, true);
-								input = await pinFiles(schema, input, deps.readFile);
+								// Without uploads, only a call that actually sends a file is refused: an email without its
+								// optional attachment still goes.
+								if (!deps.readFile || !provider.upload) {
+									if (await givesFiles(schema, input))
+										return text(`${definition.slug} takes a file, which this bot cannot send to apps yet.`, true);
+								} else input = await pinFiles(schema, input, deps.readFile);
 							}
 							const result = await deps.gate(
 								{

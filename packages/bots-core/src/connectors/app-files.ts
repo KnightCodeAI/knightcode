@@ -93,6 +93,16 @@ const idOf = (value: unknown): string | undefined =>
 	isNode(value) && typeof value.file === "string" && value.file.trim() ? value.file.trim() : undefined;
 
 /** The arguments with each library file pinned; throws, saying what to give, when a file is missing or unusable. */
+/** Whether `args` sets any of the tool's file parameters: a send without its optional attachment sets none. */
+export async function givesFiles(schema: unknown, args: Record<string, unknown>): Promise<boolean> {
+	let found = false;
+	await mapSlots(schema, args, async (value) => {
+		found = true;
+		return value;
+	});
+	return found;
+}
+
 export async function pinFiles(
 	schema: unknown,
 	args: Record<string, unknown>,

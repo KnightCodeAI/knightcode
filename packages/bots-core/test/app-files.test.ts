@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	fileSlotSchemas,
+	givesFiles,
 	hasFileSlots,
 	type LibraryFile,
 	pinFiles,
@@ -31,6 +32,15 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 function library(files: Record<string, LibraryFile>): ReadLibraryFile {
 	return async (id) => files[id];
 }
+
+describe("a call that sends no file", () => {
+	it("sets none of the tool's file parameters, so an app without uploads still takes it", async () => {
+		expect(await givesFiles(SCHEMA, { folder: "Reports" })).toBe(false);
+		expect(await givesFiles(SCHEMA, { folder: "Reports", maybe: null })).toBe(false);
+		expect(await givesFiles(SCHEMA, { file: { file: "file_1" } })).toBe(true);
+		expect(await givesFiles(SCHEMA, { attachments: [{ file: "file_2" }] })).toBe(true);
+	});
+});
 
 describe("file slot schemas", () => {
 	it("offers a library file id in place of the provider's upload reference, everywhere it appears", () => {
