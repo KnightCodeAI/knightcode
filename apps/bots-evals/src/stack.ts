@@ -16,11 +16,12 @@
 // process and drops the database.
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { connectorSettingsFrom } from "@knightcode/bots-adapters";
+import { computerSettingsFrom, connectorSettingsFrom } from "@knightcode/bots-adapters";
+import { applyBilling, grantCredits } from "@knightcode/bots-core/billing";
 import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
 import { migrateJobQueue, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { importKek } from "@knightcode/bots-core/vault";
-import { openDatabase, openFanout } from "@knightcode/bots-db";
+import { openDatabase, openFanout, scopedDatabase } from "@knightcode/bots-db";
 import { createTestDatabase, type TestDatabase } from "@knightcode/bots-db/testing";
 import pg from "pg";
 import type { ApiComposition } from "../../bots-api/src/composition.ts";
@@ -110,7 +111,8 @@ export async function startStack(options: { model: Model; world: World; timeZone
 			channels: { mailDomain: "bots.eval.example", slack: {} },
 			events: {},
 			payments: { stripe: {} },
-			computers: { provider: "e2b", e2b: { template: "knightcode-computer" } },
+			// The machine bots use: E2B with E2B_API_KEY, or COMPUTER_PROVIDER=docker with a supervisor.
+			computers: computerSettingsFrom(process.env),
 			async close() {},
 		};
 		const api = await startApi(composition, { idleMs: 120_000 });
@@ -123,6 +125,11 @@ export async function startStack(options: { model: Model; world: World; timeZone
 			return response.body;
 		};
 		const { accountId } = (await ok("POST", "/__dev/session", {})) as { accountId: string };
+		// The owner's plan and credits, so the bot's computer can start where one is configured.
+		await scopedDatabase(opened.pool).account(accountId, async (sql) => {
+			await grantCredits(sql, accountId, 2_000, `evals:${accountId}`);
+			await applyBilling(sql, accountId, [{ type: "plan", status: "trialing", at: Date.now() }]);
+		});
 		if (model.apiKey) await ok("POST", `/api/providers/${encodeURIComponent(model.provider)}`, { apiKey: model.apiKey });
 		await ok("PATCH", "/api/account", {
 			defaultModel: { provider: model.devUrl ? "fake" : model.provider, modelId: model.modelId },

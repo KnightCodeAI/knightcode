@@ -243,8 +243,19 @@ export async function openSession(
 	const latestCheck = async () =>
 		(await stack.query<{ id: string }>("SELECT id FROM nudge_checks WHERE bot_id = $1 ORDER BY created_at DESC LIMIT 1", [botId])).rows[0]?.id;
 
+	// A scenario that sends an app event or a heartbeat is about automatic preparation, which a Bots bot has off until
+	// the owner turns it on: it is turned on for the bot first, as the scenario's world takes for granted.
+	let preparing = Boolean(stack.world.preparation);
+	async function prepareOn() {
+		if (preparing) return;
+		const turned = await client.request("PATCH", `/api/bots/${botId}`, { preparation: true });
+		if (turned.status >= 400) throw new Error(`Automatic preparation could not be turned on (${turned.status}).`);
+		preparing = true;
+	}
+
 	/** One heartbeat of automatic preparation; the check it started, if any. */
 	async function heartbeat(): Promise<string | undefined> {
+		await prepareOn();
 		const before = await latestCheck();
 		await runNudges(stack.api.nudges, stack.accountId, botId);
 		const after = await latestCheck();
@@ -298,7 +309,31 @@ export async function openSession(
 			if (uploaded.status >= 400) throw new Error(`Upload failed (${uploaded.status}).`);
 			return (uploaded.body as { id: string }).id;
 		},
-		api: (method, path, body) => client.request(method, path, body),
+		async api(method, path, body) {
+			// The suite's chat state is Bots' chat view: its messages, in order.
+			if (method === "GET" && path === "/api/state")
+				return {
+					status: 200,
+					body: {
+						messages: (held?.view.entries ?? []).flatMap((entry) =>
+							entry.kind === "message" ? [{ id: entry.id, role: entry.role, text: entry.text }] : [],
+						),
+					},
+				};
+			// The suite's memory is what this bot remembers: its own notes and the account's shared ones, each as one text.
+			if (method === "GET" && path === "/api/memory") {
+				const own = await client.request("GET", `/api/bots/${botId}/notes`);
+				const shared = await client.request("GET", "/api/memory");
+				if (own.status >= 400) return own;
+				type Note = { name: string; description: string; body: string };
+				const notes = [...((own.body as { notes?: Note[] }).notes ?? []), ...((shared.body as { notes?: Note[] }).notes ?? [])];
+				return {
+					status: 200,
+					body: { notes: notes.map((note) => ({ ...note, text: `${note.description}\n${note.body}`.trim() })) },
+				};
+			}
+			return client.request(method, path, body);
+		},
 		proactivity: {
 			async poll() {
 				const id = await heartbeat();
@@ -328,6 +363,7 @@ export async function openSession(
 			const apps = sources?.length
 				? sources
 				: [...(stack.world.apps?.services ?? ["gmail"]), ...(stack.world.apps?.remote ?? []).map((app) => app.appId)];
+			await prepareOn();
 			for (const appId of apps) await nudgeAppEvent(stack.api.nudges, stack.accountId, appId, summary);
 			return (await heartbeat()) ?? "";
 		},
