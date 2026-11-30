@@ -520,6 +520,15 @@ export const RoutineSchema = Type.Object({
 	tellOnly: Opt(Type.Boolean()),
 	/** Why it ended, once it has: its end date passed, or the bot reached its outcome. */
 	ended: Opt(Type.String()),
+	/** What its latest run checked, which the next run compares with: the value, what it means, where it came from. */
+	lastCheck: Opt(
+		Type.Object({
+			value: Type.String({ maxLength: 500 }),
+			summary: Opt(Type.String({ maxLength: 500 })),
+			source: Opt(Type.String({ maxLength: 2048 })),
+			at: Time,
+		}),
+	),
 });
 export type Routine = Static<typeof RoutineSchema>;
 

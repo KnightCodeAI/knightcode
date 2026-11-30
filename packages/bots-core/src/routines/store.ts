@@ -62,6 +62,7 @@ type Row = {
 	until_text: string | null;
 	tell_only: boolean;
 	ended: string | null;
+	last_check: NonNullable<Routine["lastCheck"]> | null;
 };
 
 const toRoutine = (row: Row): Routine => ({
@@ -81,6 +82,7 @@ const toRoutine = (row: Row): Routine => ({
 	...(row.until_text ? { until: row.until_text } : {}),
 	...(row.tell_only ? { tellOnly: true } : {}),
 	...(row.ended ? { ended: row.ended } : {}),
+	...(row.last_check ? { lastCheck: row.last_check } : {}),
 });
 
 /** The next firing, unless it falls after the routine's end. */
@@ -248,6 +250,15 @@ export class RoutineStore {
 			[why.slice(0, 300), routineNow(), id, this.#botId],
 		);
 		return this.get(id);
+	}
+
+	/** Saves what a run checked, for the next run to compare with. */
+	async recordCheck(id: string, check: NonNullable<Routine["lastCheck"]>): Promise<void> {
+		await this.#sql.query("UPDATE routines SET last_check = $1 WHERE id = $2 AND bot_id = $3", [
+			JSON.stringify(check),
+			id,
+			this.#botId,
+		]);
 	}
 
 	/** Deletes a routine with its runs, retry and routing rows (they refer to it). */

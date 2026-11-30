@@ -4,7 +4,7 @@
 // worker's bot-alarm job runs) and the bot's my_routines tool. The GitHub and Slack cases move with the event sources.
 import type { ActionRecord, WriteAdapter } from "@knightcode/bots-core/actions";
 import { fireDue, type BotRoutinesConfig } from "@knightcode/bots-adapters";
-import { myRoutinesTool, setRoutineClock } from "@knightcode/bots-core/routines";
+import { myRoutinesTool, routineInput, setRoutineClock } from "@knightcode/bots-core/routines";
 import { hostEntries } from "@knightcode/bots-core/threads";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
@@ -287,6 +287,30 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		const created = await run({ action: "create", name: "Stand-up", prompt: "Ask for updates.", cron: "0 9 * * 1-5", ends: "2099-01-01T00:00:00Z", until: "the launch ships" });
 		expect(created).toMatch(/ends 2099-01-01T00:00:00.000Z; until: the launch ships; yours/);
 		expect(await run({ action: "create", name: "x", prompt: "y", cron: "0 9 * * *", ends: "2001-01-01" })).toMatch(/^ERROR `ends` must be a future/);
+	}, 60_000);
+
+	it("saves what a run checked on the routine, and the next run compares with it", async () => {
+		const { client, bot, accountId } = await owner("Watcher");
+		const watch = await create(client, bot.id, { name: "Price", prompt: "Check the price of the lamp.", triggers: [{ kind: "schedule", cron: "0 9 * * *", timeZone: "UTC" }], grant: noGrant });
+		const tool = myRoutinesTool({ database: scopedDatabase(pool), accountId, botId: bot.id, outside: async () => true, changed: async () => undefined });
+		const run = async (args: Record<string, unknown>) => {
+			const out = (await tool.execute(args as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+			return `${out.isError ? "ERROR " : ""}${out.output[0]!.text}`;
+		};
+		const first = await routineInput(watch, { firedAt: 1, title: "t", startedBy: "routine", lateMs: 0 });
+		expect(first.content).toContain(`save it with my_routines, action record, id ${watch.id}`);
+		expect(await run({ action: "record", id: watch.id })).toMatch(/^ERROR record needs the value/);
+		// A run that read the shop's page (outside text) still saves what it saw: it only sets what the next run compares with.
+		expect(await run({ action: "record", id: watch.id, value: "EUR 129", summary: "lamp price", source: "https://shop.example/lamp" })).toBe(
+			'Saved. The next run of "Price" compares with EUR 129.',
+		);
+		const saved = (await (await client.get(`/api/routines/${watch.id}`)).json()) as Routine;
+		expect(saved.lastCheck).toMatchObject({ value: "EUR 129", summary: "lamp price", source: "https://shop.example/lamp" });
+		const next = await routineInput(saved, { firedAt: 2, title: "t", startedBy: "routine", lateMs: 0 });
+		expect(next.content).toMatch(/last check, \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC: EUR 129 \(lamp price\), from https:\/\/shop\.example\/lamp\. Compare with it\./);
+		// A one-off reminder never compares with anything.
+		const reminder = await routineInput({ ...watch, triggers: [{ kind: "schedule", at: Date.now() + 60_000, timeZone: "UTC" }] } as Routine, { firedAt: 3, title: "t", startedBy: "routine", lateMs: 0 });
+		expect(reminder.content).not.toContain("action record");
 	}, 60_000);
 
 	it("asks before every action in a routine that only tells the owner what it found, even in Never ask", async () => {

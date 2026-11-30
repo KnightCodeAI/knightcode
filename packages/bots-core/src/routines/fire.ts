@@ -135,6 +135,15 @@ export async function routineInput(
 	const until = routine.until
 		? `\n\n${ROUTINE_NOTE}runs until: ${routine.until}. Once that is reached, end it with my_routines, action finish, id ${routine.id}, saying what was reached. Until then, do only this run's part.)`
 		: "";
+	// What the last run checked, saved on the routine: the run compares with it rather than with what the chat still
+	// holds (a cleared or compacted chat has lost it), and saves its own check for the next one.
+	const check = routine.lastCheck;
+	const recurring = routine.triggers.some((trigger) => trigger.kind !== "schedule" || Boolean(trigger.cron));
+	const checked = check
+		? `\n\n${ROUTINE_NOTE}last check, ${new Date(check.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${check.value}${check.summary ? ` (${check.summary})` : ""}${check.source ? `, from ${check.source}` : ""}. Compare with it. When this run checks it again, save the new value with my_routines, action record, id ${routine.id}.)`
+		: recurring
+			? `\n\n${ROUTINE_NOTE}when this run checks a value that a later run should compare with (a price, a count, a status), save it with my_routines, action record, id ${routine.id}.)`
+			: "";
 	// A schedule whose end date comes before its next firing ends with this run (the store turns it off): the run says
 	// so, so "every day until Friday" closes with a last report rather than silence.
 	const last =
@@ -154,7 +163,7 @@ export async function routineInput(
 	return {
 		requestId: `routine:${routine.id}:${digest}${attempt ? `:retry${attempt}` : ""}`,
 		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
-		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}${last}${unattended}`,
+		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}${checked}${last}${unattended}`,
 		ownerRequest: `Routine "${routine.name}": ${routine.prompt}`.slice(0, 4000),
 	};
 }

@@ -125,10 +125,10 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 	return defineTool({
 		name: "my_routines",
 		description:
-			"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder); optional ends (ISO time: no run after it) and until (an outcome: it runs until that is reached). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses), ends (none clears), until. cancel: id. finish: id and reached (what was reached), for a routine that runs until an outcome, once the outcome is reached. You may change or cancel only routines you made; ask the owner for theirs.",
+			"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder); optional ends (ISO time: no run after it) and until (an outcome: it runs until that is reached). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses), ends (none clears), until. cancel: id. finish: id and reached (what was reached), for a routine that runs until an outcome, once the outcome is reached. record: id and value (what this run checked: a price, a count, a status), with summary and source (its link), so the next run compares with it. You may change or cancel only routines you made; ask the owner for theirs.",
 		deferred: true,
 		parameters: obj({
-			action: union([lit("list"), lit("create"), lit("update"), lit("cancel"), lit("finish")]),
+			action: union([lit("list"), lit("create"), lit("update"), lit("cancel"), lit("finish"), lit("record")]),
 			id: opt(str()),
 			name: opt(str()),
 			prompt: opt(str()),
@@ -139,6 +139,9 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			ends: opt(str({ description: "ISO time after which no run starts; none clears it" })),
 			until: opt(str({ description: "The outcome it runs until, in the owner's words" })),
 			reached: opt(str({ description: "For finish: what was reached" })),
+			value: opt(str({ description: "For record: the value this run checked, as the next run should compare it" })),
+			summary: opt(str({ description: "For record: what the value means, in a few words" })),
+			source: opt(str({ description: "For record: where it was read (a link)" })),
 		}),
 		execute: async (args) => {
 			const routines = await database.account(accountId, (sql) => new RoutineStore(sql, accountId, botId).list());
@@ -182,6 +185,20 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			}
 			const routine = routines.find((candidate) => candidate.id === args.id);
 			if (!routine) return say(`No routine ${args.id ?? ""}. List them first.`, true);
+			// A run's check only tells the next run what to compare with, so it is saved on any routine the run belongs to.
+			if (args.action === "record") {
+				const value = args.value?.trim();
+				if (!value) return say("record needs the value this run checked.", true);
+				await database.account(accountId, (sql) =>
+					new RoutineStore(sql, accountId, botId).recordCheck(routine.id, {
+						value: value.slice(0, 500),
+						...(args.summary?.trim() ? { summary: args.summary.trim().slice(0, 500) } : {}),
+						...(args.source?.trim() ? { source: args.source.trim().slice(0, 2048) } : {}),
+						at: Date.now(),
+					}),
+				);
+				return say(`Saved. The next run of "${routine.name}" compares with ${value.slice(0, 120)}.`);
+			}
 			// Finishing only stops work, so it reaches the owner's routines too, but only one that runs until an outcome.
 			if (args.action === "finish") {
 				if (!routine.until)
