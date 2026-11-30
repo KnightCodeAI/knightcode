@@ -58,6 +58,11 @@ export interface PolicyInput {
 	/** The bot taking the action, for rules narrowed to one bot. */
 	botId?: string;
 	outside: boolean;
+	/**
+	 * The owner's latest message plainly confirms sending what the bot proposed ("send it"): outside text in the run
+	 * then leaves the send to Auto-Review, which checks it is what was proposed. The owner's decision (2026-11-30).
+	 */
+	confirmed?: boolean;
 	grant?: Grant;
 	used?: { day: number; run: number };
 	reviewer?: Reviewer;
@@ -100,7 +105,8 @@ export async function decideWhy(
 	const { action, botId } = input;
 	if (input.block.some((rule) => ruleMatches(rule, action, botId))) return { decision: "refuse" };
 	if (input.ask?.some((rule) => ruleMatches(rule, action, botId))) return { decision: "ask", why: { kind: "list" } };
-	if (input.outside)
+	const confirmedHere = input.confirmed === true && input.mode === "auto" && Boolean(input.reviewer);
+	if (input.outside && !confirmedHere)
 		return input.grant && withinGrant(input.grant, action, input.used)
 			? underRules(action, input.rules)
 			: { decision: "ask", why: { kind: "outside" } };
@@ -115,6 +121,16 @@ export async function decideWhy(
 	} catch {
 		return { decision: "ask", why: { kind: "review", reason: REVIEW_FAILED } };
 	}
+}
+
+// "send it", "yes, send it", "ok, go ahead and send the email now please": a short message that only confirms a send.
+const SEND_IT =
+	/^(?:(?:yes|yep|yeah|ok|okay|sure|great|perfect|looks good|lgtm)[,.!]?\s+)?(?:please\s+)?(?:go ahead and\s+)?send(?:\s+(?:it|that|this|them|the (?:email|e-mail|message|reply|draft|mail)))?(?:\s+now)?(?:,?\s*please)?[.!]*$/i;
+
+/** The owner's latest message plainly confirms sending what the bot's message proposed, and says nothing more. */
+export function sendConfirmed(words: Pick<OwnerWords, "request" | "answered">): boolean {
+	const request = words.request?.trim() ?? "";
+	return Boolean(words.answered?.trim()) && request.length <= 80 && SEND_IT.test(request);
 }
 
 /**

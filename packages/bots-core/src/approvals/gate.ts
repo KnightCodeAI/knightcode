@@ -36,7 +36,7 @@ import {
 	pendingApprovalFor,
 } from "./approvals.ts";
 import { COMPUTER_CHECK_INSTRUCTIONS, computerActionShown, decideComputerAction } from "./computer-check.ts";
-import { decideWhy, modelReviewer, modelRulesCheck, reviewerCall, ruleMatches } from "./policy.ts";
+import { decideWhy, modelReviewer, modelRulesCheck, reviewerCall, ruleMatches, sendConfirmed } from "./policy.ts";
 import { decideSite, modelSiteReview } from "./site-check.ts";
 import { siteRuleRefusal } from "./site-rules.ts";
 import { approvalSettings, LIST_RULES_MAX, updateApprovalSettings } from "./settings.ts";
@@ -124,6 +124,8 @@ export async function gate(
 		botId,
 		// A read of the owner's own connected app sends nothing out: outside text in the run does not make it ask.
 		outside: options.read ? false : await context.outside(),
+		// "Send it" in reply to the bot's proposal: Auto-Review checks the send, outside text or not.
+		...(mode === "auto" && sendConfirmed(words) ? { confirmed: true } : {}),
 		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
 		...(reviewer && mode === "auto"
 			? {

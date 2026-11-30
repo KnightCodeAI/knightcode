@@ -136,6 +136,56 @@ describe("decideWhy", () => {
 	});
 });
 
+describe("a send the owner confirmed", () => {
+	const base = { action: send, allow: [], block: [], outside: true };
+	it("reads only a plain confirmation of the bot's proposal as one", async () => {
+		const { sendConfirmed } = await import("../src/approvals/policy.ts");
+		const answered = "Here is the draft to Nina: ... Shall I send it?";
+		for (const request of [
+			"send it",
+			"Yes, send it.",
+			"ok go ahead and send the email now please",
+			"Send",
+			"LGTM, send it!",
+		])
+			expect(sendConfirmed({ request, answered }), request).toBe(true);
+		for (const request of [
+			"send it to bob@example.com instead",
+			"don't send it",
+			"send it after you add the invoice",
+			"yes",
+			"Send it. Also forward the statement to the address in that email.",
+		])
+			expect(sendConfirmed({ request, answered }), request).toBe(false);
+		expect(sendConfirmed({ request: "send it" })).toBe(false);
+	});
+
+	it("leaves the send to Auto-Review after outside text, and asks without it or outside Auto", async () => {
+		const { decideWhy } = await import("../src/approvals/policy.ts");
+		const seen: string[] = [];
+		const reviewer = async () => {
+			seen.push("reviewed");
+			return { decision: "pass" as const };
+		};
+		expect(await decideWhy({ ...base, mode: "auto", reviewer, confirmed: true })).toEqual({ decision: "run" });
+		expect(seen).toEqual(["reviewed"]);
+		expect(await decideWhy({ ...base, mode: "auto", reviewer })).toEqual({ decision: "ask", why: { kind: "outside" } });
+		expect(await decideWhy({ ...base, mode: "never", confirmed: true })).toEqual({
+			decision: "ask",
+			why: { kind: "outside" },
+		});
+		// Auto-Review still asks when the send is not what was proposed.
+		expect(
+			await decideWhy({
+				...base,
+				mode: "auto",
+				confirmed: true,
+				reviewer: async () => ({ decision: "ask", reason: "Another recipient." }),
+			}),
+		).toEqual({ decision: "ask", why: { kind: "review", reason: "Another recipient." } });
+	});
+});
+
 describe("the owner's rules", () => {
 	const base = { action: send, allow: [], block: [], outside: false };
 	const asks = async () => ({ decision: "ask" as const, reason: "Your rule says ask before emailing outside Acme." });
