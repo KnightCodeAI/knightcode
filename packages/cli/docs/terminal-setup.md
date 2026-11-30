@@ -228,6 +228,8 @@ KnightCode automatically detects OSC 8 hyperlinks, inline image protocols, and t
 
 Settings take precedence over environment variables. An unset value or `auto` preserves automatic detection.
 
+GNU screen forwards truecolor only with `truecolor on` in `~/.screenrc` (screen 4.7 or later), so KnightCode uses 256 colors when `TERM` starts with `screen`. If you enabled it, set `KNIGHTCODE_TRUE_COLOR=1`.
+
 Only force a capability supported by the complete terminal path. Unsupported escape sequences can corrupt rendering. See [Environment Variables](environment-variables.md#knightcode-process-configuration) and [Settings](settings.md) for the canonical value definitions.
 
 ## Recover the terminal after KnightCode was killed
