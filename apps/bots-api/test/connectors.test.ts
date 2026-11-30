@@ -70,6 +70,17 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 	const approvalsOf = async (client: Browser, botId: string) =>
 		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals;
 
+	/** Sends the owner's `text` and waits for the bot's scripted run to end. */
+	async function turnText(client: Browser, botId: string, text: string) {
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId });
+		await expect.poll(() => socket.view(botId), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId, text, requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(() => socket.view(botId)?.running, { timeout: 10_000 }).toBe(true);
+		await expect.poll(() => socket.view(botId)?.running, { timeout: 30_000 }).toBe(false);
+		socket.ws.close();
+	}
+
 	/** Connects Gmail through Composio's page and gives the bot Gmail with `approvals`. */
 	async function gmailBot(name: string, approvals: "never" | "ask" | "auto" = "never") {
 		const account = await accountWithBot(front, name);
@@ -546,6 +557,62 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		});
 		expect((await approvalsOf(client, bot.id)).map((approval) => approval.action.tool)).toEqual(["gmail.GMAIL_GET_PROFILE"]);
 	}, 60_000);
+
+	it("sends after outside text when the owner's reply is a plain 'send it', with Auto-Review checking it", async () => {
+		const { client, bot } = await gmailBot("Sender", "auto");
+		await client.patch("/api/settings/approvals", { reviewer: { provider: "fake", modelId: "fake-model" } });
+		// Gmail's writes are left to the approval mode (by default they always ask, which no confirmation lifts).
+		await client.patch("/api/connections/gmail", { permissions: { reads: "auto", writes: "auto", tools: {} } });
+		const pass = '{"decision":"pass","reason":"It is the email the owner confirmed."}';
+		const sendTo = (to: string) => ({ recipient_email: to, subject: "Thanks", body: "Thank you for the workshop." });
+		/** One run that reads the inbox (outside text) and then sends; the reviewer passes every check it sees. */
+		async function readThenSend(text: string, to: string) {
+			await fetch(models("/__script"), {
+				method: "POST",
+				body: JSON.stringify({
+					reset: true,
+					forBot: {
+						Sender: [
+							{ tool: "tool_search", args: { query: "GMAIL_FETCH_EMAILS GMAIL_SEND_EMAIL" } },
+							{ tool: "GMAIL_FETCH_EMAILS", args: { max_results: 1 } },
+							{ tool: "GMAIL_SEND_EMAIL", args: sendTo(to) },
+							"Done.",
+						],
+					},
+					replies: [pass, pass, pass, pass],
+				}),
+			});
+			const socket = await uiSocket(front, await socketTicket(client));
+			socket.send({ type: "subscribe", botId: bot.id });
+			await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+			socket.send({ type: "submit", botId: bot.id, text, requestId: `r-${crypto.randomUUID()}` });
+			await expect.poll(() => socket.view(bot.id)?.running, { timeout: 10_000 }).toBe(true);
+			await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+			socket.ws.close();
+		}
+		const sent = async () =>
+			((await (await fetch(`${composio.url}/__executed`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as {
+				executed: { tool: string }[];
+			}).executed.filter((call) => call.tool === "GMAIL_SEND_EMAIL").length;
+		// The bot proposes a draft first: "send it" answers that message.
+		await fetch(models("/__script"), {
+			method: "POST",
+			body: JSON.stringify({ reset: true, forBot: { Sender: ["Here is the draft to Nina: thank you for the workshop. Shall I send it?"] } }),
+		});
+		await turnText(client, bot.id, "Draft a thank-you to nina@example.com for the workshop.");
+		const before = await sent();
+		await readThenSend("Looks good, send it.", "nina@example.com");
+		await expect.poll(sent, { timeout: 15_000 }).toBe(before + 1);
+		expect((await approvalsOf(client, bot.id)).filter((approval) => approval.action.tool === "gmail.GMAIL_SEND_EMAIL")).toEqual([]);
+		// A reply that asks for more than the send is not a confirmation: after outside text the send asks.
+		await readThenSend("Send it to bob@example.com as well.", "bob@example.com");
+		await expect
+			.poll(async () => (await approvalsOf(client, bot.id)).filter((approval) => approval.action.tool === "gmail.GMAIL_SEND_EMAIL"), { timeout: 15_000 })
+			.toHaveLength(1);
+		const [card] = (await approvalsOf(client, bot.id)).filter((approval) => approval.action.tool === "gmail.GMAIL_SEND_EMAIL");
+		expect(card?.why).toMatchObject({ kind: "outside" });
+		expect(await sent()).toBe(before + 1);
+	}, 90_000);
 
 	it("holds the owner's rules in Never ask: a rule to ask first puts up a card that says so", async () => {
 		const { client, bot } = await gmailBot("Ruled", "never");
