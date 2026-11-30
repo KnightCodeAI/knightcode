@@ -40,6 +40,14 @@ describe("what is checked", () => {
 			page: "https://a.site",
 			types: "hi",
 		});
+		// An answer to a page's prompt is typed into the page.
+		expect(
+			computerActionShown("browser_act", { ref: "dialog", do: "accept", text: "Groceries" }, "https://a.site/x"),
+		).toEqual({
+			on: "a web page",
+			page: "https://a.site",
+			types: "Groceries",
+		});
 		expect(computerActionShown("computer_act", { action: "key", keys: ["ctrl+v"] })).toEqual({
 			on: "the desktop",
 			presses: ["ctrl+v"],
@@ -57,6 +65,7 @@ describe("what is checked", () => {
 		expect(computerActionShown("my_screen_act", { actions: [{ kind: "scroll", x: 1, y: 2 }] })).toBeUndefined();
 		for (const [tool, args] of [
 			["browser_act", { ref: "e1", do: "click" }],
+			["browser_act", { ref: "dialog", do: "dismiss" }],
 			["browser_act", { ref: "e1", do: "type", vaultItem: "v1", field: "password" }],
 			["computer_act", { action: "click", x: 1, y: 2 }],
 			["computer_act", { action: "scroll" }],

@@ -7,7 +7,9 @@ export type BrowserRequest =
 	| { action: "navigate"; url: string }
 	| { action: "act"; ref: string; do: "click" | "type" | "select" | "press" | "hover" | "scroll"; text?: string }
 	| { action: "fill"; ref: string; secret: string }
-	| { action: "location" };
+	| { action: "location" }
+	/** Answers the dialog the page shows: accept (OK, with `text` for a prompt) or dismiss (Cancel). */
+	| { action: "dialog"; accept: boolean; text?: string };
 
 const SNAPSHOT_LINES = 400;
 /** How much of the page's visible text a snapshot carries. */
@@ -126,6 +128,8 @@ export async function pageAction(send: Send, user: string, request: BrowserReque
 	switch (request.action) {
 		case "location":
 			return pageInfo(send);
+		case "dialog":
+			return { error: "No dialog is open on the page." };
 		case "navigate": {
 			if (request.url === "back") await send("Runtime.evaluate", { expression: "history.back()" });
 			else if (!/^https?:\/\//i.test(request.url)) return { error: "Only http and https addresses can be opened." };
@@ -194,4 +198,57 @@ export async function pageAction(send: Send, user: string, request: BrowserReque
 			return pageInfo(send);
 		}
 	}
+}
+
+/** A JavaScript dialog the page shows (alert, confirm, prompt, or a "leave this page?" check). */
+export type PageDialog = { type: string; message: string };
+
+/** Subscribes to a DevTools event on the open session. */
+export type On = (method: string, handler: (params: any) => void) => void;
+
+/** What the bot is told while a dialog blocks the page. */
+export function dialogError(dialog: PageDialog): string {
+	const words = dialog.message.replace(/\s+/g, " ").trim().slice(0, 500);
+	const kind = dialog.type === "beforeunload" ? "a leave-this-page" : `a ${dialog.type}`;
+	return `The page is showing ${kind} dialog${words ? `: "${words}"` : ""}. Nothing on the page works until it is answered: use browser_act with do "accept" (OK) or "dismiss" (Cancel)${dialog.type === "prompt" ? ", and text for the answer it asks for" : ""}.`;
+}
+
+/**
+ * One browser request with the page's dialogs in view. A dialog stops the page's scripts, so every later step would
+ * wait on it: a request made while one is open, or one that opens it, returns at once with what it says, and the bot
+ * answers it with a dialog request. A leave-this-page check raised by the bot's own navigation is accepted.
+ */
+export async function pageRequest(send: Send, on: On, user: string, request: BrowserRequest) {
+	let open: PageDialog | undefined;
+	let opened: (dialog: PageDialog) => void = () => {};
+	const opening = new Promise<PageDialog>((resolve) => (opened = resolve));
+	const leaving = request.action === "navigate";
+	on("Page.javascriptDialogOpening", (params: { type?: string; message?: string }) => {
+		open = { type: String(params.type ?? "alert"), message: String(params.message ?? "") };
+		if (leaving && open.type === "beforeunload") {
+			open = undefined;
+			void send("Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined);
+			return;
+		}
+		opened(open);
+	});
+	on("Page.javascriptDialogClosed", () => (open = undefined));
+	// Enabling page events reports a dialog that is already open.
+	await send("Page.enable");
+	await sleep(50);
+	if (request.action === "dialog") {
+		if (!open) return { ...(await pageInfo(send)), error: "No dialog is open on the page." };
+		await send("Page.handleJavaScriptDialog", { accept: request.accept, ...(request.text === undefined ? {} : { promptText: request.text }) });
+		open = undefined;
+		await sleep(300);
+		return pageInfo(send);
+	}
+	if (open) return { dialog: open, error: dialogError(open) };
+	const done = pageAction(send, user, request);
+	const outcome = await Promise.race([done.then((result) => ({ result })), opening.then((dialog) => ({ dialog }))]);
+	if ("dialog" in outcome) {
+		done.catch(() => undefined);
+		return { dialog: outcome.dialog, error: dialogError(outcome.dialog) };
+	}
+	return outcome.result;
 }

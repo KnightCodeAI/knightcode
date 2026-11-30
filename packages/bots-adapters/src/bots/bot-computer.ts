@@ -156,6 +156,8 @@ export async function botComputer(
 			if (request.action === "snapshot" || request.action === "navigate")
 				await database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web"));
 			const result = await computerBrowser(computers, await name(), botId, request);
+			// A dialog's words are the page's too.
+			if (result.dialog) await database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web"));
 			if (result.url) page = result.url;
 			return result;
 		},

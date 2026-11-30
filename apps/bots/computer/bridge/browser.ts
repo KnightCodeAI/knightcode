@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromeFlags } from "../desktop/chrome-flags.ts";
 import { ensureSession, RUNUSER, run, type Session } from "./desktop.ts";
-import { type BrowserRequest, pageAction } from "./page.ts";
+import { type BrowserRequest, type On, pageRequest } from "./page.ts";
 
 export type { BrowserRequest };
 
@@ -56,8 +56,11 @@ export async function ensureChrome(user: string): Promise<{ session: Session; ta
 	return { session, target };
 }
 
-/** One DevTools session on a page: send a command, await its result. */
-async function devtools<T>(url: string, use: (send: (method: string, params?: object) => Promise<any>) => Promise<T>): Promise<T> {
+/** One DevTools session on a page: send a command and await its result, or hear an event. */
+async function devtools<T>(
+	url: string,
+	use: (send: (method: string, params?: object) => Promise<any>, on: On) => Promise<T>,
+): Promise<T> {
 	const socket = new WebSocket(url);
 	await new Promise<void>((resolve, reject) => {
 		socket.addEventListener("open", () => resolve(), { once: true });
@@ -65,8 +68,16 @@ async function devtools<T>(url: string, use: (send: (method: string, params?: ob
 	});
 	let next = 1;
 	const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
+	const listeners = new Map<string, ((params: any) => void)[]>();
 	socket.addEventListener("message", (event) => {
-		const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message: string } };
+		const message = JSON.parse(String(event.data)) as {
+			id?: number;
+			result?: unknown;
+			error?: { message: string };
+			method?: string;
+			params?: unknown;
+		};
+		if (message.method) for (const listener of listeners.get(message.method) ?? []) listener(message.params ?? {});
 		const waiter = message.id === undefined ? undefined : pending.get(message.id);
 		if (!waiter) return;
 		pending.delete(message.id!);
@@ -79,8 +90,9 @@ async function devtools<T>(url: string, use: (send: (method: string, params?: ob
 			pending.set(id, { resolve, reject });
 			socket.send(JSON.stringify({ id, method, params }));
 		});
+	const on: On = (method, handler) => listeners.set(method, [...(listeners.get(method) ?? []), handler]);
 	try {
-		return await use(send);
+		return await use(send, on);
 	} finally {
 		socket.close();
 	}
@@ -88,7 +100,7 @@ async function devtools<T>(url: string, use: (send: (method: string, params?: ob
 
 export async function browserAction(user: string, request: BrowserRequest) {
 	const { target } = await ensureChrome(user);
-	return devtools(target, (send) => pageAction(send, user, request));
+	return devtools(target, (send, on) => pageRequest(send, on, user, request));
 }
 
 /** Closes every bot's Chrome cleanly before a save, so profiles on disk are consistent. */

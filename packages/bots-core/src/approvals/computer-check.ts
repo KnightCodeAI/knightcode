@@ -68,7 +68,8 @@ export function computerActionShown(
 		case "run_on_my_computer":
 			return { on: "the owner's own computer", ...shownCommand(String(args.command ?? "")) };
 		case "browser_act":
-			return args.do === "type" && !args.vaultItem
+			// Answering a page's prompt types the answer into it, as typing does.
+			return (args.do === "type" || (args.do === "accept" && args.text !== undefined)) && !args.vaultItem
 				? { on: "a web page", page: page ? originOf(page) : "unknown", types: typed(args.text) }
 				: undefined;
 		case "my_screen_act": {

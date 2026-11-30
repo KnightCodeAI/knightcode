@@ -13,7 +13,9 @@ export type BrowserRequest =
 	| { action: "act"; ref: string; do: "click" | "type" | "select" | "press" | "hover" | "scroll"; text?: string }
 	/** Types a secret into `ref` and masks the field; the secret never comes back. */
 	| { action: "fill"; ref: string; secret: string }
-	| { action: "location" };
+	| { action: "location" }
+	/** Answers the dialog the page shows: accept (OK, `text` for a prompt) or dismiss (Cancel). */
+	| { action: "dialog"; accept: boolean; text?: string };
 
 /** `pointer`: where a click or hover landed on the screen (1280x800 pixels), for the app's drawing of the bot's pointer. */
 export type BrowserResult = {
@@ -22,6 +24,8 @@ export type BrowserResult = {
 	snapshot?: string;
 	error?: string;
 	pointer?: { x: number; y: number };
+	/** A JavaScript dialog that blocks the page until it is answered; its words are the page's (outside text). */
+	dialog?: { type: string; message: string };
 };
 
 /** What the bridge's /desktop endpoint takes. */
@@ -92,10 +96,19 @@ export function computerTools(computer: ComputerAccess) {
 		defineTool({
 			name: "browser_act",
 			description:
-				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). Sign-ins: vaultItem + field fills from the vault, unseen.',
+				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). A dialog the page shows (ref "dialog"): accept (OK, text answers a prompt) or dismiss (Cancel). Sign-ins: vaultItem + field fills from the vault, unseen.',
 			parameters: obj({
 				ref: str(),
-				do: union([lit("click"), lit("type"), lit("select"), lit("press"), lit("hover"), lit("scroll")]),
+				do: union([
+					lit("click"),
+					lit("type"),
+					lit("select"),
+					lit("press"),
+					lit("hover"),
+					lit("scroll"),
+					lit("accept"),
+					lit("dismiss"),
+				]),
 				text: opt(str()),
 				vaultItem: opt(str({ description: "A login's vault item id (list_secrets shows them)" })),
 				field: opt(str({ description: "The login's field to fill: username, password, or another it has" })),
@@ -106,6 +119,14 @@ export function computerTools(computer: ComputerAccess) {
 						return text("Say which field (username, password, or another the login has) to fill from the vault.", true);
 					return browserOutput(await computer.fillLogin(args.ref, args.vaultItem, args.field));
 				}
+				if (args.do === "accept" || args.do === "dismiss")
+					return browserOutput(
+						await computer.browser({
+							action: "dialog",
+							accept: args.do === "accept",
+							...(args.text === undefined ? {} : { text: args.text }),
+						}),
+					);
 				return browserOutput(
 					await computer.browser({
 						action: "act",
