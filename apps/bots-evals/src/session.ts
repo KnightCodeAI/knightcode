@@ -76,6 +76,8 @@ export interface Session {
 	said: Array<{ at: number; text: string }>;
 	/** Another name for `said`. */
 	userMessages: Array<{ at: number; text: string }>;
+	/** The chat's messages before each clear, which the clear took off the history. */
+	cleared: Array<{ role: "user" | "assistant"; text: string; at: number; turnId: string }>;
 	stack: Stack;
 	close(): void;
 }
@@ -110,6 +112,7 @@ export async function openSession(
 	ws.send(JSON.stringify({ type: "subscribe", botId }));
 	const interactions: Interaction[] = [];
 	const said: Session["said"] = [];
+	const cleared: Session["cleared"] = [];
 	const answered = new Set<string>();
 	const send = (frame: Record<string, unknown>) => ws.send(JSON.stringify({ botId, ...frame }));
 	const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -267,7 +270,7 @@ export async function openSession(
 			const [owner, mine] = await Promise.all([account(), bot()]);
 			return { status: 200, body: { selection: owner.defaultModel ?? null, routes: { bot: mine.model ?? null, helpers: owner.helperModels ?? null } } };
 		}
-		if (method === "GET" && path === "/api/preferences") return { status: 200, body: { approvals: await read("/api/settings/approvals"), bot: await bot() } };
+		if (method === "GET" && path === "/api/preferences") return { status: 200, body: { approvals: await read("/api/settings/approvals"), bot: await bot(), notificationRule: (await read("/api/settings/preparation")).settings?.rule ?? "" } };
 		if (method === "GET" && path === "/api/trust") {
 			const [owner, mine, preparation] = await Promise.all([account(), bot(), read("/api/settings/preparation")]);
 			return {
@@ -436,8 +439,12 @@ export async function openSession(
 		waitForTurn,
 		settle,
 		async reset() {
-			const cleared = await client.request("POST", `/api/bots/${botId}/clear`, {});
-			if (cleared.status >= 400) throw new Error(`Clearing the chat failed (${cleared.status}).`);
+			const history = await client.request("GET", `/api/bots/${botId}/history?limit=500`);
+			for (const entry of (history.body as { entries?: Entry[] }).entries ?? [])
+				if (entry.kind === "message" && !entry.streaming)
+					cleared.push({ role: entry.role, text: entry.text, at: entry.createdAt, turnId: entry.requestId ?? "" });
+			const done = await client.request("POST", `/api/bots/${botId}/clear`, {});
+			if (done.status >= 400) throw new Error(`Clearing the chat failed (${done.status}).`);
 		},
 		assistantCount: async () => replies(),
 		lastReply: async () => lastReply() ?? "",
@@ -461,6 +468,7 @@ export async function openSession(
 		interactions,
 		said,
 		userMessages: said,
+		cleared,
 		stack,
 		close: () => ws.close(),
 	};

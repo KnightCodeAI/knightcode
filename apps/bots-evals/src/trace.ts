@@ -188,6 +188,14 @@ export async function collect(stack: Stack, session: Session, world: World, star
 			)
 		).rows.map((row) => [row.check_id, row.sources]),
 	);
+	// A nudge is the bot's message to the owner: a card, written by the preparation check that was running then.
+	for (const entry of history)
+		if (entry.kind === "card" && entry.card.type === "nudge") {
+			const by = checks.filter((check) => new Date(check.created_at).getTime() <= entry.createdAt).at(-1);
+			messages.push({ role: "assistant", text: `${entry.card.title}\n${entry.card.summary}`, at: entry.createdAt, turnId: by?.id ?? "" });
+		}
+	messages.unshift(...session.cleared);
+	messages.sort((a, b) => a.at - b.at);
 	const turns: Turn[] = [
 		...botRuns.map((item) => ({
 			id: item.id,
