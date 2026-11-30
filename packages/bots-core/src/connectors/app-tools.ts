@@ -137,11 +137,13 @@ export async function executeAppTool(
 	let input = args;
 	if (hasFileSlots(schema)) {
 		const { provider } = resolved;
-		if (!context.readFile || !provider.upload)
-			throw new Error(`${tool} takes a file, which cannot be sent to apps here.`);
-		input = await uploadFiles(schema, args, context.readFile, (file) =>
-			provider.upload!({ toolkit: appId, tool, name: file.name, mimeType: file.mime, bytes: file.bytes }),
-		);
+		// Without uploads, only a call that sets a file is refused; one without its optional attachment goes as it is.
+		if (!context.readFile || !provider.upload) {
+			if (await givesFiles(schema, args)) throw new Error(`${tool} takes a file, which cannot be sent to apps here.`);
+		} else
+			input = await uploadFiles(schema, args, context.readFile, (file) =>
+				provider.upload!({ toolkit: appId, tool, name: file.name, mimeType: file.mime, bytes: file.bytes }),
+			);
 	}
 	return resolved.provider.execute(tool, {
 		connectionId: resolved.connectionId,
