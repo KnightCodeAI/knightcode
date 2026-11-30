@@ -259,6 +259,7 @@ function mountAuth(app: Hono, routes: Routes): void {
 						code: c.req.query("code") ?? "",
 						stateCookie: cookieOf(c, STATE_COOKIE),
 						sessionAccountId: session?.accountId,
+						userAgent: c.req.header("user-agent"),
 					},
 					(accountId, signedInWith, linked) => {
 						const name = signedInWith === "github" ? "GitHub" : "Google";
@@ -313,7 +314,7 @@ function mountAuth(app: Hono, routes: Routes): void {
 		);
 		if (!row || row.state !== state || Number(row.expires_at) <= Date.now()) return c.json({ error: "invalid_code" }, 401);
 		await routes.signedIn(row.account_id, "Signed in on the desktop app");
-		return c.json({ token: await issueSession(routes.database, row.account_id, "desktop"), accountId: row.account_id });
+		return c.json({ token: await issueSession(routes.database, row.account_id, "desktop", c.req.header("user-agent")), accountId: row.account_id });
 	});
 	// Passkeys: options for a ceremony (a registration when signed in, else a sign-in), and its answer.
 	app.post("/auth/passkey/options", async (c) => {
@@ -323,7 +324,7 @@ function mountAuth(app: Hono, routes: Routes): void {
 	app.post("/auth/passkey", async (c) => {
 		const accountId = await finishPasskey(routes.database, routes.appOrigin, await c.req.json().catch(() => undefined));
 		if (!accountId) return c.json({ error: "invalid_passkey" }, 401);
-		const token = await issueSession(routes.database, accountId, "web");
+		const token = await issueSession(routes.database, accountId, "web", c.req.header("user-agent"));
 		await routes.signedIn(accountId, "Signed in on the web with a passkey");
 		c.header("set-cookie", sessionCookie(token));
 		return c.json({ ok: true });
@@ -333,7 +334,7 @@ function mountAuth(app: Hono, routes: Routes): void {
 		const accountId =
 			typeof email === "string" && typeof code === "string" ? await verifyEmailCode(routes.database, routes.sessionSecret, email, code, routes.oauth.signups) : undefined;
 		if (!accountId) return c.json({ error: "invalid_code" }, 401);
-		const token = await issueSession(routes.database, accountId, "web");
+		const token = await issueSession(routes.database, accountId, "web", c.req.header("user-agent"));
 		await routes.signedIn(accountId, "Signed in on the web");
 		c.header("set-cookie", sessionCookie(token));
 		return c.json({ ok: true, next: safeNext(typeof next === "string" ? next : "/") });

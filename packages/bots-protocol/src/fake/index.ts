@@ -307,6 +307,16 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			state.signIn.passkeys = state.signIn.passkeys.filter((p) => p.id !== id);
 			return { ok: true };
 		},
+		listDevices: () => ({ devices: state.devices }),
+		signOutDevice: ({ id }) => {
+			state.devices = state.devices.filter((device) => device.current || device.id !== id);
+			return { ok: true };
+		},
+		signOutOtherDevices: () => {
+			const signedOut = state.devices.filter((device) => !device.current).length;
+			state.devices = state.devices.filter((device) => device.current);
+			return { signedOut };
+		},
 		exportAccount: () => ({ fileId: newId("export") }),
 		deleteAccount: ({ confirm }) => {
 			if (confirm !== state.account.handle)

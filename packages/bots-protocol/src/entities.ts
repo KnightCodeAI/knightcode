@@ -169,6 +169,16 @@ export const SignInMethodSchema = Type.Object({
 export type SignInMethod = Static<typeof SignInMethodSchema>;
 
 export const PasskeySchema = Type.Object({ id: Id, name: Type.String(), createdAt: Time, lastUsedAt: Opt(Time) });
+
+/** A device signed in to the account: "Chrome on Windows", when it signed in and was last used; `current`: this one. */
+export const SignedInDeviceSchema = Type.Object({
+	id: Id,
+	name: Type.String(),
+	signedInAt: Time,
+	lastSeenAt: Time,
+	current: Type.Boolean(),
+});
+export type SignedInDevice = Static<typeof SignedInDeviceSchema>;
 export type Passkey = Static<typeof PasskeySchema>;
 
 /** A setting a provider needs beside its API key; `name` is the env value it reaches the provider as. */

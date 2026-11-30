@@ -25,6 +25,7 @@ import type {
 	OpenWorkItem,
 	Page,
 	Passkey,
+	SignedInDevice,
 	Payments,
 	PreparationSettings,
 	PreparedWork,
@@ -46,6 +47,7 @@ import { FAKE_EPOCH } from "./stream.ts";
 export interface FakeSeed {
 	account: Account;
 	signIn: { methods: SignInMethod[]; passkeys: Passkey[] };
+	devices: SignedInDevice[];
 	providers: ProviderConnection[];
 	models: ModelOption[];
 	bots: Bot[];
@@ -532,6 +534,11 @@ export function defaultSeed(): FakeSeed {
 			],
 			passkeys: [{ id: "pk-laptop", name: "Windows Hello on this laptop", createdAt: days(2), lastUsedAt: hours(3) }],
 		},
+		devices: [
+			{ id: "dev-this", name: "Chrome on Windows", signedInAt: days(2), lastSeenAt: hours(0), current: true },
+			{ id: "dev-phone", name: "Safari on iOS", signedInAt: days(1), lastSeenAt: hours(5), current: false },
+			{ id: "dev-desk", name: "Desktop app on Windows", signedInAt: days(2), lastSeenAt: hours(26), current: false },
+		],
 		providers: [
 			{ provider: "fake", name: "Fake Provider", kind: "api_key", status: "connected" },
 			{

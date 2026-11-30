@@ -3,9 +3,9 @@
 // handlers of the topics that have landed; every other route answers 501 until its topic lands. A change to a bot is
 // also sent to the account's open apps as an event, as the Worker's `changed` did.
 import type { Bot, RouteName, RouteRequest, RouteResponse, SignInState } from "@knightcode/bots-protocol";
-import { onboarding, readAccount, updateAccount, AccountState, listSecurityEvents } from "@knightcode/bots-core/account";
+import { onboarding, readAccount, updateAccount, AccountState, listSecurityEvents, recordSecurityEvent } from "@knightcode/bots-core/account";
 import { type BotInboxConfig, resolveInboxItem, setPaused, wakeBot, wakeRun } from "@knightcode/bots-adapters";
-import { claimHandle, issueTicket, type Principal } from "@knightcode/bots-core/auth";
+import { claimHandle, issueTicket, listDevices, type Principal, signOutDevices } from "@knightcode/bots-core/auth";
 import {
 	BotError,
 	botEntity,
@@ -256,6 +256,26 @@ export const HANDLERS: Handlers = {
 			passkeys: passkeys.rows.map((row) => ({ id: row.id, name: row.name ?? "Passkey", createdAt: Number(row.created_at) })),
 		};
 	},
+	listDevices: async (deps, principal) => ({ devices: await inAccount(deps, principal, (sql) => listDevices(sql, principal.sessionId)) }),
+	signOutDevice: async (deps, principal, { id }) => {
+		const ended = await inAccount(deps, principal, async (sql) => {
+			const named = (await listDevices(sql, principal.sessionId)).find((device) => device.id === id && !device.current);
+			if (!named) return 0;
+			const count = await signOutDevices(sql, principal.sessionId, id);
+			if (count) await recordSecurityEvent(sql, principal.accountId, { kind: "sign-in", text: `Signed out ${named.name}` });
+			return count;
+		});
+		if (!ended) throw new HttpError(404, "not_found", "That device is not signed in.");
+		return { ok: true };
+	},
+	signOutOtherDevices: async (deps, principal) => ({
+		signedOut: await inAccount(deps, principal, async (sql) => {
+			const count = await signOutDevices(sql, principal.sessionId);
+			if (count)
+				await recordSecurityEvent(sql, principal.accountId, { kind: "sign-in", text: `Signed out ${count} other ${count === 1 ? "device" : "devices"}` });
+			return count;
+		}),
+	}),
 	issueTicket: async (deps, principal, { scope }) => ({
 		ticket: await issueTicket(deps.sessionSecret, principal, scope, TICKET_TTL_MS),
 		expiresAt: Date.now() + TICKET_TTL_MS,

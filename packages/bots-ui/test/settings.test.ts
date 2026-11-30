@@ -4,6 +4,7 @@ import { previewAction } from "../src/settings/Approvals.tsx";
 import { onePasswordRow } from "../src/settings/OnePassword.tsx";
 import { validTopUp } from "../src/settings/Billing.tsx";
 import { anchorOf } from "../src/settings/parts.tsx";
+import { deviceHint } from "../src/settings/Devices.tsx";
 
 describe("settings", () => {
 	const rules = {
@@ -32,6 +33,19 @@ describe("settings", () => {
 		});
 		// Still loading: no button yet.
 		expect(onePasswordRow(undefined).connect).toBe(false);
+	});
+	it("says which signed-in device is this one, and when each other one was last used", () => {
+		const now = Date.parse("2026-12-01T12:00:00Z");
+		const device = {
+			id: "d",
+			name: "Safari on iOS",
+			signedInAt: now - 3 * 86_400_000,
+			lastSeenAt: now - 3 * 3_600_000,
+			current: false,
+		};
+		expect(deviceHint(device, now)).toMatch(/^Last used 3h ago · signed in /);
+		expect(deviceHint({ ...device, lastSeenAt: now }, now)).toMatch(/^Last used just now · /);
+		expect(deviceHint({ ...device, current: true }, now)).toMatch(/^This device · signed in /);
 	});
 	it("refuses top-ups under $5", () => {
 		expect(validTopUp(4)).toBe(false);

@@ -1,5 +1,5 @@
 // Account: who you are (name, email, handle), appearance and time zone, the model new bots start with, sign-in methods
-// and passkeys, and your data (export, delete). AI providers have their own page.
+// and passkeys, where you are signed in, and your data (export, delete). AI providers have their own page.
 import { confirmWithPasskey } from "../chat/spend.ts";
 import { Copy, KeyRound, Trash2 } from "../icons/index.ts";
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import { Toggle } from "../primitives/Toggle.tsx";
 import { signOut } from "../shell/signOut.ts";
 import { importAccount, readAccountExport } from "./account-import.ts";
 import { DevicePush } from "./DevicePush.tsx";
+import { SignedInDevices } from "./Devices.tsx";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
 
 const ZONES = [
@@ -305,6 +306,7 @@ export function Account() {
 					/>
 				</SettingsCard>
 			</SettingsSection>
+			<SignedInDevices />
 			<DevicePush />
 			<SettingsSection title="Your data">
 				<SettingsCard>

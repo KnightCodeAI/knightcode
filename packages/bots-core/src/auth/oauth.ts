@@ -120,6 +120,8 @@ export interface OAuthCallback {
 	stateCookie: string | undefined;
 	/** The account the browser is signed in to, if any: a link finishes only in the account that started it. */
 	sessionAccountId?: string | undefined;
+	/** The browser that is signing in, as it names itself: shown in the owner's list of signed-in devices. */
+	userAgent?: string | undefined;
 }
 
 /** Where a link of a second sign-in lands when it cannot be made; the account page says why. */
@@ -222,7 +224,7 @@ export async function completeOAuth(
 		if (error instanceof SignupsClosed) return failed("signups_closed");
 		throw error;
 	}
-	const session = await issueSession(db, account.accountId, "web");
+	const session = await issueSession(db, account.accountId, "web", callback.userAgent);
 	await signedIn?.(account.accountId, provider, false).catch((error: unknown) => console.error("security log", error));
 	const handle = await db.account(account.accountId, (sql) => handleOf(sql, account.accountId));
 	const next = handle ? stored.next : `/handle?next=${encodeURIComponent(stored.next)}`;

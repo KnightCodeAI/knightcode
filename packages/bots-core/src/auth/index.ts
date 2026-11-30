@@ -24,7 +24,9 @@ export {
 } from "./oauth.ts";
 export {
 	CLEAR_SESSION_COOKIE,
+	deviceName,
 	issueSession,
+	listDevices,
 	type Principal,
 	readSession,
 	revokeSession,
@@ -32,6 +34,7 @@ export {
 	type SessionCredentials,
 	sessionCookie,
 	sessionLive,
+	signOutDevices,
 } from "./session.ts";
 export { issueTicket, type TicketScope, verifyTicket } from "./tickets.ts";
 export {

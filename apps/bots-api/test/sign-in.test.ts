@@ -43,6 +43,39 @@ describe.skipIf(!testServerUrl)("sign-in", () => {
 		expect(rows[0]?.attempts).toBe(5);
 	});
 
+	it("lists the account's signed-in devices and signs out one, or every other, but never this one", async () => {
+		type Device = { id: string; name: string; current: boolean };
+		const address = `${crypto.randomUUID()}@example.com`;
+		const signIn = async () => {
+			const client = browser(open);
+			expect((await client.post("/auth/email", { email: address })).status).toBe(200);
+			expect((await client.post("/auth/email/verify", { email: address, code: codeFor(address) })).status).toBe(200);
+			return client;
+		};
+		const laptop = await signIn();
+		await harness.database.query("DELETE FROM email_codes WHERE email = $1", [address]);
+		const phone = await signIn();
+		await harness.database.query("DELETE FROM email_codes WHERE email = $1", [address]);
+		const tablet = await signIn();
+		const devices = async (client: ReturnType<typeof browser>) => (await json<{ devices: Device[] }>(await client.get("/api/account/devices"))).devices;
+		const seen = await devices(laptop);
+		expect(seen).toHaveLength(3);
+		expect(seen.filter((device) => device.current)).toHaveLength(1);
+		const mine = seen.find((device) => device.current)!;
+		// This one is signed out with Sign out, not from the list.
+		expect((await laptop.delete(`/api/account/devices/${mine.id}`)).status).toBe(404);
+		const phoneId = (await devices(phone)).find((device) => device.current)!.id;
+		expect((await laptop.delete(`/api/account/devices/${phoneId}`)).status).toBe(200);
+		expect((await phone.get("/api/account")).status).toBe(401);
+		expect(await devices(laptop)).toHaveLength(2);
+		expect(await json<{ signedOut: number }>(await laptop.post("/api/account/devices/sign-out-others", {}))).toEqual({ signedOut: 1 });
+		expect((await tablet.get("/api/account")).status).toBe(401);
+		expect((await laptop.get("/api/account")).status).toBe(200);
+		const log = (await json<{ events: { text: string }[] }>(await laptop.get("/api/security-events"))).events.map((event) => event.text);
+		expect(log).toContain("Signed out 1 other device");
+		expect(log.some((text) => text.startsWith("Signed out "))).toBe(true);
+	});
+
 	it("accepts the desktop app's sockets from its origin, and still refuses another site's cookie changes", async () => {
 		const socket = new WebSocket(`${open.replace(/^http/, "ws")}/api/bots/b-desktop/socket`, { headers: { origin: "app://knightcode" } });
 		await new Promise((resolve, reject) => {

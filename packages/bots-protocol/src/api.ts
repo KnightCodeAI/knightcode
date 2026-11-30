@@ -40,6 +40,7 @@ import {
 	PageSummarySchema,
 	PasskeySchema,
 	PaymentsSchema,
+	SignedInDeviceSchema,
 	PreparationSettingsSchema,
 	PreparedWorkSchema,
 	ProviderConnectionSchema,
@@ -176,6 +177,12 @@ export const ROUTES = [
 		PasskeySchema,
 	),
 	route("deletePasskey", "DELETE", "/api/account/passkeys/:id", Obj({ id: Id }), Ok),
+	/** The devices signed in to the account, newest use first. */
+	route("listDevices", "GET", "/api/account/devices", None, Obj({ devices: Type.Array(SignedInDeviceSchema) })),
+	/** Signs out one device; this one is signed out with Sign out instead. */
+	route("signOutDevice", "DELETE", "/api/account/devices/:id", Obj({ id: Id }), Ok),
+	/** Signs out every device but this one. */
+	route("signOutOtherDevices", "POST", "/api/account/devices/sign-out-others", None, Obj({ signedOut: Type.Number() })),
 	/** For an account with a passkey: the one-time challenge its export is confirmed with. */
 	route("exportChallenge", "POST", "/api/account/export/challenge", None, Obj({ challenge: Opt(Type.String()) })),
 	route("exportAccount", "POST", "/api/account/export", Obj({ passkey: Opt(Type.Unknown()) }), Obj({ fileId: Id })),
