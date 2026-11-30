@@ -16,7 +16,7 @@ import {
 	type ReadLibraryFile,
 	uploadFiles,
 } from "./app-files.ts";
-import { DESTRUCTIVE_REASON, isDestructive, permissionFor } from "./permissions.ts";
+import { DESTRUCTIVE_REASON, isDestructive, isRead, permissionFor } from "./permissions.ts";
 
 export interface AppToolContext {
 	provider: IntegrationProvider | undefined;
@@ -29,7 +29,10 @@ export interface AppToolContext {
 }
 
 interface ToolDeps extends AppToolContext {
-	gate(intent: ActionIntent, options: { alwaysAsk: boolean | "app"; reason?: string }): Promise<GateResult>;
+	gate(
+		intent: ActionIntent,
+		options: { alwaysAsk: boolean | "app"; reason?: string; read?: boolean },
+	): Promise<GateResult>;
 	takeResult(actionId: string): string | undefined;
 }
 
@@ -106,6 +109,7 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 								{
 									alwaysAsk: current.permission === "approval" ? "app" : false,
 									...(current.destructive ? { reason: DESTRUCTIVE_REASON } : {}),
+									...(current.read ? { read: true } : {}),
 								},
 							);
 							if (result.decision !== "run") return gateResult(result);
@@ -180,7 +184,7 @@ async function resolveTool(appId: string, slug: string, context: AppToolContext)
 		throw new Error(`${appId} needs to be reconnected.`);
 	// A settings edit may have removed access while provider metadata was loading.
 	if (!(await context.appIds()).includes(appId)) throw new Error(`This bot no longer has access to ${appId}.`);
-	return { provider, tool, connectionId, permission, destructive };
+	return { provider, tool, connectionId, permission, destructive, read: isRead(marked) };
 }
 
 function text(value: string, isError = false) {

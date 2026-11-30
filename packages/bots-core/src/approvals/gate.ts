@@ -91,7 +91,7 @@ export type AlwaysAsk = boolean | "app";
 export async function gate(
 	context: GateContext,
 	intent: ActionIntent,
-	options: { alwaysAsk?: AlwaysAsk; reason?: string } = {},
+	options: { alwaysAsk?: AlwaysAsk; reason?: string; read?: boolean } = {},
 ): Promise<GateResult> {
 	const { database, accountId, botId } = context;
 	const { rules, mode, bot, words, timeZone } = await database.account(accountId, async (sql) => {
@@ -122,7 +122,8 @@ export async function gate(
 		...(rules.ask ? { ask: rules.ask } : {}),
 		block: rules.block,
 		botId,
-		outside: await context.outside(),
+		// A read of the owner's own connected app sends nothing out: outside text in the run does not make it ask.
+		outside: options.read ? false : await context.outside(),
 		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
 		...(reviewer && mode === "auto"
 			? {
@@ -212,7 +213,7 @@ export type Explained =
 export async function explainAction(
 	context: Pick<GateContext, "database" | "accountId" | "botId" | "outside" | "runGrant">,
 	intent: ActionIntent,
-	options: { alwaysAsk?: AlwaysAsk } = {},
+	options: { alwaysAsk?: AlwaysAsk; read?: boolean } = {},
 ): Promise<Explained> {
 	const { database, accountId, botId } = context;
 	const { rules, mode } = await database.account(accountId, async (sql) => {
@@ -231,7 +232,7 @@ export async function explainAction(
 		...(rules.ask ? { ask: rules.ask } : {}),
 		block: rules.block,
 		botId,
-		outside: await context.outside(),
+		outside: options.read ? false : await context.outside(),
 		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
 		...(checked && mode === "auto"
 			? {
