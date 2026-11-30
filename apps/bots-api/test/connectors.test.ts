@@ -661,6 +661,14 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect((await turn(client, bot.id, "Profile?", "GMAIL_GET_PROFILE", { user_id: "me" })).result).toContain("owner@example.com");
 	}, 60_000);
 
+	it("shows Reconnect as soon as a call finds the app's sign-in ended, not only on that call", async () => {
+		const { client, accountId, bot } = await gmailBot("Ended");
+		const connection = (await held(accountId)).rows[0]!.id;
+		await fetch(`${composio.url}/__expire`, { method: "POST", headers: { "x-api-key": COMPOSIO_TEST_KEY }, body: JSON.stringify({ id: connection }) });
+		expect((await turn(client, bot.id, "Profile?", "GMAIL_GET_PROFILE", { user_id: "me" })).result).toContain("needs to be reconnected");
+		expect((await catalog(client)).find((entry) => entry.id === "gmail")?.connection?.status).toBe("reconnect");
+	}, 60_000);
+
 	it("draws a tool's panel in the chat and serves it only from the sandbox origin, behind a signed link", async () => {
 		const { client, accountId, bot } = await accountWithBot(front, "Weather");
 		const appsUrl = mcp.url.replace(/\/mcp$/, "/apps");

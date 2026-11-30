@@ -50,6 +50,7 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 	let connections = 0;
 	const deleted = new Set<string>();
 	const active = new Set<string>();
+	const expired = new Set<string>();
 	const owners = new Map<string, string>();
 	/** What each API-key connection was given, for tests (GET /api/v3/__keys). */
 	const keys = new Map<string, Record<string, string>>();
@@ -135,6 +136,10 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 			owners.set(id, body.user_id);
 			return json(201, { connected_account_id: id, redirect_url: `${origin()}/connect/${id}?next=${encodeURIComponent(body.callback_url)}` });
 		}
+		if (request.method === "POST" && url.pathname === "/api/v3/__expire") {
+			expired.add((JSON.parse(await read(request)) as { id: string }).id);
+			return json(200, { ok: true });
+		}
 		if (request.method === "POST" && url.pathname === "/api/v3/__fail_deletes") {
 			failDeletes = (JSON.parse(await read(request)) as { count: number }).count;
 			return json(200, { ok: true });
@@ -181,7 +186,7 @@ export async function startComposio(): Promise<{ url: string; close(): Promise<v
 				deleted.add(id);
 				return json(200, { success: true });
 			}
-			if (request.method === "GET") return json(200, { id, status: active.has(id) ? "ACTIVE" : "INITIATED" });
+			if (request.method === "GET") return json(200, { id, status: expired.has(id) ? "EXPIRED" : active.has(id) ? "ACTIVE" : "INITIATED" });
 		}
 		if (request.method === "GET" && url.pathname === "/api/v3/tools") return json(200, { items: TOOLS.filter((tool) => tool.toolkit.slug === url.searchParams.get("toolkit_slug")), next_cursor: null });
 		const definition = /^\/api\/v3\/tools\/([^/]+)$/.exec(url.pathname);

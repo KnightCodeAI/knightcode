@@ -157,6 +157,9 @@ export async function executeAppTool(
 	});
 }
 
+/** Composio's states of a connection whose sign-in ended: the owner must connect the app again. */
+const ENDED = new Set(["EXPIRED", "FAILED", "INACTIVE"]);
+
 async function resolveTool(appId: string, slug: string, context: AppToolContext) {
 	if (!(await context.appIds()).includes(appId))
 		throw new Error(`This bot has no access to ${appId}. Enable it in the bot's settings.`);
@@ -180,8 +183,13 @@ async function resolveTool(appId: string, slug: string, context: AppToolContext)
 	const permission = permissionFor(app.permissions, marked, appId);
 	const destructive = isDestructive(marked, appId);
 	if (permission === "blocked") throw new Error(`${slug} is blocked in this app's permissions.`);
-	if ((await provider.connectionStatus(connectionId)) !== "ACTIVE")
+	const status = await provider.connectionStatus(connectionId);
+	if (status !== "ACTIVE") {
+		// A sign-in that ended shows Reconnect in Connect apps and to every bot at once, not only to this call; the
+		// catalog marks it connected again when it is active once more.
+		if (ENDED.has(status)) await context.connectors.appSignInExpired(appId, connectionId).catch(() => false);
 		throw new Error(`${appId} needs to be reconnected.`);
+	}
 	// A settings edit may have removed access while provider metadata was loading.
 	if (!(await context.appIds()).includes(appId)) throw new Error(`This bot no longer has access to ${appId}.`);
 	return { provider, tool, connectionId, permission, destructive, read: isRead(marked) };
