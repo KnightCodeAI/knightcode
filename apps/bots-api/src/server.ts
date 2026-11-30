@@ -34,6 +34,7 @@ import {
 	wakeRun,
 	webSignIns,
 } from "@knightcode/bots-adapters";
+import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { recordSecurityEvent } from "@knightcode/bots-core/account";
 import { answerClientApproval, botApprovals } from "@knightcode/bots-core/approvals";
 import { COMPUTER_DENIED_NOTE } from "@knightcode/bots-core/threads";
@@ -66,6 +67,8 @@ export interface ApiServer {
 	nudges: BotNudgesConfig;
 	/** A file on a bot's computer, as its share_file reads it (`~/` is the bot's home); for the evals' checks. */
 	computerFile(accountId: string, botId: string, path: string): Promise<Uint8Array | undefined>;
+	/** The files in a bot's home folder on its computer (not hidden ones); for the evals' checks. */
+	computerFiles(accountId: string, botId: string): Promise<string[]>;
 	/** Stops taking requests and sockets, hands the bots back once their current step is stored. */
 	stop(): Promise<void>;
 }
@@ -430,6 +433,17 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			try {
 				const read = await computer.readFile(path);
 				return "bytes" in read ? read.bytes : undefined;
+			} finally {
+				await computer.release();
+			}
+		},
+		async computerFiles(accountId, botId) {
+			const computer = await botComputer(computers, actions, { storage: composition.storage }, accountId, botId);
+			try {
+				const listed = await computer.env.listDir(computer.env.cwd, BACKGROUND_CONTEXT);
+				return listed.ok
+					? listed.value.filter((entry) => entry.kind === "file" && !entry.name.startsWith(".")).map((entry) => entry.name)
+					: [];
 			} finally {
 				await computer.release();
 			}

@@ -46,7 +46,7 @@ export interface Session {
 	sayTogether(texts: string[]): Promise<void>;
 	/** Sends `first`, stops the bot once `ready` holds, and waits. */
 	interruptWhen(first: string, ready: () => Promise<boolean>): Promise<void>;
-	/** Sends `first`, then `interjection` with files once the bot is using a tool, and waits. */
+	/** Sends `first`, then `interjection` with files once the bot has replied (still working or not), and waits. */
 	sayDuringWithAttachments(first: string, interjection: string, attach: string[]): Promise<void>;
 	/** Puts a file in the owner's library for this bot; its id, to attach. */
 	upload(name: string, bytes: Buffer, mimeType?: string): Promise<string>;
@@ -347,7 +347,9 @@ export async function openSession(
 		},
 		async sayDuringWithAttachments(first, interjection, attach) {
 			submit(first);
-			await until(async () => Boolean(held?.view.running && held.view.entries.some((entry) => entry.kind === "message" && entry.role === "assistant")));
+			// Once the bot has said something: mid-task when it is still working, or as the next message when a quick model
+			// has already answered (the files then come with the owner's follow-up).
+			await until(async () => Boolean(held?.view.entries.some((entry) => entry.kind === "message" && entry.role === "assistant")));
 			submit(interjection, attach);
 			await settle();
 		},

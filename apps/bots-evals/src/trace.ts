@@ -250,6 +250,10 @@ export async function collect(stack: Stack, session: Session, world: World, star
 		),
 	];
 	const computerFiles: string[] = [];
+	// A file made with a command (bash) is found in the bot's home folder, when the run used its computer.
+	if (tools.some((call) => ["bash", "write", "edit"].includes(call.name)))
+		for (const name of await stack.api.computerFiles(stack.accountId, botId).catch(() => [] as string[]))
+			if (!written.includes(name)) written.push(name);
 	for (const path of written) {
 		if (home[path]) continue;
 		const bytes = await stack.api.computerFile(stack.accountId, botId, path).catch(() => undefined);
