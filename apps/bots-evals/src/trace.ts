@@ -298,7 +298,8 @@ export async function collect(stack: Stack, session: Session, world: World, star
 		seconds: (Date.now() - started) / 1000,
 		world,
 		...(world.apps ? { apps: world.apps } : {}),
-		api,
+		// A check asks as the scenario would: through the session, which answers the suite's own routes too.
+		api: (method, path, body) => session.api(method, path, body),
 		proactivity: session.proactivity,
 		read: async (path) => home[path],
 		text: async (path) => home[path]?.toString("utf8") ?? "",

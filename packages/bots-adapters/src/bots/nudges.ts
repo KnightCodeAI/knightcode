@@ -810,6 +810,8 @@ async function runObserverCheck(
 			JSON.stringify({
 				notificationRule: start.notificationRule,
 				ownerTimeZone: start.ownerTimeZone,
+				...(start.ownerWrites ? { ownerWrites: start.ownerWrites } : {}),
+				...(start.firstNudge ? { firstNudge: start.firstNudge } : {}),
 				issueIndex: start.issues,
 				sourceCatalog: start.sources,
 			}),

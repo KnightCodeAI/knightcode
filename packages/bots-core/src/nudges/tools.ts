@@ -49,7 +49,7 @@ export function observerTools(deps: ObserverToolDeps): ToolRegistration[] {
 		defineTool({
 			name: "proactive_issue",
 			description:
-				"Save, resolve, list or read prepared work. input.action save takes matterKey, primary {sourceId,id}, category, title, summary (the nudge, in the language of ownerWrites), benefit, delayCost, draft (the complete result), unknowns[], sources [{sourceId,id,version}], impact low|medium|high, delivery private|offer, evidence strong|uncertain, deadline (ISO or null), nextCheck (ISO or null), materialChange none|deadline_advanced|condition_changed|new_option. resolve takes id and sources; read takes id; list takes nothing.",
+				"Save, resolve, list or read prepared work. input.action save takes matterKey, primary {sourceId,id}, category, title, summary (the nudge, in the language of ownerWrites; with firstNudge given, it also says once that you will keep flagging things like this and the owner can stop you), benefit, delayCost, draft (the complete result), unknowns[], sources [{sourceId,id,version}], impact low|medium|high, delivery private|offer, evidence strong|uncertain, deadline (ISO or null), nextCheck (ISO or null), materialChange none|deadline_advanced|condition_changed|new_option. resolve takes id and sources; read takes id; list takes nothing.",
 			parameters: obj({ input: map(unknown()) }),
 			execute: (args, _api, context) =>
 				inCheck((check) =>

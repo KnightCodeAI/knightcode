@@ -1390,7 +1390,12 @@ export function nudgeEngine(deps: EngineDeps) {
 			notificationRule: prefs.rule,
 			ownerTimeZone: prefs.timeZone,
 			...(words ? { ownerWrites: words.slice(0, 200) } : {}),
-			...(nudgedBefore ? {} : { firstNudge: true }),
+			...(nudgedBefore
+				? {}
+				: {
+						firstNudge:
+							"The owner has had no nudge yet: the summary of the first one you save ends with one short sentence, before any question, saying you will keep flagging things like this and they can tell you to stop.",
+					}),
 			issues: await index(signal),
 			sources: (await catalog(signal)).map(({ revision: _, changeToken: _token, ...source }) => source),
 		};
