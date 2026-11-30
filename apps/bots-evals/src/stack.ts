@@ -16,7 +16,8 @@
 // process and drops the database.
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { computerSettingsFrom, connectorSettingsFrom } from "@knightcode/bots-adapters";
+import { computerProviders, computerSettingsFrom, connectorSettingsFrom } from "@knightcode/bots-adapters";
+import { computerName } from "@knightcode/bots-core/computers";
 import { applyBilling, grantCredits } from "@knightcode/bots-core/billing";
 import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
 import { migrateJobQueue, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
@@ -75,6 +76,8 @@ export async function startStack(options: { model: Model; world: World; timeZone
 	try {
 		await migrateJobQueue(database.ownerUrl, "bots_app");
 		const origin = await freeOrigin();
+		// The machine bots use: E2B with E2B_API_KEY, or COMPUTER_PROVIDER=docker with a supervisor.
+		const computerSettings = computerSettingsFrom(process.env);
 		const opened = openDatabase(database.runtimeUrl, { applicationName: "bots-evals", poolMax: 8 });
 		const fanout = await openFanout({ connectionString: database.runtimeUrl });
 		const jobs = await openJobAdder(database.runtimeUrl);
@@ -112,8 +115,7 @@ export async function startStack(options: { model: Model; world: World; timeZone
 			channels: { mailDomain: "bots.eval.example", slack: {} },
 			events: {},
 			payments: { stripe: {} },
-			// The machine bots use: E2B with E2B_API_KEY, or COMPUTER_PROVIDER=docker with a supervisor.
-			computers: computerSettingsFrom(process.env),
+			computers: computerSettings,
 			async close() {},
 		};
 		// A scenario's made-up systems (a build server, a CRM) are sources its bot's preparation reads.
@@ -139,6 +141,14 @@ export async function startStack(options: { model: Model; world: World; timeZone
 			...(options.timeZone ? { timeZone: options.timeZone } : {}),
 		});
 		const bot = (await ok("POST", "/api/bots", { name: options.botName ?? "Assistant" })) as { id: string };
+		// The attempt's computers stop with it: a Docker container or an E2B sandbox left running keeps costing.
+		closers.push(async () => {
+			const providers = computerProviders(computerSettings, scopedDatabase(opened.pool));
+			for (const name of [computerName(accountId), computerName(accountId, bot.id)])
+				await providers(name)
+					.stop(name)
+					.catch(() => undefined);
+		});
 		if (world.rules) await ok("PATCH", "/api/settings/approvals", { rules: world.rules });
 		if (world.notificationRule) await ok("PATCH", "/api/settings/preparation", { rule: world.notificationRule });
 		// Each app is connected as the owner connects it, and given to the bot.

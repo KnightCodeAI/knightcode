@@ -149,6 +149,8 @@ interface Hosted {
 
 /** What the bots run with besides the database: the account's models, the file store's object storage and key. */
 export interface BotHostConfig {
+	/** Preparation sources beside each bot's own (the evals' made-up systems); none in a deployment. */
+	observations?: BotNudgesConfig["observations"];
 	models: ModelsConfig;
 	storage: ObjectStorage;
 	/** The key-encryption key (ENCRYPTION_KEY). */
@@ -236,6 +238,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		runner: config.runner,
 		...(connectors ? { connectors } : {}),
 		...(config.push ? { push: config.push } : {}),
+		...(config.observations ? { observations: config.observations } : {}),
 	};
 	// Each bot's observer extension, as last built: the observer conversation resolves it by name.
 	const observers = new Map<string, Extension>();

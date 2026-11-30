@@ -183,6 +183,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	};
 	const host = createBotHost(pool, {
 		desktop,
+		...(options.observations ? { observations: options.observations } : {}),
 		models: composition.models,
 		storage: composition.storage,
 		kek: composition.kek,

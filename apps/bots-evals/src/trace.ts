@@ -304,14 +304,25 @@ export async function collect(stack: Stack, session: Session, world: World, star
 	return run;
 }
 
-/** Every tool call of the bot's chat with its result, and the model calls and cost of its answers. */
+/** Every tool call of the bot's chat and its preparation, with its result, and the model calls and cost of its answers. */
 async function transcriptOf(stack: Stack): Promise<{ tools: ToolCall[]; modelCalls: number; costUsd: number | null }> {
-	const read = async (bot: { harness: { root(ctx: typeof context): Promise<any> } }) => {
-		const root = await bot.harness.root(context);
+	// The observer's conversation, where automatic preparation reads its sources, beside the chat.
+	const observer = (
+		await stack.query("SELECT value FROM bot_meta WHERE bot_id = $1 AND key = 'observer_conversation'", [stack.botId])
+	).rows[0]?.value as string | undefined;
+	const read = async (bot: {
+		harness: { root(ctx: typeof context): Promise<any>; conversation(id: never, ctx: typeof context): Promise<any> };
+	}) => {
 		const calls = new Map<string, ToolCall>();
 		let modelCalls = 0;
 		let cost = 0;
 		let costKnown = false;
+		const conversations = [await bot.harness.root(context)];
+		if (observer) {
+			const opened = await bot.harness.conversation((JSON.parse(observer) as { id: number }).id as never, context).catch(() => undefined);
+			if (opened) conversations.push(opened);
+		}
+		for (const root of conversations) {
 		let cursor: unknown;
 		do {
 			const page = await root.entries({ minEntryId: 0 as EntryId, order: "ascending" }, 500, cursor, context);
@@ -347,6 +358,7 @@ async function transcriptOf(stack: Stack): Promise<{ tools: ToolCall[]; modelCal
 			}
 			cursor = page.next;
 		} while (cursor);
+		}
 		return { tools: [...calls.values()], modelCalls, costUsd: costKnown ? cost : null };
 	};
 	const held = stack.api.runner.held(stack.botId);

@@ -161,4 +161,8 @@ function parseLabelModel(results: AttemptResult[]): Model {
 	return { provider: provider!, modelId: rest.join("/") };
 }
 
-if (import.meta.main) await main(process.argv.slice(2));
+if (import.meta.main) {
+	await main(process.argv.slice(2));
+	// Everything is saved: a socket or timer a stopped stack left open must not keep the command running.
+	process.exit();
+}
