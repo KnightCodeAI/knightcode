@@ -20,6 +20,7 @@ import { computerSettingsFrom, connectorSettingsFrom } from "@knightcode/bots-ad
 import { applyBilling, grantCredits } from "@knightcode/bots-core/billing";
 import { memoryObjectStorage } from "@knightcode/bots-adapters/testing";
 import { migrateJobQueue, openJobAdder } from "@knightcode/bots-adapters/providers/jobs/graphile";
+import type { ObservationProvider } from "@knightcode/bots-core/nudges";
 import { importKek } from "@knightcode/bots-core/vault";
 import { openDatabase, openFanout, scopedDatabase } from "@knightcode/bots-db";
 import { createTestDatabase, type TestDatabase } from "@knightcode/bots-db/testing";
@@ -115,7 +116,9 @@ export async function startStack(options: { model: Model; world: World; timeZone
 			computers: computerSettingsFrom(process.env),
 			async close() {},
 		};
-		const api = await startApi(composition, { idleMs: 120_000 });
+		// A scenario's made-up systems (a build server, a CRM) are sources its bot's preparation reads.
+		const observations = (world as { observations?: ObservationProvider[] }).observations;
+		const api = await startApi(composition, { idleMs: 120_000, ...(observations ? { observations: () => observations } : {}) });
 		closers.push(() => api.stop());
 		const base = `http://127.0.0.1:${api.port}`;
 		const client = session(base);

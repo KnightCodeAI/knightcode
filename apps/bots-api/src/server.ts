@@ -9,6 +9,7 @@ import {
 	type BotComputersConfig,
 	type BotPaymentsConfig,
 	type CodingStartConfig,
+	botComputer,
 	computerProviders,
 	createDesktopRelay,
 	createScreens,
@@ -63,6 +64,8 @@ export interface ApiServer {
 	connectors(accountId: string): AccountConnectors;
 	/** Automatic preparation as this process runs it (what the worker's nudges job calls, in tests). */
 	nudges: BotNudgesConfig;
+	/** A file on a bot's computer, as its share_file reads it (`~/` is the bot's home); for the evals' checks. */
+	computerFile(accountId: string, botId: string, path: string): Promise<Uint8Array | undefined>;
 	/** Stops taking requests and sockets, hands the bots back once their current step is stored. */
 	stop(): Promise<void>;
 }
@@ -71,6 +74,8 @@ export interface ApiServer {
 export interface ApiServerOptions {
 	idleMs?: number;
 	leaseTtlMs?: number;
+	/** Preparation sources beside each bot's own: the evals' made-up systems only. */
+	observations?: BotNudgesConfig["observations"];
 }
 
 /** Starts the server on `composition.port` (0 for any free port). */
@@ -138,7 +143,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		mailDomain: composition.channels.mailDomain,
 	};
 	const finance = composition.payments.bank ? { database, kek: composition.kek, bank: composition.payments.bank } : undefined;
-	nudges = { pool, database, models: composition.models, kek: composition.kek, jobs: composition.jobs, runner: () => runnerRef!, connectors, ...push };
+	nudges = { pool, database, models: composition.models, kek: composition.kek, jobs: composition.jobs, runner: () => runnerRef!, connectors, ...push, ...(options.observations ? { observations: options.observations } : {}) };
 	const actions: BotActionsConfig = {
 		pool,
 		database,
@@ -419,6 +424,15 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		runner,
 		connectors: (accountId) => accountConnectors(connectors, composition.kek, accountId),
 		nudges,
+		async computerFile(accountId, botId, path) {
+			const computer = await botComputer(computers, actions, { storage: composition.storage }, accountId, botId);
+			try {
+				const read = await computer.readFile(path);
+				return "bytes" in read ? read.bytes : undefined;
+			} finally {
+				await computer.release();
+			}
+		},
 		async stop() {
 			closeSockets();
 			hub.close();

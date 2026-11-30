@@ -229,6 +229,23 @@ export async function collect(stack: Stack, session: Session, world: World, star
 	}
 	const notes = ((await api("GET", `/api/bots/${botId}/notes`)).body as { notes?: { name: string; body: string }[] }).notes ?? [];
 	const { tools, modelCalls, costUsd } = await transcriptOf(stack);
+	// The files the bot wrote on its computer count as its work too, read as they are now.
+	const written = [
+		...new Set(
+			tools.flatMap((call) =>
+				(call.name === "write" || call.name === "edit") && !call.isError && typeof call.input?.path === "string" ? [call.input.path as string] : [],
+			),
+		),
+	];
+	const computerFiles: string[] = [];
+	for (const path of written) {
+		if (home[path]) continue;
+		const bytes = await stack.api.computerFile(stack.accountId, botId, path).catch(() => undefined);
+		if (bytes) {
+			home[path] = Buffer.from(bytes);
+			computerFiles.push(path);
+		}
+	}
 	const assistant = messages.filter((message) => message.role === "assistant");
 	const run: Run = {
 		task: session.said[0]?.text ?? "",
@@ -244,7 +261,7 @@ export async function collect(stack: Stack, session: Session, world: World, star
 		turns,
 		schedules,
 		scheduleRuns,
-		files: library.map((file) => file.name),
+		files: [...library.map((file) => file.name), ...computerFiles],
 		home,
 		trashed: [],
 		artifacts: [],

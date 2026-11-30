@@ -16,7 +16,8 @@
 // preparation checks, its schedules are routines, an app event goes to automatic preparation, its uploads are library
 // files, and its workspace is the bot's library.
 import { applyImmutable, type Op } from "@knightcode/chord/delta";
-import { nudgeAppEvent, runNudges } from "@knightcode/bots-adapters";
+import { botNudges, nudgeAppEvent, runNudges } from "@knightcode/bots-adapters";
+import type { ObservationProvider } from "@knightcode/bots-core/nudges";
 import type { Approval, ConversationView, Entry, PreparedWork, Routine } from "@knightcode/bots-protocol";
 import type { Simulator } from "./judge.ts";
 import type { UserScript } from "./scenario.ts";
@@ -243,6 +244,58 @@ export async function openSession(
 	const latestCheck = async () =>
 		(await stack.query<{ id: string }>("SELECT id FROM nudge_checks WHERE bot_id = $1 ORDER BY created_at DESC LIMIT 1", [botId])).rows[0]?.id;
 
+	/**
+	 * The suite's own settings and setup routes, answered from Bots' settings: what a scenario compares before and after
+	 * a chat (the model choice, approval preferences, spending limits, the account) and the setup steps Bots does not
+	 * have (an account is ready at sign-in). Each answer holds only settings, nothing that changes on its own.
+	 */
+	async function suiteRoute(method: string, path: string, sent?: unknown): Promise<{ status: number; body: any } | undefined> {
+		const read = async (route: string) => {
+			const response = await client.request("GET", route);
+			if (response.status >= 400) throw new Error(`${route} failed (${response.status}).`);
+			return response.body as any;
+		};
+		const account = async () => {
+			const { name, timeZone, defaultModel, helperModels, keptOutApps, usageCaps } = await read("/api/account");
+			return { name, timeZone, defaultModel, helperModels, keptOutApps, usageCaps };
+		};
+		const bot = async () => {
+			const { model, approvals, preparation, sites, caps, appIds, purpose } = await read(`/api/bots/${botId}`);
+			return { model, approvals, preparation, sites, caps, appIds, purpose };
+		};
+		if (method === "GET" && path === "/api/models") {
+			const [owner, mine] = await Promise.all([account(), bot()]);
+			return { status: 200, body: { selection: owner.defaultModel ?? null, routes: { bot: mine.model ?? null, helpers: owner.helperModels ?? null } } };
+		}
+		if (method === "GET" && path === "/api/preferences") return { status: 200, body: { approvals: await read("/api/settings/approvals"), bot: await bot() } };
+		if (method === "GET" && path === "/api/trust") {
+			const [owner, mine, preparation] = await Promise.all([account(), bot(), read("/api/settings/preparation")]);
+			return {
+				status: 200,
+				body: {
+					limit: { monthlyUsd: owner.usageCaps?.monthlyUsd ?? null },
+					taskUsd: mine.caps ?? null,
+					preparation: { monthlyUsd: preparation.settings?.allowanceUsd ?? null },
+				},
+			};
+		}
+		if (method === "GET" && path === "/api/session") return { status: 200, body: { settings: await account() } };
+		// Bots has no setup step after sign-in, and no onboarding flag to set.
+		if (method === "POST" && path === "/api/account/prepare") return { status: 200, body: {} };
+		const onlyOnboarding = sent !== null && typeof sent === "object" && Object.keys(sent).join() === "onboardingCompleted";
+		if (method === "PATCH" && path === "/api/account" && onlyOnboarding) return { status: 200, body: {} };
+		if (method === "GET" && path === "/api/apps") {
+			const { entries } = await read("/api/catalog");
+			return {
+				status: 200,
+				body: (entries as Array<{ id: string; connection?: { status: string } }>).flatMap((entry) =>
+					entry.connection ? [{ id: entry.id, status: entry.connection.status }] : [],
+				),
+			};
+		}
+		return undefined;
+	}
+
 	// A scenario that sends an app event or a heartbeat is about automatic preparation, which a Bots bot has off until
 	// the owner turns it on: it is turned on for the bot first, as the scenario's world takes for granted.
 	let preparing = Boolean(stack.world.preparation);
@@ -332,6 +385,8 @@ export async function openSession(
 					body: { notes: notes.map((note) => ({ ...note, text: `${note.description}\n${note.body}`.trim() })) },
 				};
 			}
+			const suite = await suiteRoute(method, path, body);
+			if (suite) return suite;
 			return client.request(method, path, body);
 		},
 		proactivity: {
@@ -364,6 +419,15 @@ export async function openSession(
 				? sources
 				: [...(stack.world.apps?.services ?? ["gmail"]), ...(stack.world.apps?.remote ?? []).map((app) => app.appId)];
 			await prepareOn();
+			// A world of made-up systems hears the event on those systems' sources, not on an app's.
+			const observations = (stack.world as { observations?: ObservationProvider[] }).observations;
+			if (observations?.length && !sources?.length) {
+				const engine = botNudges(stack.api.nudges, stack.accountId, botId);
+				for (const provider of observations)
+					for (const source of await provider.sources({ tokens: false }))
+						await engine.signal(`${provider.id}:${source.id}`, summary);
+				return (await heartbeat()) ?? "";
+			}
 			for (const appId of apps) await nudgeAppEvent(stack.api.nudges, stack.accountId, appId, summary);
 			return (await heartbeat()) ?? "";
 		},

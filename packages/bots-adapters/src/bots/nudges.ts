@@ -83,6 +83,8 @@ export interface BotNudgesConfig {
 	/** The account's connectors: without them a bot has only its saved tasks to read. */
 	connectors?: ConnectorsConfig;
 	push?: PushKeys;
+	/** More sources beside the bot's own (the evals' made-up systems); none in a deployment. */
+	observations?: (accountId: string, botId: string) => ObservationProvider[];
 }
 
 /** The observer's extension, which the bot's harness resolves by name. */
@@ -218,6 +220,7 @@ function botProviders(config: BotNudgesConfig, accountId: string, botId: string)
 		const apps = botAppsReader(config, config.connectors, accountId, botId);
 		providers.push(appsProvider(apps), mailProvider(apps), calendarProvider(apps));
 	}
+	providers.push(...(config.observations?.(accountId, botId) ?? []));
 	return providers;
 }
 
