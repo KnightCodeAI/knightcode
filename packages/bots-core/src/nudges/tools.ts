@@ -49,7 +49,7 @@ export function observerTools(deps: ObserverToolDeps): ToolRegistration[] {
 		defineTool({
 			name: "proactive_issue",
 			description:
-				"Save, resolve, list or read prepared work. input.action save takes matterKey, primary {sourceId,id}, category, title, summary (the nudge), benefit, delayCost, draft (the complete result), unknowns[], sources [{sourceId,id,version}], impact low|medium|high, delivery private|offer, evidence strong|uncertain, deadline (ISO or null), nextCheck (ISO or null), materialChange none|deadline_advanced|condition_changed|new_option. resolve takes id and sources; read takes id; list takes nothing.",
+				"Save, resolve, list or read prepared work. input.action save takes matterKey, primary {sourceId,id}, category, title, summary (the nudge, in the language of ownerWrites), benefit, delayCost, draft (the complete result), unknowns[], sources [{sourceId,id,version}], impact low|medium|high, delivery private|offer, evidence strong|uncertain, deadline (ISO or null), nextCheck (ISO or null), materialChange none|deadline_advanced|condition_changed|new_option. resolve takes id and sources; read takes id; list takes nothing.",
 			parameters: obj({ input: map(unknown()) }),
 			execute: (args, _api, context) =>
 				inCheck((check) =>
@@ -78,11 +78,65 @@ export function observerTools(deps: ObserverToolDeps): ToolRegistration[] {
 	];
 }
 
+/** watch_rule: the owner's standing instruction for what preparation watches for, changed only in their own words. */
+function watchRuleTool(
+	rule: NonNullable<PreparedToolDeps["watchRule"]>,
+	ownerStarted: () => Promise<boolean>,
+): ToolRegistration {
+	return defineTool({
+		name: "watch_rule",
+		description:
+			"The owner's standing instruction for what you watch for on your own and what you do when it happens (their notification rule). read shows it. add appends one line in the owner's words, only after they said yes to it in their own message; remove drops the lines holding text, when they ask you to stop something. Every outward step it leads to still follows their approval settings.",
+		deferred: true,
+		parameters: obj({
+			action: oneOf(["read", "add", "remove"] as const),
+			text: opt(str({ minLength: 3, maxLength: 500 })),
+		}),
+		execute: async (args) => {
+			try {
+				const current = await rule.read();
+				if (args.action === "read") return text(current.trim() || "No standing instruction yet.");
+				if (!args.text) return text(`${args.action} needs text.`, true);
+				if (!(await ownerStarted()))
+					return text("Only a run started by the owner's own message, before any outside text, can change it.", true);
+				const next = changeRule(current, args.action, args.text);
+				if (next === undefined) return text("The instruction would be too long: remove a line first.", true);
+				if (next === current.trim()) return text(args.action === "add" ? "Already there." : "No line holds that text.");
+				await rule.write(next);
+				return text(`Saved. The standing instruction is now:\n${next || "(empty)"}`);
+			} catch (error) {
+				return failed(error);
+			}
+		},
+	}) as ToolRegistration;
+}
+
 /** What the chat's tools run against. */
 export interface PreparedToolDeps {
 	engine: NudgeEngine;
 	/** Whether the run now was started by the owner's own message (not a routine, another bot or outside text). */
 	ownerStarted(): Promise<boolean>;
+	/** The owner's notification rule: what preparation watches for and may act on. */
+	watchRule?: { read(): Promise<string>; write(rule: string): Promise<void> };
+}
+
+/** The longest notification rule (the settings' limit). */
+const RULE_MAX = 2000;
+
+/** The rule with `line` added, or with lines holding `line` removed; undefined when it would grow too long. */
+export function changeRule(rule: string, action: "add" | "remove", line: string): string | undefined {
+	const lines = rule
+		.split("\n")
+		.map((item) => item.trim())
+		.filter(Boolean);
+	const wanted = line.trim().replace(/\s+/g, " ");
+	if (action === "remove") {
+		const needle = wanted.toLowerCase();
+		return lines.filter((item) => !item.toLowerCase().includes(needle)).join("\n");
+	}
+	if (lines.some((item) => item.toLowerCase() === wanted.toLowerCase())) return lines.join("\n");
+	const next = [...lines, wanted].join("\n");
+	return next.length > RULE_MAX ? undefined : next;
 }
 
 /** prepared_list and prepared_update, for the bot's chat. */
@@ -126,5 +180,6 @@ export function preparedTools(deps: PreparedToolDeps): ToolRegistration[] {
 				}
 			},
 		}) as ToolRegistration,
+		...(deps.watchRule ? [watchRuleTool(deps.watchRule, deps.ownerStarted)] : []),
 	];
 }

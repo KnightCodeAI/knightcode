@@ -1378,11 +1378,19 @@ export function nudgeEngine(deps: EngineDeps) {
 		const prefs = await state();
 		// The owner's own latest words tell the language to write summaries in; a time zone never does.
 		const words = await database.account(accountId, (sql) => latestOwnerWords(sql, botId));
+		// The first nudge the owner gets says, once, that more will follow and how to stop them.
+		const nudgedBefore = await database.account(
+			accountId,
+			async (sql) =>
+				(await sql.query("SELECT 1 FROM nudge_matters WHERE bot_id=$1 AND notified_at IS NOT NULL LIMIT 1", [botId]))
+					.rows.length > 0,
+		);
 		return {
 			policy: prefs.policy,
 			notificationRule: prefs.rule,
 			ownerTimeZone: prefs.timeZone,
 			...(words ? { ownerWrites: words.slice(0, 200) } : {}),
+			...(nudgedBefore ? {} : { firstNudge: true }),
 			issues: await index(signal),
 			sources: (await catalog(signal)).map(({ revision: _, changeToken: _token, ...source }) => source),
 		};

@@ -41,4 +41,4 @@ export {
 	sanitize,
 	SourceReadFailed,
 } from "./sources.ts";
-export { observerTools, type ObserverToolDeps, preparedTools, type PreparedToolDeps } from "./tools.ts";
+export { changeRule, observerTools, type ObserverToolDeps, preparedTools, type PreparedToolDeps } from "./tools.ts";

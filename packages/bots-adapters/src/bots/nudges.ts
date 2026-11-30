@@ -43,6 +43,7 @@ import {
 	settleSpend,
 	SourceReadFailed,
 	spentThisMonth,
+	updatePreparationSettings,
 } from "@knightcode/bots-core/nudges";
 import { addCard, patchCard, preparedTaskNote } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
@@ -987,7 +988,17 @@ export function botPreparedTools(
 	botId: string,
 	ownerStarted: () => Promise<boolean>,
 ): ToolRegistration[] {
-	return preparedTools({ engine: botNudges(config, accountId, botId), ownerStarted });
+	const { database } = config;
+	return preparedTools({
+		engine: botNudges(config, accountId, botId),
+		ownerStarted,
+		watchRule: {
+			read: async () => (await database.account(accountId, (sql) => preparationSettings(sql, accountId))).rule,
+			write: async (rule) => {
+				await database.account(accountId, (sql) => updatePreparationSettings(sql, accountId, { rule }));
+			},
+		},
+	});
 }
 
 /** The prepared work of a bot and its sources' coverage, for the routes. */
