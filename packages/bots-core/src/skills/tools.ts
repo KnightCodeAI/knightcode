@@ -12,6 +12,7 @@ import { END_TURN } from "../actions/action-tools.ts";
 import type { ComputerRefusal } from "../computers/browser-tools.ts";
 import { addCard, addHostEntry } from "../threads/host-entries.ts";
 import { RoutineStore } from "../routines/store.ts";
+import { channels } from "../channels/settings.ts";
 import { redactSecrets } from "../memory/redact.ts";
 import { textOf } from "./files.ts";
 import { SkillLibrary } from "./library.ts";
@@ -229,7 +230,7 @@ export function skillTools(context: AbilitiesContext): {
 		defineTool({
 			name: "list_abilities",
 			description:
-				"What you really have: your skills (and whose they are), your routines and the apps you may use. Check it before saying you have one.",
+				"What you really have: your skills (and whose they are), your routines, the apps you may use and the chat apps the owner reaches you on. Check it before saying you have one.",
 			// Found through tool_search: the visible tools are kept within their budget.
 			deferred: true,
 			parameters: obj({}),
@@ -238,6 +239,18 @@ export function skillTools(context: AbilitiesContext): {
 				const routines = await database.account(accountId, (sql) => new RoutineStore(sql, accountId, botId).list());
 				const apps = await context.apps();
 				const presets = await context.presets();
+				// The chats routed to this bot and its email addresses: where the owner can reach it, and it them.
+				const reach = await database.account(accountId, (sql) => channels(sql, accountId));
+				const APP = { telegram: "Telegram", slack: "Slack", email: "Email" } as Record<string, string>;
+				const chats = [
+					...reach.links
+						.filter((link) => link.botId === botId)
+						.map(
+							(link) =>
+								`- ${APP[link.channel] ?? link.channel}: ${link.label}${link.mode ? ` (${link.mode === "mentions" ? "answers when mentioned" : "listens only"})` : ""}`,
+						),
+					...reach.addresses.filter((item) => item.botId === botId).map((item) => `- Email: ${item.address}`),
+				];
 				const owner = (skill: { scope: string; botId?: string; ownerEdited?: boolean }) =>
 					skill.scope === "bot"
 						? skill.botId === botId
@@ -268,6 +281,8 @@ export function skillTools(context: AbilitiesContext): {
 						...(apps.length
 							? apps.map((app) => `- ${app.name}${app.connected ? "" : " (not connected)"}`)
 							: ["- none"]),
+						`Chat apps the owner reaches you on (${chats.length}):`,
+						...(chats.length ? chats : ["- none: the owner links one in Settings, Chat apps"]),
 						`Helper presets, for start_helper's preset (${presets.length}):`,
 						...(presets.length
 							? presets.map((preset) => `- ${preset.name}: ${preset.description.slice(0, 160)}`)

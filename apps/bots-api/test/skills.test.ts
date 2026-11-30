@@ -298,11 +298,20 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(await run("save_skill", { name: "triage", description: "When mail piles up", content: "1. Sort.\n2. Reply." })).toBe('Updated your skill "triage".');
 		expect(await run("save_skill", { name: "Weekly report", description: "x", content: "y" })).toMatch(/^ERROR "Weekly report" is the owner's/);
 		expect(await run("delete_skill", { name: "Weekly report" })).toMatch(/^ERROR You have no skill of your own named "Weekly report"/);
+		// A Telegram chat routed to this bot: the bot knows the owner reaches it there.
+		await scopedDatabase(pool).account(accountId, (sql) => sql.query("INSERT INTO channel_links (channel, external_chat, account_id, bot_id, mode, created_at) VALUES ('telegram', $1, $2, $3, 'direct', $4)", [
+			`chat-${crypto.randomUUID()}`,
+			accountId,
+			bot.id,
+			Date.now(),
+		]));
 		const inventory = await run("list_abilities", {});
 		expect(inventory).toContain("- triage (yours, you may change it): When mail piles up");
 		expect(inventory).toContain("- Weekly report (the owner's): Every Friday");
 		expect(inventory).toMatch(/- Friday digest \(on; schedule 0 9 \* \* 5 UTC; next \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\)/);
 		expect(inventory).toContain("Apps you may use (0):");
+		const chatApps = inventory.slice(inventory.indexOf("Chat apps the owner reaches you on"), inventory.indexOf("Helper presets"));
+		expect(chatApps).toContain("- Telegram: Direct messages");
 		expect(await run("delete_skill", { name: "Triage" })).toBe('Deleted your skill "triage".');
 		expect(await run("delete_skill", { name: "Triage" })).toMatch(/^ERROR/);
 		// The owner's skill is untouched, and the chat shows what the bot changed.
