@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromeFlags } from "../desktop/chrome-flags.ts";
 import { ensureSession, RUNUSER, run, type Session } from "./desktop.ts";
-import { type BrowserRequest, type On, pageRequest } from "./page.ts";
+import { type BrowserRequest, type On, pageRequest, type Send, watchDialogs } from "./page.ts";
 
 export type { BrowserRequest };
 
@@ -56,11 +56,11 @@ export async function ensureChrome(user: string): Promise<{ session: Session; ta
 	return { session, target };
 }
 
-/** One DevTools session on a page: send a command and await its result, or hear an event. */
-async function devtools<T>(
-	url: string,
-	use: (send: (method: string, params?: object) => Promise<any>, on: On) => Promise<T>,
-): Promise<T> {
+/** An open DevTools session: send a command and await its result, hear an event, close it. */
+type Connection = { url: string; socket: WebSocket; send: Send; on: On };
+
+/** A DevTools session on `url`. */
+async function connect(url: string): Promise<Connection> {
 	const socket = new WebSocket(url);
 	await new Promise<void>((resolve, reject) => {
 		socket.addEventListener("open", () => resolve(), { once: true });
@@ -77,7 +77,7 @@ async function devtools<T>(
 			method?: string;
 			params?: unknown;
 		};
-		if (message.method) for (const listener of listeners.get(message.method) ?? []) listener(message.params ?? {});
+		if (message.method) for (const listener of [...(listeners.get(message.method) ?? [])]) listener(message.params ?? {});
 		const waiter = message.id === undefined ? undefined : pending.get(message.id);
 		if (!waiter) return;
 		pending.delete(message.id!);
@@ -90,17 +90,53 @@ async function devtools<T>(
 			pending.set(id, { resolve, reject });
 			socket.send(JSON.stringify({ id, method, params }));
 		});
-	const on: On = (method, handler) => listeners.set(method, [...(listeners.get(method) ?? []), handler]);
+	// A command on a closed session would wait for ever: it fails instead.
+	socket.addEventListener("close", () => {
+		for (const waiter of pending.values()) waiter.reject(new Error("DevTools connection closed"));
+		pending.clear();
+	});
+	const on: On = (method, handler) => {
+		listeners.set(method, [...(listeners.get(method) ?? []), handler]);
+		return () => listeners.set(method, (listeners.get(method) ?? []).filter((item) => item !== handler));
+	};
+	return { url, socket, send, on };
+}
+
+/** One short DevTools session: `use` runs on it, and it closes after. */
+async function devtools<T>(url: string, use: (send: Send) => Promise<T>): Promise<T> {
+	const connection = await connect(url);
 	try {
-		return await use(send, on);
+		return await use(connection.send);
 	} finally {
-		socket.close();
+		connection.socket.close();
 	}
+}
+
+/**
+ * Each bot's lasting session on its page, with page events on from the start: a dialog is heard whenever it opens,
+ * and answered on the same session (Chrome tells a session opened while a dialog shows nothing, and takes no answer
+ * on it). Opened again when the page or Chrome changed, or the session closed.
+ */
+const lasting = new Map<string, Connection>();
+
+async function pageSession(user: string, target: string): Promise<Connection> {
+	const have = lasting.get(user);
+	if (have && have.url === target && have.socket.readyState === WebSocket.OPEN) return have;
+	have?.socket.close();
+	const connection = await connect(target);
+	connection.socket.addEventListener("close", () => {
+		if (lasting.get(user) === connection) lasting.delete(user);
+	});
+	watchDialogs(connection.on, user);
+	void connection.send("Page.enable").catch(() => undefined);
+	lasting.set(user, connection);
+	return connection;
 }
 
 export async function browserAction(user: string, request: BrowserRequest) {
 	const { target } = await ensureChrome(user);
-	return devtools(target, (send, on) => pageRequest(send, on, user, request));
+	const { send, on } = await pageSession(user, target);
+	return pageRequest(send, on, user, request);
 }
 
 /** Closes every bot's Chrome cleanly before a save, so profiles on disk are consistent. */

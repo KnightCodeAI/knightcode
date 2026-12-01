@@ -1,10 +1,10 @@
 // A page's JavaScript dialog stops its scripts until it is answered. The bridge returns at once with what the dialog
 // says instead of waiting on a page that cannot answer, refuses other steps while it is open, answers it when the bot
 // says, and accepts a leave-this-page check the bot's own navigation raised. The DevTools session is a stand-in that
-// behaves as Chrome does: a script call waits while a dialog is open, and enabling page events reports an open one.
+// behaves as Chrome does: a script call waits while a dialog is open, and a new session is not told of one already open.
 import { browserOutput } from "@knightcode/bots-core/computers";
 import { expect, it } from "vitest";
-import { type On, pageRequest, type Send } from "../../../apps/bots/computer/bridge/page.ts";
+import { NOT_ANSWERING, type On, pageRequest, type Send } from "../../../apps/bots/computer/bridge/page.ts";
 
 function fakePage(options: { clickOpens?: { type: string; message: string }; leaveCheck?: boolean } = {}) {
 	const listeners = new Map<string, ((params: any) => void)[]>();
@@ -16,19 +16,25 @@ function fakePage(options: { clickOpens?: { type: string; message: string }; lea
 	};
 	let release: () => void = () => {};
 	const emit = (method: string, params: object) => {
-		for (const listener of listeners.get(method) ?? []) listener(params);
+		for (const listener of [...(listeners.get(method) ?? [])]) listener(params);
 	};
 	const show = (dialog: { type: string; message: string }) => {
 		page.dialog = dialog;
 		emit("Page.javascriptDialogOpening", dialog);
 	};
-	const on: On = (method, handler) => listeners.set(method, [...(listeners.get(method) ?? []), handler]);
+	const on: On = (method, handler) => {
+		listeners.set(method, [...(listeners.get(method) ?? []), handler]);
+		return () =>
+			listeners.set(
+				method,
+				(listeners.get(method) ?? []).filter((item) => item !== handler),
+			);
+	};
 	const send: Send = async (method, params = {}) => {
 		const args = params as { expression?: string; type?: string; accept?: boolean; promptText?: string; url?: string };
 		page.sent.push(method);
 		switch (method) {
 			case "Page.enable":
-				if (page.dialog) emit("Page.javascriptDialogOpening", page.dialog);
 				return {};
 			case "Page.handleJavaScriptDialog":
 				if (!page.dialog) throw new Error("No dialog is showing");
@@ -63,7 +69,9 @@ function fakePage(options: { clickOpens?: { type: string; message: string }; lea
 				return {};
 		}
 	};
-	return { page, send, on };
+	// A dialog a page timer raised between requests: no session was there to hear it.
+	const raiseUnseen = (dialog: { type: string; message: string }) => (page.dialog = dialog);
+	return { page, send, on, raiseUnseen };
 }
 
 it("returns at once with the dialog a click opened, and the bot is told how to answer it", async () => {
@@ -98,3 +106,19 @@ it("accepts a leave-this-page check the bot's own navigation raised, and lands o
 	expect(page.answered).toEqual([{ type: "beforeunload", accept: true }]);
 	expect(result).not.toHaveProperty("dialog");
 });
+
+it("reports a page that stopped answering under a dialog nobody saw open, and still answers that dialog", async () => {
+	const { page, send, on, raiseUnseen } = fakePage();
+	await pageRequest(send, on, "bot_d", { action: "location" });
+	raiseUnseen({ type: "alert", message: "Session expires in 1 minute" });
+	const started = Date.now();
+	const blocked = await pageRequest(send, on, "bot_d", { action: "act", ref: "11", do: "click" });
+	expect(blocked).toEqual({ error: NOT_ANSWERING });
+	expect(Date.now() - started).toBeLessThan(5_000);
+	expect(page.sent).not.toContain("Input.dispatchMouseEvent");
+	expect(await pageRequest(send, on, "bot_d", { action: "dialog", accept: true })).toEqual({
+		url: "https://shop.example/cart",
+		title: "Shop",
+	});
+	expect(page.answered).toEqual([{ type: "alert", accept: true }]);
+}, 15_000);

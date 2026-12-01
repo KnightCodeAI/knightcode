@@ -203,8 +203,8 @@ export async function pageAction(send: Send, user: string, request: BrowserReque
 /** A JavaScript dialog the page shows (alert, confirm, prompt, or a "leave this page?" check). */
 export type PageDialog = { type: string; message: string };
 
-/** Subscribes to a DevTools event on the open session. */
-export type On = (method: string, handler: (params: any) => void) => void;
+/** Subscribes to a DevTools event on the open session; the returned function unsubscribes. */
+export type On = (method: string, handler: (params: any) => void) => () => void;
 
 /** What the bot is told while a dialog blocks the page. */
 export function dialogError(dialog: PageDialog): string {
@@ -213,42 +213,82 @@ export function dialogError(dialog: PageDialog): string {
 	return `The page is showing ${kind} dialog${words ? `: "${words}"` : ""}. Nothing on the page works until it is answered: use browser_act with do "accept" (OK) or "dismiss" (Cancel)${dialog.type === "prompt" ? ", and text for the answer it asks for" : ""}.`;
 }
 
+/** Each bot's open dialog, kept by its lasting DevTools session (watchDialogs) and by the requests that see it. */
+const openDialogs = new Map<string, PageDialog>();
+
+/** How long a page may take to answer before a dialog nobody saw open is taken to block it. */
+const RESPONSIVE_MS = 2_000;
+
+/** What the bot is told when the page does not answer and no dialog is known: one may be open. */
+export const NOT_ANSWERING =
+	'The page is not answering, most likely because a dialog is open. Answer it with browser_act, do "accept" (OK) or "dismiss" (Cancel); or take a computer_screenshot to see it.';
+
+/**
+ * Keeps a bot's open dialog known between requests, on the bot's lasting DevTools session (one with page events on
+ * from before any dialog: Chrome tells a session opened later nothing, and answers nothing on it).
+ */
+export function watchDialogs(on: On, user: string): void {
+	on("Page.javascriptDialogOpening", (params: { type?: string; message?: string }) =>
+		openDialogs.set(user, { type: String(params.type ?? "alert"), message: String(params.message ?? "") }),
+	);
+	on("Page.javascriptDialogClosed", () => openDialogs.delete(user));
+}
+
 /**
  * One browser request with the page's dialogs in view. A dialog stops the page's scripts, so every later step would
  * wait on it: a request made while one is open, or one that opens it, returns at once with what it says, and the bot
- * answers it with a dialog request. A leave-this-page check raised by the bot's own navigation is accepted.
+ * answers it with a dialog request. A page that does not answer is reported rather than waited on. A leave-this-page
+ * check raised by the bot's own navigation is accepted.
  */
 export async function pageRequest(send: Send, on: On, user: string, request: BrowserRequest) {
-	let open: PageDialog | undefined;
 	let opened: (dialog: PageDialog) => void = () => {};
 	const opening = new Promise<PageDialog>((resolve) => (opened = resolve));
 	const leaving = request.action === "navigate";
-	on("Page.javascriptDialogOpening", (params: { type?: string; message?: string }) => {
-		open = { type: String(params.type ?? "alert"), message: String(params.message ?? "") };
-		if (leaving && open.type === "beforeunload") {
-			open = undefined;
-			void send("Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined);
-			return;
+	const offs = [
+		on("Page.javascriptDialogOpening", (params: { type?: string; message?: string }) => {
+			const dialog = { type: String(params.type ?? "alert"), message: String(params.message ?? "") };
+			if (leaving && dialog.type === "beforeunload") {
+				openDialogs.delete(user);
+				void send("Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined);
+				return;
+			}
+			openDialogs.set(user, dialog);
+			opened(dialog);
+		}),
+		on("Page.javascriptDialogClosed", () => openDialogs.delete(user)),
+	];
+	try {
+		if (request.action === "dialog") {
+			// Answered whether or not one was seen opening (a timer may have raised it before this session watched).
+			try {
+				await send("Page.handleJavaScriptDialog", {
+					accept: request.accept,
+					...(request.text === undefined ? {} : { promptText: request.text }),
+				});
+			} catch {
+				openDialogs.delete(user);
+				return { ...(await pageInfo(send)), error: "No dialog is open on the page." };
+			}
+			openDialogs.delete(user);
+			await sleep(300);
+			return pageInfo(send);
 		}
-		opened(open);
-	});
-	on("Page.javascriptDialogClosed", () => (open = undefined));
-	// Enabling page events reports a dialog that is already open.
-	await send("Page.enable");
-	await sleep(50);
-	if (request.action === "dialog") {
-		if (!open) return { ...(await pageInfo(send)), error: "No dialog is open on the page." };
-		await send("Page.handleJavaScriptDialog", { accept: request.accept, ...(request.text === undefined ? {} : { promptText: request.text }) });
-		open = undefined;
-		await sleep(300);
-		return pageInfo(send);
+		const known = openDialogs.get(user);
+		if (known) return { dialog: known, error: dialogError(known) };
+		// A page whose scripts are stopped answers nothing; waiting on it would hold the bot's turn.
+		const answers = await Promise.race([
+			send("Runtime.evaluate", { expression: "1", returnByValue: true }).then(() => true),
+			sleep(RESPONSIVE_MS).then(() => false),
+		]);
+		if (!answers) return { error: NOT_ANSWERING };
+		const done = pageAction(send, user, request);
+		const outcome = await Promise.race([done.then((result) => ({ result })), opening.then((dialog) => ({ dialog }))]);
+		if ("dialog" in outcome) {
+			done.catch(() => undefined);
+			return { dialog: outcome.dialog, error: dialogError(outcome.dialog) };
+		}
+		return outcome.result;
+	} finally {
+		for (const off of offs) off();
 	}
-	if (open) return { dialog: open, error: dialogError(open) };
-	const done = pageAction(send, user, request);
-	const outcome = await Promise.race([done.then((result) => ({ result })), opening.then((dialog) => ({ dialog }))]);
-	if ("dialog" in outcome) {
-		done.catch(() => undefined);
-		return { dialog: outcome.dialog, error: dialogError(outcome.dialog) };
-	}
-	return outcome.result;
 }
