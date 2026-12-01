@@ -98,6 +98,7 @@ export function SkillsLibrary({ onClose }: { onClose: () => void }) {
 								title={skill.name}
 								tag={ownerOf(skill)}
 								detail={[
+									skill.ownerOnly ? "Only when you name it" : "",
 									skill.files?.length ? (skill.files.length === 1 ? "1 file" : `${skill.files.length} files`) : "",
 									usedText(skill.usedAt),
 									skill.description,

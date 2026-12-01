@@ -223,9 +223,18 @@
 }
 
 /* Inbox and catch-up */
-.kb-view__inner > .kb-chips {
+.kb-view__inner > .kb-chips,
+.kb-inbox__bar > .kb-chips {
 	margin: 0;
 	padding: 0;
+}
+/* The filters on the left, the action on everything shown on the right, at its own size. */
+.kb-inbox__bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-12);
+	flex-wrap: wrap;
 }
 .kb-inbox__group {
 	display: flex;

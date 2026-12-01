@@ -70,25 +70,28 @@ export function Inbox() {
 		<div className="kb-view">
 			<div className="kb-view__inner">
 				<h1 className="kb-view__title">Inbox</h1>
-				<Chips
-					label="Show"
-					value={filter}
-					onChange={(next) => setFilter(next as Filter)}
-					items={[
-						{ value: "open", label: "Waiting" },
-						{ value: "unread", label: "Unread" },
-						{ value: "done", label: "Done" },
-					]}
-				/>
-				{(data?.items ?? []).some((item) => !item.read) && (
-					<Button
-						variant="subtle"
-						size="sm"
-						onClick={() => void store.api.markInboxRead({}).then(() => store.reload(INBOX))}
-					>
-						Mark all read
-					</Button>
-				)}
+				{/* The filters, and beside them the one action on everything shown: offered while something listed is unread. */}
+				<div className="kb-inbox__bar">
+					<Chips
+						label="Show"
+						value={filter}
+						onChange={(next) => setFilter(next as Filter)}
+						items={[
+							{ value: "open", label: "Waiting" },
+							{ value: "unread", label: "Unread" },
+							{ value: "done", label: "Done" },
+						]}
+					/>
+					{groups.some((group) => group.items.some((item) => !item.read)) && (
+						<Button
+							variant="subtle"
+							size="sm"
+							onClick={() => void store.api.markInboxRead({}).then(() => store.reload(INBOX))}
+						>
+							Mark all read
+						</Button>
+					)}
+				</div>
 				{data !== undefined && groups.length === 0 && (
 					<p className="kb-settings__hint">{filter === "done" ? "Nothing done yet." : "Nothing is waiting on you."}</p>
 				)}
