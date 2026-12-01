@@ -36,6 +36,7 @@ export { type BotSnapshot, exportRecipe, type ImportPlan, importRecipe, type Pla
 export {
 	OutsideText,
 	type UpdateBotInput,
+	modelCostNote,
 	updateBotFromChat,
 	updateBotTool,
 	type UpdateRules,

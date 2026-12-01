@@ -121,12 +121,28 @@ export async function updateBotFromChat(
 	return next;
 }
 
+/**
+ * What a model change costs, from the bot's last 30 days: what its model use cost, and the same tokens at the new
+ * model's prices (per million tokens). Undefined when the bot used no tokens in that time.
+ */
+export function modelCostNote(
+	used: { input: number; output: number; cost: number },
+	price: { input: number; output: number } | undefined,
+): string | undefined {
+	if (used.input + used.output === 0) return undefined;
+	const spent = `$${used.cost.toFixed(2)}`;
+	if (!price || price.input + price.output === 0)
+		return `Over the last 30 days your model use cost ${spent}. The new model has no per-token price here (a sign-in or a local model), so its cost is not estimated.`;
+	const would = (used.input * price.input + used.output * price.output) / 1_000_000;
+	return `Over the last 30 days your model use cost ${spent}; the same work on the new model would have cost about $${would.toFixed(2)}. Tell the owner.`;
+}
+
 /** update_bot: `update` applies the change and does what follows it (the model, the tools, the name's address). */
-export function updateBotTool(update: (input: UpdateBotInput) => Promise<BotSettings>) {
+export function updateBotTool(update: (input: UpdateBotInput) => Promise<BotSettings & { cost?: string }>) {
 	return defineTool({
 		name: "update_bot",
 		description:
-			"Read (no fields) or change your settings. Powers (computer access, approvals, the sites you may open) can only go down here: when the owner asks you to stay off a site, add it with neverSites; to keep to some sites only, give onlySites.",
+			"Read (no fields) or change your settings. Powers (computer access, approvals, sites) only go down here: neverSites adds sites to stay off (e.g. reddit.com); onlySites keeps you to those.",
 		parameters: obj({
 			name: opt(str()),
 			purpose: opt(str()),
@@ -135,8 +151,8 @@ export function updateBotTool(update: (input: UpdateBotInput) => Promise<BotSett
 			thinking: opt(str()),
 			computerAccess: opt(bool()),
 			approvals: opt(union([lit("never"), lit("auto"), lit("ask"), lit("default")])),
-			neverSites: opt(arr(str({ description: "Sites to stay off from now on, e.g. reddit.com" }))),
-			onlySites: opt(arr(str({ description: "Keep to only these sites from now on" }))),
+			neverSites: opt(arr(str())),
+			onlySites: opt(arr(str())),
 		}),
 		execute: async (args) => {
 			try {

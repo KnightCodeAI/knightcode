@@ -14,6 +14,7 @@ import {
 	nameTaken,
 	SettingsStore,
 	type UpdateBotInput,
+	modelCostNote,
 	updateBotFromChat,
 } from "@knightcode/bots-core/bots";
 import { claimNameAddress } from "@knightcode/bots-core/mail";
@@ -44,7 +45,7 @@ export async function updateOwnSettings(
 	accountId: string,
 	botId: string,
 	input: UpdateBotInput,
-): Promise<BotSettings> {
+): Promise<BotSettings & { cost?: string }> {
 	const { database } = config;
 	const models = await accountModelsWithLocal(config, accountId);
 	const { before, next } = await database.account(accountId, async (sql) => {
@@ -64,7 +65,24 @@ export async function updateOwnSettings(
 		return { before, next };
 	});
 	await announced(config, accountId, botId, before, next);
-	return next;
+	// A new model: what the bot's last 30 days would have cost on it, so the owner hears the effect before it adds up.
+	const changed =
+		next.model && (next.model.provider !== before.model?.provider || next.model.modelId !== before.model?.modelId);
+	if (!changed) return next;
+	const used = await database.account(accountId, async (sql) => {
+		const { rows } = await sql.query<{ input: string | null; output: string | null; cost: number | null }>(
+			"SELECT SUM(input) AS input, SUM(output) AS output, SUM(cost) AS cost FROM usage WHERE bot_id = $1 AND at > $2",
+			[botId, Date.now() - 30 * 24 * 60 * 60 * 1000],
+		);
+		return {
+			input: Number(rows[0]?.input ?? 0),
+			output: Number(rows[0]?.output ?? 0),
+			cost: Number(rows[0]?.cost ?? 0),
+		};
+	});
+	const model = models.getModel(next.model!.provider, next.model!.modelId);
+	const cost = modelCostNote(used, model ? { input: model.cost.input, output: model.cost.output } : undefined);
+	return cost ? { ...next, cost } : next;
 }
 
 /** Undoes the bot's newest settings change (from chat or the settings screen); undefined when there is none. */
