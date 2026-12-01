@@ -96,7 +96,7 @@ export function computerTools(computer: ComputerAccess) {
 		defineTool({
 			name: "browser_act",
 			description:
-				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). A dialog the page shows (ref "dialog"): accept (OK, text answers a prompt) or dismiss (Cancel). Sign-ins: vaultItem + field fills from the vault, unseen.',
+				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). A page dialog (ref "dialog"): accept (text answers a prompt) or dismiss. Sign-ins: vaultItem + field fills from the vault, unseen.',
 			parameters: obj({
 				ref: str(),
 				do: union([

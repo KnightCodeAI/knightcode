@@ -16,11 +16,11 @@ import type { Sql } from "@knightcode/bots-ports";
 import { randomToken } from "../auth/util.ts";
 
 /** What the model is told about pages: the format and the runtime the client gives a page. */
-export const PAGE_TOOL_DESCRIPTION = `Create or replace a page: a document, report, tracker or dashboard the owner opens from the chat and the Pages library. Use it whenever the owner asks for a page, dashboard, report or anything they will look at again; never paste the page into chat instead.
-Write the page as HTML with inline <style> and <script>. It runs in a sandbox with NO network: no fetch, no external scripts, fonts or images. Put the content in the HTML, or as JSON in \`data\` read with \`page.data\`; draw charts with inline SVG or divs; images as data: URIs or src='file:<file id>'.
-Built-in styles: body, headings, tables and buttons are already styled for the app's theme; classes .card, .grid (responsive columns), .row, .muted, .faint, .num, .stat (big number), .badge, .scroll. Theme colors as CSS variables: --bg --surface --surface-2 --text --text-2 --text-3 --border --accent --on-accent --danger --success --warning --font --mono. page.theme is "light" or "dark".
-Actions go through the app with the owner's approval rules: page.runRoutine(routineId, label) runs one of your routines; page.runAction(appId, tool, args, label) runs a connected app's tool; links open in a new tab.
-To change a page, pass its pageId with the complete new HTML (read_page shows the current one). Pick one emoji as the icon.`;
+export const PAGE_TOOL_DESCRIPTION = `Create or replace a page the owner opens from the chat and the Pages library (a document, report, tracker or dashboard). Use it whenever they ask for a page or anything they will look at again; never paste a page into chat.
+HTML with inline <style> and <script>, sandboxed with NO network (no fetch, external scripts, fonts or images). Content goes in the HTML, or as JSON in \`data\` (read as page.data). Charts: inline SVG or divs. Images: data: URIs or src='file:<file id>'.
+Already styled for the app's theme: body, headings, tables, buttons; classes .card .grid .row .muted .faint .num .stat .badge .scroll; CSS variables --bg --surface --surface-2 --text --text-2 --text-3 --border --accent --on-accent --danger --success --warning --font --mono; page.theme is "light" or "dark".
+Actions follow the owner's approval rules: page.runRoutine(routineId, label), page.runAction(appId, tool, args, label); links open a new tab.
+To change a page, pass its pageId with the complete new HTML (read_page shows it). One emoji as the icon.`;
 
 export class PageRefused extends Error {
 	constructor(reason: string) {

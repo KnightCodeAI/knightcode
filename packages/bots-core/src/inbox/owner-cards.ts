@@ -55,7 +55,7 @@ export function ownerCardTools(context: OwnerCardsContext): ToolRegistration[] {
 		defineTool({
 			name: "request_takeover",
 			description:
-				"Ask the owner to take control of your computer's screen for something only they can do (a sign-in you do not have, a CAPTCHA, a code sent to their phone). `reason` says what they should do, in one sentence. End your turn after asking; you hear when they are done or skip it.",
+				"Ask the owner to take over your screen for what only they can do (a sign-in you lack, a CAPTCHA, a code sent to their phone). `reason`: what they should do, in one sentence. End your turn; you hear when they are done or skip it.",
 			parameters: obj({ reason: str() }),
 			execute: async (args) => {
 				const title = args.reason.slice(0, 200);
