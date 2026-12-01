@@ -34,6 +34,40 @@ const keyOf = async (store: CredentialStore, provider: string) => {
 	return credential?.type === "api_key" && credential.key ? credential.key : undefined;
 };
 
+/** OpenRouter's audio-reading model to transcribe with, asked once a day: its cheapest current "flash" one. */
+let chosen: { at: number; id: Promise<string> } | undefined;
+const FALLBACK_AUDIO_MODEL = "google/gemini-3.8-flash";
+
+function audioModel(base: string): Promise<string> {
+	if (chosen && Date.now() - chosen.at < 24 * 60 * 60_000) return chosen.id;
+	const id = fetch(`${base}/models`, { signal: AbortSignal.timeout(15_000) })
+		.then(async (response) => {
+			const models =
+				(
+					(await response.json()) as {
+						data?: { id: string; architecture?: { input_modalities?: string[] }; pricing?: { prompt?: string } }[];
+					}
+				).data ?? [];
+			const fit = models
+				.filter(
+					(model) =>
+						model.architecture?.input_modalities?.includes("audio") &&
+						/flash/i.test(model.id) &&
+						!/[:~]/.test(model.id),
+				)
+				// Google's first (they read speech well), then the cheapest.
+				.sort(
+					(a, b) =>
+						Number(b.id.startsWith("google/")) - Number(a.id.startsWith("google/")) ||
+						Number(a.pricing?.prompt ?? 1) - Number(b.pricing?.prompt ?? 1),
+				);
+			return fit[0]?.id ?? FALLBACK_AUDIO_MODEL;
+		})
+		.catch(() => FALLBACK_AUDIO_MODEL);
+	chosen = { at: Date.now(), id };
+	return id;
+}
+
 export async function transcribeFile(config: TranscribeConfig, accountId: string, fileId: string): Promise<string> {
 	const file = await getFile(config.files, accountId, fileId);
 	if (!file) throw new Error(`there is no file ${fileId}`);
@@ -73,7 +107,7 @@ export async function transcribeFile(config: TranscribeConfig, accountId: string
 			method: "POST",
 			headers: { authorization: `Bearer ${openrouter}`, "content-type": "application/json" },
 			body: JSON.stringify({
-				model: "google/gemini-2.5-flash",
+				model: await audioModel(config.apiUrl ?? "https://openrouter.ai/api/v1"),
 				messages: [
 					{
 						role: "user",
