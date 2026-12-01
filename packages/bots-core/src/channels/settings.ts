@@ -66,7 +66,7 @@ export async function channels(sql: Sql, accountId: string): Promise<Channels> {
 }
 
 /** A code to link a Telegram chat (sent to the Telegram bot) or a Slack channel (sent mentioning the app there). */
-export const linkCode = (sql: Sql, accountId: string, channel: "telegram" | "slack", botId: string) =>
+export const linkCode = (sql: Sql, accountId: string, channel: Exclude<ChannelId, "email" | "api">, botId: string) =>
 	issueLinkCode(sql, { channel, accountId, botId });
 
 /** Routes the owner's own Slack DMs with the app (those of the Slack user who installed it) to `botId`. */

@@ -73,6 +73,11 @@ desktop apps.
   KnightCode Bots Telegram bot.
 - Slack: Add to Slack installs the app in your workspace; Link DMs sends your
   direct messages with it to one bot.
+- Discord, WhatsApp, Microsoft Teams and Google Chat link the same way: in
+  Settings, Chat apps, pick a bot, get a code and send it from the chat (a
+  direct message, or mention the app with it in a server channel, team or
+  space). iMessage runs through BlueBubbles on your own Mac: give its address
+  and password there first.
 - In your direct chat with a bot, reply yes or no to answer the approval it is
   waiting on (a purchase still needs your passkey in the app); /status, /stop,
   /pause, /resume, /usage and /memory answer at once. Rooms never answer cards.

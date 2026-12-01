@@ -23,6 +23,18 @@ export {
 	notSetUp,
 	type OutboundImage,
 } from "./contract.ts";
+export {
+	CHAT_APP_HOW,
+	CHAT_APPS,
+	type ChatAppId,
+	type ChatAppMessage,
+	type ChatAppRouting,
+	chatAddress,
+	chatAppMessages,
+	isChatApp,
+	saveChatAddress,
+	toPlainText,
+} from "./chat-apps.ts";
 export { splitMarkdown, toSlackMrkdwn, toTelegramHtml } from "./format.ts";
 export {
 	type ChannelRouting,
@@ -36,6 +48,7 @@ export { consumeLinkCode, issueLinkCode, linkFor, setLink, slackInstaller } from
 export {
 	channelInputText,
 	channelRequestId,
+	CHANNEL_TITLES,
 	pendingReplies,
 	progressLine,
 	recordChannelReply,

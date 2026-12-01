@@ -49,6 +49,8 @@ import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "
 import { jobKeys } from "@knightcode/bots-ports";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { createApp } from "./app.ts";
+import { holdDiscordGateway } from "@knightcode/bots-adapters";
+import { type ChatAppRouting } from "@knightcode/bots-core/channels";
 import { botFrame, botModelChanged, type BotWork } from "./bot-frames.ts";
 import type { ApiComposition } from "./composition.ts";
 import { stopAccountBots } from "./stop-bots.ts";
@@ -92,6 +94,18 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
 		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp", afterCard: true });
 	const channels = openChannels(composition.channels, { database, kek: composition.kek, sessionSecret: composition.sessionSecret, appOrigin: composition.appOrigin });
+	// The chat apps linked by a code hand their messages to bots as Telegram's do; Discord's arrive over its gateway,
+	// which one process holds at a time.
+	const chatRouting: ChatAppRouting = {
+		database,
+		toBot: (link, inbound, options) =>
+			channelToBot(pool, database, runnerRef!, link, inbound, options, {
+				senders: channels.senders,
+				appOrigin: composition.appOrigin,
+				approvals: (link, decision) => answerFromChat(link.accountId, link.botId, decision),
+			}),
+		notice: (channel, externalChat, text) => channels.chatNotice(channel, externalChat, text),
+	};
 	const botChannels = { senders: channels.senders, appOrigin: composition.appOrigin, mailDomain: composition.channels.mailDomain };
 	const push = composition.push ? { push: composition.push } : {};
 	const routines: BotRoutinesConfig = { pool, database, runner: () => runnerRef!, jobs: composition.jobs, ...push };
@@ -307,6 +321,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			},
 			channelRoutes: {
 				mailDomain: composition.channels.mailDomain,
+				chatApps: channels.chatApps,
+				imessage: channels.imessage,
 				...(composition.channels.slack.clientId ? { slackInstallUrl: (accountId: string) => channels.slack.installUrl(accountId) } : {}),
 			},
 			...(channels.mail.sender
@@ -333,6 +349,13 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 				...(channels.telegram ? { telegram: channels.telegram } : {}),
 				...(composition.channels.slack.signingSecret ? { slackSigningSecret: composition.channels.slack.signingSecret } : {}),
 				...(channels.inboundMailSecret ? { inboundMailSecret: channels.inboundMailSecret } : {}),
+				chatApps: {
+					routing: chatRouting,
+					...(channels.whatsapp ? { whatsapp: channels.whatsapp } : {}),
+					...(channels.teams ? { teams: channels.teams } : {}),
+					...(channels.googleChat ? { googleChat: channels.googleChat } : {}),
+					imessage: channels.imessage,
+				},
 				completeSlackInstall: async (query) => {
 					const install = await channels.slack.completeInstall(query);
 					if (install.outcome !== "installed") return install.outcome;
@@ -376,6 +399,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const server = await new Promise<Server>((resolve) => {
 		const started = serve({ fetch: app.fetch, port: composition.port, hostname: "0.0.0.0" }, () => resolve(started as Server));
 	});
+	// Discord's gateway, once the runner its messages wake exists.
+	const stopDiscord = channels.discord ? holdDiscordGateway(pool, channels.discord, chatRouting) : undefined;
 	const hub = new SocketHub(composition.fanout);
 	const socketTicket = (ticket: string) => verifyTicket(composition.sessionSecret, database, ticket, "socket");
 	const handle = (principal: { accountId: string }, botId: string, frame: Parameters<typeof botFrame>[3]) => botFrame(work, principal, botId, frame);
@@ -449,6 +474,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			}
 		},
 		async stop() {
+			stopDiscord?.();
 			closeSockets();
 			hub.close();
 			signIns.close();

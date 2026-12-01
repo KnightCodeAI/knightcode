@@ -4,7 +4,17 @@
 // verifying a webhook is each provider's own function.
 
 /** "api": work sent through an API key; its chat is the task, and the answer is kept on it. */
-export type ChannelId = "telegram" | "slack" | "email" | "api";
+export type ChannelId =
+	| "telegram"
+	| "slack"
+	| "email"
+	| "api"
+	// Linked by a code, as Telegram is (chat-apps.ts).
+	| "discord"
+	| "whatsapp"
+	| "teams"
+	| "googlechat"
+	| "imessage";
 
 /** A message from outside, as one channel received it. */
 export interface InboundMessage {

@@ -57,6 +57,9 @@ import {
 } from "@knightcode/bots-core/auth";
 import {
 	type ChannelRouting,
+	type ChatAppMessage,
+	type ChatAppRouting,
+	chatAppMessages,
 	type InboundMessage,
 	receiveMail,
 	slackChannelMessages,
@@ -131,6 +134,14 @@ export interface AppDependencies {
 			inboundMailSecret?: string;
 			/** Records Slack's install for the account that started it; the outcome Settings shows. */
 			completeSlackInstall(query: { state?: string; code?: string }): Promise<string>;
+			/** The chat apps linked by a code whose messages arrive by webhook; each undefined when not set up. */
+			chatApps: {
+				routing: ChatAppRouting;
+				whatsapp?: { challenge(query: URLSearchParams): string | undefined; verify(request: Request): Promise<ChatAppMessage[] | undefined> };
+				teams?: { verify(request: Request): Promise<ChatAppMessage[] | undefined> };
+				googleChat?: { verify(request: Request): Promise<ChatAppMessage[] | undefined> };
+				imessage: { verify(accountId: string, secret: string, request: Request): Promise<ChatAppMessage[] | undefined> };
+			};
 		};
 	};
 }
@@ -457,6 +468,30 @@ function mountHooks(app: Hono, routes: Routes): void {
 		if (result && !(await routes.database.system("stripe: deleted?", (sql) => isDeleted(sql, result.accountId))))
 			await routes.database.account(result.accountId, (sql) => applyBilling(sql, result.accountId, result.changes));
 		return c.json({ ok: true });
+	});
+	// The chat apps linked by a code (chat-apps.ts): each request is checked first, then its messages routed.
+	const chatApps = channels.chatApps;
+	app.get("/hooks/whatsapp", (c) => {
+		const challenge = chatApps.whatsapp?.challenge(new URL(c.req.url).searchParams);
+		return challenge === undefined ? c.json({ error: "unauthorized" }, 403) : c.text(challenge);
+	});
+	const chatHook = (path: string, verify: ((request: Request) => Promise<ChatAppMessage[] | undefined>) | undefined) =>
+		app.post(path, async (c) => {
+			const messages = verify ? await verify(c.req.raw) : undefined;
+			if (messages === undefined) return c.json({ error: "unauthorized" }, 401);
+			// Answered at once: the bot's reply goes out on its own once its run ends.
+			await chatAppMessages(chatApps.routing, messages);
+			return c.json({});
+		});
+	chatHook("/hooks/whatsapp", chatApps.whatsapp && ((request) => chatApps.whatsapp!.verify(request)));
+	chatHook("/hooks/teams", chatApps.teams && ((request) => chatApps.teams!.verify(request)));
+	chatHook("/hooks/googlechat", chatApps.googleChat && ((request) => chatApps.googleChat!.verify(request)));
+	app.post("/hooks/imessage/:account/:secret", async (c) => {
+		const { account, secret } = c.req.param();
+		const messages = await chatApps.imessage.verify(account, secret, c.req.raw);
+		if (messages === undefined) return c.json({ error: "unauthorized" }, 401);
+		await chatAppMessages(chatApps.routing, messages, account);
+		return c.json({});
 	});
 	app.post("/hooks/email", async (c) => {
 		const mail = await verifyInboundMail(c.req.raw, channels.inboundMailSecret);

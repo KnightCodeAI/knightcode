@@ -1036,9 +1036,13 @@ export const ComputerStateSchema = Type.Object({
 });
 export type ComputerState = Static<typeof ComputerStateSchema>;
 
+/** The chat apps linked by a code from Settings, beside Telegram. */
+export const ChatAppIdSchema = Lit(["discord", "whatsapp", "teams", "googlechat", "imessage"] as const);
+export type ChatAppId = Static<typeof ChatAppIdSchema>;
+
 export const ChannelLinkSchema = Type.Object({
 	id: Id,
-	channel: Lit(["telegram", "slack", "email"] as const),
+	channel: Lit(["telegram", "slack", "email", "discord", "whatsapp", "teams", "googlechat", "imessage"] as const),
 	botId: Id,
 	externalId: Type.String(),
 	label: Type.String(),
@@ -1052,6 +1056,10 @@ export type ChannelLink = Static<typeof ChannelLinkSchema>;
 export const ChannelsSchema = Type.Object({
 	links: Type.Array(ChannelLinkSchema),
 	slackInstalled: Type.Boolean(),
+	/** The chat apps set up on this site: each one's name and where its link code is sent. */
+	chatApps: Opt(Type.Array(Type.Object({ id: ChatAppIdSchema, name: Type.String(), how: Type.String() }))),
+	/** The owner's own iMessage server (BlueBubbles on their Mac), when connected. */
+	imessage: Opt(Type.Object({ url: Type.String() })),
 	/** Every address of every bot, archived ones too (their mail still arrives), with the bot's name. */
 	addresses: Type.Array(Type.Object({ botId: Id, address: Type.String(), name: Type.Optional(Type.String()) })),
 });

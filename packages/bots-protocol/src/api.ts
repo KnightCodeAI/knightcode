@@ -42,6 +42,7 @@ import {
 	PaymentsSchema,
 	SignedInDeviceSchema,
 	ApiKeySchema,
+	ChatAppIdSchema,
 	AppAccountSchema,
 	ApiTaskSchema,
 	PreparationSettingsSchema,
@@ -1235,6 +1236,26 @@ export const ROUTES = [
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
 	route("linkSlackDms", "POST", "/api/channels/slack/dms", Obj({ botId: Id }), ChannelLinkSchema),
+	/** A code to link a chat in Discord, WhatsApp, Teams, Google Chat or iMessage to a bot. */
+	route(
+		"createChatAppCode",
+		"POST",
+		"/api/channels/apps/:app/code",
+		Obj({ app: ChatAppIdSchema, botId: Id }),
+		Obj({ code: Type.String(), expiresAt: Type.Number() }),
+	),
+	/** The owner's iMessage server (BlueBubbles on their Mac): checked, kept, and its webhook registered. */
+	route(
+		"connectIMessage",
+		"PUT",
+		"/api/channels/imessage",
+		Obj({
+			url: Type.String({ minLength: 1, maxLength: 500 }),
+			password: Type.String({ minLength: 1, maxLength: 500 }),
+		}),
+		Obj({ webhookUrl: Type.String() }),
+	),
+	route("disconnectIMessage", "DELETE", "/api/channels/imessage", None, Ok),
 	route(
 		"updateChannelLink",
 		"PATCH",

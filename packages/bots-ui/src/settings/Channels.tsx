@@ -1,5 +1,5 @@
 // Chat apps: Telegram (send a code to the KnightCode Bots Telegram bot), Slack (install, then link DMs to a bot, or a
-// channel with a code sent mentioning the app there), each
+// channel with a code sent mentioning the app there), Discord, WhatsApp, Teams, Google Chat and iMessage (ChatApps), each
 // group conversation's listening mode and rules, and every bot's own email address.
 import type { ChannelLink } from "@knightcode/bots-protocol";
 import { Copy, Trash2 } from "../icons/index.ts";
@@ -9,7 +9,20 @@ import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { useBots, useResource, useStore } from "../state/store.ts";
+import { ChatApps } from "./ChatApps.tsx";
 import { NotLoaded, SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+
+/** Each linked conversation's app, as the list names it. */
+const CHANNEL_NAMES: Record<ChannelLink["channel"], string> = {
+	telegram: "Telegram",
+	slack: "Slack",
+	email: "Email",
+	discord: "Discord",
+	whatsapp: "WhatsApp",
+	teams: "Teams",
+	googlechat: "Google Chat",
+	imessage: "iMessage",
+};
 
 export function Channels() {
 	const store = useStore();
@@ -160,6 +173,7 @@ export function Channels() {
 					)}
 				</SettingsCard>
 			</SettingsSection>
+			<ChatApps data={data} bots={active} />
 			{data.links.length > 0 && (
 				<SettingsSection title="Linked conversations">
 					<SettingsCard>
@@ -176,7 +190,7 @@ export function Channels() {
 function LinkRow({ link, botName, onChange }: { link: ChannelLink; botName: string; onChange: () => void }) {
 	const store = useStore();
 	const [rules, setRules] = useState(link.rules ?? "");
-	const channel = link.channel === "telegram" ? "Telegram" : link.channel === "slack" ? "Slack" : "Email";
+	const channel = CHANNEL_NAMES[link.channel];
 	return (
 		<div className="kb-set-pad kb-link-row">
 			<SettingsRow

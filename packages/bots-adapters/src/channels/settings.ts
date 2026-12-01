@@ -2,9 +2,12 @@
 // channels they open. TELEGRAM_BOT_TOKEN with TELEGRAM_WEBHOOK_SECRET turns Telegram on; SLACK_CLIENT_ID,
 // SLACK_CLIENT_SECRET and SLACK_SIGNING_SECRET the Slack app; MAIL_PROVIDER=cloudflare (the default; the only one
 // built so far) with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_EMAIL_API_TOKEN outbound mail; INBOUND_MAIL_SECRET the forwarding Worker's deliveries to /hooks/email.
-// MAIL_DOMAIN names the bots' mail domain (node-runtime.md 7.1). TELEGRAM_API_URL, SLACK_API_URL, SLACK_OAUTH_URL and
+// MAIL_DOMAIN names the bots' mail domain (node-runtime.md 7.1). DISCORD_BOT_TOKEN turns Discord on; WHATSAPP_ACCESS_TOKEN,
+// WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN WhatsApp; TEAMS_APP_ID and TEAMS_APP_PASSWORD
+// (TEAMS_TENANT_ID for a single-tenant app) Microsoft Teams; GOOGLE_CHAT_AUDIENCE (the project number) and
+// GOOGLE_CHAT_SERVICE_ACCOUNT (the key file's JSON) Google Chat. iMessage is each owner's own server, set in Settings. TELEGRAM_API_URL, SLACK_API_URL, SLACK_OAUTH_URL and
 // CLOUDFLARE_EMAIL_API_URL point at emulators in tests and development. A channel not set up answers "not set up".
-import { type ChannelSenders, notSetUp } from "@knightcode/bots-core/channels";
+import { type ChannelSenders, type ChatAppId, notSetUp } from "@knightcode/bots-core/channels";
 import { DEFAULT_MAIL_DOMAIN, emailSender, type MailConfig } from "@knightcode/bots-core/mail";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import type { Database, MailSender } from "@knightcode/bots-ports";
@@ -12,6 +15,11 @@ import { apiSender } from "./api.ts";
 import { cloudflareMail } from "../providers/email/cloudflare/index.ts";
 import { type Slack, slack, type SlackConfig } from "../providers/messaging/slack/index.ts";
 import { type Telegram, telegram, type TelegramConfig } from "../providers/messaging/telegram/index.ts";
+import { type Discord, discord, type DiscordConfig } from "../providers/messaging/discord/index.ts";
+import { type GoogleChat, googleChat, type GoogleChatConfig } from "../providers/messaging/googlechat/index.ts";
+import { type IMessage, imessage } from "../providers/messaging/imessage/index.ts";
+import { type Teams, teams, type TeamsConfig } from "../providers/messaging/teams/index.ts";
+import { type WhatsApp, whatsapp, type WhatsAppConfig } from "../providers/messaging/whatsapp/index.ts";
 
 /** How the channels reach the outside. */
 export interface ChannelSettings {
@@ -22,6 +30,10 @@ export interface ChannelSettings {
 	inboundMailSecret?: string;
 	telegram?: TelegramConfig;
 	slack: Pick<SlackConfig, "clientId" | "clientSecret" | "signingSecret" | "apiUrl" | "oauthUrl">;
+	discord?: DiscordConfig;
+	whatsapp?: WhatsAppConfig;
+	teams?: TeamsConfig;
+	googleChat?: GoogleChatConfig;
 }
 
 /** The channels' settings from `env`. */
@@ -58,6 +70,7 @@ export function channelSettingsFrom(env: Readonly<Record<string, string | undefi
 					},
 				}
 			: {}),
+		...chatAppSettings(value),
 		slack: defined({
 			clientId: value("SLACK_CLIENT_ID"),
 			clientSecret: value("SLACK_CLIENT_SECRET"),
@@ -68,6 +81,62 @@ export function channelSettingsFrom(env: Readonly<Record<string, string | undefi
 	};
 }
 
+/** The chat apps linked by a code, from `env`: each only when all it needs is set. */
+function chatAppSettings(
+	value: (name: string) => string | undefined,
+): Pick<ChannelSettings, "discord" | "whatsapp" | "teams" | "googleChat"> {
+	const out: Pick<ChannelSettings, "discord" | "whatsapp" | "teams" | "googleChat"> = {};
+	const optional = (fields: Record<string, string | undefined>) =>
+		Object.fromEntries(Object.entries(fields).filter(([, field]) => field !== undefined)) as Record<string, string>;
+	const discordToken = value("DISCORD_BOT_TOKEN");
+	if (discordToken)
+		out.discord = {
+			token: discordToken,
+			...optional({ apiUrl: value("DISCORD_API_URL"), gatewayUrl: value("DISCORD_GATEWAY_URL") }),
+		};
+	const wa = ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN"].map(
+		value,
+	);
+	if (wa.every(Boolean))
+		out.whatsapp = {
+			accessToken: wa[0]!,
+			phoneNumberId: wa[1]!,
+			appSecret: wa[2]!,
+			verifyToken: wa[3]!,
+			...optional({ apiUrl: value("WHATSAPP_API_URL") }),
+		};
+	const teamsId = value("TEAMS_APP_ID");
+	const teamsPassword = value("TEAMS_APP_PASSWORD");
+	if (teamsId && teamsPassword)
+		out.teams = {
+			appId: teamsId,
+			appPassword: teamsPassword,
+			...optional({
+				tenantId: value("TEAMS_TENANT_ID"),
+				openIdUrl: value("TEAMS_OPENID_URL"),
+				tokenUrl: value("TEAMS_TOKEN_URL"),
+			}),
+		};
+	const audience = value("GOOGLE_CHAT_AUDIENCE");
+	const account = value("GOOGLE_CHAT_SERVICE_ACCOUNT");
+	if (audience && account) {
+		const parsed = JSON.parse(account) as GoogleChatConfig["serviceAccount"];
+		out.googleChat = {
+			audiences: audience
+				.split(",")
+				.map((one) => one.trim())
+				.filter(Boolean),
+			serviceAccount: parsed,
+			...optional({
+				jwksUrl: value("GOOGLE_CHAT_JWKS_URL"),
+				apiUrl: value("GOOGLE_CHAT_API_URL"),
+				tokenUrl: value("GOOGLE_CHAT_TOKEN_URL"),
+			}),
+		};
+	}
+	return out;
+}
+
 /** The channels a process uses: each one's sender, the providers' own calls, and mail. */
 export interface Channels {
 	senders: ChannelSenders;
@@ -75,6 +144,16 @@ export interface Channels {
 	slack: Slack;
 	mail: MailConfig;
 	inboundMailSecret?: string;
+	discord?: Discord;
+	whatsapp?: WhatsApp;
+	teams?: Teams;
+	googleChat?: GoogleChat;
+	/** Every owner's own iMessage server. */
+	imessage: IMessage;
+	/** Tells a chat app's chat something outside a bot's thread. */
+	chatNotice(channel: ChatAppId, externalChat: string, text: string): Promise<void>;
+	/** The chat apps set up here, by id. */
+	chatApps: ChatAppId[];
 }
 
 /** Opens the channels over `settings` for the site at `appOrigin`. */
@@ -95,13 +174,38 @@ export function openChannels(
 			)?.key,
 	});
 	const mail: MailConfig = { database: edges.database, sender: settings.mail, domain: settings.mailDomain };
+	const dc = settings.discord ? discord(settings.discord, edges.database) : undefined;
+	const wa = settings.whatsapp ? whatsapp(settings.whatsapp) : undefined;
+	const ms = settings.teams ? teams(settings.teams, edges.database) : undefined;
+	const gc = settings.googleChat ? googleChat(settings.googleChat, edges.database) : undefined;
+	const im = imessage({
+		credentials: (accountId) => accountCredentials(edges.database, edges.kek, accountId),
+		appOrigin: edges.appOrigin,
+	});
+	const apps = { discord: dc, whatsapp: wa, teams: ms, googlechat: gc, imessage: im } as const;
 	return {
 		senders: {
 			telegram: tg?.sender ?? notSetUp("Telegram is not set up"),
 			slack: sl.sender,
 			email: emailSender(mail),
 			api: apiSender(edges.database),
+			discord: dc?.sender ?? notSetUp("Discord is not set up"),
+			whatsapp: wa?.sender ?? notSetUp("WhatsApp is not set up"),
+			teams: ms?.sender ?? notSetUp("Microsoft Teams is not set up"),
+			googlechat: gc?.sender ?? notSetUp("Google Chat is not set up"),
+			imessage: im.sender,
 		},
+		...(dc ? { discord: dc } : {}),
+		...(wa ? { whatsapp: wa } : {}),
+		...(ms ? { teams: ms } : {}),
+		...(gc ? { googleChat: gc } : {}),
+		imessage: im,
+		chatNotice: async (channel, externalChat, text) => {
+			const app = apps[channel];
+			if (!app) throw new Error(`${channel} is not set up`);
+			await app.notice(externalChat, text);
+		},
+		chatApps: (Object.keys(apps) as ChatAppId[]).filter((id) => apps[id] !== undefined),
 		...(tg ? { telegram: tg } : {}),
 		slack: sl,
 		mail,

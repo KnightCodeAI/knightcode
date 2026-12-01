@@ -13,6 +13,7 @@ import type { ComputerRefusal } from "../computers/browser-tools.ts";
 import { addCard, addHostEntry } from "../threads/host-entries.ts";
 import { RoutineStore } from "../routines/store.ts";
 import { channels } from "../channels/settings.ts";
+import { CHANNEL_TITLES } from "../channels/replies.ts";
 import { redactSecrets } from "../memory/redact.ts";
 import { textOf } from "./files.ts";
 import { SkillLibrary } from "./library.ts";
@@ -241,13 +242,13 @@ export function skillTools(context: AbilitiesContext): {
 				const presets = await context.presets();
 				// The chats routed to this bot and its email addresses: where the owner can reach it, and it them.
 				const reach = await database.account(accountId, (sql) => channels(sql, accountId));
-				const APP = { telegram: "Telegram", slack: "Slack", email: "Email" } as Record<string, string>;
+				const APP = CHANNEL_TITLES;
 				const chats = [
 					...reach.links
 						.filter((link) => link.botId === botId)
 						.map(
 							(link) =>
-								`- ${APP[link.channel] ?? link.channel}: ${link.label}${link.mode ? ` (${link.mode === "mentions" ? "answers when mentioned" : "listens only"})` : ""}`,
+								`- ${link.channel === "email" ? "Email" : (APP[link.channel] ?? link.channel)}: ${link.label}${link.mode ? ` (${link.mode === "mentions" ? "answers when mentioned" : "listens only"})` : ""}`,
 						),
 					...reach.addresses.filter((item) => item.botId === botId).map((item) => `- Email: ${item.address}`),
 				];

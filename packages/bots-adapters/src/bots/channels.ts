@@ -21,6 +21,7 @@ import {
 	usageText,
 	channelInputText,
 	channelRequestId,
+	CHANNEL_TITLES,
 	channelRules,
 	type InboundMessage,
 	pendingReplies,
@@ -156,12 +157,7 @@ export async function channelToBot(
 }
 
 /** Each chat app as a sentence names it. */
-const CHANNEL_NAMES: Record<string, string> = {
-	telegram: "Telegram",
-	slack: "Slack",
-	email: "email",
-	api: "work sent through the API",
-};
+const CHANNEL_NAMES: Record<string, string> = { ...CHANNEL_TITLES, api: "work sent through the API" };
 
 /** Carries out an owner's chat-app command and says what happened. */
 async function answerCommand(

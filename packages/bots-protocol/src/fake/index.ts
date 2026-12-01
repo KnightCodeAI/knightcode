@@ -337,6 +337,15 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			if (entry?.accounts) entry.accounts = entry.accounts.filter((one) => one.main || one.id !== id);
 			return { ok: true };
 		},
+		createChatAppCode: () => ({ code: "K7Q2M9PX", expiresAt: now() + 600_000 }),
+		connectIMessage: ({ url }) => {
+			state.channels.imessage = { url };
+			return { webhookUrl: `https://bots.example/hooks/imessage/acct/secret` };
+		},
+		disconnectIMessage: () => {
+			delete state.channels.imessage;
+			return { ok: true };
+		},
 		listApiKeys: () => ({ keys: state.apiKeys }),
 		createApiKey: ({ name, scope, outside, bots }) => {
 			const key = `kcb_${newId("fake")}${"x".repeat(30)}`;
