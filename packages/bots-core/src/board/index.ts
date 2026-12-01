@@ -2,6 +2,12 @@
 export {
 	BOARD_DOC,
 	BoardError,
+	boardDispatch,
+	dispatchReady,
+	type Handover,
+	isReady,
+	setBoardDispatch,
+	type TicketPriority,
 	boardTickets,
 	commentTicket,
 	createTicket,

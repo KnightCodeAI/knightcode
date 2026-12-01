@@ -412,6 +412,10 @@ export const TicketSchema = Type.Object({
 	assigneeBotId: Opt(Id),
 	/** What came of it, once done. */
 	result: Opt(Type.String({ maxLength: 4_000 })),
+	/** High tickets are handed out first; normal when absent. */
+	priority: Opt(Lit(["high", "low"] as const)),
+	/** Refs of tickets that must be done first: until they are, a bot it is handed to is not woken for it. */
+	waitsOn: Opt(Type.Array(Type.String())),
 	createdBy: Type.Union([
 		Type.Object({ kind: Type.Literal("owner") }),
 		Type.Object({ kind: Type.Literal("bot"), botId: Id }),

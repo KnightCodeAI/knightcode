@@ -617,7 +617,11 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return { bots: [...made.values()], groups, unmatchedPlugins: unmatched };
 		},
 		// The board, in memory: tickets oldest first, numbered T-1, T-2...
-		getBoard: () => ({ tickets: (state.board ??= []) }),
+		getBoard: () => ({ tickets: (state.board ??= []), dispatch: (state.boardDispatch ??= []) }),
+		setBoardDispatch: ({ botIds }) => {
+			state.boardDispatch = botIds;
+			return { ok: true };
+		},
 		createTicket: ({ title, description, assigneeBotId }) => {
 			const ticket: Ticket = {
 				id: newId("tk"),

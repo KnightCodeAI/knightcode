@@ -62,7 +62,7 @@ import {
 import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
-import { boardTool, ticketPrompt } from "@knightcode/bots-core/board";
+import { boardTool, dispatchReady, ticketPrompt } from "@knightcode/bots-core/board";
 import { resumeAlongside, startAlongside } from "./alongside.ts";
 import { meetingsTool } from "@knightcode/bots-core/meetings";
 import { type BotMeetingsConfig, transcribeFile } from "../meetings/index.ts";
@@ -914,7 +914,20 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.catch((error: unknown) => console.error(`bot ${botId}: after run`, error))
 				// A skill proposed from its recent work, when the owner asked for that and enough work has gathered.
 				.then(async () => void (await reviewSkills({ ...memoryConfig, pool }, accountId, botId, steps)))
-				.catch((error: unknown) => console.error(`bot ${botId}: skill review`, error));
+				.catch((error: unknown) => console.error(`bot ${botId}: skill review`, error))
+				// Free again: a ready ticket on the board with nobody on it may come to this bot (or another free one).
+				.then(async () => {
+					const handed = await database.account(accountId, (sql) =>
+						dispatchReady(sql, accountId, { justFinished: botId }),
+					);
+					for (const { ticket, botId: to } of handed)
+						await wakeRun(pool, config.runner(), accountId, to, {
+							requestId: `ticket:${ticket.id}:${ticket.updatedAt}`,
+							content: ticketPrompt(ticket, "The board"),
+							whenBusy: "followUp",
+						});
+				})
+				.catch((error: unknown) => console.error(`bot ${botId}: board`, error));
 			delivering.set(botId, next);
 			await next;
 			if (delivering.get(botId) === next) delivering.delete(botId);

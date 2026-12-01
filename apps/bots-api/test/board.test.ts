@@ -85,4 +85,37 @@ describe.skipIf(!testServerUrl)("board", () => {
 		expect((await client.delete(`/api/board/tickets/${second.id}`)).status).toBe(200);
 		expect((await json<{ tickets: Ticket[] }>(await client.get("/api/board"))).tickets.map((ticket) => ticket.ref)).toEqual(["T-1", "T-3"]);
 	}, 60_000);
+	it("wakes a ticket's bot only once what it waits on is done, and hands ready tickets to free bots, high priority first", async () => {
+		await fetch(`${models()}/__script`, { method: "POST", body: JSON.stringify({ byBot: { Builder: "On it.", Helper: "On it." } }) });
+		const { client } = await accountWithBot(front, "Builder");
+		const helper = await json<Bot>(await client.post("/api/bots", { name: "Helper" }));
+		const bots = (await json<{ bots: Bot[] }>(await client.get("/api/bots"))).bots;
+		const builder = bots.find((bot) => bot.name === "Builder")!;
+		const design = await json<Ticket>(await client.post("/api/board/tickets", { title: "Design the page" }));
+		const build = await json<Ticket>(await client.post("/api/board/tickets", { title: "Build the page", assigneeBotId: builder.id, waitsOn: [design.ref], priority: "high" }));
+		expect(build).toMatchObject({ waitsOn: [design.ref], priority: "high" });
+		// Waiting on T-1: Builder is not told yet.
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		expect((await heard("Builder")).some((text) => text.includes("Build the page"))).toBe(false);
+		// A loop is refused.
+		expect((await client.patch(`/api/board/tickets/${design.id}`, { waitsOn: [build.ref] })).status).toBe(400);
+		// T-1 done: Builder hears of T-2, told it waited on T-1.
+		await json<Ticket>(await client.patch(`/api/board/tickets/${design.id}`, { status: "done", result: "Mockups in Figma." }));
+		await expect
+			.poll(async () => (await heard("Builder")).find((text) => text.includes('ticket T-2 on the board: "Build the page" (high priority)')), { timeout: 30_000 })
+			.toMatch(/It waited on T-1, which are done/);
+
+		// Hand out: Helper is free; of two ready tickets with nobody on them, the high one goes first.
+		const low = await json<Ticket>(await client.post("/api/board/tickets", { title: "Tidy the footer", priority: "low" }));
+		const high = await json<Ticket>(await client.post("/api/board/tickets", { title: "Fix the checkout bug", priority: "high" }));
+		expect((await client.put("/api/board/dispatch", { botIds: [helper.id] })).status).toBe(200);
+		const board = async () => json<{ tickets: Ticket[]; dispatch?: string[] }>(await client.get("/api/board"));
+		expect((await board()).dispatch).toEqual([helper.id]);
+		await expect.poll(async () => (await board()).tickets.find((ticket) => ticket.id === high.id)?.assigneeBotId, { timeout: 15_000 }).toBe(helper.id);
+		expect((await board()).tickets.find((ticket) => ticket.id === low.id)?.assigneeBotId).toBeUndefined();
+		await expect.poll(async () => (await heard("Helper")).some((text) => text.includes('The board assigned you ticket') && text.includes("Fix the checkout bug")), { timeout: 30_000 }).toBe(true);
+		// Helper finishes it: the next ready ticket goes to it.
+		await json<Ticket>(await client.patch(`/api/board/tickets/${high.id}`, { status: "done" }));
+		await expect.poll(async () => (await board()).tickets.find((ticket) => ticket.id === low.id)?.assigneeBotId, { timeout: 30_000 }).toBe(helper.id);
+	}, 90_000);
 });

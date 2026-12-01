@@ -215,3 +215,19 @@
 		transform: none;
 	}
 }
+
+/* A ticket's priority and what it waits on, beside its ref. */
+.kb-board__tag {
+	margin-left: var(--kb-space-6);
+	padding: 0 var(--kb-space-6);
+	border-radius: var(--kb-radius-sm, 4px);
+	background-color: var(--kb-color-fill-active);
+	font-size: var(--kb-font-size-xs);
+	font-weight: 500;
+}
+.kb-board__tag--high {
+	color: var(--kb-color-danger, #d64545);
+}
+.kb-board__waits {
+	max-width: 180px;
+}

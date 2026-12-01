@@ -5,7 +5,18 @@ import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import type { Database } from "@knightcode/bots-ports";
 import { TICKET_STATUSES, type Ticket, type TicketStatus } from "@knightcode/bots-protocol";
 import { lit, obj, opt, str, union } from "@knightcode/schema";
-import { BoardError, boardTickets, commentTicket, createTicket, findTicket, updateTicket } from "./board.ts";
+import {
+	BoardError,
+	boardTickets,
+	commentTicket,
+	createTicket,
+	dispatchReady,
+	findTicket,
+	type Handover,
+	isReady,
+	type TicketPriority,
+	updateTicket,
+} from "./board.ts";
 
 export interface BoardToolContext {
 	database: Database;
@@ -30,7 +41,7 @@ export function boardTool(context: BoardToolContext): ToolRegistration {
 	const nameOf = async (id: string | undefined) =>
 		id ? ((await context.bots()).find((bot) => bot.id === id)?.name ?? "a bot") : "nobody";
 	const line = async (ticket: Ticket) =>
-		`${ticket.ref} [${STATUS_WORDS[ticket.status]}] ${ticket.title} (${ticket.assigneeBotId === botId ? "yours" : await nameOf(ticket.assigneeBotId)})`;
+		`${ticket.ref} [${STATUS_WORDS[ticket.status]}${ticket.priority ? `, ${ticket.priority} priority` : ""}] ${ticket.title} (${ticket.assigneeBotId === botId ? "yours" : await nameOf(ticket.assigneeBotId)})${ticket.waitsOn?.length ? ` waits on ${ticket.waitsOn.join(", ")}` : ""}`;
 	const assignee = async (name: string | undefined): Promise<string | null | undefined> => {
 		if (name === undefined) return undefined;
 		const wanted = name.trim().toLowerCase();
@@ -40,10 +51,23 @@ export function boardTool(context: BoardToolContext): ToolRegistration {
 		if (!bot) throw new BoardError("invalid", `There is no bot named ${name}.`);
 		return bot.id;
 	};
+	/** Wakes the bots tickets were handed to, and hands ready tickets with nobody on them to free dispatch bots. */
+	const handOver = async (handovers: readonly Handover[]) => {
+		const dispatched = await database.account(accountId, (sql) => dispatchReady(sql, accountId));
+		for (const { ticket, botId: to } of [...handovers, ...dispatched])
+			if (to !== botId) await context.assigned(ticket, to);
+	};
+	const waits = (text: string | undefined) =>
+		text === undefined
+			? undefined
+			: text
+					.split(/[\s,]+/)
+					.map((ref) => ref.trim())
+					.filter(Boolean);
 	return defineTool({
 		name: "my_tickets",
 		description:
-			"The owner's board of tickets (To do, Doing, Blocked, Done). action list (mine, or all with scope all), open (ref: its description and comments), create (title, description, assignee: a bot's name, me, or nobody), update (ref, with status todo|doing|blocked|done, result, assignee, comment). Assigning a ticket to another bot hands it the work.",
+			"The owner's board of tickets (To do, Doing, Blocked, Done), with priority and waits_on (tickets done first). action list (mine, or all with scope all), open (ref: its description and comments), create (title, description, assignee: a bot's name, me, or nobody), update (ref, with status todo|doing|blocked|done, result, assignee, comment). Assigning a ticket to another bot hands it the work.",
 		deferred: true,
 		parameters: obj({
 			action: union([lit("list"), lit("open"), lit("create"), lit("update")]),
@@ -55,6 +79,8 @@ export function boardTool(context: BoardToolContext): ToolRegistration {
 			result: opt(str()),
 			assignee: opt(str()),
 			comment: opt(str()),
+			priority: opt(union([lit("high"), lit("normal"), lit("low")])),
+			waits_on: opt(str({ description: "Refs it waits on, comma separated; empty for none" })),
 		}),
 		execute: async (args) => {
 			const by = { kind: "bot" as const, botId };
@@ -101,11 +127,14 @@ export function boardTool(context: BoardToolContext): ToolRegistration {
 								title: args.title!,
 								...(args.description ? { description: args.description } : {}),
 								...(to ? { assigneeBotId: to } : {}),
+								...(args.priority ? { priority: args.priority as TicketPriority } : {}),
+								...(waits(args.waits_on)?.length ? { waitsOn: waits(args.waits_on)! } : {}),
 							},
 							by,
 						),
 					);
-					if (to && to !== botId) await context.assigned(ticket, to);
+					const ready = isReady(ticket, await database.account(accountId, (sql) => boardTickets(sql, accountId)));
+					await handOver(to && ready ? [{ ticket, botId: to }] : []);
 					await context.changed?.();
 					return said(
 						`Created ${ticket.ref}, ${to ? `assigned to ${to === botId ? "you" : await nameOf(to)}` : "assigned to nobody"}.`,
@@ -113,19 +142,21 @@ export function boardTool(context: BoardToolContext): ToolRegistration {
 				}
 				if (!args.ref) return said("Name the ticket with ref.", true);
 				const to = await assignee(args.assignee);
-				const { ticket, assigned } = await database.account(accountId, async (sql) => {
+				const { ticket, assigned, ready } = await database.account(accountId, async (sql) => {
 					const changed = await updateTicket(sql, accountId, args.ref!, {
 						...(args.status ? { status: args.status as TicketStatus } : {}),
 						...(args.result !== undefined ? { result: args.result } : {}),
 						...(args.title !== undefined ? { title: args.title } : {}),
 						...(args.description !== undefined ? { description: args.description } : {}),
 						...(to !== undefined ? { assigneeBotId: to } : {}),
+						...(args.priority ? { priority: args.priority as TicketPriority } : {}),
+						...(args.waits_on !== undefined ? { waitsOn: waits(args.waits_on)! } : {}),
 					});
 					if (args.comment?.trim())
 						return { ...changed, ticket: await commentTicket(sql, accountId, changed.ticket.id, args.comment, by) };
 					return changed;
 				});
-				if (assigned && assigned !== botId) await context.assigned(ticket, assigned);
+				await handOver([...(assigned ? [{ ticket, botId: assigned }] : []), ...ready]);
 				await context.changed?.();
 				return said(`Updated: ${await line(ticket)}.`);
 			} catch (error) {

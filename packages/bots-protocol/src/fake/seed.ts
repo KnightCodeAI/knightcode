@@ -58,6 +58,7 @@ export interface FakeSeed {
 	groups: Group[];
 	/** The board's tickets; absent, an empty board. */
 	board?: Ticket[];
+	boardDispatch?: string[];
 	sections: Section[];
 	/** The pinned items' order (see `listBots`). */
 	pins?: string[];

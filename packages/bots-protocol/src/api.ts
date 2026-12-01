@@ -389,7 +389,15 @@ export const ROUTES = [
 		Obj({ bots: Type.Array(BotSchema), groups: Type.Array(GroupSchema), unmatchedPlugins: Type.Array(Type.String()) }),
 	),
 	// The board: the account's tickets, oldest first.
-	route("getBoard", "GET", "/api/board", None, Obj({ tickets: Type.Array(TicketSchema) })),
+	route(
+		"getBoard",
+		"GET",
+		"/api/board",
+		None,
+		/** `dispatch`: the bots ready tickets with nobody on them are handed to, each when it is free. */
+		Obj({ tickets: Type.Array(TicketSchema), dispatch: Opt(Type.Array(Id)) }),
+	),
+	route("setBoardDispatch", "PUT", "/api/board/dispatch", Obj({ botIds: Type.Array(Id, { maxItems: 50 }) }), Ok),
 	route(
 		"createTicket",
 		"POST",
@@ -398,6 +406,8 @@ export const ROUTES = [
 			title: Type.String({ minLength: 1, maxLength: 200 }),
 			description: Opt(Type.String({ maxLength: 10_000 })),
 			assigneeBotId: Opt(Id),
+			priority: Opt(Type.Union([Type.Literal("high"), Type.Literal("normal"), Type.Literal("low")])),
+			waitsOn: Opt(Type.Array(Type.String(), { maxItems: 20 })),
 		}),
 		TicketSchema,
 	),
@@ -412,6 +422,8 @@ export const ROUTES = [
 			description: Opt(Type.String({ maxLength: 10_000 })),
 			status: Opt(TicketStatusSchema),
 			assigneeBotId: Opt(Type.Union([Id, Type.Null()])),
+			priority: Opt(Type.Union([Type.Literal("high"), Type.Literal("normal"), Type.Literal("low")])),
+			waitsOn: Opt(Type.Array(Type.String(), { maxItems: 20 })),
 		}),
 		TicketSchema,
 	),
