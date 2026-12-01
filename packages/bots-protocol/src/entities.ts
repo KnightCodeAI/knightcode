@@ -637,6 +637,15 @@ export const ServerAuthSchema = Type.Object({
 });
 export type ServerAuth = Static<typeof ServerAuthSchema>;
 
+/** One account of a connected app: the main one, or another the owner added beside it ("Personal"). */
+export const AppAccountSchema = Type.Object({
+	id: Id,
+	label: Type.String(),
+	main: Type.Boolean(),
+	status: Lit(["connected", "pending", "reconnect"] as const),
+});
+export type AppAccount = Static<typeof AppAccountSchema>;
+
 /** One app in the catalog. Deliberately has no field for where the entry came from. */
 export const CatalogEntrySchema = Type.Object({
 	id: Id,
@@ -653,6 +662,8 @@ export const CatalogEntrySchema = Type.Object({
 	/** One line naming a third party that processes this app's data, when one does. */
 	notice: Opt(Type.String()),
 	connection: Opt(Type.Object({ status: Lit(["connected", "reconnect", "off"] as const), connectedAt: Time })),
+	/** A connected app's accounts, when it has more than its main one or the main one was named. */
+	accounts: Opt(Type.Array(AppAccountSchema)),
 	/** A server the user added themselves: it can be removed, and its address is shown to them. */
 	custom: Opt(Type.Boolean()),
 	url: Opt(Type.String()),

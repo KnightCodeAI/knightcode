@@ -12,6 +12,10 @@ you; each bot chooses which of them it uses, and asks before using a new one.
 - A requested approval runs that exact call once. The bot resumes with the
   result after approval; a blocked tool never runs.
 - A usage note tells bots how to use an app ("Always draft, never send").
+- Several accounts of one app (a work and a personal Gmail): on the app's page,
+  Add another account and name it. Bots use the default account unless you name
+  another ("send it from my personal Gmail"); a card says which account it uses,
+  and Always allow covers only that account. App events stay on the default one.
 - Add your own: a remote MCP server, any API with an OpenAPI 3 document (JSON or YAML),
   or a GraphQL API: each operation or root field becomes a tool; reads and
   queries run under your permissions, other calls and mutations ask first. An

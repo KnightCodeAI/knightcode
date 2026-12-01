@@ -676,3 +676,26 @@
 		overflow: visible;
 	}
 }
+/* A connected app's accounts: name, Default or state, and its actions at the end of the row. */
+.kb-app-account {
+	gap: var(--kb-space-8);
+	min-height: 32px;
+}
+/* The name keeps its own width, so Default and a state sit right after it. */
+.kb-app-account .kb-knowledge__name {
+	flex: 0 1 auto;
+}
+[data-ref="app-accounts"] > .kb-button {
+	align-self: flex-start;
+}
+.kb-app-account__actions {
+	display: flex;
+	gap: var(--kb-space-6);
+	margin-left: auto;
+}
+.kb-app-account__add {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+	margin-top: var(--kb-space-8);
+}

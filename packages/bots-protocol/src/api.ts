@@ -42,6 +42,7 @@ import {
 	PaymentsSchema,
 	SignedInDeviceSchema,
 	ApiKeySchema,
+	AppAccountSchema,
 	ApiTaskSchema,
 	PreparationSettingsSchema,
 	PreparedWorkSchema,
@@ -694,6 +695,30 @@ export const ROUTES = [
 		Obj({ entry: CatalogEntrySchema, authorizeUrl: Opt(Type.String()) }),
 	),
 	route("disconnectApp", "DELETE", "/api/connections/:appId", Obj({ appId: Id }), Ok),
+	/** A connected app's accounts: the main one first. */
+	route(
+		"listAppAccounts",
+		"GET",
+		"/api/connections/:appId/accounts",
+		Obj({ appId: Id }),
+		Obj({ accounts: Type.Array(AppAccountSchema) }),
+	),
+	/** Another account of a connected app: its sign-in page, or connected at once with its API key. */
+	route(
+		"addAppAccount",
+		"POST",
+		"/api/connections/:appId/accounts",
+		Obj({ appId: Id, label: Type.String({ minLength: 1, maxLength: 40 }), apiKey: Opt(Type.String()) }),
+		Obj({ authorizeUrl: Opt(Type.String()) }),
+	),
+	route(
+		"renameAppAccount",
+		"PATCH",
+		"/api/connections/:appId/accounts/:id",
+		Obj({ appId: Id, id: Id, label: Type.String({ minLength: 1, maxLength: 40 }) }),
+		Ok,
+	),
+	route("removeAppAccount", "DELETE", "/api/connections/:appId/accounts/:id", Obj({ appId: Id, id: Id }), Ok),
 	route(
 		"updateConnection",
 		"PATCH",

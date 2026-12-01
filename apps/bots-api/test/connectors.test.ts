@@ -513,17 +513,72 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(result).not.toContain(COMPOSIO_TEST_KEY);
 	}, 60_000);
 
+	it("keeps a second Gmail account beside the main one: the bot uses the main one unless it names the other, and the card names it", async () => {
+		const { client, bot, accountId } = await gmailBot("TwoInboxes");
+		const executedOn = async (tool: string) =>
+			((await (await fetch(`${composio.url}/__executed`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as {
+				executed: { tool: string; connected_account_id: string; arguments: Record<string, unknown> }[];
+			}).executed.filter((call) => call.tool === tool);
+		// One account: no choice is offered and nothing is listed.
+		expect((await entryOf(client, "gmail"))?.accounts).toBeUndefined();
+		const added = (await (await client.post("/api/connections/gmail/accounts", { label: "Personal" })).json()) as { authorizeUrl: string };
+		expect(added.authorizeUrl).toMatch(/\/connect\/ca_\d+\?next=/);
+		// Still signing in until the owner allows it on the provider's page; then connected, seen by the other process.
+		expect(((await (await client.get("/api/connections/gmail/accounts")).json()) as { accounts: { label: string; status: string }[] }).accounts).toMatchObject([
+			{ label: "Main", main: true, status: "connected" },
+			{ label: "Personal", main: false, status: "pending" },
+		]);
+		await allow(added.authorizeUrl);
+		expect(((await (await otherClient(client).get("/api/connections/gmail/accounts")).json()) as { accounts: { status: string }[] }).accounts[1]?.status).toBe("connected");
+		expect((await (await client.patch(`/api/connections/gmail/accounts/${(await held(accountId)).rows[0]!.id}`, { label: "Work" })).status)).toBe(200);
+		// A duplicate name is refused.
+		expect((await client.post("/api/connections/gmail/accounts", { label: "work" })).status).toBe(400);
+		const [main, personal] = (await held(accountId)).rows;
+
+		// Unnamed: the main account. The tool now offers which account.
+		const plain = await turn(client, bot.id, "Who am I on Gmail?", "GMAIL_GET_PROFILE", { user_id: "me" });
+		expect(plain.result).toContain("owner@example.com");
+		expect((await executedOn("GMAIL_GET_PROFILE")).at(-1)).toMatchObject({ connected_account_id: main!.id, arguments: { user_id: "me" } });
+		// The bot's prompt names the accounts, so "my personal Gmail" reaches the right one.
+		const seen = (await (await fetch(models(`/__seen?text=${encodeURIComponent("Gmail has 2 accounts: Work (the default), Personal.")}`))).json()) as { count: number };
+		expect(seen.count).toBeGreaterThan(0);
+		// Named: that account, and the app never sees the choice.
+		await turn(client, bot.id, "Who am I on my personal Gmail?", "GMAIL_GET_PROFILE", { user_id: "me", account: "personal" });
+		expect((await executedOn("GMAIL_GET_PROFILE")).at(-1)).toEqual({ tool: "GMAIL_GET_PROFILE", connected_account_id: personal!.id, arguments: { user_id: "me" } });
+		// An unknown name is refused, listing the accounts.
+		const wrong = await turn(client, bot.id, "Use my school one", "GMAIL_GET_PROFILE", { user_id: "me", account: "School" });
+		expect(wrong.result).toContain('No gmail account is named "School". Its accounts: Work, Personal.');
+
+		// A write from the other account: the card says which, and the approved send goes out from it.
+		const write = await turn(client, bot.id, "Mail the team from my personal Gmail", "GMAIL_SEND_EMAIL", { to: "team@example.com", account: "Personal" }, { waits: true });
+		expect(write.card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "gmail.GMAIL_SEND_EMAIL", title: "Gmail (Personal): Send Email", target: "gmail:personal" } } } });
+		const [approval] = await approvalsOf(client, bot.id);
+		expect((await (await otherClient(client).post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json())).toMatchObject({ result: "ok" });
+		await expect.poll(async () => (await executedOn("GMAIL_SEND_EMAIL")).at(-1)).toEqual({ tool: "GMAIL_SEND_EMAIL", connected_account_id: personal!.id, arguments: { to: "team@example.com" } });
+
+		// Removing the extra account revokes it; the main one stays and keeps its name.
+		expect((await client.delete(`/api/connections/gmail/accounts/${main!.id}`)).status).toBe(400);
+		expect((await client.delete(`/api/connections/gmail/accounts/${personal!.id}`)).status).toBe(200);
+		expect((await held(accountId)).rows.map((row) => row.id)).toEqual([main!.id]);
+		expect((await entryOf(client, "gmail"))?.accounts).toEqual([{ id: main!.id, label: "Work", main: true, status: "connected" }]);
+		// Disconnecting the app revokes everything.
+		await client.delete("/api/connections/gmail");
+		expect((await held(accountId)).rows).toEqual([]);
+	}, 90_000);
+
 	it("asks before a Gmail write even when the bot's mode is Never ask, and never resends it after a lost response", async () => {
-		const { client, bot } = await gmailBot("Writer");
+		const { client, bot, accountId } = await gmailBot("Writer");
 		const { card } = await turn(client, bot.id, "Mail the team", "GMAIL_SEND_EMAIL", { to: "team@example.com" }, { waits: true });
+		// The emulator's log is shared by every test: only this account's connection counts.
+		const mine = (await held(accountId)).rows.map((row) => row.id);
 		expect(card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "gmail.GMAIL_SEND_EMAIL" } } } });
 		const [approval] = await approvalsOf(client, bot.id);
 		expect(approval?.action.tool).toBe("gmail.GMAIL_SEND_EMAIL");
 		// Answered on the other process: the write goes out once.
 		const answered = (await (await otherClient(client).post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json()) as { result: string };
 		expect(answered.result).toBe("ok");
-		const executed = ((await (await fetch(`${composio.url}/__executed`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as { executed: { tool: string }[] }).executed;
-		expect(executed.filter((call) => call.tool === "GMAIL_SEND_EMAIL")).toHaveLength(1);
+		const executed = ((await (await fetch(`${composio.url}/__executed`, { headers: { "x-api-key": COMPOSIO_TEST_KEY } })).json()) as { executed: { tool: string; connected_account_id: string }[] }).executed;
+		expect(executed.filter((call) => call.tool === "GMAIL_SEND_EMAIL" && mine.includes(call.connected_account_id))).toHaveLength(1);
 	}, 60_000);
 
 	it("Auto-Review judges a Gmail read against the owner's own words, and its verdict decides", async () => {

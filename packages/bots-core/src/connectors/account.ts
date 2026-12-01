@@ -69,6 +69,21 @@ export interface ConnectorsConfig {
 }
 
 const CONNECTIONS = "connections";
+/** What the main account is called until the owner names it. */
+export const MAIN_LABEL = "Main";
+/** At most this many accounts per app, the main one included. */
+const APP_ACCOUNTS_MAX = 5;
+/** The provider's states of a connection whose sign-in ended. */
+const ENDED_STATES = new Set(["EXPIRED", "FAILED", "INACTIVE"]);
+
+/** One account of an app. */
+export interface AppAccount {
+	/** The provider's connection id. */
+	id: string;
+	label: string;
+	main: boolean;
+	status: "connected" | "pending" | "reconnect";
+}
 const CUSTOM = "custom-servers";
 const CATALOG_CACHE = "integration-catalog";
 /** The provider's whole catalog is refreshed this often; a stale copy answers meanwhile. */
@@ -197,6 +212,33 @@ export class AccountConnectors {
 		}
 		const needle = filter.q?.toLowerCase();
 		const ownIds = new Set(custom.map((entry) => entry.id));
+		// Apps with more than their main account, or a named main one, list their accounts (from the rows alone).
+		const accountsOf = await this.#scope(async (sql) => {
+			const { rows } = await sql.query<{
+				id: string;
+				app_id: string;
+				extra: boolean;
+				label: string | null;
+				status: AppAccount["status"];
+			}>("SELECT connected_account_id AS id, app_id, extra, label, status FROM integration_accounts ORDER BY seq");
+			const byApp = new Map<string, typeof rows>();
+			for (const row of rows) byApp.set(row.app_id, [...(byApp.get(row.app_id) ?? []), row]);
+			return (appId: string, connected: boolean): AppAccount[] | undefined => {
+				const held = byApp.get(appId) ?? [];
+				const main = held.filter((row) => !row.extra).at(-1);
+				const extras = held.filter((row) => row.extra);
+				if (!main || (extras.length === 0 && !main.label)) return undefined;
+				return [
+					{ id: main.id, label: main.label ?? MAIN_LABEL, main: true, status: connected ? "connected" : "reconnect" },
+					...extras.map((row) => ({
+						id: row.id,
+						label: row.label ?? "Another account",
+						main: false,
+						status: row.status,
+					})),
+				];
+			};
+		});
 		// One read for the whole catalog: it has well over a thousand entries.
 		const serverOf = await this.servers().reader();
 		return merged
@@ -231,10 +273,12 @@ export class AccountConnectors {
 				// A server that now refuses the sign-in shows as needing one.
 				const status =
 					connection.status === "connected" && server?.health?.status === "signin" ? "reconnect" : connection.status;
+				const accounts = accountsOf(entry.id, status === "connected");
 				return {
 					...entry,
 					...direct,
 					connection: { status, connectedAt },
+					...(accounts ? { accounts } : {}),
 					...(usageNote ? { usageNote } : {}),
 					...(permissions ? { permissions } : {}),
 				};
@@ -478,7 +522,7 @@ export class AccountConnectors {
 		if (!provider) return;
 		const older = await this.#scope((sql) =>
 			sql.query<{ id: string }>(
-				"SELECT connected_account_id AS id FROM integration_accounts WHERE app_id = $1 AND connected_account_id <> $2",
+				"SELECT connected_account_id AS id FROM integration_accounts WHERE app_id = $1 AND connected_account_id <> $2 AND NOT extra",
 				[appId, keep],
 			),
 		);
@@ -675,15 +719,165 @@ export class AccountConnectors {
 		};
 	}
 
-	/** The newest provider connection of `appId`, which a tool call runs with. */
+	/** The newest main provider connection of `appId`, which a tool call runs with unless it names another account. */
 	latestConnection(appId: string): Promise<string | undefined> {
 		return this.#scope(async (sql) => {
 			const { rows } = await sql.query<{ id: string }>(
-				"SELECT connected_account_id AS id FROM integration_accounts WHERE app_id = $1 ORDER BY seq DESC LIMIT 1",
+				"SELECT connected_account_id AS id FROM integration_accounts WHERE app_id = $1 AND NOT extra ORDER BY seq DESC LIMIT 1",
 				[appId],
 			);
 			return rows[0]?.id;
 		});
+	}
+
+	// ─── Several accounts of one app ────────────────────────────────────────────
+
+	/**
+	 * The app's accounts: its main one first (the newest connection that is not extra), then the extra ones the owner
+	 * added beside it, oldest first. Empty for an app not connected through the provider. An extra account still signing
+	 * in is asked about, and marked connected once its sign-in completed.
+	 */
+	async appAccounts(appId: string): Promise<AppAccount[]> {
+		return (await this.refreshAppAccounts(appId)).accounts;
+	}
+
+	/** The app's accounts, and whether one of them finished or lost its sign-in just now (its bots' tools change). */
+	async refreshAppAccounts(appId: string): Promise<{ accounts: AppAccount[]; changed: boolean }> {
+		let changed = false;
+		const rows = await this.#scope(
+			async (sql) =>
+				(
+					await sql.query<{ id: string; extra: boolean; label: string | null; status: AppAccount["status"] }>(
+						"SELECT connected_account_id AS id, extra, label, status FROM integration_accounts WHERE app_id = $1 ORDER BY seq",
+						[appId],
+					)
+				).rows,
+		);
+		const main = rows.filter((row) => !row.extra).at(-1);
+		if (!main) return { accounts: [], changed };
+		const status = (await this.connections())[appId]?.status;
+		const accounts: AppAccount[] = [
+			{
+				id: main.id,
+				label: main.label ?? MAIN_LABEL,
+				main: true,
+				status: status === "connected" ? "connected" : "reconnect",
+			},
+		];
+		const provider = this.#config.integration;
+		for (const row of rows.filter((one) => one.extra)) {
+			let state = row.status;
+			if (state === "pending" && provider) {
+				const now = await provider.connectionStatus(row.id).catch(() => "");
+				if (now === "ACTIVE" || ENDED_STATES.has(now)) {
+					state = now === "ACTIVE" ? "connected" : "reconnect";
+					changed = true;
+					const next = state;
+					await this.#scope((sql) =>
+						sql.query("UPDATE integration_accounts SET status = $2 WHERE connected_account_id = $1", [row.id, next]),
+					);
+					if (state === "connected")
+						await this.#log(
+							"app",
+							`Connected another ${await this.#appName(appId)} account: ${row.label ?? "unnamed"}`,
+						);
+				}
+			}
+			accounts.push({ id: row.id, label: row.label ?? "Another account", main: false, status: state });
+		}
+		return { accounts, changed };
+	}
+
+	/**
+	 * Adds another account of a connected app (a personal Gmail beside the work one): the provider's sign-in page, or
+	 * the account's API key. The main account stays what bots use unless they name this one.
+	 */
+	async addAppAccount(appId: string, label: string, apiKey?: string): Promise<{ authorizeUrl?: string }> {
+		const provider = this.#config.integration;
+		const name = label.trim().slice(0, 40);
+		if (!name) throw new Error("Name the account, such as Work or Personal.");
+		if (!provider || sourceOf(await this.#sources(), appId) !== "composio")
+			throw new Error("Only apps connected through Connect apps' sign-in can have more than one account.");
+		const entry = await this.#entry(appId);
+		if (!entry || entry.connection?.status !== "connected")
+			throw new Error(`Connect ${entry?.name ?? appId} first; then add another account.`);
+		const accounts = await this.appAccounts(appId);
+		if (accounts.some((account) => account.label.toLowerCase() === name.toLowerCase()))
+			throw new Error(`${entry.name} already has an account named ${name}.`);
+		if (accounts.length >= APP_ACCOUNTS_MAX) throw new Error(`An app can have up to ${APP_ACCOUNTS_MAX} accounts.`);
+		if (entry.auth === "api_key" && !apiKey) throw new Error(`${entry.name} needs an API key for each account.`);
+		const started: { connectionId: string; redirectUrl?: string } =
+			entry.auth === "api_key"
+				? await provider.connectWithKey(appId, this.#accountId, apiKey!)
+				: await provider.connect(
+						appId,
+						this.#accountId,
+						`${this.#config.appOrigin}/connectors/${encodeURIComponent(appId)}`,
+					);
+		await this.#scope((sql) =>
+			sql.query(
+				"INSERT INTO integration_accounts (connected_account_id, account_id, app_id, extra, label, status) VALUES ($1, $2, $3, true, $4, $5)",
+				[started.connectionId, this.#accountId, appId, name, started.redirectUrl ? "pending" : "connected"],
+			),
+		);
+		if (!started.redirectUrl) await this.#log("app", `Connected another ${entry.name} account: ${name}`);
+		return started.redirectUrl ? { authorizeUrl: started.redirectUrl } : {};
+	}
+
+	/** Renames one of the app's accounts (the main one too). */
+	async labelAppAccount(appId: string, id: string, label: string): Promise<void> {
+		const name = label.trim().slice(0, 40);
+		if (!name) throw new Error("Name the account, such as Work or Personal.");
+		const accounts = await this.appAccounts(appId);
+		if (!accounts.some((account) => account.id === id)) throw new Error("No such account.");
+		if (accounts.some((account) => account.id !== id && account.label.toLowerCase() === name.toLowerCase()))
+			throw new Error(`Another account is already named ${name}.`);
+		await this.#scope((sql) =>
+			sql.query("UPDATE integration_accounts SET label = $3 WHERE connected_account_id = $1 AND app_id = $2", [
+				id,
+				appId,
+				name,
+			]),
+		);
+	}
+
+	/** Removes an extra account: revoked at the provider first. The main account goes with Disconnect. */
+	async removeAppAccount(appId: string, id: string): Promise<void> {
+		const account = (await this.appAccounts(appId)).find((one) => one.id === id);
+		if (!account) throw new Error("No such account.");
+		if (account.main) throw new Error("The main account goes when you disconnect the app.");
+		const provider = this.#config.integration;
+		if (provider && !(await provider.deleteConnection(id).catch(() => false)))
+			throw new Error("The account could not be signed out at the provider. Try again in a minute.");
+		await this.#scope((sql) => sql.query("DELETE FROM integration_accounts WHERE connected_account_id = $1", [id]));
+		await this.#log("app", `Removed the ${await this.#appName(appId)} account ${account.label}`);
+	}
+
+	/**
+	 * The connection a tool call runs with: the main account, or the one `account` names (by its label, any case).
+	 * Throws, naming the accounts there are, when no connected account has that name.
+	 */
+	async connectionFor(
+		appId: string,
+		account?: string,
+	): Promise<{ id: string; label: string; main: boolean } | undefined> {
+		const wanted = account?.trim().toLowerCase();
+		if (!wanted) {
+			const id = await this.latestConnection(appId);
+			if (!id) return undefined;
+			const label = (await this.appAccounts(appId))[0]?.label ?? MAIN_LABEL;
+			return { id, label, main: true };
+		}
+		const accounts = await this.appAccounts(appId);
+		const found = accounts.find((one) => one.label.toLowerCase() === wanted);
+		if (!found)
+			throw new Error(
+				`No ${appId} account is named "${account}". Its accounts: ${accounts.map((one) => one.label).join(", ") || "none"}.`,
+			);
+		if (found.status === "pending") throw new Error(`The ${found.label} account has not finished signing in yet.`);
+		if (found.status === "reconnect")
+			throw new Error(`The ${found.label} account needs to be reconnected in Connect apps.`);
+		return { id: found.id, label: found.label, main: found.main };
 	}
 
 	// ─── An app's skills and a plugin's parts (spec section 18) ─────────────────
@@ -916,6 +1110,17 @@ export class AccountConnectors {
 	 * routines on its events stop firing. True when it did (the owner is then told); an older sign-in changes nothing.
 	 */
 	async appSignInExpired(appId: string, connectedAccountId: string): Promise<boolean> {
+		// An extra account's sign-in ended: only that account shows Reconnect.
+		const extra = await this.#scope(
+			async (sql) =>
+				(
+					await sql.query(
+						"UPDATE integration_accounts SET status = 'reconnect' WHERE connected_account_id = $1 AND extra AND status <> 'reconnect'",
+						[connectedAccountId],
+					)
+				).rowCount ?? 0,
+		);
+		if (extra > 0) return true;
 		if (
 			(await this.latestConnection(appId)) !== connectedAccountId ||
 			(await this.connections())[appId]?.status !== "connected"
@@ -948,7 +1153,7 @@ const APP_EVENTS_TTL_MS = 24 * 60 * 60_000;
 /** Each app's newest provider connection. Runs in the account's scope. */
 async function latestIntegrationAccounts(sql: Sql): Promise<{ connected_account_id: string; app_id: string }[]> {
 	const { rows } = await sql.query<{ connected_account_id: string; app_id: string }>(
-		"SELECT DISTINCT ON (app_id) connected_account_id, app_id FROM integration_accounts ORDER BY app_id, seq DESC",
+		"SELECT DISTINCT ON (app_id) connected_account_id, app_id FROM integration_accounts WHERE NOT extra ORDER BY app_id, seq DESC",
 	);
 	return rows;
 }

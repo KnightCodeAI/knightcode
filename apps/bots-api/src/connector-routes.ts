@@ -34,6 +34,16 @@ const notFound = (what: string) => new HttpError(404, "not_found", `no ${what}`)
 
 const connectorsOf = (deps: RouteDependencies, principal: Principal) => deps.connectorRoutes.connectors(principal.accountId);
 
+/** An app's accounts changed: the bots using it build its tools again, so each tool's account choice is current. */
+async function appToolsChanged(deps: RouteDependencies, principal: Principal, appId: string): Promise<void> {
+	const users = await deps.database.account(principal.accountId, async (sql) => {
+		const ids: string[] = [];
+		for (const botId of await accountBotIds(sql)) if (((await botEntity(sql, principal.accountId, botId)).appIds ?? []).includes(appId)) ids.push(botId);
+		return ids;
+	});
+	for (const botId of users) await deps.connectorRoutes.toolsChanged(botId);
+}
+
 export const CONNECTOR_HANDLERS: Handlers = {
 	listCatalog: async (deps, principal, filter) => ({
 		entries: await connectorsOf(deps, principal).catalog({
@@ -50,6 +60,26 @@ export const CONNECTOR_HANDLERS: Handlers = {
 	connectApp: async (deps, principal, { appId, skills, apiKey }) => {
 		const connected = await said(connectorsOf(deps, principal).connectApp(appId, { skills, ...(apiKey ? { apiKey } : {}) }));
 		return { entry: connected.entry, ...(connected.authorizeUrl ? { authorizeUrl: connected.authorizeUrl } : {}) };
+	},
+	listAppAccounts: async (deps, principal, { appId }) => {
+		const { accounts, changed } = await connectorsOf(deps, principal).refreshAppAccounts(appId);
+		if (changed) await appToolsChanged(deps, principal, appId);
+		return { accounts };
+	},
+	addAppAccount: async (deps, principal, { appId, label, apiKey }) => {
+		const added = await said(connectorsOf(deps, principal).addAppAccount(appId, label, apiKey));
+		if (!added.authorizeUrl) await appToolsChanged(deps, principal, appId);
+		return added;
+	},
+	renameAppAccount: async (deps, principal, { appId, id, label }) => {
+		await said(connectorsOf(deps, principal).labelAppAccount(appId, id, label));
+		await appToolsChanged(deps, principal, appId);
+		return { ok: true };
+	},
+	removeAppAccount: async (deps, principal, { appId, id }) => {
+		await said(connectorsOf(deps, principal).removeAppAccount(appId, id));
+		await appToolsChanged(deps, principal, appId);
+		return { ok: true };
 	},
 	disconnectApp: async (deps, principal, { appId }) => {
 		await connectorsOf(deps, principal).disconnectApp(appId);

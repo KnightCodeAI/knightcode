@@ -28,7 +28,8 @@ export function ApiKeys() {
 	const [made, setMade] = useState<{ key: string; apiKey: ApiKey }>();
 	const [revoking, setRevoking] = useState<ApiKey>();
 	const keys = data?.keys ?? [];
-	const botName = (id: string) => bots?.bots.find((bot) => bot.id === id)?.name ?? "a removed bot";
+	// While the bots load, a bot is named by nothing rather than called removed.
+	const botName = (id: string) => (bots ? (bots.bots.find((bot) => bot.id === id)?.name ?? "a removed bot") : "");
 	return (
 		<>
 			<SettingsSection
@@ -345,7 +346,7 @@ function RecentWork({ botName }: { botName: (id: string) => string }) {
 					<SettingsRow
 						key={task.id}
 						title={<span className="kb-api-task">{task.text}</span>}
-						hint={`${botName(task.botId)} · ${formatAge(task.createdAt) === "now" ? "just now" : `${formatAge(task.createdAt)} ago`}${task.note && task.status !== "done" ? ` · ${task.note.split("\n")[0]}` : ""}`}
+						hint={`${botName(task.botId) || "…"} · ${formatAge(task.createdAt) === "now" ? "just now" : `${formatAge(task.createdAt)} ago`}${task.note && task.status !== "done" ? ` · ${task.note.split("\n")[0]}` : ""}`}
 						control={<Badge tone={task.status === "waiting" ? "accent" : "neutral"}>{TASK_STATES[task.status]}</Badge>}
 					/>
 				))}

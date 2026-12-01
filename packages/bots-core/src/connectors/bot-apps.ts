@@ -8,7 +8,7 @@ import { type Gate, gateResult } from "../actions/action-tools.ts";
 import type { AccountConnectors } from "./account.ts";
 
 export interface AppsView {
-	mine: { id: string; name: string; connected: boolean }[];
+	mine: { id: string; name: string; connected: boolean; accounts?: { label: string; main: boolean }[] }[];
 	/** Connected to the owner's account, not turned on for this bot. */
 	others: { id: string; name: string }[];
 }
@@ -23,6 +23,13 @@ export function appsText(view: AppsView): string {
 		view.mine.length
 			? `Apps you use (load their tools with tool_search): ${list(view.mine.map((app) => (app.connected ? app.name : `${app.name} (the owner must reconnect it)`)))}.`
 			: "You use no apps yet.",
+		// An app with several accounts: which one each call uses is named, so "my personal Gmail" reaches that one.
+		...view.mine
+			.filter((app) => app.connected && (app.accounts?.length ?? 0) > 1)
+			.map(
+				(app) =>
+					`${app.name} has ${app.accounts!.length} accounts: ${list(app.accounts!.map((account) => (account.main ? `${account.label} (the default)` : account.label)))}. Its tools take account to use another than the default; when the owner names one ("my work Gmail"), use it, and when it is unclear which they mean for a change, ask.`,
+			),
 		...(view.others.length
 			? [
 					`Connected to the owner's account but not turned on for you: ${list(view.others.map((app) => app.name))}. To use one, load use_app with tool_search and call it; the owner approves it first.`,
@@ -40,7 +47,13 @@ export async function appsView(connectors: AccountConnectors, enabled: readonly 
 	const entries = ids.length ? await connectors.catalog({ ids }) : [];
 	const name = (id: string) => entries.find((entry) => entry.id === id)?.name ?? id;
 	return {
-		mine: enabled.map((id) => ({ id, name: name(id), connected: connected.includes(id) })),
+		mine: enabled.map((id) => {
+			const accounts = entries
+				.find((entry) => entry.id === id)
+				?.accounts?.filter((account) => account.status === "connected")
+				.map(({ label, main }) => ({ label, main }));
+			return { id, name: name(id), connected: connected.includes(id), ...(accounts?.length ? { accounts } : {}) };
+		}),
 		others: connected.filter((id) => !enabled.includes(id)).map((id) => ({ id, name: name(id) })),
 	};
 }

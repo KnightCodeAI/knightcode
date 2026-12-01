@@ -74,19 +74,36 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 			console.error("app tool discovery", app.id, error);
 			return [];
 		});
+		// An app with several connected accounts: each tool takes which one, the main one when left out.
+		const accounts = (app.accounts ?? []).filter((account) => account.status === "connected");
+		const accountParameter =
+			accounts.length > 1
+				? {
+						type: "string",
+						// Named in words, not a strict list: the owner's "personal" reaches Personal.
+						description: `Which ${app.name} account to use: ${accounts.map((account) => account.label).join(", ")}. Leave it out for ${accounts.find((account) => account.main)?.label ?? "the main one"}.`,
+					}
+				: undefined;
 		for (const definition of definitions) {
 			// Wire boundary: do not offer a different toolkit's definitions under this app's authorization.
 			if (definition.toolkit.slug !== app.id) continue;
+			const parameters = fileSlotSchemas(definition.input_parameters) as { properties?: Record<string, unknown> };
+			// The app's own parameter of that name, if it has one, is left alone.
+			const withAccount =
+				accountParameter && !parameters.properties?.[ACCOUNT_ARG]
+					? { ...parameters, properties: { ...parameters.properties, [ACCOUNT_ARG]: accountParameter } }
+					: parameters;
 			tools.push(
 				defineTool({
 					name: definition.slug,
 					description: `${app.name}: ${definition.description}${app.usageNote ? `\nOwner's usage note: ${app.usageNote}` : ""}`,
 					deferred: true,
 					// A file parameter takes a library file's id; the provider's upload reference is never offered.
-					parameters: fileSlotSchemas(definition.input_parameters) as never,
+					parameters: withAccount as never,
 					execute: async (args) => {
 						try {
-							const current = await resolveTool(app.id, definition.slug, deps);
+							const named = withAccount !== parameters ? accountOf(args) : undefined;
+							const current = await resolveTool(app.id, definition.slug, deps, named);
 							// The files are fixed before the gate, so the owner approves these bytes and the action sends them.
 							const schema = current.tool.input_parameters;
 							let input = args as Record<string, unknown>;
@@ -98,12 +115,15 @@ export async function appTools(deps: ToolDeps): Promise<ToolRegistration[]> {
 										return text(`${definition.slug} takes a file, which this bot cannot send to apps yet.`, true);
 								} else input = await pinFiles(schema, input, deps.readFile);
 							}
+							// Another account than the main one is named on the card, and an Always allow for it covers
+							// only that account.
+							const other = current.account && !current.account.main ? current.account.label : undefined;
 							const result = await deps.gate(
 								{
 									tool: `${app.id}.${definition.slug}`,
 									// The card names the pinned files, so the owner sees what they let go out.
-									title: withFiles(`${app.name}: ${definition.name}`, input),
-									target: app.id,
+									title: withFiles(`${app.name}${other ? ` (${other})` : ""}: ${definition.name}`, input),
+									target: other ? `${app.id}:${other.toLowerCase()}` : app.id,
 									args: input,
 								},
 								{
@@ -134,11 +154,13 @@ export async function executeAppTool(
 	approval: "approved" | "automatic",
 	context: AppToolContext,
 ): Promise<unknown> {
-	const resolved = await resolveTool(appId, tool, context);
+	// The account the call named travels in its arguments (the approved one, so it never falls back to another); the
+	// app itself never sees it.
+	const resolved = await resolveTool(appId, tool, context, accountOf(args));
 	if (resolved.permission === "approval" && approval !== "approved")
 		throw new Error("This app tool needs the owner's approval.");
 	const schema = resolved.tool.input_parameters;
-	let input = args;
+	let input = withoutAccount(args, schema);
 	if (hasFileSlots(schema)) {
 		const { provider } = resolved;
 		// Without uploads, only a call that sets a file is refused; one without its optional attachment goes as it is.
@@ -160,17 +182,39 @@ export async function executeAppTool(
 /** Composio's states of a connection whose sign-in ended: the owner must connect the app again. */
 const ENDED = new Set(["EXPIRED", "FAILED", "INACTIVE"]);
 
-async function resolveTool(appId: string, slug: string, context: AppToolContext) {
+/** The argument naming which of an app's accounts a call uses. */
+const ACCOUNT_ARG = "account";
+
+/** The account a call named, if any. */
+function accountOf(args: unknown): string | undefined {
+	const value = (args as Record<string, unknown> | undefined)?.[ACCOUNT_ARG];
+	return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** The arguments without the account choice, unless the app's own tool has a parameter of that name. */
+function withoutAccount(args: Record<string, unknown>, schema: unknown): Record<string, unknown> {
+	const own = (schema as { properties?: Record<string, unknown> } | undefined)?.properties?.[ACCOUNT_ARG];
+	if (own) return args;
+	const { [ACCOUNT_ARG]: _account, ...rest } = args;
+	return rest;
+}
+
+async function resolveTool(appId: string, slug: string, context: AppToolContext, account?: string) {
 	if (!(await context.appIds()).includes(appId))
 		throw new Error(`This bot has no access to ${appId}. Enable it in the bot's settings.`);
 	const provider = context.provider;
 	if (!provider) throw new Error("Composio is not configured.");
 	const app = (await context.connectors.catalog({ ids: [appId] }))[0];
 	if (app?.connection?.status !== "connected") throw new Error(`${appId} needs to be connected first.`);
-	// A reconnect supersedes earlier attempts; old rows remain until their credentials are revoked.
-	const connectionId = await context.connectors.latestConnection(appId);
-	if (!connectionId) throw new Error(`${appId} has no Composio connection.`);
 	const tool = await provider.tool(slug);
+	// Another account the owner added is used only when the call names it; an app whose own tool has a parameter of
+	// that name keeps it. A reconnect supersedes earlier attempts; old rows remain until their credentials are revoked.
+	const ownAccountParameter = Boolean(
+		(tool.input_parameters as { properties?: Record<string, unknown> } | undefined)?.properties?.[ACCOUNT_ARG],
+	);
+	const chosen = await context.connectors.connectionFor(appId, ownAccountParameter ? undefined : account);
+	if (!chosen) throw new Error(`${appId} has no Composio connection.`);
+	const connectionId = chosen.id;
 	// Wire boundary: the tool must belong to the app whose connection will authorize it.
 	if (tool.toolkit.slug !== appId) throw new Error(`${slug} is not a tool for ${appId}.`);
 	const marked = {
@@ -192,7 +236,7 @@ async function resolveTool(appId: string, slug: string, context: AppToolContext)
 	}
 	// A settings edit may have removed access while provider metadata was loading.
 	if (!(await context.appIds()).includes(appId)) throw new Error(`This bot no longer has access to ${appId}.`);
-	return { provider, tool, connectionId, permission, destructive, read: isRead(marked) };
+	return { provider, tool, connectionId, account: chosen, permission, destructive, read: isRead(marked) };
 }
 
 function text(value: string, isError = false) {

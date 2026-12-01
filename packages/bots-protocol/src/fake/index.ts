@@ -317,6 +317,26 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			state.devices = state.devices.filter((device) => device.current);
 			return { signedOut };
 		},
+		listAppAccounts: ({ appId }) => ({ accounts: state.catalog.find((entry) => entry.id === appId)?.accounts ?? [] }),
+		addAppAccount: ({ appId, label }) => {
+			const entry = state.catalog.find((one) => one.id === appId);
+			if (entry?.connection?.status === "connected")
+				entry.accounts = [
+					...(entry.accounts ?? [{ id: newId("acct"), label: "Main", main: true, status: "connected" as const }]),
+					{ id: newId("acct"), label, main: false, status: "connected" as const },
+				];
+			return {};
+		},
+		renameAppAccount: ({ appId, id, label }) => {
+			const account = state.catalog.find((one) => one.id === appId)?.accounts?.find((one) => one.id === id);
+			if (account) account.label = label;
+			return { ok: true };
+		},
+		removeAppAccount: ({ appId, id }) => {
+			const entry = state.catalog.find((one) => one.id === appId);
+			if (entry?.accounts) entry.accounts = entry.accounts.filter((one) => one.main || one.id !== id);
+			return { ok: true };
+		},
 		listApiKeys: () => ({ keys: state.apiKeys }),
 		createApiKey: ({ name, scope, outside, bots }) => {
 			const key = `kcb_${newId("fake")}${"x".repeat(30)}`;

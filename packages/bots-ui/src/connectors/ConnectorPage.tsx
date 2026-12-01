@@ -8,6 +8,7 @@ import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { navigate, useQueryParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
+import { AppAccounts } from "./AppAccounts.tsx";
 import { AppTile, catalogHref } from "./Catalog.tsx";
 import { ConnectFlow } from "./ConnectFlow.tsx";
 import { ConnectorPermissions } from "./ConnectorPermissions.tsx";
@@ -259,6 +260,8 @@ function Connected({ entry, onChange }: { entry: CatalogEntry; onChange: () => v
 					}}
 				/>
 			</section>
+			{/* Apps signed in through the provider can hold several accounts; a server reached directly holds one. */}
+			{!entry.health && !entry.custom && <AppAccounts entry={entry} onChange={onChange} />}
 			<section className="kb-settings__field">
 				<div className="kb-settings__label">Permissions</div>
 				<ConnectorPermissions
