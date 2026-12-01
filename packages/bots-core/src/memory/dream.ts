@@ -3,7 +3,7 @@
 // memory/dream.ts; its edges changed from the bot object's SQLite to `Sql` (`memory_dream_state`, one row per bot) and
 // the store's reads became async. The helper call runs outside any transaction: `Database` gives each step its own.
 import type { Database, Sql } from "@knightcode/bots-ports";
-import { NotesStore, type StoredNote } from "./notes.ts";
+import { type NoteInput, NotesStore, type StoredNote } from "./notes.ts";
 import type { Helper } from "./recall.ts";
 
 const DAY = 86_400_000;
@@ -98,7 +98,10 @@ export async function dream(
 				if (sources.length === 0) continue;
 				const newest = Math.max(...sources.map((note) => note.updatedAt));
 				for (const name of from) if (name !== merge.name) await store.letGo(name, "merged", now);
-				await store.write({ name: merge.name, description: merge.description ?? merge.name, body: merge.body }, newest);
+				await store.write(
+					{ name: merge.name, description: merge.description ?? merge.name, body: merge.body, ...mergedKeeps(sources) },
+					newest,
+				);
 				merged.push(merge.name);
 			}
 			for (const name of plan.delete ?? [])
@@ -114,4 +117,31 @@ export async function dream(
 		await sql.query("UPDATE memory_dream_state SET last_at = $1, runs = 0 WHERE bot_id = $2", [now, bot.botId]);
 	});
 	return { ran: true, deleted, merged };
+}
+
+/**
+ * What a merged note keeps of the notes it replaces: the owner's own words it rests on (the newest quote), an end day
+ * only when every one had one (the latest), the type and "does not age" when they agree, and the mark of outside text
+ * when any came from it, so merging never makes a borrowed fact look like the owner's or a passing one permanent.
+ */
+export function mergedKeeps(
+	sources: readonly Pick<StoredNote, "type" | "evergreen" | "endsOn" | "quote" | "outside" | "updatedAt">[],
+): Pick<NoteInput, "type" | "evergreen" | "endsOn" | "quote" | "outside" | "pending"> {
+	const newestFirst = [...sources].sort((a, b) => b.updatedAt - a.updatedAt);
+	const quote = newestFirst.find((note) => note.quote)?.quote;
+	const ends = sources.every((note) => note.endsOn)
+		? sources
+				.map((note) => note.endsOn!)
+				.sort()
+				.at(-1)
+		: undefined;
+	const type = sources.every((note) => note.type === sources[0]!.type) ? sources[0]!.type : newestFirst[0]!.type;
+	return {
+		type,
+		...(sources.every((note) => note.evergreen) ? { evergreen: true } : {}),
+		...(ends ? { endsOn: ends } : {}),
+		...(quote ? { quote } : {}),
+		// Already in the bot's sight: the merge does not ask the owner again, but keeps where the words came from.
+		...(sources.some((note) => note.outside) ? { outside: true, pending: false } : {}),
+	};
 }
