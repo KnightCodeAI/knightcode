@@ -3,7 +3,14 @@
 // botEntity, the handlers' logic) and BotObject (claim, create, entity, fromClient, register, instructionVersions);
 // their edges changed from object stubs and D1 to `Sql` in the account's transaction. A bot another bot manages
 // (claimManaged, managerUpdate, createManagedRoutine's check) is the Worker's BotObject's too.
-import { type Bot, type Section, SITE_RULES_MAX, type SiteRules, siteName } from "@knightcode/bots-protocol";
+import {
+	answerCardsAsText,
+	type Bot,
+	type Section,
+	SITE_RULES_MAX,
+	type SiteRules,
+	siteName,
+} from "@knightcode/bots-protocol";
 import { capLimits } from "../billing/caps.ts";
 import type { Sql } from "@knightcode/bots-ports";
 import { markOnboarding, readAccount } from "../account/account.ts";
@@ -392,7 +399,14 @@ export async function noteActivity(
 	at = Date.now(),
 ): Promise<void> {
 	await setMeta(sql, accountId, botId, "last_activity", String(at));
-	await setMeta(sql, accountId, botId, "last_preview", preview.slice(0, 200));
+	// An answer card reads as its words in the sidebar, never as its JSON.
+	await setMeta(
+		sql,
+		accountId,
+		botId,
+		"last_preview",
+		answerCardsAsText(preview).replace(/\s+/g, " ").trim().slice(0, 200),
+	);
 }
 
 /** The request's fields without the undefined ones, so a spread never clears a field by accident. */

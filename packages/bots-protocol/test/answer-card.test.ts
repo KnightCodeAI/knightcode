@@ -1,7 +1,7 @@
 // Answer cards: a ```card block is a card only when it is a well-formed items or compare card; its links must be https,
 // a comparison's rows fit its columns, and a chat app gets it as text.
 import { expect, it } from "vitest";
-import { answerCardsAsText, answerChoices, parseAnswerCard } from "../src/answer-card.ts";
+import { answerCardsAsText, answerCardText, answerChoices, parseAnswerCard } from "../src/answer-card.ts";
 
 const items = {
 	kind: "items",
@@ -53,4 +53,64 @@ it("writes cards as text for a chat app, leaving other blocks as they are", () =
 		"Laptops\nThe Air, unless you edit video.\n- Air (recommended): Weight: 1.2 kg (best)\n- Pro: Weight: 1.6 kg",
 	);
 	expect(text).toContain("```card\nnot a card\n```");
+});
+
+it("reads facts, schedule and draft cards, keeps only https sources, and writes each as text for chat apps", () => {
+	const facts = parseAnswerCard(
+		JSON.stringify({
+			kind: "facts",
+			title: "Your booking",
+			facts: [
+				{ label: "Hotel", value: "Casa Azul" },
+				{ label: "Check-in", value: "Fri 3 pm" },
+			],
+			sources: [
+				{ title: "Booking page", url: "https://example.com/b/1" },
+				{ title: "Bad", url: "javascript:alert(1)" },
+			],
+			asOf: "1 Dec, 09:00",
+		}),
+	)!;
+	expect(facts.sources).toEqual([{ title: "Booking page", url: "https://example.com/b/1" }]);
+	expect(answerChoices(facts)).toEqual([]);
+	expect(answerCardText(facts)).toBe(`Your booking
+- Hotel: Casa Azul
+- Check-in: Fri 3 pm
+Sources: Booking page https://example.com/b/1
+As of 1 Dec, 09:00`);
+	const schedule = parseAnswerCard(
+		JSON.stringify({
+			kind: "schedule",
+			title: "Friday",
+			events: [
+				{ time: "09:30", end: "10:00", title: "Standup", where: "Room 2" },
+				{ time: "14:00", title: "Dentist" },
+			],
+			pick: { question: "Which can move?" },
+		}),
+	)!;
+	expect(answerChoices(schedule)).toEqual(["09:30 Standup", "14:00 Dentist"]);
+	expect(answerCardText(schedule)).toBe(`Friday
+- 09:30–10:00 Standup (Room 2)
+- 14:00 Dentist
+Which can move?`);
+	const draft = parseAnswerCard(
+		JSON.stringify({
+			kind: "draft",
+			title: "Reply to Dana",
+			to: "dana@example.com",
+			subject: "Friday",
+			body: "See you at 10.",
+		}),
+	)!;
+	expect(answerChoices(draft)).toEqual(["Send it"]);
+	expect(answerCardText(draft)).toBe(`Reply to Dana
+To: dana@example.com
+Subject: Friday
+
+See you at 10.
+
+Reply "send it" to send it as it is.`);
+	// A schedule with nothing in it is no card.
+	expect(parseAnswerCard(JSON.stringify({ kind: "schedule", title: "Empty", events: [] }))).toBeUndefined();
 });

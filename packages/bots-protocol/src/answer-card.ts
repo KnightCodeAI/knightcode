@@ -1,12 +1,19 @@
-// Answer cards: a reply's ```card block, which the chat draws as a card and a chat app gets as text. Two kinds: items (a
-// list, or tiles for two to six short options, optionally ranked) and compare (two to four options side by side, row by
-// row, with the better value and the recommended option marked). With `pick`, each item or option becomes an answer the
-// owner taps, sent as their reply. A block that is not a card stays code.
+// Answer cards: a reply's ```card block, which the chat draws as a card and a chat app gets as text. Kinds: items (a
+// list, or tiles for two to six short options, optionally ranked), compare (two to four options side by side, row by
+// row, with the better value and the recommended option marked), facts (a few labelled details, such as a booking),
+// schedule (times in order, such as a day's plan) and draft (a message the owner can send as it is: its Send it button
+// replies "Send it"). With `pick`, each item or option becomes an answer the owner taps, sent as their reply. Any card
+// may name its sources and when its figures were true (asOf). A block that is not a card stays code.
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
 const text = (max: number) => Type.String({ minLength: 1, maxLength: max });
 const Pick = Type.Object({ question: text(300) });
+/** Where a card's figures came from, and when they were true: shown under every kind. */
+const Sourced = {
+	sources: Type.Optional(Type.Array(Type.Object({ title: text(120), url: text(2048) }), { maxItems: 6 })),
+	asOf: Type.Optional(text(60)),
+};
 
 export const ItemsCardSchema = Type.Object({
 	kind: Type.Literal("items"),
@@ -27,6 +34,7 @@ export const ItemsCardSchema = Type.Object({
 	),
 	pick: Type.Optional(Pick),
 	note: Type.Optional(text(240)),
+	...Sourced,
 });
 
 export const CompareCardSchema = Type.Object({
@@ -47,9 +55,51 @@ export const CompareCardSchema = Type.Object({
 	/** The one-line recommendation, shown first. */
 	verdict: Type.Optional(text(240)),
 	pick: Type.Optional(Pick),
+	...Sourced,
 });
 
-export const AnswerCardSchema = Type.Union([ItemsCardSchema, CompareCardSchema]);
+export const FactsCardSchema = Type.Object({
+	kind: Type.Literal("facts"),
+	title: text(120),
+	facts: Type.Array(Type.Object({ label: text(60), value: text(240) }), { minItems: 1, maxItems: 16 }),
+	note: Type.Optional(text(240)),
+	...Sourced,
+});
+
+export const ScheduleCardSchema = Type.Object({
+	kind: Type.Literal("schedule"),
+	title: text(120),
+	events: Type.Array(
+		Type.Object({
+			/** "09:30", "Mon 14:00", "All day". */
+			time: text(40),
+			end: Type.Optional(text(40)),
+			title: text(120),
+			where: Type.Optional(text(120)),
+			note: Type.Optional(text(160)),
+		}),
+		{ minItems: 1, maxItems: 24 },
+	),
+	pick: Type.Optional(Pick),
+	...Sourced,
+});
+
+export const DraftCardSchema = Type.Object({
+	kind: Type.Literal("draft"),
+	title: text(120),
+	to: Type.Optional(text(200)),
+	subject: Type.Optional(text(200)),
+	body: text(4000),
+	...Sourced,
+});
+
+export const AnswerCardSchema = Type.Union([
+	ItemsCardSchema,
+	CompareCardSchema,
+	FactsCardSchema,
+	ScheduleCardSchema,
+	DraftCardSchema,
+]);
 export type AnswerCard = Static<typeof AnswerCardSchema>;
 
 const httpsLink = (url: string | undefined) => (url && /^https:\/\/[^\s]+$/i.test(url) ? url : undefined);
@@ -64,7 +114,8 @@ export function parseAnswerCard(source: string): AnswerCard | undefined {
 	}
 	const cleaned = Value.Clean(AnswerCardSchema, Value.Clone(value));
 	if (!Value.Check(AnswerCardSchema, cleaned)) return undefined;
-	const card = cleaned as AnswerCard;
+	const card = withSafeSources(cleaned as AnswerCard);
+	if (card.kind === "facts" || card.kind === "schedule" || card.kind === "draft") return card;
 	if (card.kind === "items")
 		return {
 			...card,
@@ -79,9 +130,22 @@ export function parseAnswerCard(source: string): AnswerCard | undefined {
 	};
 }
 
-/** The answers a card offers: its items' or columns' names, when it asks the owner to pick. */
+/** A card's sources with https links only; none left drops the list. */
+function withSafeSources<T extends AnswerCard>(card: T): T {
+	if (!card.sources) return card;
+	const sources = card.sources.filter((source) => httpsLink(source.url));
+	const { sources: _all, ...rest } = card;
+	return (sources.length ? { ...rest, sources } : rest) as T;
+}
+
+/** What a draft card's button sends: the owner's go-ahead, which the approval rules read as confirming the send. */
+export const SEND_DRAFT = "Send it";
+
+/** The answers a card offers: its items', columns' or events' names when it asks the owner to pick; a draft's Send it. */
 export function answerChoices(card: AnswerCard): string[] {
-	if (!card.pick) return [];
+	if (card.kind === "draft") return [SEND_DRAFT];
+	if (card.kind === "facts" || !card.pick) return [];
+	if (card.kind === "schedule") return card.events.map((event) => `${event.time} ${event.title}`);
 	return card.kind === "items" ? card.items.map((item) => item.title) : card.columns.map((column) => column.label);
 }
 
@@ -94,15 +158,29 @@ export function answerCardText(card: AnswerCard): string {
 			const extra = [item.badge, item.sub, item.value].filter(Boolean).join(" · ");
 			lines.push(`${head} ${item.title}${extra ? ` (${extra})` : ""}${item.url ? ` ${item.url}` : ""}`);
 		});
-	else {
+	else if (card.kind === "facts") card.facts.forEach((fact) => lines.push(`- ${fact.label}: ${fact.value}`));
+	else if (card.kind === "schedule")
+		card.events.forEach((event) =>
+			lines.push(
+				`- ${event.time}${event.end ? `–${event.end}` : ""} ${event.title}${event.where ? ` (${event.where})` : ""}${event.note ? `: ${event.note}` : ""}`,
+			),
+		);
+	else if (card.kind === "draft") {
+		if (card.to) lines.push(`To: ${card.to}`);
+		if (card.subject) lines.push(`Subject: ${card.subject}`);
+		lines.push("", card.body, "", 'Reply "send it" to send it as it is.');
+	} else {
 		if (card.verdict) lines.push(card.verdict);
 		card.columns.forEach((column, index) => {
 			const values = card.rows.map((row) => `${row.label}: ${row.values[index]}${row.best === index ? " (best)" : ""}`);
 			lines.push(`- ${column.label}${card.winner === index ? " (recommended)" : ""}: ${values.join("; ")}`);
 		});
 	}
-	if (card.kind === "items" && card.note) lines.push(card.note);
-	if (card.pick) lines.push(card.pick.question);
+	if ((card.kind === "items" || card.kind === "facts") && card.note) lines.push(card.note);
+	if (card.kind !== "facts" && card.kind !== "draft" && card.pick) lines.push(card.pick.question);
+	if (card.sources?.length)
+		lines.push(`Sources: ${card.sources.map((source) => `${source.title} ${source.url}`).join("; ")}`);
+	if (card.asOf) lines.push(`As of ${card.asOf}`);
 	return lines.join("\n");
 }
 

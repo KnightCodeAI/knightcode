@@ -2812,3 +2812,61 @@ a.kb-acard__item:active,
 		transform: none;
 	}
 }
+/* Answer cards: labelled details, a schedule, a draft, and the sources line. */
+.kb-acard__facts {
+	display: grid;
+	gap: var(--kb-space-6);
+	margin: 0;
+}
+.kb-acard__fact {
+	display: grid;
+	grid-template-columns: minmax(80px, 30%) 1fr;
+	gap: var(--kb-space-12);
+}
+.kb-acard__fact dt {
+	color: var(--kb-color-text-secondary);
+}
+.kb-acard__fact dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.kb-acard__events {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4, 4px);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.kb-acard__time {
+	display: flex;
+	flex-direction: column;
+	min-width: 64px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+}
+.kb-acard__draft {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+}
+.kb-acard__body {
+	margin: 0;
+	padding: var(--kb-space-12);
+	border-radius: var(--kb-radius-md);
+	background-color: var(--kb-color-fill-active);
+	white-space: pre-wrap;
+}
+.kb-acard__sources {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--kb-space-8);
+	margin: var(--kb-space-8) 0 0;
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-acard__sources a {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
