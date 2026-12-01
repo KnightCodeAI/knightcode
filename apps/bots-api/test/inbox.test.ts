@@ -133,6 +133,16 @@ describe.skipIf(!testServerUrl)("inbox", () => {
 		expect(((await (await client.get("/api/catch-up")).json()) as { catchUp: CatchUp | null }).catchUp).toBeNull();
 	}, 60_000);
 
+	it("marks every unread item read at once", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Reader");
+		await inbox(accountId)((store) => store.add({ kind: "question", botId: bot.id, title: "Which plan?" }));
+		await inbox(accountId)((store) => store.add({ kind: "review", botId: bot.id, title: "Check the draft" }));
+		expect((await itemsOf(client)).items.filter((item) => !item.read)).toHaveLength(2);
+		expect(await (await client.post("/api/inbox/read-all", {})).json()).toEqual({ marked: 2 });
+		expect((await itemsOf(client)).items.every((item) => item.read)).toBe(true);
+		expect(await (await client.post("/api/inbox/read-all", {})).json()).toEqual({ marked: 0 });
+	}, 60_000);
+
 	// ─── Pushes ───────────────────────────────────────────────────────────────
 
 	/** An account with a push subscription and a bot named Scout set to notify on `level`. */

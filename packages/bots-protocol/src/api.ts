@@ -940,6 +940,8 @@ export const ROUTES = [
 		None,
 		Obj({ items: Type.Array(InboxItemSchema), tasks: Type.Array(TaskSchema) }),
 	),
+	/** Marks every unread inbox item read; how many it marked. */
+	route("markInboxRead", "POST", "/api/inbox/read-all", None, Obj({ marked: Type.Number() })),
 	route(
 		"updateInboxItem",
 		"PATCH",

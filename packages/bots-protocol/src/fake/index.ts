@@ -1289,6 +1289,14 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 
 		// Inbox and tasks
 		listInbox: () => ({ items: state.inbox, tasks: state.tasks }),
+		markInboxRead: () => {
+			const unread = state.inbox.filter((item) => !item.read);
+			for (const item of unread) {
+				item.read = true;
+				hub.emit({ kind: "inbox", item });
+			}
+			return { marked: unread.length };
+		},
 		updateInboxItem: ({ id, ...patch }) => {
 			const item = Object.assign(find(state.inbox, id, "inbox item"), defined(patch));
 			hub.emit({ kind: "inbox", item });

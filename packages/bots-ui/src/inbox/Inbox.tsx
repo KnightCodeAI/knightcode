@@ -80,6 +80,15 @@ export function Inbox() {
 						{ value: "done", label: "Done" },
 					]}
 				/>
+				{(data?.items ?? []).some((item) => !item.read) && (
+					<Button
+						variant="subtle"
+						size="sm"
+						onClick={() => void store.api.markInboxRead({}).then(() => store.reload(INBOX))}
+					>
+						Mark all read
+					</Button>
+				)}
 				{data !== undefined && groups.length === 0 && (
 					<p className="kb-settings__hint">{filter === "done" ? "Nothing done yet." : "Nothing is waiting on you."}</p>
 				)}

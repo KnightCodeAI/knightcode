@@ -161,6 +161,12 @@ export class Inbox {
 		return rows[0] ? toItem(rows[0]) : undefined;
 	}
 
+	/** Marks every unread item read at once; the items it changed. */
+	async markAllRead(): Promise<InboxItem[]> {
+		const { rows } = await this.#sql.query<ItemRow>("UPDATE inbox_items SET read = true WHERE NOT read RETURNING *");
+		return rows.map(toItem);
+	}
+
 	/** Items created since `since` (the catch-up reads them). */
 	async since(since: number): Promise<InboxItem[]> {
 		const { rows } = await this.#sql.query<ItemRow>(
