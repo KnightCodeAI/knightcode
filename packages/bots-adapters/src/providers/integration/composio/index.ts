@@ -328,7 +328,7 @@ export class ComposioClient implements IntegrationProvider {
 		tool: string,
 		input: { connectionId: string; userId: string; args: Record<string, unknown>; version?: string },
 	): Promise<unknown> {
-		const body = await this.#call<{ data: unknown; successful: boolean; error?: string | null }>(
+		const body = await this.#call<{ data: unknown; successful: boolean; error?: string | null; logId?: string }>(
 			`/tools/execute/${encodeURIComponent(tool)}`,
 			{
 				method: "POST",
@@ -340,7 +340,7 @@ export class ComposioClient implements IntegrationProvider {
 				}),
 			},
 		);
-		if (!body.successful) throw new Error(body.error ?? "the Composio call failed");
+		if (!body.successful) throw new Error(composioFailure(tool, body));
 		return body.data;
 	}
 
@@ -382,4 +382,26 @@ export class ComposioClient implements IntegrationProvider {
 		if (!put.ok) throw new Error(`The file upload answered ${put.status}`);
 		return { name: input.name, mimetype: input.mimeType, s3key: staged.key };
 	}
+}
+
+/**
+ * What a failed Composio call says to the bot: the app's own error and, when it gave them, the permissions the action
+ * needed and the connection has. A missing permission (a scope the sign-in did not grant) is said as that, since
+ * trying again cannot help: the owner connects the app again and grants it.
+ */
+export function composioFailure(tool: string, body: { data?: unknown; error?: string | null; logId?: string }): string {
+	const data = body.data && typeof body.data === "object" ? (body.data as Record<string, unknown>) : {};
+	const said = (value: unknown) => (typeof value === "string" ? value : value == null ? "" : JSON.stringify(value));
+	const detail = [...new Set([body.error, data.error, data.message].map(said).filter(Boolean))].join("; ");
+	const scopes = ["needed", "provided"].flatMap((field) => {
+		const value = said(data[field]);
+		return value ? [`${field}: ${value.slice(0, 500)}`] : [];
+	});
+	const text = [...scopes, detail || "the Composio call failed"].join("; ").slice(0, 2000);
+	const missingScope =
+		/\b(?:missing_scope|insufficient_scope|ACCESS_TOKEN_SCOPE_INSUFFICIENT)\b|insufficient (?:authentication )?scopes/i.test(
+			detail,
+		);
+	if (!missingScope) return `${tool} failed: ${text}`;
+	return `${tool} failed: the app is connected without a permission this action needs (${text}). Trying again will not help. Tell the owner: connecting the app again in Connect apps and granting that permission fixes it; if its sign-in does not ask for it, the app's sign-in settings must add it first.`;
 }
