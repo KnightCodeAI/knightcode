@@ -7,7 +7,7 @@ import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Channels } from "@knightcode/bots-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountWithBot, type ApiHarness, type Browser, openApiHarness } from "./support/api-harness.ts";
-import { BLUEBUBBLES_PASSWORD, BOT_APP_ID, CHAT_AUDIENCE, DISCORD_BOT_ID, startChatApps } from "./support/chat-apps-emulator.ts";
+import { ADDON_AUDIENCE, BLUEBUBBLES_PASSWORD, BOT_APP_ID, CHAT_AUDIENCE, DISCORD_BOT_ID, startChatApps } from "./support/chat-apps-emulator.ts";
 
 describe.skipIf(!testServerUrl)("chat apps", () => {
 	let harness: ApiHarness;
@@ -150,6 +150,33 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 		expect(sentTo("googlechat", "spaces/DM1")).toEqual([expect.stringMatching(/^Linked/)]);
 		await post(event("Remind me on Friday", "2"));
 		await expect.poll(() => sentTo("googlechat", "spaces/DM1"), { timeout: 20_000 }).toContain("Noted for Friday.");
+	}, 60_000);
+
+	it("Google Chat as a Workspace add-on: takes Google's token only for the project's add-on account", async () => {
+		const { client, bot } = await accountWithBot(front, "Addon");
+		await answering("Addon", ["Hello from the add-on."]);
+		const event = (text: string, id: string) => ({
+			chat: {
+				user: { name: "users/77", type: "HUMAN" },
+				messagePayload: {
+					message: { name: `spaces/DM7/messages/${id}`, text, argumentText: text, sender: { name: "users/77", type: "HUMAN" } },
+					space: { name: "spaces/DM7", spaceType: "DIRECT_MESSAGE" },
+				},
+			},
+		});
+		const post = async (body: unknown, email: string) =>
+			fetch(`${front}/hooks/googlechat`, {
+				method: "POST",
+				headers: { "content-type": "application/json", authorization: `Bearer ${await apps.sign({ iss: "https://accounts.google.com", aud: ADDON_AUDIENCE, email, email_verified: true })}` },
+				body: JSON.stringify(body),
+			});
+		// Anyone can have Google sign a token for our address; only the project's add-on account counts.
+		expect((await post(event("hi", "0"), "someone@attacker.iam.gserviceaccount.com")).status).toBe(401);
+		const addon = `service-${CHAT_AUDIENCE}@gcp-sa-gsuiteaddons.iam.gserviceaccount.com`;
+		expect((await post(event(await code(client, "googlechat", bot.id), "1"), addon)).status).toBe(200);
+		expect(sentTo("googlechat", "spaces/DM7")).toEqual([expect.stringMatching(/^Linked/)]);
+		await post(event("Say hello", "2"), addon);
+		await expect.poll(() => sentTo("googlechat", "spaces/DM7"), { timeout: 20_000 }).toContain("Hello from the add-on.");
 	}, 60_000);
 
 	it("iMessage: connects the owner's own server, takes only that account's codes, and replies through it", async () => {

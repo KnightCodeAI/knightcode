@@ -22,6 +22,8 @@ const read = (request: IncomingMessage) =>
 
 export const BOT_APP_ID = "test-teams-app";
 export const CHAT_AUDIENCE = "123456789012";
+/** A Workspace add-on's requests are signed for its endpoint's address. */
+export const ADDON_AUDIENCE = "https://bots.test/hooks/googlechat";
 export const DISCORD_BOT_ID = "900000000000000001";
 export const BLUEBUBBLES_PASSWORD = "bb-test-password";
 
@@ -150,7 +152,9 @@ export async function startChatApps() {
 			whatsapp: { accessToken: "wa-token", phoneNumberId: "15550001", appSecret: "wa-secret", verifyToken: "wa-verify", apiUrl: `${origin}/graph` },
 			teams: { appId: BOT_APP_ID, appPassword: "teams-password", openIdUrl: `${origin}/openid`, tokenUrl: `${origin}/token` },
 			googleChat: {
-				audiences: [CHAT_AUDIENCE],
+				audiences: [CHAT_AUDIENCE, ADDON_AUDIENCE],
+				projectNumber: CHAT_AUDIENCE,
+				googleJwksUrl: `${origin}/jwks`,
 				serviceAccount: { client_email: "bots@test.iam.gserviceaccount.com", private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n` },
 				jwksUrl: `${origin}/jwks`,
 				apiUrl: `${origin}/chat/v1`,

@@ -128,7 +128,9 @@ function chatAppSettings(
 				.filter(Boolean),
 			serviceAccount: parsed,
 			...optional({
+				projectNumber: value("GOOGLE_CHAT_PROJECT_NUMBER"),
 				jwksUrl: value("GOOGLE_CHAT_JWKS_URL"),
+				googleJwksUrl: value("GOOGLE_CHAT_GOOGLE_JWKS_URL"),
 				apiUrl: value("GOOGLE_CHAT_API_URL"),
 				tokenUrl: value("GOOGLE_CHAT_TOKEN_URL"),
 			}),

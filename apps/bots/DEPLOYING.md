@@ -28,7 +28,7 @@ meaning in `infra/bots/compose/.env.example`. The hosted service also sets:
 | `DISCORD_BOT_TOKEN` | The KnightCode Bots Discord app (enable the Message Content intent); one API process holds its gateway |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | The WhatsApp Cloud API number; its webhook is `/hooks/whatsapp` |
 | `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD` (`TEAMS_TENANT_ID` for a single-tenant app) | The Azure Bot for Microsoft Teams; its messaging endpoint is `/hooks/teams` |
-| `GOOGLE_CHAT_AUDIENCE`, `GOOGLE_CHAT_SERVICE_ACCOUNT` | The Google Chat app: its project number, and its service account's key file (JSON); its endpoint is `/hooks/googlechat` |
+| `GOOGLE_CHAT_AUDIENCE`, `GOOGLE_CHAT_SERVICE_ACCOUNT` (`GOOGLE_CHAT_PROJECT_NUMBER` for an app built as a Workspace add-on) | The Google Chat app: its project number (or, for an add-on, its endpoint address), and its service account's key file (JSON); its endpoint is `/hooks/googlechat` |
 | `COMPOSIO_API_KEY`, `COMPOSIO_WEBHOOK_SECRET` | Composio, the long-tail connector source |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PLAN_PRICE`, `STRIPE_TOPUP_PRODUCT` | Billing and agent payments |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET` | Bank data |

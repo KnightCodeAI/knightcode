@@ -19,8 +19,14 @@ export interface GoogleChatConfig {
 	/** What Google's tokens are issued for: the project number, or the app's endpoint address. */
 	audiences: readonly string[];
 	serviceAccount: { client_email: string; private_key: string; token_uri?: string };
-	/** Tests: the keys, the Chat API and the token address. */
+	/**
+	 * A Chat app built as a Workspace add-on (the only kind a personal Google account can build): Google signs its
+	 * requests for the endpoint's address (one of `audiences`) on behalf of this project's add-on service account.
+	 */
+	projectNumber?: string;
+	/** Tests: the keys (Chat's, and Google's for add-ons), the Chat API and the token address. */
 	jwksUrl?: string;
+	googleJwksUrl?: string;
 	apiUrl?: string;
 	tokenUrl?: string;
 }
@@ -132,12 +138,27 @@ export function googleChat(config: GoogleChatConfig, database: Database) {
 		},
 		/** The message a genuine request carries; undefined when Google did not sign it for this app (trust boundary). */
 		async verify(request: Request): Promise<ChatAppMessage[] | undefined> {
-			const claims = await verifyJwt(bearerToken(request.headers.get("authorization")), {
+			const token = bearerToken(request.headers.get("authorization"));
+			const chat = await verifyJwt(token, {
 				jwksUrl: config.jwksUrl ?? `https://www.googleapis.com/service_accounts/v1/jwk/${CHAT_ISSUER}`,
 				issuers: [CHAT_ISSUER],
 				audiences: config.audiences,
 			});
-			if (!claims) return undefined;
+			// An add-on's request: Google's own token, which anyone can have minted for our address, so it counts only when
+			// it speaks for this project's add-on service account.
+			const addon =
+				chat || !config.projectNumber
+					? undefined
+					: await verifyJwt(token, {
+							jwksUrl: config.googleJwksUrl ?? "https://www.googleapis.com/oauth2/v3/certs",
+							issuers: ["https://accounts.google.com", "accounts.google.com"],
+							audiences: config.audiences,
+						});
+			const addonOk =
+				addon !== undefined &&
+				addon.email === `service-${config.projectNumber}@gcp-sa-gsuiteaddons.iam.gserviceaccount.com` &&
+				addon.email_verified !== false;
+			if (!chat && !addonOk) return undefined;
 			const event = (await request.json().catch(() => ({}))) as ChatEvent;
 			const message = event.message ?? event.chat?.messagePayload?.message;
 			const space = event.space ?? event.chat?.messagePayload?.space;
