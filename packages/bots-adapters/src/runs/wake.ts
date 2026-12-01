@@ -47,7 +47,9 @@ export type BotInput =
 	 * A routine queued behind the run under way for too long: its queued input (`submission`) joins that run after its
 	 * next step instead of waiting for it to end; the chat says so (`note`).
 	 */
-	| { kind: "handover"; requestId: string; submission: string; note: string };
+	| { kind: "handover"; requestId: string; submission: string; note: string }
+	/** A routine due while the bot is busy, run beside its chat in a conversation of its own (bots/alongside.ts). */
+	| { kind: "alongside"; requestId: string; routineId: string; name: string; prompt: string; grant?: Grant };
 
 /** Commits `input` for the bot, then wakes the bot here or tells the process running it. */
 export async function wakeRun(
@@ -91,6 +93,8 @@ export interface InputHooks {
 	onAdmitted?(bot: RunningBot, input: BotInput, submissionId: string): Promise<void>;
 	/** An automatic preparation check to start in the observer conversation; it returns once the check is under way. */
 	observe?(bot: RunningBot, input: Extract<BotInput, { kind: "observe" }>): Promise<void>;
+	/** A routine to start beside the chat; it returns once the routine is under way. */
+	alongside?(bot: RunningBot, input: Extract<BotInput, { kind: "alongside" }>): Promise<void>;
 }
 
 /**
@@ -127,6 +131,7 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 				context,
 			);
 		else if (input.kind === "observe") await hooks?.observe?.(bot, input);
+		else if (input.kind === "alongside") await hooks?.alongside?.(bot, input);
 		else if (input.kind === "handover") {
 			// Still queued as a follow-up: it steers the running turn from its next step. Already started, nothing to do.
 			const steered = await root.commit(async (tx) => {

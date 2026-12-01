@@ -557,6 +557,8 @@ export const RoutineSchema = Type.Object({
 	until: Opt(Type.String({ maxLength: 500 })),
 	/** Its runs only tell the owner what they found: every action asks first, in any mode. */
 	tellOnly: Opt(Type.Boolean()),
+	/** When it comes due while the bot is busy: "wait" behind the work under way; beside it (the default) otherwise. */
+	whenBusy: Opt(Lit(["alongside", "wait"] as const)),
 	/** Why it ended, once it has: its end date passed, or the bot reached its outcome. */
 	ended: Opt(Type.String()),
 	/** What its latest run checked, which the next run compares with: the value, what it means, where it came from. */

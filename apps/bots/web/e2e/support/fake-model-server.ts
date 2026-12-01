@@ -55,6 +55,8 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 	const scripted: Reply[] = [];
 	const forBot = new Map<string, Reply[]>();
 	const byBot = new Map<string, string>();
+	// The answer, once, to the request whose latest user message holds the text.
+	const forText = new Map<string, string>();
 	const passing = new Set<string>();
 	/** Every chat request's body, as sent. */
 	const bodies: string[] = [];
@@ -72,6 +74,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 			scripted.push(...(script.replies ?? []));
 			for (const [name, replies] of Object.entries(script.forBot ?? {})) forBot.set(name, [...(forBot.get(name) ?? []), ...replies]);
 			for (const [name, reply] of Object.entries(script.byBot ?? {})) byBot.set(name, reply);
+			for (const [text, reply] of Object.entries((script as { forText?: Record<string, string> }).forText ?? {})) forText.set(text, reply);
 			for (const name of script.passInGroups ?? []) passing.add(name);
 			return json(200, { queued: scripted.length });
 		}
@@ -105,6 +108,11 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 				}
 			})();
 		else if (inGroup && bot && passing.has(bot)) reply = "PASS";
+		else if ([...forText.keys()].some((key) => textOf(lastUser).includes(key))) {
+			const key = [...forText.keys()].find((candidate) => textOf(lastUser).includes(candidate))!;
+			reply = forText.get(key)!;
+			forText.delete(key);
+		}
 		else if (bot && forBot.get(bot)?.length) reply = forBot.get(bot)!.shift()!;
 		else reply = scripted.shift() ?? (bot && byBot.has(bot) ? byBot.get(bot)! : `You said: ${textOf(lastUser).slice(0, 300)}`);
 		const id = `chatcmpl-${Date.now()}`;

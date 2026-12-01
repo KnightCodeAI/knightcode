@@ -63,6 +63,7 @@ import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { boardTool, ticketPrompt } from "@knightcode/bots-core/board";
+import { resumeAlongside, startAlongside } from "./alongside.ts";
 import { meetingsTool } from "@knightcode/bots-core/meetings";
 import { type BotMeetingsConfig, transcribeFile } from "../meetings/index.ts";
 import { wakeRun } from "../runs/wake.ts";
@@ -670,6 +671,11 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				if (!observers.has(bot.botId)) await extensionsOf(bot.botId, bot.accountId);
 				await startObserverCheck(nudges, bot, input, observers.get(bot.botId)!);
 			},
+			// A routine due while the chat is busy runs beside it, with the chat's own tools.
+			alongside: async (bot, input) => {
+				const extensions = opening.get(bot.botId)?.extensions ?? (await extensionsOf(bot.botId, bot.accountId));
+				await startAlongside({ pool, database, runner: config.runner }, bot, input, extensions);
+			},
 			onAdmitted: async (bot, input, id) => {
 				await channelInputAdmitted(database, bot, input, id);
 				await routineInputAdmitted(database, bot, input, id);
@@ -723,6 +729,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			// A preparation check that outlived the process that started it is followed here.
 			void resumeObserverCheck(nudges, bot).catch((error: unknown) =>
 				console.error(`bot ${botId}: preparation check`, error),
+			);
+			// So is a routine that was running beside the chat.
+			void resumeAlongside({ pool, database, runner: config.runner }, bot).catch((error: unknown) =>
+				console.error(`bot ${botId}: routine beside the chat`, error),
 			);
 			const model = await database.account(accountId, (sql) => botModel(sql, botId));
 			const settings = await settingsOf(botId, accountId);

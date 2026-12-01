@@ -61,6 +61,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	const [endDate, setEndDate] = useState(routine?.endsAt ? dayOf(routine.endsAt) : "");
 	const [until, setUntil] = useState(routine?.until ?? "");
 	const [tellOnly, setTellOnly] = useState(routine?.tellOnly === true);
+	const [beside, setBeside] = useState(routine?.whenBusy !== "wait");
 	const [busy, setBusy] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	// The copy this editor started from: a save from it is refused once the routine changed elsewhere.
@@ -79,6 +80,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 		active,
 		model: ownModel ? model : undefined,
 		tellOnly,
+		whenBusy: beside ? ("alongside" as const) : ("wait" as const),
 		// Cleared on a saved routine is null, so the server drops it; left empty on a new one, nothing is sent.
 		endsAt: endDate ? endOfDay(endDate) : routine?.endsAt ? null : undefined,
 		until: until.trim() || (routine?.until ? null : undefined),
@@ -193,6 +195,17 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 					<Toggle label="Only tell me what it finds" checked={tellOnly} onCheckedChange={setTellOnly} />
 				</div>
 				{tellOnly && <p className="kb-settings__hint">It reports and changes nothing: any action asks you first.</p>}
+			</section>
+			<section className="kb-settings__field">
+				<div className="kb-routine__head">
+					<span>Run on time when the bot is busy</span>
+					<Toggle label="Run on time when the bot is busy" checked={beside} onCheckedChange={setBeside} />
+				</div>
+				<p className="kb-settings__hint">
+					{beside
+						? "If the bot is in the middle of something, this runs beside the chat and posts there when done."
+						: "If the bot is in the middle of something, this waits, and joins that work after 5 minutes."}
+				</p>
 			</section>
 			{routine?.ended && !active && <p className="kb-settings__hint">{endedText(routine)}</p>}
 			<div className="kb-routine__head">

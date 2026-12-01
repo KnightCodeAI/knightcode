@@ -56,7 +56,8 @@ function describe(routine: Routine): string {
 	const ends = routine.endsAt ? `; ends ${new Date(routine.endsAt).toISOString()}` : "";
 	const until = routine.until ? `; until: ${routine.until}` : "";
 	const tell = routine.tellOnly ? "; only reports" : "";
-	return `- ${routine.id} "${routine.name}" (${state}; ${when || "no trigger"}${next}${ends}${until}${tell}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
+	const busy = routine.whenBusy === "wait" ? "; waits while you are busy" : "";
+	return `- ${routine.id} "${routine.name}" (${state}; ${when || "no trigger"}${next}${ends}${until}${tell}${busy}; ${routine.madeByBot ? "yours" : "the owner's, read only"}): ${routine.prompt.slice(0, 200)}`;
 }
 
 /** An end time from the tool's `ends` argument: undefined when not given, a string when it is not a future time. */

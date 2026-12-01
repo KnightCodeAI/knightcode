@@ -124,8 +124,17 @@ const BotFields = Type.Partial(
 	]),
 ).properties;
 const RoutineFields = {
-	...Type.Pick(RoutineSchema, ["name", "prompt", "triggers", "grant", "active", "model", "note", "tellOnly"])
-		.properties,
+	...Type.Pick(RoutineSchema, [
+		"name",
+		"prompt",
+		"triggers",
+		"grant",
+		"active",
+		"model",
+		"note",
+		"tellOnly",
+		"whenBusy",
+	]).properties,
 	/** Null clears an end date or an outcome on update. */
 	endsAt: Opt(Type.Union([Type.Number(), Type.Null()])),
 	until: Opt(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),

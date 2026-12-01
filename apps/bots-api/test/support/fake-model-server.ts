@@ -8,6 +8,7 @@
 //   { forBot: { [botName]: Reply[] } }  the next replies of one bot, known by the "You are <name>" line of its prompt
 //   { replies: Reply[] }                 the next replies of any request
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
+//   { forText: { [text]: string } }      the answer, once, to the request whose latest user message holds <text>
 //   { passInGroups: string[] }           bots that pass on their group turns
 //   { memoryFor: { [text]: string } }   the notes-after-a-run helper's answer for the run whose transcript has <text>,
 //                                        once (another bot's late helper call never takes it)
@@ -64,6 +65,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		return reply;
 	};
 	const byBot = new Map<string, string>();
+	const forText = new Map<string, string>();
 	const passing = new Set<string>();
 	/** Every chat request's body, as sent. */
 	const bodies: string[] = [];
@@ -72,7 +74,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const url = new URL(request.url ?? "/", "http://fake");
 		const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 		if (request.method === "POST" && url.pathname === "/__script") {
-			const script = JSON.parse(await read(request)) as { replies?: Reply[]; forBot?: Record<string, Reply[]>; byBot?: Record<string, string>; passInGroups?: string[]; memoryFor?: Record<string, string>; reset?: boolean };
+			const script = JSON.parse(await read(request)) as { replies?: Reply[]; forBot?: Record<string, Reply[]>; byBot?: Record<string, string>; passInGroups?: string[]; memoryFor?: Record<string, string>; forText?: Record<string, string>; reset?: boolean };
 			if (script.reset) {
 				scripted.length = 0;
 				forBot.clear();
@@ -83,6 +85,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 			for (const [text, reply] of Object.entries(script.memoryFor ?? {})) memoryFor.set(text, reply);
 			for (const [name, replies] of Object.entries(script.forBot ?? {})) forBot.set(name, [...(forBot.get(name) ?? []), ...replies]);
 			for (const [name, reply] of Object.entries(script.byBot ?? {})) byBot.set(name, reply);
+			for (const [text, reply] of Object.entries(script.forText ?? {})) forText.set(text, reply);
 			for (const name of script.passInGroups ?? []) passing.add(name);
 			return json(200, { queued: scripted.length });
 		}
@@ -120,6 +123,11 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 			})();
 		else if (helper) reply = system.startsWith("You keep a bot's long-term notes") ? (takeMemory(raw) ?? "[]") : "[]";
 		else if (inGroup && bot && passing.has(bot)) reply = "PASS";
+		else if ([...forText.keys()].some((key) => textOf(lastUser).includes(key))) {
+			const key = [...forText.keys()].find((candidate) => textOf(lastUser).includes(candidate))!;
+			reply = forText.get(key)!;
+			forText.delete(key);
+		}
 		else if (bot && forBot.get(bot)?.length) reply = forBot.get(bot)!.shift()!;
 		else reply = scripted.shift() ?? (bot && byBot.has(bot) ? byBot.get(bot)! : `You said: ${textOf(lastUser).slice(0, 300)}`);
 		const id = `chatcmpl-${Date.now()}`;

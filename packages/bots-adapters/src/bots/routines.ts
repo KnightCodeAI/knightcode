@@ -44,6 +44,7 @@ import { armBotAlarm } from "../runs/alarm.ts";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, queueInput, wakeBot } from "../runs/wake.ts";
 import { cardsChanged, RUN_KEY } from "./actions.ts";
+import { alongsideRunning, laneBusy, queueAlongside } from "./alongside.ts";
 import { COMPUTER_ALLOWED_KEY } from "./bot-computer.ts";
 import { needsYouChanged, notifyOwner, type PushKeys } from "./inbox.ts";
 
@@ -125,9 +126,23 @@ async function fireIn(
 	}
 	if (!(await store.underRate(routine.id, routineNow(), TRIGGERS_PER_MINUTE))) return false;
 	const input = await routineInput(routine, run, attempt);
-	// A run that starts while the bot is idle starts clean; an event's run carries the outside mark.
+	// A run that starts while the bot is idle starts clean; an event's run carries the outside mark. A routine running
+	// beside the chat keeps the marks too: they are cleared only while neither lane works.
 	const busy = (await meta(sql, botId, "status")) === "working";
-	if (!busy) await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
+	if (!(await laneBusy(sql, botId))) await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
+	// Due while the chat works: it runs on time beside the chat, unless the owner asked it to wait or one already does.
+	if (busy && routine.whenBusy !== "wait" && !(await alongsideRunning(sql, botId))) {
+		if (run.event) await markOutside(sql, accountId, botId, RUN_KEY, outsideSourceOf(run.event));
+		await queueAlongside(sql, accountId, botId, {
+			requestId: input.requestId,
+			routineId: routine.id,
+			name: routine.name,
+			prompt: input.content,
+			grant: routine.tellOnly ? ({ ...routine.grant, tellOnly: true } as Grant) : routine.grant,
+		});
+		await store.recordRun(routine, run);
+		return true;
+	}
 	// Queued behind the run under way: if that run is still going in HANDOVER_MS, this routine is handed to it.
 	if (busy) {
 		await setMeta(sql, accountId, botId, HANDOVER_AT, String(routineNow() + HANDOVER_MS));

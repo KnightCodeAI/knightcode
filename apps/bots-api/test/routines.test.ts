@@ -71,7 +71,8 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		let now = Date.UTC(2026, 0, 5, 10, 58);
 		setRoutineClock(() => now);
 		const { client, bot, accountId } = await owner("Busy");
-		await create(client, bot.id, { name: "Inbox sweep", prompt: "Sweep the inbox.", triggers: [{ kind: "schedule", cron: "0 11 * * *", timeZone: "UTC" }], grant: reviewGrant });
+		// This one waits behind the chat's work rather than running beside it.
+		await create(client, bot.id, { name: "Inbox sweep", prompt: "Sweep the inbox.", triggers: [{ kind: "schedule", cron: "0 11 * * *", timeZone: "UTC" }], grant: reviewGrant, whenBusy: "wait" });
 		// A long turn: a step, then a slow one, then the answer, then what the routine asks.
 		await answering("Busy", [
 			{ tool: "set_status", args: { status: "Starting the long job" } },
@@ -104,6 +105,68 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect(said.indexOf("assistant: Finished the long job.")).toBeGreaterThan(routineAt);
 		socket.ws.close();
 	}, 90_000);
+
+	it("runs a routine due during a long turn beside the chat, on time, and posts what it found there", async () => {
+		let now = Date.UTC(2026, 0, 5, 10, 58);
+		setRoutineClock(() => now);
+		const { client, bot, accountId } = await owner("Beside");
+		const routine = await create(client, bot.id, { name: "Price check", prompt: "Check the flight price.", triggers: [{ kind: "schedule", cron: "0 11 * * *", timeZone: "UTC" }], grant: reviewGrant });
+		// The chat's turn takes a slow step; the routine's own run answers meanwhile, then the turn finishes.
+		await answering("Beside", [
+			{ tool: "set_status", args: { status: "Starting the long job" } },
+			{ tool: "set_status", args: { status: "Still on the long job" }, delayMs: 8_000 },
+			"Finished the long job.",
+		]);
+		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forText: { 'Routine "Price check" is running now': "The flight is now $412, down from $455." } }) });
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Do the long job", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 10_000 }).toBe(true);
+		now = Date.UTC(2026, 0, 5, 11, 0, 30);
+		await fireDue(routines, accountId, bot.id);
+		// It starts at once, beside the turn, and its answer is in the chat while the turn still works.
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "event" && entry.text === 'Routine "Price check" is running beside this chat.'), { timeout: 15_000 })
+			.toBe(true);
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text === "The flight is now $412, down from $455."), { timeout: 15_000 })
+			.toBe(true);
+		expect(socket.view(bot.id)?.running).toBe(true);
+		// Nothing was queued behind the turn, and no handover is due.
+		expect((await harness.database.query("SELECT 1 FROM bot_meta WHERE bot_id = $1 AND key = 'routine_handover_at' AND value <> ''", [bot.id])).rowCount).toBe(0);
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		const said = (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "message" ? [entry.text] : []));
+		expect(said.indexOf("The flight is now $412, down from $455.")).toBeLessThan(said.indexOf("Finished the long job."));
+		// The routine's own run read its prompt with the chat's latest words, and its run is recorded as ended.
+		const requests = ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string }[] }).requests.filter((request) => request.bot === "Beside");
+		expect(requests.some((request) => /^Routine "Price check" is running now[\s\S]*running beside your chat[\s\S]*Owner: Do the long job/.test(request.user))).toBe(true);
+		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.endedAt, { timeout: 10_000 }).toBeDefined();
+		// The lane is free again.
+		expect((await harness.database.query("SELECT 1 FROM bot_meta WHERE bot_id = $1 AND key = 'alongside_routine' AND value <> ''", [bot.id])).rowCount).toBe(0);
+		socket.ws.close();
+	}, 90_000);
+
+	it("keeps the outside mark while a routine runs beside the chat, even when the owner writes to the idle chat", async () => {
+		const { client, bot, accountId } = await owner("Marked");
+		await answering("Marked", ["ok"]);
+		const marked = async () => (await harness.database.query("SELECT 1 FROM provenance WHERE bot_id = $1 AND run_id = 'current-run'", [bot.id])).rowCount;
+		// A routine beside the chat read outside text.
+		await harness.database.query("INSERT INTO provenance (account_id, bot_id, run_id, source, marked_at) VALUES ($1, $2, 'current-run', 'email', $3)", [accountId, bot.id, Date.now()]);
+		await harness.database.query("INSERT INTO bot_meta (account_id, bot_id, key, value) VALUES ($1, $2, 'alongside_routine', $3) ON CONFLICT (bot_id, key) DO UPDATE SET value = excluded.value", [accountId, bot.id, JSON.stringify({ requestId: "x", routineId: "rt", name: "Sweep" })]);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Hello", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.role === "assistant"), { timeout: 15_000 }).toBe(true);
+		expect(await marked()).toBe(1);
+		// With the lane free, the owner's next message starts clean.
+		await harness.database.query("UPDATE bot_meta SET value = '' WHERE bot_id = $1 AND key = 'alongside_routine'", [bot.id]);
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 15_000 }).toBe(false);
+		socket.send({ type: "submit", botId: bot.id, text: "Hello again", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(marked, { timeout: 15_000 }).toBe(0);
+		socket.ws.close();
+	}, 60_000);
 
 	it("holds a bot's routines at its usage cap, says so once, still runs the owner's Test, and fires again once raised", async () => {
 		let now = Date.UTC(2026, 0, 5, 10, 30);
