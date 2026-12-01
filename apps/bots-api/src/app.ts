@@ -85,6 +85,7 @@ import type { AccountConnectors } from "@knightcode/bots-core/connectors";
 import { migrationsAtHead } from "@knightcode/bots-db";
 import type pg from "pg";
 import { mountPublicApi } from "./public-api.ts";
+import { sharedTeam } from "./team-links.ts";
 import { type Handler, HANDLERS, HttpError, type RouteDependencies } from "./routes.ts";
 
 export interface AppDependencies {
@@ -224,6 +225,12 @@ export function createApp(dependencies: AppDependencies): Hono {
 		// Scripts and other agents, with an API key (never the cookie).
 		mountPublicApi(app, { pool: routes.pool, database: routes.database, toBot: routes.channels.routing.toBot, appOrigin: routes.appOrigin });
 		app.get("/p/:token{[A-Za-z0-9_-]{16,64}}", (c) => sharedPageResponse(c, routes));
+		// A team file shared by link: its JSON, for New bot, Import (any site may read it; it holds no secrets).
+		app.get("/t/:token{[A-Za-z0-9_-]{16,64}}", async (c) => {
+			const team = await sharedTeam(routes, c.req.param("token") ?? "");
+			if (!team) return c.json({ error: "not_found", message: "No team is shared at this link any more." }, 404);
+			return c.json(team, 200, { "cache-control": "no-store", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" });
+		});
 		if (routes.webRoot) mountWeb(app, routes.webRoot);
 	}
 	app.notFound((c) => c.json({ error: "not_found" }, 404));

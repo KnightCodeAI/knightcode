@@ -380,6 +380,24 @@ export const ROUTES = [
 		Obj({ groupId: Id }),
 		Obj({ team: TeamFileSchema, replaced: Type.Number() }),
 	),
+	/** The group's team file shared at a link (a snapshot, refreshed each time it is shared); `url` when it is shared. */
+	route("getTeamLink", "GET", "/api/groups/:groupId/team/link", Obj({ groupId: Id }), Obj({ url: Opt(Type.String()) })),
+	route(
+		"shareTeamLink",
+		"POST",
+		"/api/groups/:groupId/team/link",
+		Obj({ groupId: Id }),
+		Obj({ url: Type.String(), replaced: Type.Number() }),
+	),
+	route("stopTeamLink", "DELETE", "/api/groups/:groupId/team/link", Obj({ groupId: Id }), Ok),
+	/** A team file from a shared link, for New bot, Import's review. */
+	route(
+		"readTeamLink",
+		"POST",
+		"/api/teams/link",
+		Obj({ url: Type.String({ minLength: 1, maxLength: 2048 }) }),
+		Obj({ team: TeamFileSchema }),
+	),
 	/** Adds the ticked bots of a team file (`bots`: their indexes), then each of its groups whose bots all came in. */
 	route(
 		"importTeam",

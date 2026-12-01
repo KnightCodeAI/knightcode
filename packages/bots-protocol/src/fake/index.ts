@@ -346,6 +346,12 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			delete state.channels.imessage;
 			return { ok: true };
 		},
+		getTeamLink: () => ({}),
+		shareTeamLink: ({ groupId }) => ({ url: `https://bots.example/t/${groupId}`, replaced: 0 }),
+		stopTeamLink: () => ({ ok: true }),
+		readTeamLink: () => {
+			throw new FakeHttpError(404, "not_found", "No team is shared at that link.");
+		},
 		listApiKeys: () => ({ keys: state.apiKeys }),
 		createApiKey: ({ name, scope, outside, bots }) => {
 			const key = `kcb_${newId("fake")}${"x".repeat(30)}`;

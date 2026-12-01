@@ -100,6 +100,32 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 		expect(byName.plain?.triggers).toEqual([]);
 	}, 60_000);
 
+	it("shares a group's team file at a link another account adds from, refreshes it, and stops it", async () => {
+		const { client, bot: lead } = await accountWithBot(front, "Lead");
+		const helper = await json<Bot>(await client.post("/api/bots", { name: "Aide" }));
+		const group = await json<{ id: string }>(await client.post("/api/groups", { name: "Studio", memberIds: [lead.id, helper.id], leadId: lead.id }));
+		expect(await json(await client.get(`/api/groups/${group.id}/team/link`))).toEqual({});
+		const { url } = await json<{ url: string }>(await client.post(`/api/groups/${group.id}/team/link`, {}));
+		expect(url).toMatch(/\/t\/[A-Za-z0-9_-]{16,64}$/);
+		// Anyone with the link reads the file (no sign-in); the same link after sharing again.
+		const path = new URL(url).pathname;
+		const served = await fetch(`${front}${path}`);
+		expect(served.status).toBe(200);
+		expect(((await served.json()) as { name: string; bots: unknown[] }).bots).toHaveLength(2);
+		expect((await json<{ url: string }>(await client.post(`/api/groups/${group.id}/team/link`, {}))).url).toBe(url);
+		// Another account reads it through its own server and adds it.
+		const other = await accountWithBot(front, "Visitor");
+		const { team } = await json<{ team: { name: string; bots: unknown[] } }>(await other.client.post("/api/teams/link", { url }));
+		expect(team.name).toBe("Studio");
+		const added = await json<{ bots: Bot[] }>(await other.client.post("/api/teams/import", { team, bots: [0, 1] }));
+		expect(added.bots.map((bot) => bot.name).sort()).toEqual(["Aide", "Lead"]);
+		// Stopped: the link no longer works, and nothing else is reachable.
+		expect((await client.delete(`/api/groups/${group.id}/team/link`)).status).toBe(200);
+		expect((await fetch(`${front}${path}`)).status).toBe(404);
+		expect((await other.client.post("/api/teams/link", { url })).status).toBe(404);
+		expect((await other.client.post("/api/teams/link", { url: "http://127.0.0.1:9/t/x" })).status).toBe(400);
+	}, 60_000);
+
 	it("saves a group and its bots as a team file without memory or secrets, and adds it to another account", async () => {
 		const { client, accountId, bot: writer } = await accountWithBot(front, "Writer");
 		const editor = await json<Bot>(await client.post("/api/bots", { name: "Editor" }));

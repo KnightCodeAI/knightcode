@@ -9,7 +9,7 @@ import { Popover } from "../primitives/Popover.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { Tabs } from "../primitives/Tabs.tsx";
 import { type GroupPaneView, navigate } from "../shell/routes.ts";
-import { BOTS, type BotList, useBots, useConversation, useStore } from "../state/store.ts";
+import { BOTS, type BotList, useBots, useConversation, useResource, useStore } from "../state/store.ts";
 import { GroupAvatar } from "./GroupAvatar.tsx";
 import { MAX_MEMBERS, MIN_MEMBERS } from "./CreateGroup.tsx";
 
@@ -101,6 +101,30 @@ function GroupDetails({ group }: { group: Group }) {
 	const { update, saving, error } = useGroupUpdate(group);
 	const store = useStore();
 	const [shared, setShared] = useState<string>();
+	const linkKey = `team-link:${group.id}`;
+	const { data: link } = useResource(linkKey, (api) => api.getTeamLink({ groupId: group.id }));
+	const [linking, setLinking] = useState(false);
+	// The team file at a link others paste into New bot, Import: a snapshot, refreshed each time it is shared.
+	const shareLink = async () => {
+		setLinking(true);
+		try {
+			const { url, replaced } = await store.api.shareTeamLink({ groupId: group.id });
+			store.reload(linkKey);
+			await navigator.clipboard?.writeText(url).catch(() => undefined);
+			setShared(
+				`Link copied. Anyone with it can add ${group.name}'s bots; it has no chats, memory or keys${replaced ? `, and ${replaced} ${replaced === 1 ? "value that looked secret was" : "values that looked secret were"} taken out` : ""}.`,
+			);
+		} catch {
+			setShared("The link could not be made. Try again.");
+		} finally {
+			setLinking(false);
+		}
+	};
+	const stopLink = () =>
+		void store.api.stopTeamLink({ groupId: group.id }).then(() => {
+			store.reload(linkKey);
+			setShared("The link no longer works.");
+		});
 	// The group and its bots as one team file, saved on this device: others add it from New bot, Import.
 	const share = async () => {
 		try {
@@ -191,6 +215,28 @@ function GroupDetails({ group }: { group: Group }) {
 							<span className="kb-group__value">Its bots and this chat</span>
 						</button>
 					</li>
+					<li>
+						<button
+							type="button"
+							className="kb-group__row kb-group__row--button"
+							data-ref="share-team-link"
+							disabled={linking}
+							onClick={() => void shareLink()}
+						>
+							<span>{link?.url ? "Update the link" : "Share a link"}</span>
+							<span className="kb-group__value">{link?.url ? "Copies it again" : "To add it elsewhere"}</span>
+						</button>
+					</li>
+					{link?.url && (
+						<li className="kb-group__row kb-group__link">
+							<span className="kb-group__value" data-ref="team-link">
+								{link.url}
+							</span>
+							<button type="button" className="kb-pill" onClick={stopLink}>
+								Stop sharing
+							</button>
+						</li>
+					)}
 				</ul>
 				{shared && (
 					<p className="kb-settings__hint kb-group__note" role="status">

@@ -92,6 +92,23 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 			setProblem(undefined);
 			return;
 		}
+		// A shared team's link: read through the server, then the same review.
+		if (/^https?:\/\/\S+$/i.test(value.trim())) {
+			setRecipe(undefined);
+			setProblem(undefined);
+			void store.api
+				.readTeamLink({ url: value.trim() })
+				.then(({ team: linked }) => {
+					setTeam(linked);
+					setTeamBots(linked.bots.map((_, index) => index));
+				})
+				.catch((cause: unknown) =>
+					setProblem(
+						cause instanceof Error && cause.message ? cause.message : "No team file could be read at that link.",
+					),
+				);
+			return;
+		}
 		// A team file: its own review.
 		let json: unknown;
 		try {
@@ -173,7 +190,7 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 			<div className="kb-dialog__body kb-create__body kb-import">
 				<p className="kb-import__intro">
 					Send this prompt to the assistant or bot you are leaving, then paste its answer here. Coming from OpenClaw or
-					Hermes? Choose its folder, or a zip of it: it is read on this device.
+					Hermes? Choose its folder, or a zip of it: it is read on this device. Got a team's link? Paste it here.
 				</p>
 				<div className="kb-import__actions">
 					<Button variant="secondary" size="sm" onClick={() => void copy()}>

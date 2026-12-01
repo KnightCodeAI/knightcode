@@ -26,6 +26,12 @@ import { type Bot, type Group, type Recipe, TEAM_FORMAT, TEAM_VERSION, type Team
 import type { Sql } from "@knightcode/bots-ports";
 import { putFile } from "@knightcode/bots-core/files";
 import { type Handlers, HttpError, newBot, type RouteDependencies } from "./routes.ts";
+import { randomToken } from "@knightcode/bots-core/auth";
+import { guardedFetch } from "@knightcode/bots-core/connectors";
+import { publicOnlyFetch } from "@knightcode/bots-adapters";
+import { parseTeamFile } from "@knightcode/bots-protocol";
+
+import { sharedTeam } from "./team-links.ts";
 import { readDoc, recordSecurityEvent, updateDoc, writeDoc } from "@knightcode/bots-core/account";
 import { emptyShared, SHARED_MEMORY, type SharedMemory, verifySpend } from "@knightcode/bots-adapters";
 
@@ -87,69 +93,61 @@ export const RECIPE_HANDLERS: Handlers = {
 		);
 		return { bot: fresh, unmatchedPlugins };
 	},
-	exportTeam: async (deps, principal, { groupId }) => {
-		const accountId = principal.accountId;
-		const group = await deps.database.account(accountId, (sql) => groupOf(sql, accountId, groupId));
-		if (!group) throw new HttpError(404, "not_found", "no such group");
-		const catalog = await deps.connectorRoutes.connectors(accountId).catalog({});
-		let replaced = 0;
-		// Secret-shaped values never leave in a team file: each is replaced, and counted for the owner.
-		const clean = (text: string) => {
-			const out = redactSecrets(text);
-			if (out !== text) replaced++;
-			return out;
-		};
-		const bots: TeamFile["bots"] = [];
-		for (const botId of group.memberIds) {
-			const { recipe } = await botExport(deps, principal, botId);
-			const { purpose, appIds, routines } = await deps.database.account(accountId, async (sql) => ({
-				purpose: (await new SettingsStore(sql, accountId, botId).read()).purpose,
-				appIds: (await new SettingsStore(sql, accountId, botId).read()).appIds ?? [],
-				routines: await new RoutineStore(sql, accountId, botId).list(),
-			}));
-			bots.push({
-				key: botId,
-				...(purpose ? { purpose: clean(purpose) } : {}),
-				recipe: {
-					...recipe,
-					profile: { ...recipe.profile, description: clean(recipe.profile.description) },
-					// Never another person's memory: a team file holds how the bots work, not what they know.
-					memory: [],
-					skills: recipe.skills.map((skill) => ({
-						...skill,
-						content: clean(skill.content),
-						...(skill.files
-							? { files: skill.files.map((file) => (file.encoding === "base64" ? file : { ...file, content: clean(file.content) })) }
-							: {}),
-					})),
-					// Each routine with its schedule, when it has one; they arrive paused.
-					routines: routines.map((routine) => {
-						const schedule = routine.triggers.find((trigger) => trigger.kind === "schedule" && trigger.cron);
-						return {
-							name: routine.name,
-							slug: routine.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "routine",
-							description: routine.triggers.map((trigger) => trigger.kind).join(", ") || "by hand",
-							content: clean(routine.prompt),
-							...(schedule?.kind === "schedule" && schedule.cron ? { schedule: { cron: schedule.cron, timeZone: schedule.timeZone } } : {}),
-						};
-					}),
-					// The apps it uses, by name: whoever adds the team connects their own.
-					plugins: appIds.flatMap((id) => {
-						const entry = catalog.find((candidate) => candidate.id === id);
-						return entry ? [{ name: entry.name, pluginId: entry.id }] : [];
-					}),
-				},
-			});
-		}
-		const team: TeamFile = {
-			format: TEAM_FORMAT,
-			version: TEAM_VERSION,
-			name: group.name,
-			bots,
-			groups: [{ name: group.name, members: group.memberIds, lead: group.leadId }],
-		};
-		return { team, replaced };
+	exportTeam: async (deps, principal, { groupId }) => teamOf(deps, principal, groupId),
+	getTeamLink: async (deps, principal, { groupId }) => {
+		const { rows } = await deps.database.account(principal.accountId, (sql) =>
+			sql.query<{ token: string }>("SELECT token FROM shared_teams WHERE group_id = $1", [groupId]),
+		);
+		return rows[0] ? { url: `${deps.appOrigin}/t/${rows[0].token}` } : {};
 	},
+	shareTeamLink: async (deps, principal, { groupId }) => {
+		const { team, replaced } = await teamOf(deps, principal, groupId);
+		const accountId = principal.accountId;
+		const token = await deps.database.account(accountId, async (sql) => {
+			const now = Date.now();
+			const { rows } = await sql.query<{ token: string }>(
+				"INSERT INTO shared_teams (token, account_id, group_id, team, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT (account_id, group_id) DO UPDATE SET team = excluded.team, updated_at = excluded.updated_at RETURNING token",
+				[randomToken(18), accountId, groupId, JSON.stringify(team), now],
+			);
+			await recordSecurityEvent(sql, accountId, { kind: "data", text: `Shared the team "${team.name}" at a link` });
+			return rows[0]!.token;
+		});
+		return { url: `${deps.appOrigin}/t/${token}`, replaced };
+	},
+	stopTeamLink: async (deps, principal, { groupId }) => {
+		await deps.database.account(principal.accountId, async (sql) => {
+			const { rowCount } = await sql.query("DELETE FROM shared_teams WHERE group_id = $1", [groupId]);
+			if (rowCount) await recordSecurityEvent(sql, principal.accountId, { kind: "data", text: "Stopped sharing a team at a link" });
+		});
+		return { ok: true };
+	},
+	readTeamLink: async (deps, _principal, { url }) => {
+		let link: URL;
+		try {
+			link = new URL(url.trim());
+		} catch {
+			throw new HttpError(400, "bad_link", "That is not a link.");
+		}
+		const own = /^\/t\/([A-Za-z0-9_-]{16,64})$/.exec(link.pathname);
+		let json: unknown;
+		if (own && link.origin === new URL(deps.appOrigin).origin) {
+			json = await sharedTeam(deps, own[1]!);
+			if (!json) throw new HttpError(404, "not_found", "No team is shared at that link any more.");
+		} else {
+			if (link.protocol !== "https:") throw new HttpError(400, "bad_link", "Team links start with https://.");
+			// Someone else's site: public addresses only, and only so much.
+			const response = await guardedFetch(link.href, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) }, { allowPrivate: [], fetch: publicOnlyFetch() }).catch(() => undefined);
+			const text = response?.ok ? await response.text().catch(() => "") : "";
+			if (!text || text.length > 25 * 1024 * 1024) throw new HttpError(400, "bad_link", "No team file could be read at that link.");
+			json = text;
+		}
+		try {
+			return { team: parseTeamFile(json) };
+		} catch (error) {
+			throw new HttpError(400, "bad_team", error instanceof Error ? error.message : "That is not a team file.");
+		}
+	},
+
 	importTeam: async (deps, principal, { team, bots: ticked, model }) => {
 		const accountId = principal.accountId;
 		const made = new Map<string, Bot>();
@@ -423,4 +421,69 @@ async function savepoint<T>(sql: Sql, work: () => Promise<T>): Promise<T> {
 		await sql.query("ROLLBACK TO SAVEPOINT recipe_part");
 		throw error;
 	}
+}
+
+/** A group and its bots as one team file; `replaced`: secret-shaped values taken out of its text. */
+async function teamOf(deps: RouteDependencies, principal: Principal, groupId: string): Promise<{ team: TeamFile; replaced: number }> {
+		const accountId = principal.accountId;
+		const group = await deps.database.account(accountId, (sql) => groupOf(sql, accountId, groupId));
+		if (!group) throw new HttpError(404, "not_found", "no such group");
+		const catalog = await deps.connectorRoutes.connectors(accountId).catalog({});
+		let replaced = 0;
+		// Secret-shaped values never leave in a team file: each is replaced, and counted for the owner.
+		const clean = (text: string) => {
+			const out = redactSecrets(text);
+			if (out !== text) replaced++;
+			return out;
+		};
+		const bots: TeamFile["bots"] = [];
+		for (const botId of group.memberIds) {
+			const { recipe } = await botExport(deps, principal, botId);
+			const { purpose, appIds, routines } = await deps.database.account(accountId, async (sql) => ({
+				purpose: (await new SettingsStore(sql, accountId, botId).read()).purpose,
+				appIds: (await new SettingsStore(sql, accountId, botId).read()).appIds ?? [],
+				routines: await new RoutineStore(sql, accountId, botId).list(),
+			}));
+			bots.push({
+				key: botId,
+				...(purpose ? { purpose: clean(purpose) } : {}),
+				recipe: {
+					...recipe,
+					profile: { ...recipe.profile, description: clean(recipe.profile.description) },
+					// Never another person's memory: a team file holds how the bots work, not what they know.
+					memory: [],
+					skills: recipe.skills.map((skill) => ({
+						...skill,
+						content: clean(skill.content),
+						...(skill.files
+							? { files: skill.files.map((file) => (file.encoding === "base64" ? file : { ...file, content: clean(file.content) })) }
+							: {}),
+					})),
+					// Each routine with its schedule, when it has one; they arrive paused.
+					routines: routines.map((routine) => {
+						const schedule = routine.triggers.find((trigger) => trigger.kind === "schedule" && trigger.cron);
+						return {
+							name: routine.name,
+							slug: routine.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "routine",
+							description: routine.triggers.map((trigger) => trigger.kind).join(", ") || "by hand",
+							content: clean(routine.prompt),
+							...(schedule?.kind === "schedule" && schedule.cron ? { schedule: { cron: schedule.cron, timeZone: schedule.timeZone } } : {}),
+						};
+					}),
+					// The apps it uses, by name: whoever adds the team connects their own.
+					plugins: appIds.flatMap((id) => {
+						const entry = catalog.find((candidate) => candidate.id === id);
+						return entry ? [{ name: entry.name, pluginId: entry.id }] : [];
+					}),
+				},
+			});
+		}
+		const team: TeamFile = {
+			format: TEAM_FORMAT,
+			version: TEAM_VERSION,
+			name: group.name,
+			bots,
+			groups: [{ name: group.name, members: group.memberIds, lead: group.leadId }],
+		};
+		return { team, replaced };
 }

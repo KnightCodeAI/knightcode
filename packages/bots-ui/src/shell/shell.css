@@ -1827,3 +1827,19 @@
 	line-height: var(--kb-line-height-lg);
 	font-weight: var(--kb-font-weight-medium);
 }
+/* A group's shared team link: the address shortened to fit, Stop sharing always in view. */
+.kb-group__link {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+}
+.kb-group__link .kb-group__value {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-group__link .kb-pill {
+	flex: none;
+}
