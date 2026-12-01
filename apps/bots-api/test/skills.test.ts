@@ -358,6 +358,16 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect((await steps()).content).toBe("1. Ask me first.");
 	}, 60_000);
 
+	it("lists a skill only the owner starts with that mark, and the owner can set or clear it", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Gatekeeper");
+		const made = (await (await client.post("/api/skills", { name: "Release", description: "Cut a release", content: "1. Tag.", ownerOnly: true })).json()) as { id: string; ownerOnly?: boolean };
+		expect(made.ownerOnly).toBe(true);
+		const { section } = skillTools({ database: scopedDatabase(pool), accountId, botId: bot.id, outside: async () => false, apps: async () => [], presets: async () => [], changed: async () => undefined });
+		expect(await section()).toContain("- Release (only when the owner names it): Cut a release");
+		expect(((await (await client.patch(`/api/skills/${made.id}`, { ownerOnly: false })).json()) as { ownerOnly?: boolean }).ownerOnly).toBeUndefined();
+		expect(await section()).toContain("- Release: Cut a release");
+	}, 60_000);
+
 	it("a bot keeps files with its own skill through save_skill, reads them, and reads others' skills only when they are its", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Exporter");
 		const run = toolsOf(accountId, bot.id);

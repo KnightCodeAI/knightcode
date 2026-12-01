@@ -123,6 +123,8 @@ export interface SkillFolderImport {
 	skipped: number;
 	/** Why its SKILL.md cannot be read as a skill (broken front matter): such a skill is not added. */
 	problem?: string;
+	/** Its SKILL.md says only a person starts it (disable-model-invocation). */
+	ownerOnly?: boolean;
 }
 
 const SKIPPED_PART = /^(\..*|node_modules|__pycache__)$/;
@@ -237,6 +239,7 @@ export function skillsFromFiles(files: ReadonlyMap<string, Uint8Array>): SkillFo
 				files: out,
 				skipped,
 				...(problem ? { problem } : {}),
+				...(/^(true|yes|on|1)$/i.test((fields["disable-model-invocation"] ?? "").trim()) ? { ownerOnly: true } : {}),
 			},
 		];
 	});

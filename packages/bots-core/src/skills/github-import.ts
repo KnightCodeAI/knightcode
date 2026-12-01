@@ -68,7 +68,13 @@ export function parseSkillFile(text: string, fallbackName: string): SkillDraft {
 		name: fields.name || fallbackName,
 		description: (fields.description ?? "").replace(/\s+/g, " ").slice(0, 300),
 		content: (match ? match[2]! : text).trim(),
+		...(ownerOnly(fields) ? { ownerOnly: true } : {}),
 	};
+}
+
+/** A SKILL.md that only a person starts: `disable-model-invocation: true`. */
+export function ownerOnly(fields: Record<string, string>): boolean {
+	return /^(true|yes|on|1)$/i.test((fields["disable-model-invocation"] ?? "").trim());
 }
 
 type TreeItem = { path: string; type: string; size?: number };

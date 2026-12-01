@@ -52,6 +52,7 @@ export const SKILL_HANDLERS: Handlers = {
 				...(patch.name !== undefined ? { name: patch.name } : {}),
 				...(patch.description !== undefined ? { description: patch.description } : {}),
 				...(patch.content !== undefined ? { content: patch.content } : {}),
+				...(patch.ownerOnly !== undefined ? { ownerOnly: patch.ownerOnly } : {}),
 			});
 			await skills.markOwnerEdited(id);
 			return (await skills.get(id))!;

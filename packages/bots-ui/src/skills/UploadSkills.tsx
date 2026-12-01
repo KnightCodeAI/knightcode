@@ -58,6 +58,7 @@ export function UploadSkills({ onClose, onAdded }: { onClose: () => void; onAdde
 					name: skill.name,
 					description: skill.description,
 					content: skill.content,
+					...(skill.ownerOnly ? { ownerOnly: true } : {}),
 					...(skill.files.length ? { files: skill.files } : {}),
 				});
 			} catch (error) {

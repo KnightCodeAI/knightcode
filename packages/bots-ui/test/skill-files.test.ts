@@ -160,3 +160,20 @@ it("reads a zip's files, stored or deflated, and leaves out folders and encrypte
 	]);
 	await expect(readZipFiles(text("not a zip"))).rejects.toThrow("This is not a zip file.");
 });
+
+it("reads a SKILL.md that only a person starts (disable-model-invocation) as the owner's to start", () => {
+	const encode = (text: string) => new TextEncoder().encode(text);
+	const [gated] = skillsFromFiles(
+		new Map([
+			[
+				"deploy/SKILL.md",
+				encode("---\nname: deploy\ndescription: Ship it.\ndisable-model-invocation: true\n---\n\nSteps.\n"),
+			],
+		]),
+	);
+	expect(gated).toMatchObject({ name: "deploy", ownerOnly: true });
+	const [open] = skillsFromFiles(
+		new Map([["notes/SKILL.md", encode("---\nname: notes\ndescription: Take notes.\n---\n\nSteps.\n")]]),
+	);
+	expect(open).not.toHaveProperty("ownerOnly");
+});

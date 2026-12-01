@@ -126,7 +126,12 @@ const RoutineFields = {
 	endsAt: Opt(Type.Union([Type.Number(), Type.Null()])),
 	until: Opt(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
 };
-const SkillFields = { name: Type.String({ minLength: 1 }), description: Type.String(), content: Type.String() };
+const SkillFields = {
+	name: Type.String({ minLength: 1 }),
+	description: Type.String(),
+	content: Type.String(),
+	ownerOnly: Opt(Type.Boolean()),
+};
 const Selection = Type.Array(Type.Number());
 
 export const ROUTES = [

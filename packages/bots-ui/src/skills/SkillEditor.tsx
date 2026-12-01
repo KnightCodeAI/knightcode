@@ -18,6 +18,8 @@ import { Confirm } from "../primitives/Confirm.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Menu, MenuItem, MenuSeparator } from "../primitives/Menu.tsx";
+import { Toggle } from "../primitives/Toggle.tsx";
+import { SettingsRow } from "../settings/parts.tsx";
 import { useStore } from "../state/store.ts";
 import { type FileSource, SkillFileView } from "./SkillFileView.tsx";
 import {
@@ -47,6 +49,7 @@ export function SkillEditor({ skill, onClose, onSaved }: { skill?: Skill; onClos
 	const [name, setName] = useState(skill?.name ?? "");
 	const [description, setDescription] = useState(skill?.description ?? "");
 	const [content, setContent] = useState(skill?.content ?? "");
+	const [ownerOnly, setOwnerOnly] = useState(skill?.ownerOnly === true);
 	const [deleting, setDeleting] = useState(false);
 	const [files, setFiles] = useState<Entry[]>(skill?.files ?? []);
 	const [removed, setRemoved] = useState<string[]>([]);
@@ -110,7 +113,7 @@ export function SkillEditor({ skill, onClose, onSaved }: { skill?: Skill; onClos
 		setSaving(true);
 		setProblem(undefined);
 		try {
-			const fields = { name: name.trim(), description: description.trim(), content };
+			const fields = { name: name.trim(), description: description.trim(), content, ownerOnly };
 			const staged = files.flatMap((entry) => (entry.upload ? [entry.upload] : []));
 			if (skill) {
 				for (const path of removed) await store.api.deleteSkillFile({ id: skill.id, path });
@@ -182,6 +185,18 @@ export function SkillEditor({ skill, onClose, onSaved }: { skill?: Skill; onClos
 					value={description}
 					readOnly={readOnly}
 					onChange={(e) => setDescription(e.target.value)}
+				/>
+				<SettingsRow
+					title="Only when I ask for it"
+					hint="Bots use this skill only when you name it, never on their own."
+					control={
+						<Toggle
+							label="Only when I ask for it"
+							checked={ownerOnly}
+							disabled={readOnly}
+							onCheckedChange={setOwnerOnly}
+						/>
+					}
 				/>
 				<Textarea
 					aria-label="Steps"

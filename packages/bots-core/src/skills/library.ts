@@ -17,6 +17,8 @@ export interface SkillInput {
 	appId?: string;
 	/** Files that come with it; checked all together before anything is saved. */
 	files?: SkillFileUpload[];
+	/** Only the owner starts it: bots use it only when the owner names it. */
+	ownerOnly?: boolean;
 }
 
 /** A refusal the owner can act on (a bad file, too many files, a skill that is not there). */
@@ -36,6 +38,7 @@ type Row = {
 	bot_id: string | null;
 	app_id: string | null;
 	owner_edited: boolean;
+	owner_only: boolean;
 	updated_at: string;
 };
 
@@ -49,6 +52,7 @@ const toSkill = (row: Row, files: SkillFile[] = []): Skill => ({
 	...(row.app_id ? { appId: row.app_id } : {}),
 	...(files.length ? { files } : {}),
 	...(row.owner_edited ? { ownerEdited: true } : {}),
+	...(row.owner_only ? { ownerOnly: true } : {}),
 	updatedAt: Number(row.updated_at),
 });
 
@@ -145,7 +149,7 @@ export class SkillLibrary {
 		const files = checkUploads(input.files ?? []);
 		const id = `skill_${crypto.randomUUID()}`;
 		await this.#sql.query(
-			"INSERT INTO skills (id, account_id, name, description, content, scope, bot_id, app_id, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+			"INSERT INTO skills (id, account_id, name, description, content, scope, bot_id, app_id, updated_at, owner_only) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
 			[
 				id,
 				this.#accountId,
@@ -156,6 +160,7 @@ export class SkillLibrary {
 				input.scope === "bot" ? input.botId! : null,
 				input.appId ?? null,
 				Date.now(),
+				input.ownerOnly === true,
 			],
 		);
 		for (const file of files) await putFile(this.#sql, this.#accountId, id, file.path, file.body);
@@ -210,17 +215,21 @@ export class SkillLibrary {
 			);
 	}
 
-	async update(id: string, patch: Partial<Pick<SkillInput, "name" | "description" | "content">>): Promise<Skill> {
+	async update(
+		id: string,
+		patch: Partial<Pick<SkillInput, "name" | "description" | "content" | "ownerOnly">>,
+	): Promise<Skill> {
 		const current = await this.get(id);
 		if (!current) throw new SkillError("no such skill");
 		await this.#sql.query(
-			"UPDATE skills SET name = $1, description = $2, content = $3, updated_at = $4 WHERE id = $5",
+			"UPDATE skills SET name = $1, description = $2, content = $3, updated_at = $4, owner_only = $6 WHERE id = $5",
 			[
 				(patch.name ?? current.name).trim().slice(0, 80),
 				oneLine(patch.description ?? current.description),
 				(patch.content ?? current.content).slice(0, 50_000),
 				Date.now(),
 				id,
+				patch.ownerOnly ?? current.ownerOnly === true,
 			],
 		);
 		return (await this.get(id))!;

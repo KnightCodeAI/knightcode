@@ -436,11 +436,11 @@ export function skillTools(context: AbilitiesContext): {
 			const skills = await usable();
 			return skills.length > 0
 				? // read_skill is deferred: saying where to find it saves a failed call.
-					`Your skills (before using one, load read_skill with tool_search and read the skill; one with files lists them there):\n${skills
+					`Your skills (before using one, load read_skill with tool_search and read the skill; one with files lists them there; use one marked "only when the owner names it" only when the owner asks for it by name):\n${skills
 						.slice(0, 50)
 						.map(
 							(skill) =>
-								`- ${skill.name}: ${skill.description.slice(0, 200)}${skill.files?.length ? ` (${skill.files.length} file${skill.files.length === 1 ? "" : "s"})` : ""}`,
+								`- ${skill.name}${skill.ownerOnly ? " (only when the owner names it)" : ""}: ${skill.description.slice(0, 200)}${skill.files?.length ? ` (${skill.files.length} file${skill.files.length === 1 ? "" : "s"})` : ""}`,
 						)
 						.join("\n")}`
 				: undefined;

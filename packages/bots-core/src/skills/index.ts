@@ -16,6 +16,7 @@ export {
 	importFromGitHub,
 	NoSkills,
 	parseGitHubUrl,
+	ownerOnly,
 	parseSkillFile,
 	previewDrafts,
 } from "./github-import.ts";

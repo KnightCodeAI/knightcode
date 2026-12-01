@@ -665,6 +665,8 @@ export const SkillSchema = Type.Object({
 	files: Opt(Type.Array(SkillFileSchema)),
 	/** A bot's skill the owner edited: the bot no longer changes it without asking. */
 	ownerEdited: Opt(Type.Boolean()),
+	/** Only the owner starts it: bots use it only when the owner asks for it by name (disable-model-invocation). */
+	ownerOnly: Opt(Type.Boolean()),
 	updatedAt: Time,
 	/** When a bot last read it (noted at most once a day); absent when no bot has yet. */
 	usedAt: Opt(Time),
@@ -675,6 +677,8 @@ export const SkillDraftSchema = Type.Object({
 	name: Type.String(),
 	description: Type.String(),
 	content: Type.String(),
+	/** Its SKILL.md says only a person starts it (disable-model-invocation). */
+	ownerOnly: Opt(Type.Boolean()),
 	/** The files that come with it, listed before they are fetched (a GitHub preview). */
 	files: Opt(Type.Array(SkillFileSchema)),
 });
