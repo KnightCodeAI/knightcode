@@ -63,6 +63,8 @@ export interface ApiHarness {
 		computerProvider?: ApiComposition["computerProvider"];
 		/** Who may make a new account; open by default. */
 		signups?: Signups;
+		/** Meetings: the meeting service (an emulator) and where recordings are transcribed. */
+		meetings?: ApiComposition["meetings"];
 	}): Promise<{ api: ApiServer; composition: ApiComposition; base: string }>;
 	/** Scripts the next replies of the model server at `url` (the shared one by default); `reset` clears it first. */
 	script(replies: Reply[], url?: string, reset?: boolean): Promise<Response>;
@@ -133,6 +135,7 @@ export async function openApiHarness(): Promise<ApiHarness> {
 				connectors: { ...connectorSettingsFrom({ SANDBOX_ORIGIN: "http://sandbox.test" }, origin), ...options.connectors },
 				channels: { mailDomain: "bots.knightcode.dev", slack: {}, ...options.channels },
 				events: options.events ?? {},
+				...(options.meetings ? { meetings: options.meetings } : {}),
 				...(options.push ? { push: options.push } : {}),
 				payments: options.payments ?? { stripe: {} },
 				computers: { provider: "e2b", e2b: { template: "knightcode-computer" } },

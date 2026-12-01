@@ -18,6 +18,8 @@ import type { BankData } from "@knightcode/bots-core/payments";
 import {
 	type ChannelSettings,
 	channelSettingsFrom,
+	type BotMeetingsConfig,
+	meetingSettingsFrom,
 	type ComputerSettings,
 	computerSettingsFrom,
 	type ConnectorSettings,
@@ -78,6 +80,8 @@ export interface ApiComposition {
 	webRoot?: string;
 	/** Web search's key (EXA_API_KEY); without it search is keyless and rate limited. */
 	searchKey?: string;
+	/** Meetings: the meeting-bot service (RECALL_*) and where recordings are transcribed. */
+	meetings?: BotMeetingsConfig;
 	close(): Promise<void>;
 }
 
@@ -108,6 +112,7 @@ export async function composeApi(env: Readonly<Record<string, string | undefined
 		oauth: oauthConfig(env),
 		connectors: connectorSettingsFrom(env, appOrigin),
 		channels: channelSettingsFrom(env),
+		meetings: meetingSettingsFrom(env),
 		events: eventSettingsFrom(env),
 		...(pushKeysFrom(env) ? { push: pushKeysFrom(env)! } : {}),
 		computers: computerSettingsFrom(env),

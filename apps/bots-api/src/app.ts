@@ -134,6 +134,11 @@ export interface AppDependencies {
 			inboundMailSecret?: string;
 			/** Records Slack's install for the account that started it; the outcome Settings shows. */
 			completeSlackInstall(query: { state?: string; code?: string }): Promise<string>;
+			/** The meeting service's status webhook: checked, then its meeting moved on (and its notes started). */
+			meetings?: {
+				verify(input: { id: string; timestamp: string; signature: string; raw: string }): Promise<{ providerId: string; status?: "joining" | "waiting" | "in_call" | "ended" | "done" | "failed"; reason?: string; transcriptReady?: boolean } | undefined>;
+				status(event: { providerId: string; status?: "joining" | "waiting" | "in_call" | "ended" | "done" | "failed"; reason?: string; transcriptReady?: boolean }): Promise<void>;
+			};
 			/** The chat apps linked by a code whose messages arrive by webhook; each undefined when not set up. */
 			chatApps: {
 				routing: ChatAppRouting;
@@ -492,6 +497,20 @@ function mountHooks(app: Hono, routes: Routes): void {
 		if (messages === undefined) return c.json({ error: "unauthorized" }, 401);
 		await chatAppMessages(chatApps.routing, messages, account);
 		return c.json({});
+	});
+	app.post("/hooks/meetings", async (c) => {
+		const meetings = channels.meetings;
+		const event = meetings
+			? await meetings.verify({
+					id: c.req.header("webhook-id") ?? c.req.header("svix-id") ?? "",
+					timestamp: c.req.header("webhook-timestamp") ?? c.req.header("svix-timestamp") ?? "",
+					signature: c.req.header("webhook-signature") ?? c.req.header("svix-signature") ?? "",
+					raw: await c.req.text(),
+				})
+			: undefined;
+		if (!event) return c.json({ error: "unauthorized" }, 401);
+		if (event.providerId) await meetings!.status(event);
+		return c.json({ ok: true });
 	});
 	app.post("/hooks/email", async (c) => {
 		const mail = await verifyInboundMail(c.req.raw, channels.inboundMailSecret);

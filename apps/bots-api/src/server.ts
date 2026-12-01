@@ -49,7 +49,7 @@ import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "
 import { jobKeys } from "@knightcode/bots-ports";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { createApp } from "./app.ts";
-import { holdDiscordGateway } from "@knightcode/bots-adapters";
+import { holdDiscordGateway, meetingStatus } from "@knightcode/bots-adapters";
 import { type ChatAppRouting } from "@knightcode/bots-core/channels";
 import { botFrame, botModelChanged, type BotWork } from "./bot-frames.ts";
 import type { ApiComposition } from "./composition.ts";
@@ -177,6 +177,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		payments,
 		devVaultOrigins: composition.devVaultOrigins,
 		coding,
+		...(composition.meetings ? { meetings: composition.meetings } : {}),
 	};
 	/**
 	 * The owner's yes or no from their own chat: answers the bot's one waiting approval as the app's buttons do. A
@@ -210,6 +211,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		connectors: connectorConfig,
 		channels: botChannels,
 		runner: () => runnerRef!,
+		...(composition.meetings ? { meetings: composition.meetings } : {}),
 		...(composition.events.githubApp ? { githubApp: composition.events.githubApp } : {}),
 		...(composition.adapters ? { adapters: composition.adapters } : {}),
 		...push,
@@ -349,6 +351,24 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 				...(channels.telegram ? { telegram: channels.telegram } : {}),
 				...(composition.channels.slack.signingSecret ? { slackSigningSecret: composition.channels.slack.signingSecret } : {}),
 				...(channels.inboundMailSecret ? { inboundMailSecret: channels.inboundMailSecret } : {}),
+				...(composition.meetings?.provider
+					? {
+							meetings: {
+								verify: composition.meetings.provider.verify,
+								status: (event) =>
+									meetingStatus(
+										{
+											database,
+											files: { database, storage: composition.storage, kek: composition.kek },
+											provider: composition.meetings!.provider!,
+											wake: (accountId, botId, note, requestId) =>
+												wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp" }),
+										},
+										event,
+									),
+							},
+						}
+					: {}),
 				chatApps: {
 					routing: chatRouting,
 					...(channels.whatsapp ? { whatsapp: channels.whatsapp } : {}),

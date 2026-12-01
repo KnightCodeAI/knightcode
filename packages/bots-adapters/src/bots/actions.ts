@@ -36,6 +36,7 @@ import { COMPUTER_ALLOWED_KEY, computerUseAdapter } from "./bot-computer.ts";
 import { runGrant } from "./routines.ts";
 import { vaultCallAdapter } from "./vault.ts";
 import { codingRunAdapter, type CodingStartConfig } from "./coding.ts";
+import { type BotMeetingsConfig, meetingJoinAdapter } from "../meetings/index.ts";
 import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
 /** The provenance key of the run going now (the Worker's RUN_KEY). */
@@ -72,6 +73,8 @@ export interface BotActionsConfig {
 	devVaultOrigins?: readonly string[];
 	/** Coding runs on the bots' computers: `coding.run` starts one. Without it no run starts. */
 	coding?: CodingStartConfig;
+	/** Meetings: `meeting.join` sends a note-taker into a call. Without a provider no call is joined. */
+	meetings?: BotMeetingsConfig;
 }
 
 /** How long after approval the backup delivery fires: the direct delivery's own time and a margin. */
@@ -85,6 +88,7 @@ const NOT_SET_UP: Record<string, string> = {
 	"email.send": "email sending is not set up",
 	"github.comment": "The GitHub App is not set up.",
 	"coding.run": "Coding runs are not set up.",
+	"meeting.join": "Joining calls is not set up here.",
 };
 
 /** The adapter for `tool`: a registered one, a refusal for a known tool not set up, else the connectors' one. */
@@ -104,6 +108,8 @@ export function adapterFor(
 	if (tool === RULES_ACTION) return rulesAdapter(config, accountId);
 	if (tool === "vault.call") return vaultCallAdapter(config, accountId, botId);
 	if (tool === "coding.run" && config.coding) return codingRunAdapter(config.coding, accountId, botId);
+	if (tool === "meeting.join" && config.meetings?.provider)
+		return meetingJoinAdapter(config.meetings.provider, config.database, accountId, botId);
 	if (tool === "payments.purchase" && config.payments)
 		return purchaseAdapter(config.payments, config, accountId, botId);
 	// A manager's change to a bot it manages, which the owner approved.

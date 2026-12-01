@@ -63,6 +63,8 @@ import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { boardTool, ticketPrompt } from "@knightcode/bots-core/board";
+import { meetingsTool } from "@knightcode/bots-core/meetings";
+import { type BotMeetingsConfig, transcribeFile } from "../meetings/index.ts";
 import { wakeRun } from "../runs/wake.ts";
 import { inboxTools } from "@knightcode/bots-core/mail";
 import { followComputerUse, returnFromComputer } from "./computer-model.ts";
@@ -185,6 +187,8 @@ export interface BotHostConfig {
 	coding?: CodingStartConfig;
 	/** The operator's key for web search (EXA_API_KEY); without it search is keyless and rate limited. */
 	searchKey?: string;
+	/** Meetings: the meeting-bot service (joining calls) and where recordings are transcribed. */
+	meetings?: BotMeetingsConfig;
 }
 
 /** The host over `pool`. */
@@ -212,6 +216,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 		...(config.payments ? { payments: config.payments } : {}),
 		...(config.devVaultOrigins ? { devVaultOrigins: config.devVaultOrigins } : {}),
 		...(config.coding ? { coding: config.coding } : {}),
+		...(config.meetings ? { meetings: config.meetings } : {}),
 	};
 	const routines: BotRoutinesConfig = {
 		pool,
@@ -491,6 +496,26 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					},
 				}),
 				// The owner's board: a ticket handed to another bot wakes it with the ticket.
+				// Meeting notes: joining a call asks the owner first; a recording becomes a transcript with their AI keys.
+				meetingsTool({
+					database,
+					accountId,
+					botId,
+					gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
+					...(config.meetings?.provider ? { provider: config.meetings.provider } : {}),
+					transcribe: (fileId) =>
+						transcribeFile(
+							{
+								files,
+								credentials: (id) => accountCredentials(database, config.kek, id),
+								...(config.meetings?.transcribeUrl ? { apiUrl: config.meetings.transcribeUrl } : {}),
+							},
+							accountId,
+							fileId,
+						),
+					readOutside: () =>
+						database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "channel")),
+				}),
 				boardTool({
 					database,
 					accountId,

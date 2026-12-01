@@ -24,6 +24,7 @@ meaning in `infra/bots/compose/.env.example`. The hosted service also sets:
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | The KnightCode Bots GitHub App (its key as GitHub issues it, PKCS#1, or PKCS#8) |
 | `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET` | The distributed Slack app |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | The KnightCode Bots Telegram bot |
+| `RECALL_API_KEY`, `RECALL_API_URL` (the region, such as `https://us-west-2.recall.ai/api/v1`), `RECALL_WEBHOOK_SECRET` | Recall.ai, which joins calls as a bot's note-taker; its status webhook is `/hooks/meetings` |
 | `DISCORD_BOT_TOKEN` | The KnightCode Bots Discord app (enable the Message Content intent); one API process holds its gateway |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | The WhatsApp Cloud API number; its webhook is `/hooks/whatsapp` |
 | `TEAMS_APP_ID`, `TEAMS_APP_PASSWORD` (`TEAMS_TENANT_ID` for a single-tenant app) | The Azure Bot for Microsoft Teams; its messaging endpoint is `/hooks/teams` |
