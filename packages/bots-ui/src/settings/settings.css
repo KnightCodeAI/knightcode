@@ -1333,3 +1333,36 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
+/* API & agents: a key or a snippet in a code box, its copy button in the corner. */
+.kb-api-code {
+	position: relative;
+	margin-top: var(--kb-space-8);
+	border-radius: var(--kb-radius-md);
+	background-color: var(--kb-color-fill-active);
+}
+.kb-api-code pre {
+	margin: 0;
+	padding: var(--kb-space-12) 44px var(--kb-space-12) var(--kb-space-12);
+	overflow-x: auto;
+	font-family: var(--kb-font-mono);
+	font-size: var(--kb-font-size-xs);
+	line-height: 1.6;
+	white-space: pre-wrap;
+	word-break: break-all;
+	user-select: all;
+}
+.kb-api-code .kb-hover-actions__button {
+	position: absolute;
+	top: var(--kb-space-6);
+	right: var(--kb-space-6);
+}
+.kb-api-task {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.kb-set-between {
+	justify-content: space-between;
+	align-items: flex-start;
+}

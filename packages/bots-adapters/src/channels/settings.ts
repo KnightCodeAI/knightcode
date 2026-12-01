@@ -8,6 +8,7 @@ import { type ChannelSenders, notSetUp } from "@knightcode/bots-core/channels";
 import { DEFAULT_MAIL_DOMAIN, emailSender, type MailConfig } from "@knightcode/bots-core/mail";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import type { Database, MailSender } from "@knightcode/bots-ports";
+import { apiSender } from "./api.ts";
 import { cloudflareMail } from "../providers/email/cloudflare/index.ts";
 import { type Slack, slack, type SlackConfig } from "../providers/messaging/slack/index.ts";
 import { type Telegram, telegram, type TelegramConfig } from "../providers/messaging/telegram/index.ts";
@@ -95,7 +96,12 @@ export function openChannels(
 	});
 	const mail: MailConfig = { database: edges.database, sender: settings.mail, domain: settings.mailDomain };
 	return {
-		senders: { telegram: tg?.sender ?? notSetUp("Telegram is not set up"), slack: sl.sender, email: emailSender(mail) },
+		senders: {
+			telegram: tg?.sender ?? notSetUp("Telegram is not set up"),
+			slack: sl.sender,
+			email: emailSender(mail),
+			api: apiSender(edges.database),
+		},
 		...(tg ? { telegram: tg } : {}),
 		slack: sl,
 		mail,

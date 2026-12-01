@@ -116,6 +116,12 @@ export async function waitAfterCard(
 	return "waiting";
 }
 
+/** Whether a chat waits for the run an answer to a card starts. */
+export async function chatsWaitingAfterCard(sql: Sql, botId: string): Promise<boolean> {
+	const { rows } = await sql.query("SELECT 1 FROM channel_replies WHERE bot_id = $1 AND after_card LIMIT 1", [botId]);
+	return rows.length > 0;
+}
+
 export async function replyDone(sql: Sql, botId: string, requestId: string): Promise<void> {
 	await sql.query("DELETE FROM channel_replies WHERE bot_id = $1 AND request_id = $2", [botId, requestId]);
 }
@@ -165,6 +171,10 @@ export function waitingNotice(
 	typed: boolean | "approval" = false,
 ): string {
 	if (link.mode !== "direct") return "Waiting for the owner's answer in KnightCode Bots.";
+	// Work sent through the API never answers a card: the owner does, in the app.
+	if (link.channel === "api")
+		return `${title}
+Waiting for the owner's answer in KnightCode Bots: ${where}`;
 	const how = typed === "approval" ? "Reply yes or no here, or answer" : typed ? "Reply here, or answer" : "Answer";
 	return `${title}\n${how} in KnightCode Bots: ${where}`;
 }

@@ -6,6 +6,7 @@ import type { Bot, RouteName, RouteRequest, RouteResponse, SignInState } from "@
 import { onboarding, readAccount, updateAccount, AccountState, listSecurityEvents, recordSecurityEvent } from "@knightcode/bots-core/account";
 import { type BotInboxConfig, resolveInboxItem, setPaused, wakeBot, wakeRun } from "@knightcode/bots-adapters";
 import { claimHandle, issueTicket, listDevices, type Principal, signOutDevices } from "@knightcode/bots-core/auth";
+import { ApiKeyError, createApiKey, listApiKeys, listApiTasks, revokeApiKey } from "@knightcode/bots-core/api";
 import {
 	BotError,
 	botEntity,
@@ -276,6 +277,32 @@ export const HANDLERS: Handlers = {
 			return count;
 		}),
 	}),
+	listApiKeys: async (deps, principal) => ({ keys: await inAccount(deps, principal, (sql) => listApiKeys(sql)) }),
+	createApiKey: async (deps, principal, input) => {
+		try {
+			return await inAccount(deps, principal, async (sql) => {
+				const made = await createApiKey(sql, principal.accountId, input);
+				await recordSecurityEvent(sql, principal.accountId, {
+					kind: "api-key",
+					text: `Made the API key "${made.apiKey.name}" (${made.apiKey.scope === "work" ? "sends work" : "reads only"}, ends ${made.apiKey.hint})`,
+				});
+				return made;
+			});
+		} catch (error) {
+			if (error instanceof ApiKeyError) throw new HttpError(400, error.code, error.message);
+			throw error;
+		}
+	},
+	revokeApiKey: async (deps, principal, { id }) => {
+		const revoked = await inAccount(deps, principal, async (sql) => {
+			const key = await revokeApiKey(sql, id);
+			if (key) await recordSecurityEvent(sql, principal.accountId, { kind: "api-key", text: `Revoked the API key "${key.name}" (ends ${key.hint})` });
+			return key;
+		});
+		if (!revoked) throw new HttpError(404, "not_found", "That key is not live.");
+		return { ok: true };
+	},
+	listApiTasks: async (deps, principal) => ({ tasks: await inAccount(deps, principal, (sql) => listApiTasks(sql, { limit: 30 })) }),
 	issueTicket: async (deps, principal, { scope }) => ({
 		ticket: await issueTicket(deps.sessionSecret, principal, scope, TICKET_TTL_MS),
 		expiresAt: Date.now() + TICKET_TTL_MS,

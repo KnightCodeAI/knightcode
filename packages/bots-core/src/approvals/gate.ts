@@ -64,6 +64,8 @@ export interface GateContext {
 	 * it went through: the bot is told, so it tells the owner.
 	 */
 	failed?(intent: ActionIntent, error: string, outcome?: "unknown"): Promise<void>;
+	/** An action went through (sent or confirmed). */
+	done?(intent: ActionIntent): Promise<void>;
 	/**
 	 * Queues the backup delivery of an approved action (runtime rule 2), after the commit that approved it: if this
 	 * process dies before the direct delivery settles, the backup delivers it. `settled` removes it once it settled.
@@ -436,6 +438,8 @@ export async function deliverAction(context: GateContext, actionId: string): Pro
 	}
 	// Sent, confirmed, failed or unknown with an adapter that never resends: nothing more to deliver.
 	if (state !== "pending" && (state !== "unknown" || adapter.kind === "neither")) await context.settled?.(actionId);
+	if ((state === "sent" || state === "confirmed") && before.state !== "sent" && before.state !== "confirmed")
+		await context.done?.(before.intent).catch((failure: unknown) => console.error("action done note", failure));
 	// An allowed action that cannot be done: the card says Allowed, so the bot tells the owner it did not happen.
 	if (state === "failed" && before.state !== "failed") {
 		const error =

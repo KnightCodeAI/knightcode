@@ -81,6 +81,7 @@ import {
 import type { AccountConnectors } from "@knightcode/bots-core/connectors";
 import { migrationsAtHead } from "@knightcode/bots-db";
 import type pg from "pg";
+import { mountPublicApi } from "./public-api.ts";
 import { type Handler, HANDLERS, HttpError, type RouteDependencies } from "./routes.ts";
 
 export interface AppDependencies {
@@ -204,6 +205,8 @@ export function createApp(dependencies: AppDependencies): Hono {
 		app.get("/api/files/:id/content", (c) => fileContent(c, routes));
 		app.get("/api/mcp/callback", (c) => serverSignedIn(c, routes));
 		app.all("/api/*", (c) => api(c, routes));
+		// Scripts and other agents, with an API key (never the cookie).
+		mountPublicApi(app, { pool: routes.pool, database: routes.database, toBot: routes.channels.routing.toBot, appOrigin: routes.appOrigin });
 		app.get("/p/:token{[A-Za-z0-9_-]{16,64}}", (c) => sharedPageResponse(c, routes));
 		if (routes.webRoot) mountWeb(app, routes.webRoot);
 	}

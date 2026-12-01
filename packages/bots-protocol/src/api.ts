@@ -41,6 +41,8 @@ import {
 	PasskeySchema,
 	PaymentsSchema,
 	SignedInDeviceSchema,
+	ApiKeySchema,
+	ApiTaskSchema,
 	PreparationSettingsSchema,
 	PreparedWorkSchema,
 	ProviderConnectionSchema,
@@ -188,6 +190,24 @@ export const ROUTES = [
 	route("signOutDevice", "DELETE", "/api/account/devices/:id", Obj({ id: Id }), Ok),
 	/** Signs out every device but this one. */
 	route("signOutOtherDevices", "POST", "/api/account/devices/sign-out-others", None, Obj({ signedOut: Type.Number() })),
+	/** The account's API keys, newest first. */
+	route("listApiKeys", "GET", "/api/account/api-keys", None, Obj({ keys: Type.Array(ApiKeySchema) })),
+	/** A new key: `key` is shown this once. */
+	route(
+		"createApiKey",
+		"POST",
+		"/api/account/api-keys",
+		Obj({
+			name: Type.String({ maxLength: 60 }),
+			scope: Type.Union([Type.Literal("read"), Type.Literal("work")]),
+			outside: Opt(Type.Boolean()),
+			bots: Opt(Type.Array(Id, { maxItems: 100 })),
+		}),
+		Obj({ key: Type.String(), apiKey: ApiKeySchema }),
+	),
+	route("revokeApiKey", "DELETE", "/api/account/api-keys/:id", Obj({ id: Id }), Ok),
+	/** The latest work sent through the account's keys. */
+	route("listApiTasks", "GET", "/api/account/api-tasks", None, Obj({ tasks: Type.Array(ApiTaskSchema) })),
 	/** For an account with a passkey: the one-time challenge its export is confirmed with. */
 	route("exportChallenge", "POST", "/api/account/export/challenge", None, Obj({ challenge: Opt(Type.String()) })),
 	route("exportAccount", "POST", "/api/account/export", Obj({ passkey: Opt(Type.Unknown()) }), Obj({ fileId: Id })),

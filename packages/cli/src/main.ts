@@ -614,6 +614,13 @@ export async function main(args: string[], options?: MainOptions) {
 		process.env.KNIGHTCODE_SKIP_VERSION_CHECK = "1";
 	}
 
+	// KnightCode Bots from the command line: no session, settings or models needed.
+	if (args[0] === "bots") {
+		const { runBotsCommand } = await import("./cli/bots-command.ts");
+		process.exitCode = await runBotsCommand(args.slice(1));
+		return;
+	}
+
 	if (await runAuthCommand(args)) {
 		return;
 	}

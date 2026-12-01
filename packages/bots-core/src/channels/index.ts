@@ -42,6 +42,7 @@ export {
 	replyAdmitted,
 	replyAfterCard,
 	replyDone,
+	chatsWaitingAfterCard,
 	waitAfterCard,
 	type WaitingReply,
 	waitingChats,

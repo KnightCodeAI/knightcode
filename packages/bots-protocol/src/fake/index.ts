@@ -317,6 +317,26 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			state.devices = state.devices.filter((device) => device.current);
 			return { signedOut };
 		},
+		listApiKeys: () => ({ keys: state.apiKeys }),
+		createApiKey: ({ name, scope, outside, bots }) => {
+			const key = `kcb_${newId("fake")}${"x".repeat(30)}`;
+			const apiKey = {
+				id: newId("key"),
+				name,
+				hint: key.slice(-4),
+				scope,
+				outside: outside === true,
+				...(bots?.length ? { bots } : {}),
+				createdAt: now(),
+			};
+			state.apiKeys = [apiKey, ...state.apiKeys];
+			return { key, apiKey };
+		},
+		revokeApiKey: ({ id }) => {
+			state.apiKeys = state.apiKeys.filter((key) => key.id !== id);
+			return { ok: true };
+		},
+		listApiTasks: () => ({ tasks: state.apiTasks }),
 		exportAccount: () => ({ fileId: newId("export") }),
 		deleteAccount: ({ confirm }) => {
 			if (confirm !== state.account.handle)

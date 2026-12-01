@@ -179,6 +179,45 @@ export const SignedInDeviceSchema = Type.Object({
 	current: Type.Boolean(),
 });
 export type SignedInDevice = Static<typeof SignedInDeviceSchema>;
+
+/** A key scripts and other agents reach the account's bots with; only its last four characters show again. */
+export const ApiKeySchema = Type.Object({
+	id: Id,
+	name: Type.String(),
+	hint: Type.String(),
+	/** "read": list bots, read chats and work. "work": also send work. */
+	scope: Type.Union([Type.Literal("read"), Type.Literal("work")]),
+	/** What it sends reaches bots as outside text, not as the owner's own words. */
+	outside: Type.Boolean(),
+	/** The bots it reaches; every bot when absent. */
+	bots: Opt(Type.Array(Id)),
+	createdAt: Time,
+	lastUsedAt: Opt(Time),
+});
+export type ApiKey = Static<typeof ApiKeySchema>;
+
+/** Work sent to a bot through a key, and what its run said back. */
+export const ApiTaskSchema = Type.Object({
+	id: Id,
+	botId: Id,
+	text: Type.String(),
+	status: Type.Union([
+		Type.Literal("queued"),
+		Type.Literal("working"),
+		Type.Literal("waiting"),
+		Type.Literal("done"),
+		Type.Literal("failed"),
+	]),
+	/** The bot's answer, once done. */
+	reply: Opt(Type.String()),
+	/** Why it waits (a card for the owner) or failed (paused, a cap reached). */
+	note: Opt(Type.String()),
+	/** What the bot said while it worked, newest last. */
+	progress: Type.Array(Type.String()),
+	createdAt: Time,
+	updatedAt: Time,
+});
+export type ApiTask = Static<typeof ApiTaskSchema>;
 export type Passkey = Static<typeof PasskeySchema>;
 
 /** A setting a provider needs beside its API key; `name` is the env value it reaches the provider as. */
@@ -1078,7 +1117,7 @@ export type Tailscale = Static<typeof TailscaleSchema>;
 export const SecurityEventSchema = Type.Object({
 	id: Id,
 	at: Time,
-	kind: Lit(["sign-in", "vault", "app", "approvals", "provider", "coding", "data"] as const),
+	kind: Lit(["sign-in", "vault", "app", "approvals", "provider", "coding", "data", "api-key"] as const),
 	text: Type.String(),
 	botId: Opt(Id),
 });

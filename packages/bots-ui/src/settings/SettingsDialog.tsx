@@ -11,6 +11,7 @@ import {
 	Settings,
 	ShieldCheck,
 	Sparkles,
+	Terminal,
 	Wallet,
 } from "../icons/index.ts";
 import { type ReactNode, useEffect } from "react";
@@ -21,6 +22,7 @@ import { Usage } from "../usage/Usage.tsx";
 import { Account } from "./Account.tsx";
 import { Approvals } from "./Approvals.tsx";
 import { Billing } from "./Billing.tsx";
+import { ApiKeys } from "./ApiKeys.tsx";
 import { Channels } from "./Channels.tsx";
 import { BackupModels } from "./BackupModels.tsx";
 import { ComputerModel } from "./ComputerModel.tsx";
@@ -74,6 +76,7 @@ export const SETTINGS_NAV: {
 		page: () => <Coding />,
 		action: () => <AddGitHubApp />,
 	},
+	{ id: "api", label: "API & agents", icon: <Terminal size={15} />, page: () => <ApiKeys /> },
 	{ id: "activity", label: "Activity", icon: <ActivityIcon size={15} />, page: () => <Activity /> },
 ];
 

@@ -1,6 +1,6 @@
 // Activity: every run across bots, newest first, filtered by status and date. A running one can be stopped.
 import type { RunStatus, SecurityEvent } from "@knightcode/bots-protocol";
-import { AppWindow, Code2, Database, KeyRound, LogIn, Plug, ShieldCheck } from "../icons/index.ts";
+import { AppWindow, Code2, Database, KeyRound, LogIn, Plug, ShieldCheck, Terminal } from "../icons/index.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { formatStamp } from "../chat/layout.ts";
 import { NotLoaded, SettingsCard, SettingsRow } from "../settings/parts.tsx";
@@ -106,6 +106,7 @@ const KIND_ICON: Record<SecurityEvent["kind"], ReactNode> = {
 	provider: <AppWindow size={14} />,
 	coding: <Code2 size={14} />,
 	data: <Database size={14} />,
+	"api-key": <Terminal size={14} />,
 };
 const KIND_LABEL: Record<SecurityEvent["kind"], string> = {
 	"sign-in": "Sign-in",
@@ -115,6 +116,7 @@ const KIND_LABEL: Record<SecurityEvent["kind"], string> = {
 	provider: "AI providers",
 	coding: "Coding",
 	data: "Your data",
+	"api-key": "API keys",
 };
 
 /** The account's security log: who signed in, which credentials were added, used and removed, what was connected. */

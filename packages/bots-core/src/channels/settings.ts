@@ -18,7 +18,8 @@ const noExtras = (): Extras => ({});
 /** The account's chat apps: links, whether Slack is installed, and the bots' addresses. */
 export async function channels(sql: Sql, accountId: string): Promise<Channels> {
 	const links = await sql.query<{
-		channel: ChannelId;
+		// Work sent through the API is never a linked chat.
+		channel: Exclude<ChannelId, "api">;
 		external_chat: string;
 		bot_id: string;
 		mode: string;

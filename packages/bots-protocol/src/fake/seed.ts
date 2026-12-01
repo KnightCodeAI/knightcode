@@ -26,6 +26,8 @@ import type {
 	Page,
 	Passkey,
 	SignedInDevice,
+	ApiKey,
+	ApiTask,
 	Payments,
 	PreparationSettings,
 	PreparedWork,
@@ -48,6 +50,8 @@ export interface FakeSeed {
 	account: Account;
 	signIn: { methods: SignInMethod[]; passkeys: Passkey[] };
 	devices: SignedInDevice[];
+	apiKeys: ApiKey[];
+	apiTasks: ApiTask[];
 	providers: ProviderConnection[];
 	models: ModelOption[];
 	bots: Bot[];
@@ -539,6 +543,18 @@ export function defaultSeed(): FakeSeed {
 			{ id: "dev-phone", name: "Safari on iOS", signedInAt: days(1), lastSeenAt: hours(5), current: false },
 			{ id: "dev-desk", name: "Desktop app on Windows", signedInAt: days(2), lastSeenAt: hours(26), current: false },
 		],
+		apiKeys: [
+			{
+				id: "key-ci",
+				name: "Nightly report script",
+				hint: "Q7xa",
+				scope: "work",
+				outside: false,
+				createdAt: days(6),
+				lastUsedAt: hours(9),
+			},
+		],
+		apiTasks: [],
 		providers: [
 			{ provider: "fake", name: "Fake Provider", kind: "api_key", status: "connected" },
 			{

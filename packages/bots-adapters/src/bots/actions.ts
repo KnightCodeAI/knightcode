@@ -18,6 +18,7 @@ import {
 } from "@knightcode/bots-core/approvals";
 import { accountModels, botModel, meta, type ModelsConfig, noteOwnerRequest } from "@knightcode/bots-core/bots";
 import type { PostFiles } from "@knightcode/bots-core/files";
+import { chatsWaitingAfterCard } from "@knightcode/bots-core/channels";
 import { addHostEntry, cardAnswerNote, hostEntries, type ViewExtras } from "@knightcode/bots-core/threads";
 import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
 import { accountCredentials } from "@knightcode/bots-core/vault";
@@ -216,6 +217,22 @@ export function gateContext(config: BotActionsConfig, accountId: string, botId: 
 							),
 							`action-failed:${crypto.randomUUID()}`,
 						),
+				}
+			: {}),
+		// An allowed action went through while a chat app (or work sent through the API) still waits on its card: the
+		// bot is told, so the answer that chat waits for says it is done. Without a waiting chat nothing more runs.
+		...(config.tellBot
+			? {
+					done: async (intent) => {
+						const waiting = await database.account(accountId, (sql) => chatsWaitingAfterCard(sql, botId));
+						if (!waiting) return;
+						await config.tellBot!(
+							accountId,
+							botId,
+							cardAnswerNote(`"${intent.title}" was allowed and is done. Tell the owner in one short line.`),
+							`action-done:${crypto.randomUUID()}`,
+						);
+					},
 				}
 			: {}),
 		waiting: async (title, approval) => {

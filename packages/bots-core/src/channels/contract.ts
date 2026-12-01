@@ -3,7 +3,8 @@
 // needs (the provider's token, the account's credentials) instead of taking the Worker's `env` on each call, and
 // verifying a webhook is each provider's own function.
 
-export type ChannelId = "telegram" | "slack" | "email";
+/** "api": work sent through an API key; its chat is the task, and the answer is kept on it. */
+export type ChannelId = "telegram" | "slack" | "email" | "api";
 
 /** A message from outside, as one channel received it. */
 export interface InboundMessage {
@@ -50,6 +51,11 @@ export interface ChannelOutbound {
 	replyTo?: string;
 	references?: string[];
 	subject?: string;
+	/**
+	 * What the message is: the run's answer (the default), a progress line while it works, that it waits on the owner,
+	 * or that it was not taken (paused, a cap reached). Chat apps send each alike; work sent through the API records it.
+	 */
+	purpose?: "reply" | "progress" | "waiting" | "refused";
 }
 
 export type ChannelDelivery = { ok: true; messageId?: string } | { ok: false; error: string; retryable: boolean };

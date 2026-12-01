@@ -1,0 +1,363 @@
+// API & agents: keys that let scripts and other agents reach your bots, how to use one (the command line, an MCP
+// server, plain HTTP), and the latest work sent with them. A key is shown once; approvals still come to you here.
+import type { ApiKey, ApiTask } from "@knightcode/bots-protocol";
+import { useState } from "react";
+import { formatAge } from "../chat/layout.ts";
+import { Check, Copy, Plus } from "../icons/index.ts";
+import { Badge } from "../primitives/Badge.tsx";
+import { Button } from "../primitives/Button.tsx";
+import { Checkbox } from "../primitives/Checkbox.tsx";
+import { Confirm } from "../primitives/Confirm.tsx";
+import { Dialog } from "../primitives/Dialog.tsx";
+import { Input } from "../primitives/Input.tsx";
+import { RadioGroup } from "../primitives/RadioGroup.tsx";
+import { useToast } from "../primitives/Toast.tsx";
+import { Toggle } from "../primitives/Toggle.tsx";
+import { useBots, useResource, useStore } from "../state/store.ts";
+import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
+
+const KEYS = "api-keys";
+const TASKS = "api-tasks";
+
+/** The API & agents page. */
+export function ApiKeys() {
+	const store = useStore();
+	const { data } = useResource(KEYS, (api) => api.listApiKeys({}));
+	const { data: bots } = useBots();
+	const [making, setMaking] = useState(false);
+	const [made, setMade] = useState<{ key: string; apiKey: ApiKey }>();
+	const [revoking, setRevoking] = useState<ApiKey>();
+	const keys = data?.keys ?? [];
+	const botName = (id: string) => bots?.bots.find((bot) => bot.id === id)?.name ?? "a removed bot";
+	return (
+		<>
+			<SettingsSection
+				title="API keys"
+				hint="Scripts, the knightcode command line and other agents reach your bots with a key. Approvals still come to you here, and a key never answers one, reads your vault or changes a setting."
+			>
+				<SettingsCard>
+					{keys.map((key) => (
+						<SettingsRow
+							key={key.id}
+							title={key.name}
+							hint={keyHint(key, botName)}
+							control={
+								<Button variant="subtle" size="sm" aria-label={`Revoke ${key.name}`} onClick={() => setRevoking(key)}>
+									Revoke
+								</Button>
+							}
+						/>
+					))}
+					<SettingsRow
+						title={keys.length === 0 ? "No keys yet" : "Another key"}
+						hint={
+							keys.length === 0
+								? "Make one for each script or agent, so you can revoke one without the others."
+								: undefined
+						}
+						control={
+							<Button variant="subtle" size="sm" onClick={() => setMaking(true)}>
+								<Plus size={14} aria-hidden /> Make a key
+							</Button>
+						}
+					/>
+				</SettingsCard>
+			</SettingsSection>
+			<UseIt />
+			<RecentWork botName={botName} />
+			{making && (
+				<MakeKeyDialog
+					onClose={() => setMaking(false)}
+					onMade={(result) => {
+						setMaking(false);
+						setMade(result);
+						store.reload(KEYS);
+					}}
+				/>
+			)}
+			{made && <ShowKeyDialog made={made} onClose={() => setMade(undefined)} />}
+			{revoking && (
+				<Confirm
+					title={`Revoke ${revoking.name}?`}
+					action="Revoke"
+					pending="Revoking…"
+					danger
+					onConfirm={() => store.api.revokeApiKey({ id: revoking.id }).then(() => store.reload(KEYS))}
+					onClose={() => setRevoking(undefined)}
+				>
+					Anything using the key ending {revoking.hint} stops reaching your bots at once. Work it already sent goes on.
+				</Confirm>
+			)}
+		</>
+	);
+}
+
+/** "Sends work · 2 bots · ends Q7xa · used 3h ago". */
+export function keyHint(key: ApiKey, botName: (id: string) => string, now = Date.now()): string {
+	const reach = !key.bots ? "every bot" : key.bots.length === 1 ? botName(key.bots[0]!) : `${key.bots.length} bots`;
+	const used = key.lastUsedAt
+		? `used ${formatAge(key.lastUsedAt, now) === "now" ? "just now" : `${formatAge(key.lastUsedAt, now)} ago`}`
+		: "not used yet";
+	return [
+		key.scope === "work" ? "Sends work" : "Reads only",
+		reach,
+		key.outside ? "outside text" : undefined,
+		`ends ${key.hint}`,
+		used,
+	]
+		.filter(Boolean)
+		.join(" · ");
+}
+
+function MakeKeyDialog({
+	onClose,
+	onMade,
+}: {
+	onClose: () => void;
+	onMade: (made: { key: string; apiKey: ApiKey }) => void;
+}) {
+	const store = useStore();
+	const { data: bots } = useBots();
+	const [name, setName] = useState("");
+	const [scope, setScope] = useState<ApiKey["scope"]>("work");
+	const [everyBot, setEveryBot] = useState(true);
+	const [chosen, setChosen] = useState<string[]>([]);
+	const [outside, setOutside] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const [error, setError] = useState<string>();
+	const complete = name.trim() !== "" && (everyBot || chosen.length > 0);
+	const make = async () => {
+		setSaving(true);
+		setError(undefined);
+		try {
+			onMade(
+				await store.api.createApiKey({ name: name.trim(), scope, outside, ...(everyBot ? {} : { bots: chosen }) }),
+			);
+		} catch (cause) {
+			setError(cause instanceof Error && cause.message ? cause.message : "The key was not made. Try again.");
+			setSaving(false);
+		}
+	};
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => !open && onClose()}
+			title="Make an API key"
+			width={480}
+			dataRef="make-api-key"
+			footer={
+				<>
+					<Button variant="secondary" onClick={onClose}>
+						Cancel
+					</Button>
+					<Button variant="primary" disabled={!complete || saving} onClick={() => void make()}>
+						{saving ? "Making…" : "Make key"}
+					</Button>
+				</>
+			}
+		>
+			<div className="kb-dialog__body kb-settings">
+				<label className="kb-settings__field">
+					<span className="kb-settings__label">Name</span>
+					<Input
+						aria-label="Key name"
+						placeholder="Nightly report script"
+						maxLength={60}
+						value={name}
+						onChange={(e) => setName(e.target.value)}
+					/>
+					<span className="kb-settings__hint">What uses it, so you know which key to revoke.</span>
+				</label>
+				<div className="kb-settings__field">
+					<RadioGroup
+						label="What it may do"
+						value={scope}
+						onValueChange={(value) => setScope(value as ApiKey["scope"])}
+						options={[
+							{ value: "work", label: "Send work and read the answers" },
+							{ value: "read", label: "Only read: list bots, read chats and work" },
+						]}
+					/>
+				</div>
+				<div className="kb-settings__field">
+					<span className="kb-settings__label">Bots it reaches</span>
+					<Checkbox checked={everyBot} onCheckedChange={setEveryBot} label="Every bot, including new ones" />
+					{!everyBot &&
+						(bots?.bots ?? []).map((bot) => (
+							<Checkbox
+								key={bot.id}
+								checked={chosen.includes(bot.id)}
+								onCheckedChange={(on) =>
+									setChosen((current) => (on ? [...current, bot.id] : current.filter((id) => id !== bot.id)))
+								}
+								label={bot.name}
+							/>
+						))}
+				</div>
+				{scope === "work" && (
+					<div className="kb-settings__field kb-set-inline kb-set-between">
+						<span>
+							<span className="kb-settings__label">Treat what it sends as outside text</span>
+							<span className="kb-settings__hint">
+								For an agent that passes on other people's words. Bots then ask you before acting on it, as with an
+								email from a stranger.
+							</span>
+						</span>
+						<Toggle checked={outside} onCheckedChange={setOutside} label="Treat what it sends as outside text" />
+					</div>
+				)}
+				{error && (
+					<p className="kb-settings__hint" role="alert">
+						{error}
+					</p>
+				)}
+			</div>
+		</Dialog>
+	);
+}
+
+function ShowKeyDialog({ made, onClose }: { made: { key: string; apiKey: ApiKey }; onClose: () => void }) {
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => !open && onClose()}
+			title={`${made.apiKey.name} is ready`}
+			width={520}
+			dataRef="api-key-made"
+			footer={
+				<Button variant="primary" onClick={onClose}>
+					Done
+				</Button>
+			}
+		>
+			<div className="kb-dialog__body kb-settings">
+				<p className="kb-settings__hint">
+					Copy the key now. It is not shown again; if you lose it, revoke it and make another.
+				</p>
+				<CopyBlock text={made.key} label="API key" />
+				<p className="kb-settings__hint">On a computer with the knightcode command line, sign in with it:</p>
+				<CopyBlock text={`knightcode bots login ${made.key} --url ${location.origin}`} label="Sign-in command" />
+			</div>
+		</Dialog>
+	);
+}
+
+/** Text in a code box with a copy button. */
+function CopyBlock({ text, label }: { text: string; label: string }) {
+	const toast = useToast();
+	const [copied, setCopied] = useState(false);
+	return (
+		<div className="kb-api-code">
+			<pre aria-label={label}>{text}</pre>
+			<button
+				type="button"
+				className="kb-hover-actions__button"
+				aria-label={`Copy ${label.toLowerCase()}`}
+				title="Copy"
+				onClick={() =>
+					void navigator.clipboard
+						?.writeText(text)
+						.then(() => {
+							setCopied(true);
+							setTimeout(() => setCopied(false), 1500);
+						})
+						.catch(() => toast({ text: "Copying was blocked. Select the text and copy it." }))
+				}
+			>
+				{copied ? <Check size={14} /> : <Copy size={14} />}
+			</button>
+		</div>
+	);
+}
+
+/** The three ways in, with this site's address filled in. */
+function UseIt() {
+	const [way, setWay] = useState<"cli" | "mcp" | "http">("cli");
+	const { data: bots } = useBots();
+	const origin = location.origin;
+	// The owner's own first bot, so the example runs as it is.
+	const name = bots?.bots[0]?.name ?? "Smoke";
+	const text =
+		way === "cli"
+			? `knightcode bots login kcb_… --url ${origin}\nknightcode bots list\nknightcode bots run "${name}" "Summarise today's unread mail" --wait\nknightcode bots work <id>`
+			: way === "mcp"
+				? JSON.stringify(
+						{
+							mcpServers: {
+								"knightcode-bots": {
+									type: "http",
+									url: `${origin}/v1/mcp`,
+									headers: { Authorization: "Bearer kcb_…" },
+								},
+							},
+						},
+						null,
+						2,
+					)
+				: `curl -X POST ${origin}/v1/bots/${encodeURIComponent(name)}/work \\\n  -H "Authorization: Bearer kcb_…" -H "content-type: application/json" \\\n  -d '{"text": "Summarise today\\'s unread mail", "wait": 60}'`;
+	return (
+		<SettingsSection
+			title="Use a key"
+			hint={
+				way === "mcp"
+					? "Add this to an agent's MCP settings. It gets list_bots, read_chat, send_work, check_work and list_work."
+					: way === "cli"
+						? "The knightcode command line sends work and waits for the answer. It reads the key from KNIGHTCODE_BOTS_KEY too."
+						: "Send work with wait (seconds, up to 120) to get the answer in the same request, or read it later at /v1/work/<id>."
+			}
+		>
+			<div className="kb-set-inline" role="tablist" aria-label="How to use a key">
+				{(
+					[
+						["cli", "Command line"],
+						["mcp", "MCP server"],
+						["http", "HTTP"],
+					] as const
+				).map(([id, label]) => (
+					<Button
+						key={id}
+						role="tab"
+						aria-selected={way === id}
+						variant={way === id ? "secondary" : "subtle"}
+						size="sm"
+						onClick={() => setWay(id)}
+					>
+						{label}
+					</Button>
+				))}
+			</div>
+			<CopyBlock text={text} label={way === "mcp" ? "MCP settings" : way === "cli" ? "Commands" : "Request"} />
+		</SettingsSection>
+	);
+}
+
+function RecentWork({ botName }: { botName: (id: string) => string }) {
+	const { data } = useResource(TASKS, (api) => api.listApiTasks({}));
+	const tasks = data?.tasks ?? [];
+	if (tasks.length === 0) return null;
+	return (
+		<SettingsSection
+			title="Recent work"
+			hint="Work your keys sent, newest first. Each piece is also in that bot's chat."
+		>
+			<SettingsCard>
+				{tasks.map((task) => (
+					<SettingsRow
+						key={task.id}
+						title={<span className="kb-api-task">{task.text}</span>}
+						hint={`${botName(task.botId)} · ${formatAge(task.createdAt) === "now" ? "just now" : `${formatAge(task.createdAt)} ago`}${task.note && task.status !== "done" ? ` · ${task.note.split("\n")[0]}` : ""}`}
+						control={<Badge tone={task.status === "waiting" ? "accent" : "neutral"}>{TASK_STATES[task.status]}</Badge>}
+					/>
+				))}
+			</SettingsCard>
+		</SettingsSection>
+	);
+}
+
+const TASK_STATES: Record<ApiTask["status"], string> = {
+	queued: "Queued",
+	working: "Working",
+	waiting: "Needs you",
+	done: "Done",
+	failed: "Not taken",
+};

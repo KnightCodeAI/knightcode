@@ -5,6 +5,7 @@
 // #replyAfterCard, emailWriteAdapter); its edges changed from the object to `channel_replies` and the runner hooks.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
+import { apiTaskStarted } from "@knightcode/bots-core/api";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import {
 	approvalReply,
@@ -86,7 +87,11 @@ export async function channelToBot(
 	}
 	// "Yes" or "no" from the owner's own direct chat answers the approval waiting there; never in a room, never mail.
 	const decision =
-		commands?.approvals && !options.outside && link.mode === "direct" && inbound.channel !== "email"
+		commands?.approvals &&
+		!options.outside &&
+		link.mode === "direct" &&
+		inbound.channel !== "email" &&
+		inbound.channel !== "api"
 			? approvalReply(inbound.text)
 			: undefined;
 	if (decision) {
@@ -105,7 +110,7 @@ export async function channelToBot(
 		// Said in a direct chat; a room the bot listens in is not told each time.
 		if (commands && link.mode === "direct" && inbound.channel !== "email")
 			await commands.senders[link.channel]
-				.send(link, { text: pausedText(paused) })
+				.send(link, { text: pausedText(paused), purpose: "refused" })
 				.catch((error: unknown) => console.error(`bot ${botId}: paused reply`, error));
 		return;
 	}
@@ -130,7 +135,7 @@ export async function channelToBot(
 		// The owner hears it in their direct chat every time; a room hears it once per cap and period.
 		if (commands && inbound.channel !== "email" && (link.mode === "direct" ? !options.outside : capped.first))
 			await commands.senders[link.channel]
-				.send(link, { text: capped.text })
+				.send(link, { text: capped.text, purpose: "refused" })
 				.catch((error: unknown) => console.error(`bot ${botId}: cap reply`, error));
 		// The note shows in the bot's chat even while it is open nowhere.
 		if (capped.first) await wakeBot(pool, runner, accountId, botId);
@@ -151,7 +156,12 @@ export async function channelToBot(
 }
 
 /** Each chat app as a sentence names it. */
-const CHANNEL_NAMES: Record<string, string> = { telegram: "Telegram", slack: "Slack", email: "email" };
+const CHANNEL_NAMES: Record<string, string> = {
+	telegram: "Telegram",
+	slack: "Slack",
+	email: "email",
+	api: "work sent through the API",
+};
 
 /** Carries out an owner's chat-app command and says what happened. */
 async function answerCommand(
@@ -231,6 +241,9 @@ export async function channelInputAdmitted(
 	if (input.kind && input.kind !== "input") return;
 	await database.account(bot.accountId, async (sql) => {
 		await replyAdmitted(sql, bot.botId, input.requestId, submissionId);
+		// Work sent through the API is now being worked on.
+		const task = /^channel:api:([^:]+):/.exec(input.requestId)?.[1];
+		if (task) await apiTaskStarted(sql, task);
 		if (input.afterCard) await replyAfterCard(sql, bot.accountId, bot.botId, submissionId);
 	});
 }
@@ -267,10 +280,19 @@ export async function deliverReplies(database: Database, config: BotChannelsConf
 			continue;
 		}
 		await database.account(accountId, (sql) => replyDone(sql, botId, row.requestId));
-		// PASS is the bot choosing to stay quiet (a room it only listens in): nothing is sent.
-		if (!answer || !text || isQuiet(text)) continue;
+		// PASS is the bot choosing to stay quiet (a room it only listens in): nothing is sent. Work sent through the API
+		// still hears that the run ended, without words.
+		if (!answer || !text || isQuiet(text)) {
+			if (row.link.channel === "api")
+				await config.senders.api
+					.send(row.link, { text: "", purpose: "reply" })
+					.catch((error: unknown) => console.error(`bot ${botId}: api reply`, error));
+			continue;
+		}
 		// These apps cannot draw a chart block: each becomes a picture (or its data as text).
-		const reply = await replyWithCharts(text, row.link.channel === "email");
+		// Work sent through the API keeps the answer as written, chart blocks and all.
+		const reply =
+			row.link.channel === "api" ? { text, images: [] } : await replyWithCharts(text, row.link.channel === "email");
 		const sent = await config.senders[row.link.channel]
 			.send(row.link, {
 				text: reply.text,
@@ -278,6 +300,7 @@ export async function deliverReplies(database: Database, config: BotChannelsConf
 				...(row.replyTo ? { replyTo: row.replyTo } : {}),
 				...(row.references ? { references: row.references } : {}),
 				...(row.subject ? { subject: row.subject } : {}),
+				purpose: "reply",
 			})
 			.catch((error: unknown) => ({ ok: false as const, error: String(error), retryable: false }));
 		if (!sent.ok) console.error(`bot ${botId}: the ${row.link.channel} reply was not sent: ${sent.error}`);
@@ -297,7 +320,7 @@ export async function tellWaitingChats(
 	const where = `${config.appOrigin}/bots/${encodeURIComponent(botId)}`;
 	for (const link of await database.account(accountId, (sql) => waitingChats(sql, botId)))
 		await config.senders[link.channel]
-			.send(link, { text: waitingNotice(link, title, where, typed) })
+			.send(link, { text: waitingNotice(link, title, where, typed), purpose: "waiting" })
 			.catch((error: unknown) => console.error(`bot ${botId}: waiting notice`, error));
 }
 
@@ -311,7 +334,7 @@ export async function sendProgress(
 ): Promise<void> {
 	for (const link of await database.account(accountId, (sql) => waitingChats(sql, botId)))
 		await config.senders[link.channel]
-			.send(link, { text: line })
+			.send(link, { text: line, purpose: "progress" })
 			.catch((error: unknown) => console.error(`bot ${botId}: progress`, error));
 }
 
