@@ -92,8 +92,11 @@ export async function getAction(sql: Sql, id: string): Promise<ActionRecord | un
 }
 
 /** Marks an action as approved for delivery, so delivery resumes after a failure or a lost process until it settles. */
-export async function markApproved(sql: Sql, id: string): Promise<void> {
-	await sql.query("UPDATE actions SET approved_at = $1 WHERE id = $2 AND approved_at IS NULL", [Date.now(), id]);
+export async function markApproved(sql: Sql, id: string, allowedBy?: string): Promise<void> {
+	await sql.query(
+		"UPDATE actions SET approved_at = $1, allowed_by = COALESCE($3, allowed_by) WHERE id = $2 AND approved_at IS NULL",
+		[Date.now(), id, allowedBy?.slice(0, 400) ?? null],
+	);
 }
 
 /** Approved actions of the bot not yet settled: pending (not sent yet, or a definite failure), or unknown and safe to resolve. */

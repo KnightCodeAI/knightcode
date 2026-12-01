@@ -115,6 +115,8 @@ export async function gate(
 	// An action that always asks the owner needs neither: it shows them the whole change anyway.
 	const checked = !options.alwaysAsk;
 	const reviewer = checked && (mode === "auto" || ownerRules) ? await context.reviewer?.() : undefined;
+	// A read of the owner's own connected app sends nothing out: outside text in the run does not make it ask.
+	const outsideRun = options.read ? false : await context.outside();
 	const decided = await decideWhy({
 		action: intent,
 		mode,
@@ -122,8 +124,7 @@ export async function gate(
 		...(rules.ask ? { ask: rules.ask } : {}),
 		block: rules.block,
 		botId,
-		// A read of the owner's own connected app sends nothing out: outside text in the run does not make it ask.
-		outside: options.read ? false : await context.outside(),
+		outside: outsideRun,
 		// "Send it" in reply to the bot's proposal: Auto-Review checks the send, outside text or not.
 		...(mode === "auto" && sendConfirmed(words) ? { confirmed: true } : {}),
 		...(run ? { grant: run.grant, used: await grantUse(context, intent.tool, run.since) } : {}),
@@ -192,9 +193,18 @@ export async function gate(
 		await context.waiting(intent.title, clientApproval(approval));
 		return { decision: "ask", approvalId: approval.id };
 	}
+	// Why it runs without a card, kept with it: "why did you send that without asking?" is answered from the record.
+	const allowedBy =
+		outsideRun && run
+			? "the routine's grant"
+			: allowed
+				? "your Always allow rule"
+				: mode === "never"
+					? "Never ask"
+					: `Auto-Review, against your words${words.request ? `: "${words.request.replace(/\s+/g, " ").slice(0, 200)}"` : ""}`;
 	const record = await database.account(accountId, async (sql) => {
 		const created = await recordAction(sql, accountId, botId, intent);
-		await markApproved(sql, created.id);
+		await markApproved(sql, created.id, allowedBy);
 		return created;
 	});
 	await context.queueDelivery?.(record.id);

@@ -13,6 +13,8 @@ export interface RecentAction {
 	title: string;
 	outcome: ActionOutcome;
 	error?: string;
+	/** Why it ran without a card ("your Always allow rule"), or that the owner approved its card. */
+	allowedBy?: string;
 }
 
 const OUTCOME_TEXT: Record<ActionOutcome, string> = {
@@ -33,8 +35,9 @@ export async function recentActions(sql: Sql, botId: string, since: number, limi
 		state: string;
 		error: string | null;
 		approval_state: string | null;
+		allowed_by: string | null;
 	}>(
-		`SELECT actions.created_at, actions.intent, actions.state, actions.error, approvals.state AS approval_state
+		`SELECT actions.created_at, actions.intent, actions.state, actions.error, actions.allowed_by, approvals.state AS approval_state
 		   FROM actions LEFT JOIN approvals ON approvals.action_id = actions.id
 		  WHERE actions.bot_id = $1 AND actions.created_at >= $2
 		  ORDER BY actions.created_at DESC LIMIT $3`,
@@ -60,6 +63,11 @@ export async function recentActions(sql: Sql, botId: string, since: number, limi
 			title: (row.intent.title ?? "an action").slice(0, 200),
 			outcome,
 			...(row.error && outcome === "failed" ? { error: row.error.slice(0, 200) } : {}),
+			...(row.approval_state === "allowed"
+				? { allowedBy: "the owner, on its card" }
+				: row.allowed_by
+					? { allowedBy: row.allowed_by }
+					: {}),
 		};
 	});
 }
@@ -71,7 +79,7 @@ export function actionsTool(read: (since: number) => Promise<RecentAction[]>): T
 	return defineTool({
 		name: "my_actions",
 		description:
-			"What you did outside this chat lately (emails, app actions, comments, purchases, rule changes), newest first, each with when and how it went: done, waiting for the owner, declined, expired, failed or unknown. Answer questions about what you sent or did from this record.",
+			"What you did outside this chat lately (emails, app actions, comments, purchases, rule changes), newest first, each with when, how it went (done, waiting for the owner, declined, expired, failed or unknown) and what allowed it. Answer questions about what you sent or did, and why, from this record.",
 		deferred: true,
 		parameters: obj({ days: opt(num({ description: "How many days back, 1 to 90; 7 when left out" })) }),
 		execute: async ({ days }) => {
@@ -84,7 +92,7 @@ export function actionsTool(read: (since: number) => Promise<RecentAction[]>): T
 							`Your actions in the last ${span === 1 ? "day" : `${span} days`} (newest first, UTC):`,
 							...actions.map(
 								(action) =>
-									`- ${new Date(action.at).toISOString().slice(0, 16).replace("T", " ")} · ${action.title} · ${OUTCOME_TEXT[action.outcome]}${action.error ? ` (${action.error})` : ""}`,
+									`- ${new Date(action.at).toISOString().slice(0, 16).replace("T", " ")} · ${action.title} · ${OUTCOME_TEXT[action.outcome]}${action.error ? ` (${action.error})` : ""}${action.allowedBy ? ` · allowed by ${action.allowedBy}` : ""}`,
 							),
 						].join("\n");
 			return { output: [{ type: "text" as const, text }] };

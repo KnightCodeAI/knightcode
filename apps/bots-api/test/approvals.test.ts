@@ -147,6 +147,9 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: sent");
 		expect(sent).toEqual(["allowed"]);
 		expect(await approvalsOf(client, bot.id)).toEqual([]);
+		// The record says what let it run without a card.
+		const record = { query: (text: string, values?: unknown[]) => harness.database.query(text, values) } as never;
+		expect((await recentActions(record, bot.id, 0))[0]).toMatchObject({ outcome: "done", allowedBy: "your Always allow rule" });
 		// What changed is in the security log, in words.
 		const events = ((await (await client.get("/api/security-events")).json()) as { events: SecurityEvent[] }).events.map((event) => event.text);
 		expect(events).toEqual(expect.arrayContaining(["Added email.send to Block", "Removed email.send from Block", "Added email.send to Always allow"]));
@@ -262,7 +265,7 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 		await expect.poll(async () => (await recentActions(sql, bot.id, 0)).map((action) => action.outcome), { timeout: 10_000 }).toEqual(["done", "declined"]);
 		const said = await actionsTool((since) => recentActions(sql, bot.id, since)).execute({ days: 1 } as never, undefined as never, undefined as never);
 		const text = (said as { output: { text: string }[] }).output[0]!.text;
-		expect(text).toMatch(/^Your actions in the last day \(newest first, UTC\):\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} · Email b@example\.com: 2 · done\n- .* · Email a@example\.com: 1 · declined by the owner$/);
+		expect(text).toMatch(/^Your actions in the last day \(newest first, UTC\):\n- \d{4}-\d{2}-\d{2} \d{2}:\d{2} · Email b@example\.com: 2 · done · allowed by the owner, on its card\n- .* · Email a@example\.com: 1 · declined by the owner$/);
 		socket.ws.close();
 	}, 60_000);
 
