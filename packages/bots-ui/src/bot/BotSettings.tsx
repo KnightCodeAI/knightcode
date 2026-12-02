@@ -12,6 +12,7 @@ import { Select } from "../primitives/Select.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { navigate } from "../shell/routes.ts";
 import { BOTS, type BotList, useResource, useStore } from "../state/store.ts";
+import { uploadAvatarImage } from "./AvatarEditor.tsx";
 import { AvatarPicker } from "./CreateBot.tsx";
 import { ExportBot } from "./ExportBot.tsx";
 import { InstructionsHistory } from "./InstructionsHistory.tsx";
@@ -461,27 +462,7 @@ function AvatarImage({ bot, onChange }: { bot: Bot; onChange: (imageId: string |
 		if (!file.type.startsWith("image/")) return setError("Choose an image file.");
 		setBusy(true);
 		try {
-			const bitmap = await createImageBitmap(file);
-			const side = Math.min(bitmap.width, bitmap.height);
-			const canvas = document.createElement("canvas");
-			canvas.width = canvas.height = 256;
-			canvas
-				.getContext("2d")!
-				.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
-			const blob = await new Promise<Blob>((resolve, reject) =>
-				canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no image"))), "image/png"),
-			);
-			const bytes = new Uint8Array(await blob.arrayBuffer());
-			let binary = "";
-			for (const byte of bytes) binary += String.fromCharCode(byte);
-			const ref = await store.api.uploadFile({
-				name: `${bot.name} avatar.png`,
-				mime: "image/png",
-				kind: "attachment",
-				botId: bot.id,
-				data: btoa(binary),
-			});
-			onChange(ref.id);
+			onChange(await uploadAvatarImage(store, bot, file));
 		} catch {
 			setError("That image could not be read.");
 		} finally {

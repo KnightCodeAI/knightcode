@@ -882,3 +882,108 @@
 		}
 	}
 }
+
+/* The avatar popover on a bot's pane: Bot and Upload tabs with Reset at the right, then the picker or the drop zone. */
+.kb-avatar-pop {
+	width: 324px;
+	max-width: calc(100vw - 16px);
+	overflow: hidden;
+}
+.kb-avatar-pop__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-8) var(--kb-space-10);
+	border-bottom: 1px solid var(--kb-color-border-subtle);
+}
+.kb-avatar-pop__tabs {
+	display: flex;
+	gap: 2px;
+}
+.kb-avatar-pop__tab,
+.kb-avatar-pop__reset {
+	height: 30px;
+	padding: 0 var(--kb-space-10);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background: transparent;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	cursor: pointer;
+	transition:
+		background-color var(--kb-duration-hover) var(--kb-ease-hover),
+		color var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-avatar-pop__tab:hover,
+.kb-avatar-pop__reset:hover:not(:disabled) {
+	color: var(--kb-color-text);
+}
+.kb-avatar-pop__tab[aria-selected="true"] {
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text);
+}
+.kb-avatar-pop__reset:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.kb-avatar-pop__tab:focus-visible,
+.kb-avatar-pop__reset:focus-visible,
+.kb-avatar-pop__browse:focus-visible {
+	outline: 2px solid var(--kb-color-accent);
+	outline-offset: 1px;
+}
+.kb-avatar-pop__body {
+	padding: var(--kb-space-12) var(--kb-space-8);
+}
+/* Rows of five, as the create dialog has them. */
+.kb-avatar-pop .kb-avatar-picker__shapes {
+	height: 172px;
+	padding-inline: 18px;
+}
+.kb-avatar-pop__drop {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--kb-space-6);
+	min-height: 236px;
+	margin: 0 var(--kb-space-4);
+	border: 1.5px dashed var(--kb-color-border);
+	border-radius: var(--kb-radius-bubble);
+	color: var(--kb-color-text-secondary);
+	text-align: center;
+	transition:
+		border-color var(--kb-duration-hover) var(--kb-ease-hover),
+		background-color var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-avatar-pop__drop[data-over] {
+	border-color: var(--kb-color-accent);
+	background-color: color-mix(in srgb, var(--kb-color-accent) 8%, transparent);
+}
+.kb-avatar-pop__drop p {
+	margin: 0;
+}
+.kb-avatar-pop__or {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-sm);
+}
+.kb-avatar-pop__browse {
+	height: 34px;
+	padding: 0 var(--kb-space-14, 14px);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text);
+	font: inherit;
+	cursor: pointer;
+	transition: background-color var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-avatar-pop__browse:hover {
+	background-color: var(--kb-color-fill-hover);
+}
+.kb-avatar-pop__error {
+	color: var(--kb-color-danger);
+	font-size: var(--kb-font-size-sm);
+}

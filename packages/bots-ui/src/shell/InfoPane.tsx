@@ -2,13 +2,13 @@
 import { ModelPicker } from "../bot/ModelPicker.tsx";
 import { ApiError, type Bot } from "@knightcode/bots-protocol";
 import { useToast } from "../primitives/Toast.tsx";
-import { Pencil, Share, X } from "../icons/index.ts";
+import { Pencil, Settings, Share, X } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { IconButton } from "../primitives/IconButton.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { Tabs } from "../primitives/Tabs.tsx";
-import { Tooltip } from "../primitives/Tooltip.tsx";
+import { AvatarPopover } from "../bot/AvatarEditor.tsx";
 import { exportRecipe } from "../bot/ExportBot.tsx";
 import { ComputerPane } from "../computer/ComputerPane.tsx";
 import { RoutineEditor } from "../routines/RoutineEditor.tsx";
@@ -56,6 +56,11 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 		>
 			<header className="kb-pane__top" data-ref="info-pane-top">
 				<span style={{ display: "flex", gap: 8 }} data-ref="info-pane-actions">
+					<IconButton
+						label="Bot settings"
+						icon={<Settings size={16} strokeWidth={1.75} />}
+						onClick={() => bot && navigate(`/bots/${encodeURIComponent(bot.id)}/settings?edit=1`)}
+					/>
 					<IconButton
 						label="Share"
 						icon={<Share size={16} strokeWidth={1.75} />}
@@ -126,21 +131,19 @@ function PaneHead({ bot }: { bot: Bot }) {
 	return (
 		<div>
 			<div className="kb-pane__head">
-				{/* Pointing at the avatar says it opens its editor: a tinted cover with a pencil, and "Edit avatar". */}
-				<Tooltip content="Edit avatar">
-					<button
-						type="button"
-						className="kb-pane__avatar"
-						data-avatar-box=""
-						aria-label="Edit avatar"
-						onClick={() => navigate(`/bots/${encodeURIComponent(bot.id)}/settings?edit=1`)}
-					>
-						<BotAvatar bot={bot} size={64} pointerArea=".kb-pane" />
-						<span className="kb-pane__avatar-edit" aria-hidden>
-							<Pencil size={20} />
-						</span>
-					</button>
-				</Tooltip>
+				{/* Pointing at the avatar says it edits it: a tinted cover with a pencil, and "Edit avatar". Pressed, it
+				    opens the avatar popover; the rest of the bot's settings are behind the pane's settings button. */}
+				<AvatarPopover
+					bot={bot}
+					trigger={
+						<button type="button" className="kb-pane__avatar" data-avatar-box="" aria-label="Edit avatar">
+							<BotAvatar bot={bot} size={64} pointerArea=".kb-pane" />
+							<span className="kb-pane__avatar-edit" aria-hidden>
+								<Pencil size={20} />
+							</span>
+						</button>
+					}
+				/>
 				<input
 					className="kb-pane__name"
 					aria-label="Bot name"
