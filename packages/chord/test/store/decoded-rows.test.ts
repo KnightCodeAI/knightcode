@@ -127,7 +127,7 @@ describe("decoded rows changed by splices (D61)", () => {
 		expect(decoded).toEqual(["1"]);
 	});
 
-	// Round 7 (Opus S2): nothing pinned that a row taken out leaves the rows by key; a followed list with churn never
+	// Nothing pinned that a row taken out leaves the rows by key; a followed list with churn never
 	// decodes whole, so every row that ever left would stay kept.
 	it("let go of the rows they take out", () => {
 		const { target, decoded } = counting();

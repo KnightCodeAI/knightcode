@@ -683,7 +683,7 @@ describe("a provider's restart under its readers (code review rounds 1 and 2)", 
 	}
 
 	it("runs no statement compiled for the table as it was: no failed frame while another owner commits", async () => {
-		// Round 1 (Sol 3, Opus S1; test list 11a): the other owner commits between the migration's commits, and that
+		// The other owner commits between the migration's commits, and that
 		// commit runs no read at all.
 		const meter = await metered();
 		const { host, migrated, close } = await hosted_(async (gates) => {
@@ -704,7 +704,7 @@ describe("a provider's restart under its readers (code review rounds 1 and 2)", 
 	});
 
 	it("a list's more during the migration waits for the successor: no read of the old statement is registered", async () => {
-		// Round 2 (Sol): `more` on the retired query registered a read of the old plan, which stayed in the index and
+		// `more` on the retired query registered a read of the old plan, which stayed in the index and
 		// failed "no such column" on the next commit.
 		let more: Promise<null> | undefined;
 		const fixture = await hosted_(async (gates) => {
@@ -839,7 +839,7 @@ describe("staging (code review round 1)", () => {
 		await store.close(context);
 	});
 	it("refuses a table given to a reader and a named query given to self.query, as an attempt does", async () => {
-		// Round 2 (Sol S1): a recorded handle says whether it stands for a table or a named query.
+		// A recorded handle says whether it stands for a table or a named query.
 		const store = await memoryStore();
 		const host = createHost({ store, onError: () => {} });
 		const Counted = local("app.counted", { version: 1, params: {}, members: { n: int() } });

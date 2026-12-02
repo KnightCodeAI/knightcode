@@ -24,7 +24,7 @@ const CASES: readonly (readonly [name: string, value: unknown, message: boolean]
 	["a text", "Export", false],
 	["null", null, false],
 	["the three values in a list", ["n", "k", []], false],
-	// Round 2 (Astra): JSON sends a list or bytes as a list, whatever fields they carry.
+	// JSON sends a list or bytes as a list, whatever fields they carry.
 	["a list carrying the three fields", Object.assign([], { namespace: "n", key: "k", params: [] }), false],
 	[
 		"bytes carrying the three fields",

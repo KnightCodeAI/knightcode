@@ -657,7 +657,12 @@ describe("a list window's keys (D61)", () => {
 			.where((i) => eq(i.kind, "a"))
 			.orderBy((i) => i.at, "desc");
 		const plan = new ReadPlan(q, table, {}, "rows", store.reads);
-		const read = new Read(plan, { kind: "window", first: 10, from: { kind: "first", asked: 0 } }, { adopt() {} }, 0);
+		const read = new Read(
+			plan,
+			{ kind: "window", pages: { kind: "pages", first: 10 }, from: { kind: "first", asked: 0 } },
+			{ adopt() {} },
+			0,
+		);
 		const index = new ReadIndex();
 		index.add(read);
 		/** A reader whose runs return `rows`. */
@@ -711,7 +716,7 @@ describe("a list window's keys (D61)", () => {
 		expect(await filed(1, 3, 4, 7)).toEqual([]);
 	});
 
-	// Round 7 (Opus M1, Fable M1, Astra M1): a group's spliced step took key 2 out, its later step ran the window whole;
+	// A group's spliced step took key 2 out, its later step ran the window whole;
 	// adopting the splice changed the adopted rows in place, so no view the index walked showed 2 gone: it stayed filed,
 	// also after the read was deleted (the dead read retained, and a candidate of every later write of 2).
 	it("unfile a key a group's spliced step took out when a later step of the group ran the window whole", async () => {
@@ -809,7 +814,7 @@ describe("a list window's keys (D61)", () => {
 		return { s, items, meter, commitOf, opened, grouped };
 	}
 
-	// Round 7 (Opus M1, through the store): the same group as real commits, a keyed delete then a bulk write; once the
+	// The same group as real commits, a keyed delete then a bulk write; once the
 	// window's query closed, a later delete of the row still tested the dead read, and its Read was never collected.
 	for (const second of ["a bulk write", "a keyed delete"] as const) {
 		it(`leave no key of a closed window filed after a group of a followed delete and ${second}`, async () => {
@@ -818,7 +823,10 @@ describe("a list window's keys (D61)", () => {
 			const keeper = opened("b");
 			await keeper.read({ kind: "rows", range: { limit: 10 } }, { adopt: () => {} }).load(BACKGROUND_CONTEXT);
 			const query = opened("a");
-			const window = query.read({ kind: "window", first: 10, from: { kind: "first", asked: 0 } }, { adopt: () => {} });
+			const window = query.read(
+				{ kind: "window", pages: { kind: "pages", first: 10 }, from: { kind: "first", asked: 0 } },
+				{ adopt: () => {} },
+			);
 			await window.load(BACKGROUND_CONTEXT);
 			await grouped(
 				(c) => c.delete({ id: 2 }),
@@ -836,7 +844,7 @@ describe("a list window's keys (D61)", () => {
 		});
 	}
 
-	// Round 7 (Opus S1): no test filed the keys a group's later step put in (a no-op of that `keysEntered` passed every
+	// No test filed the keys a group's later step put in (a no-op of that `keysEntered` passed every
 	// suite); a row put by the second commit of a group and deleted by the third stayed in the window.
 	it("file the keys a group's later step put in for the steps after it", async () => {
 		const { opened, grouped } = await committing();
@@ -847,7 +855,9 @@ describe("a list window's keys (D61)", () => {
 				if (run.kind === "window") shown = run.rows.map((row) => row.id);
 			},
 		};
-		await query.read({ kind: "window", first: 10, from: { kind: "first", asked: 0 } }, sink).load(BACKGROUND_CONTEXT);
+		await query
+			.read({ kind: "window", pages: { kind: "pages", first: 10 }, from: { kind: "first", asked: 0 } }, sink)
+			.load(BACKGROUND_CONTEXT);
 		await grouped(
 			(c) => c.put({ id: 10, kind: "a", at: 10 }),
 			(c) => c.put({ id: 11, kind: "a", at: 11 }),

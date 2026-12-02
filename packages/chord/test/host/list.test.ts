@@ -3,8 +3,9 @@
 // deletes, bulk writes, group commits) the list's value is a gapless, duplicate-free prefix of the true order, and the
 // whole order when `moreAfter` is false. `more` adds only inserts; a row moving to the top is one move; a list that
 // shows everything takes every row; a bulk write is in its commit's frame; other arguments switch in one frame to a
-// first page; a reload keeps the end; a failed run and a `more` beside a commit lose no loaded row. The model and the
-// earlier bugs: `list-model.test.ts`.
+// first page; a reload keeps the end; a failed run and a `more` beside a commit lose no loaded row. A whole list
+// (no options) reads every row with no limit and follows commits as any window. The model and the earlier
+// bugs: `list-model.test.ts`.
 
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
@@ -43,6 +44,7 @@ import { eq, exists } from "../../src/store/expression.ts";
 import { host } from "../../src/store/host-column.ts";
 import { query } from "../../src/store/query.ts";
 import { Read } from "../../src/store/read.ts";
+import { ReadPlan } from "../../src/store/read-plan.ts";
 import { ReadRefresh } from "../../src/store/reads.ts";
 import type { KeyedChange } from "../../src/store/skip.ts";
 import type { StagedWrite } from "../../src/store/step.ts";
@@ -218,7 +220,10 @@ function serveStore(h: FacetHost, direction: "asc" | "desc" = "desc", probe: Sto
 /** The named query a screen lists. */
 type Listed = "ofGroup" | "ofOther" | "other.ofGroup" | "rows/of.Group" | "rows.of/Group";
 
-function serveScreen(h: FacetHost, first: number, probe: Probe, listed: Listed): void {
+/** A screen's pages: `first` rows each, or the whole list (`self.list` without options). */
+type Pages = number | "whole";
+
+function serveScreen(h: FacetHost, first: Pages, probe: Probe, listed: Listed): void {
 	h.serve(Screen, (_params, self) => {
 		probe.factories++;
 		const shown = self.writable("a");
@@ -233,7 +238,11 @@ function serveScreen(h: FacetHost, first: number, probe: Probe, listed: Listed):
 					: listed === "rows.of/Group"
 						? store["rows.of"].Group
 						: store.rows[listed];
-		const list = self.list("rows", [[named, args]], { first });
+		// A whole list has no `more`: the screen's answers `null`.
+		const list =
+			first === "whole"
+				? { ...self.list("rows", [[named, args]]), more: async () => null }
+				: self.list("rows", [[named, args]], { first });
 		return {
 			list: list.value,
 			more: (ctx) => list.more(ctx),
@@ -250,16 +259,16 @@ const storePlugin = (direction?: "asc" | "desc", probe?: StoreProbe): Plugin => 
 	name: "@test/store",
 	facet: defineFacet((h) => serveStore(h, direction, probe)),
 });
-const screenPlugin = (first: number, probe: Probe = { factories: 0 }, listed: Listed = "ofGroup"): Plugin => ({
+const screenPlugin = (first: Pages, probe: Probe = { factories: 0 }, listed: Listed = "ofGroup"): Plugin => ({
 	name: "@test/screen",
 	facet: defineFacet((h) => serveScreen(h, first, probe, listed)),
 });
 
 /**
- * A host with the store and a screen of pages of `first` rows listing `listed`; `seed` rows of group "a" touched at
- * their id.
+ * A host with the store and a screen of pages of `first` rows (or whole) listing `listed`; `seed` rows of group "a"
+ * touched at their id.
  */
-async function hosted(first: number, seed: number, probe?: Probe, storeProbe?: StoreProbe, listed?: Listed) {
+async function hosted(first: Pages, seed: number, probe?: Probe, storeProbe?: StoreProbe, listed?: Listed) {
 	const store: ChordStore = await memoryStore();
 	const host: Host = createHost({ store, onError: () => {} });
 	const plugins = { store: storePlugin(undefined, storeProbe), screen: screenPlugin(first, probe, listed) };
@@ -529,8 +538,142 @@ describe("pages", () => {
 	});
 });
 
+describe("a whole list over a named query", () => {
+	/** The limits of the selects and the number of keyed statements `read`'s plan makes from now on. */
+	function counted(store: ChordStore): { readonly limits: number[]; paired: number } {
+		const [read] = [...store.reads.on("app.rows:rows")!];
+		const plan = read!.plan;
+		const counts = { limits: [] as number[], paired: 0 };
+		const select = plan.select.bind(plan);
+		plan.select = (range) => {
+			counts.limits.push(range.limit);
+			return select(range);
+		};
+		const paired = plan.paired.bind(plan);
+		plan.paired = (...args) => {
+			counts.paired++;
+			return paired(...args);
+		};
+		return counts;
+	}
+
+	it("reads every row in its first run, with no limit: no end, moreAfter false", async () => {
+		const limits: number[] = [];
+		const select = ReadPlan.prototype.select;
+		ReadPlan.prototype.select = function (range) {
+			limits.push(range.limit);
+			return select.call(this, range);
+		};
+		try {
+			const { screen, close } = await hosted("whole", 60);
+			const all = Array.from({ length: 60 }, (_, at) => 60 - at);
+			expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([all, false]);
+			expect(limits).toEqual([-1]);
+			await close();
+		} finally {
+			ReadPlan.prototype.select = select;
+		}
+	});
+
+	it("follows a keyed write by its rows: one keyed statement, no run", async () => {
+		const { rows, screen, store, close } = await hosted("whole", 60);
+		const counts = counted(store);
+		await rows.touch({ id: 5, at: 500 }, context);
+		await rows.write([{ put: { id: 61, group: "a", touched: 30 } }], context);
+		expect(counts).toEqual({ limits: [], paired: 2 });
+		const all = Array.from({ length: 60 }, (_, at) => 60 - at).filter((id) => id !== 5);
+		all.splice(all.indexOf(30), 0, 61);
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[5, ...all], false]);
+		await close();
+	});
+
+	it("runs whole, with no limit, for a write that names no row and for many written rows", async () => {
+		const { rows, screen, store, close } = await hosted("whole", 10);
+		await rows.write([{ put: { id: 50, group: "b", touched: 50 } }], context);
+		const counts = counted(store);
+		const bulk = Array.from({ length: 20 }, (_, at) => ({ put: { id: 100 + at, group: "a", touched: 1000 + at } }));
+		await rows.write(bulk, context);
+		const expected = [...bulk.map(({ put }) => put.id).reverse(), 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([expected, false]);
+		await rows.clear("a", context);
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[], false]);
+		// The twenty: eight followed by key, the ninth past `max(8, rows / 8)` runs it; the bulk delete runs it
+		// at once.
+		expect(counts).toEqual({ limits: [-1, -1], paired: 8 });
+		await close();
+	});
+
+	// An eighth of the rows is followed by key in one step; one written row more runs it whole.
+	it("follows up to an eighth of its rows by key in one step, and runs whole past that", async () => {
+		const { rows, screen, store, close } = await hosted("whole", 128);
+		const counts = counted(store);
+		const written = (count: number, touched: number) =>
+			Array.from({ length: count }, (_, at) => ({ put: { id: at + 1, group: "a", touched: touched + at } }));
+		await rows.write(written(16, 200), context);
+		expect(counts).toEqual({ limits: [], paired: 16 });
+		await rows.write(written(17, 400), context);
+		expect(counts).toEqual({ limits: [-1], paired: 32 });
+		const touchedLast = Array.from({ length: 17 }, (_, at) => 17 - at);
+		const rest = Array.from({ length: 111 }, (_, at) => 128 - at);
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[...touchedLast, ...rest], false]);
+		await close();
+	});
+
+	// The whole list's object kept "no end", and a paged successor read every row through it.
+	it("keeps no end: its object's successor reading pages opens a first page", async () => {
+		const { screen, host, plugins, close } = await hosted("whole", 10);
+		expect(ids(screen.list.value)).toHaveLength(10);
+		await host.reload([plugins.store, screenPlugin(3)], context);
+		await flushed();
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[10, 9, 8], true]);
+		await screen.more(context);
+		expect(ids(screen.list.value)).toEqual([10, 9, 8, 7, 6, 5]);
+		await close();
+	});
+
+	// The end paged code kept was forgotten only once the whole list published a value; one whose
+	// first read failed left it to the next paged successor.
+	it("forgets an end paged code kept from its declaration, also when its first read fails", async () => {
+		// Row 1 sorts last: neither the two pages nor a first page reads it; the whole list's first run does, and
+		// fails.
+		const { screen, host, plugins, close } = await hosted(2, 10, undefined, { unmapped: 1 });
+		await screen.more(context);
+		expect(ids(screen.list.value)).toEqual([10, 9, 8, 7]);
+		expect((await host.reload([plugins.store, screenPlugin("whole")], context)).failed).toEqual([]);
+		await flushed();
+		expect(screen.state.value.kind).toBe("failed");
+		expect((await host.reload([plugins.store, screenPlugin(2)], context)).failed).toEqual([]);
+		await flushed();
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[10, 9], true]);
+		await close();
+	});
+
+	it("forgets an end paged code kept before it: pages, whole, then pages again is a first page", async () => {
+		const { screen, host, plugins, close } = await hosted(3, 10);
+		await screen.more(context);
+		expect(ids(screen.list.value)).toEqual([10, 9, 8, 7, 6, 5]);
+		await host.reload([plugins.store, screenPlugin("whole")], context);
+		await flushed();
+		expect(ids(screen.list.value)).toHaveLength(10);
+		await host.reload([plugins.store, screenPlugin(3)], context);
+		await flushed();
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[10, 9, 8], true]);
+		await close();
+	});
+
+	it("reads every row when its object's successor reads it whole after pages: the kept end is ignored", async () => {
+		const { screen, host, plugins, close } = await hosted(3, 10);
+		await screen.more(context);
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[10, 9, 8, 7, 6, 5], true]);
+		await host.reload([plugins.store, screenPlugin("whole")], context);
+		await flushed();
+		expect([ids(screen.list.value), screen.list.value.moreAfter]).toEqual([[10, 9, 8, 7, 6, 5, 4, 3, 2, 1], false]);
+		await close();
+	});
+});
+
 describe("arguments that follow a value", () => {
-	// Round 3 (Astra 3): a switch's first load was dropped for a commit's run waiting for adoption; the commit was
+	// A switch's first load was dropped for a commit's run waiting for adoption; the commit was
 	// refused, and the list stayed on the old arguments.
 	it("switch to the new rows when a commit beside the first load is refused", async () => {
 		const { rows, screen, store, close } = await hosted(2, 6);
@@ -692,7 +835,7 @@ describe("reload", () => {
 });
 
 describe("declaration and memory", () => {
-	it("refuses a list without a name, a second list of a name, no page size, and several sources", async () => {
+	it("refuses a list without a name, a second list of a name, options without a page size, and several sources", async () => {
 		const store = await memoryStore();
 		const host = createHost({ store, onError: () => {} });
 		const thrown: string[] = [];
@@ -721,7 +864,7 @@ describe("declaration and memory", () => {
 		await host.get(Bad, {}, context);
 		expect(thrown).toEqual([
 			"app.bad: self.list: a list has a name",
-			"app.bad: self.list: { first: n } is required, a positive integer",
+			"app.bad: self.list: { first: n } is a positive integer; omit the options for a whole list",
 			"app.bad: self.list: a reference's ordered member, or one source, [[namedQuery, args]]",
 			'app.bad: list "a" is declared twice',
 		]);
@@ -743,7 +886,7 @@ describe("declaration and memory", () => {
 });
 
 describe("a failed run", () => {
-	// Round 2 (Fable): a window's end was kept only in its last good run; after a failed one the next run was a first
+	// A window's end was kept only in its last good run; after a failed one the next run was a first
 	// page (or went through the end the window was opened from), and the rows `more` had loaded were gone.
 	it("heals to the rows through the list's end, not to a first page", async () => {
 		const { rows, screen, store, close } = await hosted(2, 6);
@@ -762,7 +905,7 @@ describe("a failed run", () => {
 		await close();
 	});
 
-	// Round 2 (Opus M1): a list that showed everything after two `more` calls healed to a first page with `moreAfter`.
+	// A list that showed everything after two `more` calls healed to a first page with `moreAfter`.
 	it("heals a list that showed everything to every row: no loaded row leaves, moreAfter stays false", async () => {
 		const { rows, screen, store, close } = await hosted(2, 6);
 		await screen.more(context);
@@ -781,7 +924,7 @@ describe("a failed run", () => {
 		await close();
 	});
 
-	// Round 2 (Astra 4): a statement that fails once (a table missing for one run) healed to the first page.
+	// A statement that fails once (a table missing for one run) healed to the first page.
 	it("heals after a failed statement through the end the list had", async () => {
 		const { rows, screen, store, close } = await hosted(2, 8);
 		await screen.more(context);
@@ -799,7 +942,7 @@ describe("a failed run", () => {
 		await close();
 	});
 
-	// Round 3 (Astra 4): in one commit group, a step that took a `more`, a step whose run failed, and a step after it:
+	// In one commit group, a step that took a `more`, a step whose run failed, and a step after it:
 	// the third started from the last adopted end and lost the page the first had taken.
 	it("in a commit group keeps the page an earlier step took across a later step's failure", async () => {
 		const { screen, store, host, close } = await hosted(2, 8);
@@ -882,7 +1025,7 @@ describe("a failed run", () => {
 });
 
 describe("more beside a commit", () => {
-	// Round 2 (Astra 1): the commit committed after its step and before its adoption; the load read meanwhile and was
+	// The commit committed after its step and before its adoption; the load read meanwhile and was
 	// overtaken by the adoption, which had not taken the request: `more` resolved without its page. A load now runs
 	// between commits: it reads once the commit was adopted.
 	it("a more asked while a commit is in its step reads after that commit's adoption and loads its page", async () => {
@@ -907,7 +1050,7 @@ describe("more beside a commit", () => {
 		await close();
 	});
 
-	// Round 2 (Fable): the commit's step had followed its writes before `more` was asked; its adoption overtook the
+	// The commit's step had followed its writes before `more` was asked; its adoption overtook the
 	// load (one read now carries both), the load's run was dropped, and nothing was loaded until a later commit.
 	it("a more asked while a commit that already followed its writes is in its step loads its page", async () => {
 		const { rows, screen, store, close } = await hosted(2, 6);
@@ -925,7 +1068,7 @@ describe("more beside a commit", () => {
 });
 
 describe("more", () => {
-	// Round 5 (Astra 2): a page the mapping failed on saved its end but not its request; a provider reload then opened
+	// A page the mapping failed on saved its end but not its request; a provider reload then opened
 	// through that end and asked the same page again.
 	it("whose rows the mapping failed on is asked once by a provider reload, not twice", async () => {
 		const { screen, host, plugins, close } = await hosted(2, 10, undefined, { unmapped: 8 });
@@ -937,7 +1080,7 @@ describe("more", () => {
 		await close();
 	});
 
-	// Round 5 (Astra 3): a last page the mapping fails on has no end; a second `more` resolved as if nothing followed.
+	// A last page the mapping fails on has no end; a second `more` resolved as if nothing followed.
 	it("on a last page the mapping fails on rejects again", async () => {
 		const { screen, close } = await hosted(2, 4, undefined, { unmapped: 2 });
 		await expect(screen.more(context)).rejects.toThrow("a row the mapping cannot read");
@@ -946,7 +1089,7 @@ describe("more", () => {
 		await close();
 	});
 
-	// Round 5 (Astra 3): a `more` asked while a new target's first run waited resolved (or lost its request) when that
+	// A `more` asked while a new target's first run waited resolved (or lost its request) when that
 	// run failed; it is the new window's request now, and the run that heals the list takes it.
 	it("asked of a new target whose first run fails rejects, and the healing run loads its page", async () => {
 		const { screen, rows, close } = await hosted(2, 6);
@@ -1015,7 +1158,7 @@ describe("more", () => {
 		}
 	});
 
-	// Round 5 (Astra 3): the new target's first run read its rows; the mapping failed on one, and the `more` resolved.
+	// The new target's first run read its rows; the mapping failed on one, and the `more` resolved.
 	it("asked of a new target whose first rows the mapping fails on rejects", async () => {
 		const { screen, rows, close } = await hosted(2, 6, undefined, { unmapped: 12 });
 		await rows.write(
@@ -1049,7 +1192,7 @@ describe("more", () => {
 		}
 	});
 
-	// Round 5 (Astra 3): a warm page whose load failed once; a second `more` loads both pages.
+	// A warm page whose load failed once; a second `more` loads both pages.
 	it("after a rejected warm page loads both pages", async () => {
 		const { screen, store, close } = await hosted(2, 8);
 		const [read] = [...store.reads.on("app.rows:rows")!];
@@ -1065,7 +1208,7 @@ describe("more", () => {
 		await close();
 	});
 
-	// Round 5 (Astra 4): a `more` asked again while the list healed from a failed commit's run rejected with that old
+	// A `more` asked again while the list healed from a failed commit's run rejected with that old
 	// failure (the list was failed when it was asked) and never asked for its page. Round 9 (D86): the load queued for the
 	// rejected call takes nothing; the next commit's run heals the list and takes its request.
 	it("asked again while a commit heals the list from a failed run waits for its page", async () => {
@@ -1123,7 +1266,7 @@ describe("more", () => {
 			await close();
 		}
 	});
-	// Round 4 (Astra 3): the request was served before the rows were decoded; a mapping that throws on a loaded row
+	// The request was served before the rows were decoded; a mapping that throws on a loaded row
 	// failed the list and `more` resolved.
 	it("rejects when a row it loaded cannot be mapped; the list heals through its end", async () => {
 		const { rows, screen, close } = await hosted(2, 6, undefined, { unmapped: 4 });
@@ -1139,7 +1282,7 @@ describe("more", () => {
 		await close();
 	});
 
-	// Round 4 (Astra 3): a `more` waiting for a new target's first run resolved when that run failed.
+	// A `more` waiting for a new target's first run resolved when that run failed.
 	it("waiting for a new target's first run rejects when that run fails", async () => {
 		const { rows, screen, close } = await hosted(2, 6);
 		await rows.write(
@@ -1170,7 +1313,7 @@ describe("more", () => {
 		}
 	});
 
-	// Round 3 (Astra 2): a load that read the rows behind the end before a delete of one of them showed it.
+	// A load that read the rows behind the end before a delete of one of them showed it.
 	it("shows no row deleted while its load read: the load runs between commits", async () => {
 		const { rows, screen, store, close } = await hosted(2, 4);
 		const [read] = [...store.reads.on("app.rows:rows")!];
@@ -1201,7 +1344,7 @@ describe("more", () => {
 		}
 	});
 
-	// Round 3 (Astra 7): a load's run that was dropped (its window replaced while it read) stayed reachable, with the
+	// A load's run that was dropped (its window replaced while it read) stayed reachable, with the
 	// rows it extended.
 	it("keeps nothing of a load's run that was dropped", async () => {
 		const { screen, store, close } = await hosted(50, 2000);
@@ -1235,7 +1378,7 @@ describe("more", () => {
 		}
 	});
 
-	// Round 3 (Astra 6): a commit's run that failed released the waiting `more` as if its rows were shown.
+	// A commit's run that failed released the waiting `more` as if its rows were shown.
 	it("rejects with a failed run's error; its request stays, and the run that heals the list takes it", async () => {
 		const { rows, screen, store, close } = await hosted(2, 6);
 		const [read] = [...store.reads.on("app.rows:rows")!];
@@ -1264,7 +1407,7 @@ describe("more", () => {
 		await close();
 	});
 
-	// Round 2 (Astra 7): a warm `more` read every loaded row again, then the page: quadratic over a scroll.
+	// A warm `more` read every loaded row again, then the page: quadratic over a scroll.
 	it("reads only the next page and its witness beside no commit", async () => {
 		const { screen, store, close } = await hosted(50, 2000);
 		for (let page = 0; page < 19; page++) await screen.more(context);
@@ -1282,7 +1425,7 @@ describe("more", () => {
 		await close();
 	});
 
-	// Round 2 (Astra 3): a switch's load still running when the next switch replaced it failed late; its error reached
+	// A switch's load still running when the next switch replaced it failed late; its error reached
 	// the store's guard and stopped the store.
 	it("of a window another switch replaced, failing late, is no failure of the store", async () => {
 		const { rows, screen, store, close } = await hosted(2, 4);
@@ -1319,7 +1462,7 @@ describe("more", () => {
 });
 
 describe("restart", () => {
-	// Round 5 (Astra 1): one declaration exposed by two members took the name of the last one checked; when the
+	// One declaration exposed by two members took the name of the last one checked; when the
 	// provider stopped sharing it, the unchanged member's query lost its end, and the other member's took it.
 	it("keeps an unchanged member's end when another member stops sharing its declaration", async () => {
 		const { screen, host, plugins, close } = await hosted(2, 8, undefined, { aliased: true });
@@ -1344,7 +1487,7 @@ describe("restart", () => {
 		await close();
 	});
 
-	// Round 5 (Astra 1): member `rows` with query "of.Group" and member "rows.of" with query "Group" joined to one name.
+	// Member `rows` with query "of.Group" and member "rows.of" with query "Group" joined to one name.
 	it("into a member and query whose names join to the same text opens a first page", async () => {
 		const { rows, screen, host, plugins, close } = await hosted(2, 2, undefined, undefined, "rows/of.Group");
 		expect(screen.list.value.moreAfter).toBe(false);
@@ -1357,7 +1500,7 @@ describe("restart", () => {
 		expect([screen.list.value.rows.length, screen.list.value.moreAfter]).toEqual([2, true]);
 		await close();
 	});
-	// Round 4 (Astra 1): a named query's identity was the number of its `self.queries` call; a provider that declared
+	// A named query's identity was the number of its `self.queries` call; a provider that declared
 	// its members in another order gave the same query another identity (and another query its identity).
 	it("of a provider that declares its queries members in another order keeps the end of the same query", async () => {
 		const { screen, host, plugins, close } = await hosted(2, 8);
@@ -1385,7 +1528,7 @@ describe("restart", () => {
 		await close();
 	});
 
-	// Round 3 (Astra 5): two members' queries of one name, table and order shared an identity (owner and name).
+	// Two members' queries of one name, table and order shared an identity (owner and name).
 	it("into another member's query of the same name opens a first page", async () => {
 		const { rows, screen, host, plugins, close } = await hosted(2, 2);
 		expect(screen.list.value.moreAfter).toBe(false);
@@ -1399,7 +1542,7 @@ describe("restart", () => {
 		await close();
 	});
 
-	// Round 3 (Astra, restore.ts): the first run of a window opened from a kept end fails; the next one restores it.
+	// The first run of a window opened from a kept end fails; the next one restores it.
 	it("whose first run through the kept end fails restores the end with the next run", async () => {
 		const { rows, screen, host, plugins, close } = await hosted(2, 8);
 		await screen.more(context);
@@ -1426,7 +1569,7 @@ describe("restart", () => {
 		}
 	});
 
-	// Round 3 (Astra 1): a provider's retirement closed the window's query without aborting its load, whose late
+	// A provider's retirement closed the window's query without aborting its load, whose late
 	// failure stopped the store.
 	it("of the provider aborts the window's load running then: its late failure is no failure of the store", async () => {
 		const { screen, host, plugins, store, close } = await hosted(2, 6);
@@ -1466,7 +1609,7 @@ describe("restart", () => {
 			await close();
 		}
 	});
-	// Round 2 (Astra 5): a successor reading another named query of the same table, order and arguments got the
+	// A successor reading another named query of the same table, order and arguments got the
 	// depth of the old one (every row) instead of a first page.
 	it("into another named query opens a first page", async () => {
 		const { rows, screen, host, plugins, close } = await hosted(2, 2);
@@ -1483,7 +1626,7 @@ describe("restart", () => {
 });
 
 describe("a rolled-back commit", () => {
-	// Round 2 (Astra 8): a refused step's run (every row it read) and the keys the index filed by it stayed until the
+	// A refused step's run (every row it read) and the keys the index filed by it stayed until the
 	// next write to the window.
 	it("keeps nothing of the run its step made", async () => {
 		const { rows, screen, store, close } = await hosted(2, 2);
@@ -1603,7 +1746,7 @@ describe("an exists query", () => {
 });
 
 describe("the commit queue", () => {
-	// Round 4 (Fable): a window's first load waited in the commit queue; an export holding the queue (a session's
+	// A window's first load waited in the commit queue; an export holding the queue (a session's
 	// snapshot upload) kept every object with a list from going live until it ended (`readyTimeout`).
 	it("a list opens while an export holds the commit queue; its more waits for the export", async () => {
 		const { store, host, screen, close } = await hosted(2, 6);
@@ -1623,7 +1766,7 @@ describe("the commit queue", () => {
 		await close();
 	});
 
-	// Round 4 (Astra 2): a commit queued after a `more`'s load joined a group queued before it and ran first: a delete
+	// A commit queued after a `more`'s load joined a group queued before it and ran first: a delete
 	// asked after the `more` was applied before its page was read, and the page ended elsewhere.
 	it("a commit queued after a more's load runs after it: a later delete is applied to the loaded page", async () => {
 		const { screen, rows, store, close } = await hosted(2, 6);
@@ -1658,7 +1801,7 @@ describe("the commit queue", () => {
 		}
 	});
 
-	// Round 4 (Astra 4): the windows of switches made while an export held the queue stayed reachable through their
+	// The windows of switches made while an export held the queue stayed reachable through their
 	// queued loads until the export ended.
 	it("keeps no window another switch replaced while an export holds the queue", async () => {
 		const { screen, store, close } = await hosted(2, 6);
@@ -1677,7 +1820,7 @@ describe("the commit queue", () => {
 			await close();
 		}
 	});
-	// Round 5 (Astra 5): a window whose `more` waited in the queue behind an export stayed reachable through that queued
+	// A window whose `more` waited in the queue behind an export stayed reachable through that queued
 	// turn after a switch replaced it, until the export ended.
 	it("keeps no window replaced while its more waited behind an export", async () => {
 		const { screen, rows, store, close } = await hosted(2, 6);
@@ -1715,7 +1858,7 @@ describe("the commit queue", () => {
 		}
 	});
 
-	// Round 5 (Astra, should): a new window's first load reads once, outside the queue; the commit queued before it
+	// A new window's first load reads once, outside the queue; the commit queued before it
 	// that touches its rows follows it by key, no second full read.
 	it("a switch's first load reads once while an export holds the queue; the commit behind it follows by key", async () => {
 		const { rows, screen, store, close } = await hosted(2, 6);
@@ -1782,7 +1925,7 @@ describe("requests across windows", () => {
 		};
 	};
 
-	// Round 6 (Astra 1): requests were counted for the whole list and restored by the kept end: one asked of a pending
+	// Requests were counted for the whole list and restored by the kept end: one asked of a pending
 	// B extended A when the arguments went back to A.
 	it("asked of a pending window is dropped when the list reads another read: A, then B, then A", async () => {
 		const { screen, rows, close } = await hosted(2, 6);
@@ -1804,7 +1947,7 @@ describe("requests across windows", () => {
 		}
 	});
 
-	// Round 6 (Astra 1): a provider restart with the same query before B's first frame dropped B's request (the kept end
+	// A provider restart with the same query before B's first frame dropped B's request (the kept end
 	// was A's).
 	it("asked of a pending window stays its read's across a provider restart before that window ran", async () => {
 		const { screen, host, plugins, rows, close } = await hosted(2, 6);
@@ -1826,7 +1969,7 @@ describe("requests across windows", () => {
 		}
 	});
 
-	// Round 6 (Astra 1): B's first rows could not be mapped (the call rejected); a provider reload that fixes the mapping
+	// B's first rows could not be mapped (the call rejected); a provider reload that fixes the mapping
 	// healed B to its first page only.
 	it("rejected on a pending window's rows stays its read's through the provider reload that heals it", async () => {
 		const { screen, host, plugins, rows, close } = await hosted(2, 6, undefined, { unmapped: 15 });
@@ -1851,7 +1994,7 @@ describe("requests across windows", () => {
 		}
 	});
 
-	// Round 6 (Astra 3, Fable S1): refused arguments rejected the waiting call and dropped its request; the same read
+	// Refused arguments rejected the waiting call and dropped its request; the same read
 	// back again showed no more rows. The request stays for a window of the same read.
 	it("rejected by refused arguments stays for the same read when the arguments come back", async () => {
 		const { screen, store, close } = await hosted(2, 6);
@@ -1875,7 +2018,7 @@ describe("requests across windows", () => {
 		}
 	});
 
-	// Round 7 (Astra M3): `more` calls ran one after another, each choosing its window when its turn came: two calls
+	// `more` calls ran one after another, each choosing its window when its turn came: two calls
 	// asked of A while an export held the queue were A's and B's once the arguments switched to B, and B loaded a page
 	// nobody asked of it.
 	it("asked twice of A while a load waits are A's: a switch to B drops both", async () => {
@@ -1922,7 +2065,7 @@ describe("requests across windows", () => {
 		}
 	});
 
-	// Round 6 (Astra 2): a `more` asked while the provider restarted was counted as the retired window's; the successor's
+	// A `more` asked while the provider restarted was counted as the retired window's; the successor's
 	// other order dropped it.
 	it("asked while the provider restarts is the successor's, whatever it reads", async () => {
 		const { screen, host, plugins, close } = await hosted(2, 6);
@@ -1955,7 +2098,7 @@ describe("requests across windows", () => {
 		}
 	});
 
-	// Round 6 (Astra 4): a `more` asked while a new window's first run read the whole target waited for a load behind
+	// A `more` asked while a new window's first run read the whole target waited for a load behind
 	// an export, though its list already showed everything.
 	it("asked while a window's first run reads every row resolves when it shows them, export or not", async () => {
 		const { screen, rows, store, close } = await hosted(2, 6);
@@ -2000,7 +2143,7 @@ describe("page requests in the commit queue", () => {
 		return counted;
 	};
 
-	// Round 8 (Astra M1): the load queued for the first `more` took the second one too, though a delete was queued
+	// The load queued for the first `more` took the second one too, though a delete was queued
 	// between them; it read the second page before the delete (the list kept 3 and lost 2).
 	it("a more asked after a delete was queued behind a waiting load takes its page after the delete", async () => {
 		const { screen, rows, store, close } = await hosted(2, 8);
@@ -2024,7 +2167,7 @@ describe("page requests in the commit queue", () => {
 		}
 	});
 
-	// Round 8 (Astra M1): a `more` asked while the first load read queued nothing; the delete queued after it came
+	// A `more` asked while the first load read queued nothing; the delete queued after it came
 	// first, and the commit's run read the second page after the delete (an extra row 2).
 	it("a more asked while a load reads takes its page before a delete queued after it", async () => {
 		const { screen, rows, store, close } = await hosted(2, 8);
@@ -2114,7 +2257,7 @@ describe("page requests in the commit queue", () => {
 		});
 	}
 
-	// Round 8 (Astra M2): a `more` asked from the failure call while the failed load had not returned joined it and
+	// A `more` asked from the failure call while the failed load had not returned joined it and
 	// queued nothing: it never settled.
 	it("a more asked from the watch's failure call gets a load of its own, which loads the failed page too", async () => {
 		const { screen, store, close } = await hosted(2, 8);
@@ -2140,7 +2283,7 @@ describe("page requests in the commit queue", () => {
 		}
 	});
 
-	// Round 9 (Astra M1): the call asked after an export queued behind a commit resolved while that export still held the
+	// The call asked after an export queued behind a commit resolved while that export still held the
 	// queue: the commit's run took its request.
 	it("a more asked after an export queued behind a commit waits for that export", async () => {
 		const { screen, rows, store, close } = await hosted(2, 8);
@@ -2173,7 +2316,7 @@ describe("page requests in the commit queue", () => {
 		}
 	});
 
-	// Round 9 (Astra M2, D86): a load queued before a failure ran after it rejected its call and healed the list with no
+	// A load queued before a failure ran after it rejected its call and healed the list with no
 	// new request and no commit.
 	it("a load queued for a call a failed load rejected takes nothing", async () => {
 		const { screen, store, close } = await hosted(2, 8);
@@ -2241,7 +2384,7 @@ describe("page requests in the commit queue", () => {
 		}
 	});
 
-	// Round 9 (Astra, should): a window's adoption looked for a queued load covering its requests by walking every queued
+	// A window's adoption looked for a queued load covering its requests by walking every queued
 	// load: quadratic with two screens' interleaved loads. The newest queued load says it.
 	for (const n of [8, 16]) {
 		it(`finds whether a queued load covers its requests without walking two screens' ${n} queued loads`, async () => {
@@ -2385,7 +2528,7 @@ describe("page requests in the commit queue", () => {
 		};
 	};
 
-	// Round 10 (Astra, D89): a failure and the commit that heals it, in one group or in two, give the same list: the load
+	// A failure and the commit that heals it, in one group or in two, give the same list: the load
 	// queued for the request the failure rejected is suspended, still covers it, and reads at its place once a commit
 	// healed the list (one group's later step cannot know an earlier step's adoption will fail).
 	const failures = {
@@ -2489,7 +2632,7 @@ describe("page requests in the commit queue", () => {
 		}
 	});
 
-	// Round 11 (D89): a request asked after a failure (here from the failure call) must not join the load the failure
+	// A request asked after a failure (here from the failure call) must not join the load the failure
 	// suspended, though that load is still queued last: it would take nothing while the list stays failed.
 	it("a more asked from the failure call while a suspended load is queued last gets a load of its own", async () => {
 		const { screen, rows, store, close } = await hosted(2, 8);
@@ -2536,7 +2679,7 @@ describe("page requests in the commit queue", () => {
 		}
 	});
 
-	// Round 11 (Astra): suspension forgot the load queued last; once a heal resumed it, the next request on the healed
+	// Suspension forgot the load queued last; once a heal resumed it, the next request on the healed
 	// list queued a second load though nothing was queued between them (two frames instead of D77's one).
 	it("a request on the healed list joins the resumed load queued last: one load, one frame", async () => {
 		const probe: StoreProbe = {};
@@ -2659,7 +2802,7 @@ describe("page requests in the commit queue", () => {
 	});
 });
 
-// Round 9 (Opus M1): a commit that runs the window (a gate write: the window runs at every write of its `exists` table
+// A commit that runs the window (a gate write: the window runs at every write of its `exists` table
 // while a `more` is asked), queued before a delete of another owner, took a `more` asked after the delete was queued and
 // read its page before the delete: the page lost a row (D77: a request asked after a commit was queued is read after it).
 describe("a page request asked after two queued commits", () => {
@@ -2772,7 +2915,7 @@ describe("a page request asked after two queued commits", () => {
 		});
 	}
 
-	// Round 10 (D88): a request carried into a new window (here by a binding change of the query's column set) is read at
+	// A request carried into a new window (here by a binding change of the query's column set) is read at
 	// that window's first run, wherever it falls: the switch reads the target again. The pending window's read is
 	// registered at the rebind; the first commit after it (C) runs it whole, with the carried page, before D.
 	it("after a rebind, the carried request is read at the new window's first run, wherever it falls", async () => {
@@ -2832,7 +2975,7 @@ describe("a page request asked after two queued commits", () => {
 	});
 });
 
-// Round 10 (Astra): a binding change or a ready table registers the displayed window's read anew while another target
+// A binding change or a ready table registers the displayed window's read anew while another target
 // is pending (its join's table held): the old window keeps making the list's value, and its new registration must keep
 // the queued load's place (the window carry), or the next commit's run takes the page early. D88 concerns the new window
 // only; this is the old, still displayed one.
@@ -3029,7 +3172,7 @@ describe("host data", () => {
 		await close();
 	});
 
-	// Round 7 (Astra M2): the delete chose its reads when it was queued; a list switched to the session while the delete
+	// The delete chose its reads when it was queued; a list switched to the session while the delete
 	// waited behind an export opened its first page outside the queue and kept the deleted row.
 	it("a host data delete queued behind an export also runs a list that switched to its rows meanwhile", async () => {
 		const { store, h, view, close } = await labelled();
@@ -3060,7 +3203,7 @@ describe("host data", () => {
 		}
 	});
 
-	// Round 8 (Astra M3): a refused import left its whole run of the list as the window's tentative run: the rows it
+	// A refused import left its whole run of the list as the window's tentative run: the rows it
 	// imported stayed filed under the list (a candidate of every write of them) and retained, until another run.
 	it("a refused host data import lets go of its runs: the rows it would have imported are not filed under the list", async () => {
 		const { store, h, view, close } = await labelled();
@@ -3112,7 +3255,7 @@ describe("the frame of a followed commit", () => {
 	}
 	const put = (id: number, touched: number) => ({ put: { id, group: "a", touched } });
 
-	// Round 7 (Astra M4): adjacent rows replaced where they stand made one splice of several rows out and in, sent as a
+	// Adjacent rows replaced where they stand made one splice of several rows out and in, sent as a
 	// splice of whole rows: also when nothing changed in them, and as whole rows where two fields changed.
 	it("sends nothing for rows written again unchanged next to each other", async () => {
 		const { rows, screen, close } = await hosted(4, 6);
@@ -3134,7 +3277,7 @@ describe("the frame of a followed commit", () => {
 		await close();
 	});
 
-	// Round 7 (Fable): a row put where another went out in one transaction was sent as a field diff of the other row.
+	// A row put where another went out in one transaction was sent as a field diff of the other row.
 	it("sends a row put where a row of another key went out as a splice, not as the other row's diff", async () => {
 		const { rows, screen, close } = await hosted(4, 0);
 		await rows.write([put(3, 30), put(2, 20), put(1, 10)], context);
@@ -3186,9 +3329,9 @@ describe("the frame of a followed commit", () => {
 });
 
 describe("what a failed list keeps", () => {
-	// Round 7 (Astra M5): the value's baseline (the window it was made from, its rows) stayed after the window closed:
+	// The value's baseline (the window it was made from, its rows) stayed after the window closed:
 	// refused arguments kept the closed window, a replacement that failed kept the retired provider's query.
-	// Round 8 (Astra, should): the decoder's rows are the window's stored rows; a list that kept its decoding kept them
+	// The decoder's rows are the window's stored rows; a list that kept its decoding kept them
 	// after the window went.
 	it("keeps no closed window after refused arguments, nor its rows, only its last value's failure", async () => {
 		const windows = instancesOf(ListWindow, "open");

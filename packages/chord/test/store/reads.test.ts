@@ -336,7 +336,7 @@ describe("a window's read registered anew", () => {
 		const query = new OpenQuery({ store, batch }, spec, "rows", { rebound: () => {} }, context);
 		const shown = { rows: [] as unknown[] };
 		const open = query.read(
-			{ kind: "window", first: 2, from: { kind: "first", asked: 0 } },
+			{ kind: "window", pages: { kind: "pages", first: 2 }, from: { kind: "first", asked: 0 } },
 			{
 				adopt: (run) => {
 					if (run.kind === "window") shown.rows = run.rows.map((row) => row.id);
@@ -354,7 +354,7 @@ describe("a window's read registered anew", () => {
 		return { notes, tags, commit, query, open, shown, registerAgain, settled };
 	}
 
-	// Round 10 (Opus S1): the new registration's window takes its predecessor's queued-load place: the first commit's run
+	// The new registration's window takes its predecessor's queued-load place: the first commit's run
 	// (a bulk write; the new read has no rows yet, so it runs) must not take the request, read after the second commit.
 	it("keeps a request with a queued load for that load", async () => {
 		const { notes, commit, query, open, shown, registerAgain, settled } = await windowed();
@@ -378,7 +378,7 @@ describe("a window's read registered anew", () => {
 		}
 	});
 
-	// Round 10 (Opus S2): the new registration's window takes its predecessor's requests and end: a run of it reads
+	// The new registration's window takes its predecessor's requests and end: a run of it reads
 	// through the end the window had (not a first page and its pages, which the rows put in front made shorter), and a
 	// `more` after it loads the next page.
 	it("keeps the rows its predecessor loaded and the requests it was asked", async () => {
