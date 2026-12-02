@@ -3,13 +3,14 @@
 // neither run code nor stall the page. Until KaTeX loads, and when the formula does not parse, the source shows.
 import { useEffect, useState } from "react";
 
-type KatexModule = typeof import("katex");
+/** KaTeX itself (the module's default export). */
+type KatexModule = typeof import("katex").default;
 let loading: Promise<KatexModule> | undefined;
 let loaded: KatexModule | undefined;
 
 function loadKatex(): Promise<KatexModule> {
 	loading ??= import("katex").then((module) => {
-		loaded = (module as { default?: KatexModule }).default ?? module;
+		loaded = module.default;
 		return loaded;
 	});
 	return loading;
