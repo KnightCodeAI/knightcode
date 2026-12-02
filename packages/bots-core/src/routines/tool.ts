@@ -10,9 +10,11 @@ import type { Database, Sql } from "@knightcode/bots-ports";
 import { defineTool, type ToolRegistration } from "@knightcode/durable";
 import { bool, lit, obj, opt, str, union } from "@knightcode/schema";
 import { addCard, addHostEntry } from "../threads/host-entries.ts";
+import { QUIET_TAKEN } from "../threads/live-view.ts";
 import { parseCron } from "./schedule.ts";
 import { type RoutineInput, RoutineStore } from "./store.ts";
 import { indexRoutine } from "./triggers.ts";
+import { setRunVerdict } from "./verdict.ts";
 
 /** What the tool runs on: the bot's routines, whether its run read outside text, and what follows a change. */
 export interface RoutineToolContext {
@@ -26,7 +28,17 @@ export interface RoutineToolContext {
 	 * was added or removed, so the provider's registrations follow too.
 	 */
 	changed(appEvents: boolean): Promise<void>;
+	/**
+	 * The routine run going on in conversation `conversationId`, if one is: its request id, whether it is the owner's
+	 * Test run, and its lane (the bot's chat, or beside it). Undefined where no routine runs.
+	 */
+	routineRun?(conversationId: string): Promise<RoutineRunHere | undefined>;
+	/** The run in the bot's chat ends with nothing new: its answer is not previewed or pushed. */
+	quieted?(): void;
 }
+
+/** A routine run as my_routines sees it from inside. */
+export type RoutineRunHere = { requestId: string; test: boolean; lane: "chat" | "alongside" };
 
 const MAX_OWN = 20;
 
@@ -126,10 +138,19 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 	return defineTool({
 		name: "my_routines",
 		description:
-			"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder); optional ends (ISO time: no run after it) and until (an outcome: it runs until that is reached). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses), ends (none clears), until. cancel: id. finish: id and reached (what was reached), for a routine that runs until an outcome, once the outcome is reached. record: id and value (what this run checked: a price, a count, a status), with summary and source (its link), so the next run compares with it. You may change or cancel only routines you made; ask the owner for theirs.",
+			"Your routines (prompts you run on a schedule). action list: all of them, with ids. create: needs name, prompt, and cron (five fields, in timeZone) or at (one ISO time, a reminder); optional ends (ISO time: no run after it) and until (an outcome: it runs until that is reached). update: id plus any of name, prompt, cron/at, timeZone, active (false pauses), ends (none clears), until. cancel: id. finish: id and reached (what was reached), for a routine that runs until an outcome, once the outcome is reached. record: id and value (what this run checked: a price, a count, a status), with summary and source (its link), so the next run compares with it. Inside a routine run only: nothing_new, when the run found nothing the owner needs to hear and changed nothing (nothing is shown or sent); failed, with reason, when its task could not be done (the run shows as failed). You may change or cancel only routines you made; ask the owner for theirs.",
 		deferred: true,
 		parameters: obj({
-			action: union([lit("list"), lit("create"), lit("update"), lit("cancel"), lit("finish"), lit("record")]),
+			action: union([
+				lit("list"),
+				lit("create"),
+				lit("update"),
+				lit("cancel"),
+				lit("finish"),
+				lit("record"),
+				lit("nothing_new"),
+				lit("failed"),
+			]),
 			id: opt(str()),
 			name: opt(str()),
 			prompt: opt(str()),
@@ -143,8 +164,35 @@ export function myRoutinesTool(context: RoutineToolContext): ToolRegistration {
 			value: opt(str({ description: "For record: the value this run checked, as the next run should compare it" })),
 			summary: opt(str({ description: "For record: what the value means, in a few words" })),
 			source: opt(str({ description: "For record: where it was read (a link)" })),
+			reason: opt(str({ description: "For failed: why the task could not be done, in a sentence" })),
 		}),
-		execute: async (args) => {
+		execute: async (args, api) => {
+			if (args.action === "nothing_new" || args.action === "failed") {
+				const run = await context.routineRun?.(String(api.conversationId));
+				if (!run)
+					return say(
+						`${args.action} is only for a routine run, and none is running here: answer the owner as usual.`,
+						true,
+					);
+				if (args.action === "failed") {
+					const reason = args.reason?.trim();
+					if (!reason) return say("failed needs the reason the task could not be done.", true);
+					await database.account(accountId, (sql) =>
+						setRunVerdict(sql, accountId, botId, run.requestId, { failed: reason }),
+					);
+					return say(
+						"Noted: this run shows as failed, with that reason. Now end with your report: what you tried, what stopped you, and what the owner can do.",
+					);
+				}
+				// The owner started a Test run to see its answer.
+				if (run.test) return say("This is the owner's Test run: they are watching it, so answer with your report.");
+				const kept = await database.account(accountId, (sql) =>
+					setRunVerdict(sql, accountId, botId, run.requestId, { quiet: true }),
+				);
+				if ("failed" in kept) return say("This run already reported a failure, so its report shows: end with it.");
+				if (run.lane === "chat") context.quieted?.();
+				return say(`${QUIET_TAKEN} End now: reply with exactly PASS.`);
+			}
 			const routines = await database.account(accountId, (sql) => new RoutineStore(sql, accountId, botId).list());
 			if (args.action === "list")
 				return say(routines.length ? routines.map(describe).join("\n") : "You have no routines.");

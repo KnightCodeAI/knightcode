@@ -147,6 +147,37 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		socket.ws.close();
 	}, 90_000);
 
+	it("posts nothing but its end line when a routine beside the chat finds nothing new", async () => {
+		let now = Date.UTC(2026, 0, 5, 10, 58);
+		setRoutineClock(() => now);
+		const { client, bot, accountId } = await owner("Besidequiet");
+		const routine = await create(client, bot.id, { name: "Stock check", prompt: "Check the stock.", triggers: [{ kind: "schedule", cron: "0 11 * * *", timeZone: "UTC" }], grant: reviewGrant });
+		await answering("Besidequiet", [
+			{ tool: "set_status", args: { status: "Starting the long job" } },
+			{ tool: "set_status", args: { status: "Still on the long job" }, delayMs: 6_000 },
+			"Finished the long job.",
+		]);
+		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forText: { 'Routine "Stock check" is running now': "PASS" } }) });
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", botId: bot.id, text: "Do the long job", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 10_000 }).toBe(true);
+		now = Date.UTC(2026, 0, 5, 11, 0, 30);
+		await fireDue(routines, accountId, bot.id);
+		await expect
+			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "event" && entry.text === 'Routine "Stock check" finished beside this chat with nothing new to report.'), { timeout: 20_000 })
+			.toBe(true);
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
+		// Neither a "PASS" bubble nor a note in the chat's transcript that would start a run on it.
+		expect(socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text.trim() === "PASS")).toBe(false);
+		expect((await harness.database.query("SELECT 1 FROM bot_inputs WHERE id LIKE 'alongside-note:%' AND bot_id = $1", [bot.id])).rowCount).toBe(0);
+		const requests = ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; recent: string }[] }).requests.filter((request) => request.bot === "Besidequiet");
+		expect(requests.some((request) => request.recent.includes("ran beside this chat and posted"))).toBe(false);
+		expect((await runsOf(client, routine.id))[0]).toMatchObject({ status: "succeeded" });
+		socket.ws.close();
+	}, 90_000);
+
 	it("keeps the outside mark while a routine runs beside the chat, even when the owner writes to the idle chat", async () => {
 		const { client, bot, accountId } = await owner("Marked");
 		await answering("Marked", ["ok"]);
@@ -509,6 +540,61 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect(await estimate(watch("file", 24 * 60))).toBe(6);
 		expect(await estimate(watch("connector", 5))).toBe(0);
 	});
+
+	it("ends a run that says it found nothing new without showing its words; a failed one shows why and is not tried again", async () => {
+		let now = Date.UTC(2026, 0, 5, 8, 50);
+		setRoutineClock(() => now);
+		const { client, bot, accountId } = await owner("Quieter");
+		const routine = await create(client, bot.id, { name: "Inbox sweep", prompt: "Look for urgent mail.", triggers: [{ kind: "schedule", cron: "0 9 * * *", timeZone: "UTC" }], grant: noGrant });
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		const said = () => (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
+		// A sentence instead of PASS: the tool's word is what keeps it quiet.
+		await answering("Quieter", [
+			{ tool: "tool_search", args: { query: "my_routines" } },
+			{ tool: "my_routines", args: { action: "nothing_new" } },
+			"Nothing urgent today, same as yesterday.",
+		]);
+		now = Date.UTC(2026, 0, 5, 9, 0, 10);
+		await fireDue(routines, accountId, bot.id);
+		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.endedAt, { timeout: 30_000 }).toBeDefined();
+		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 10_000 }).toBe(false);
+		expect(said()).not.toContain("Nothing urgent today, same as yesterday.");
+		expect((await runsOf(client, routine.id))[0]).toMatchObject({ status: "succeeded" });
+		// The sidebar's preview did not take the hidden words.
+		expect(JSON.stringify(await (await client.get(`/api/bots/${bot.id}`)).json())).not.toContain("same as yesterday");
+		expect((await harness.database.query("SELECT 1 FROM bot_meta WHERE bot_id = $1 AND key LIKE 'routine_verdict:%'", [bot.id])).rowCount).toBe(0);
+		// The next day the task cannot be done: the run fails with the bot's reason, its report shows, and no retry is due.
+		await answering("Quieter", [
+			{ tool: "my_routines", args: { action: "failed", reason: "The mail server refused the sign-in." } },
+			{ tool: "my_routines", args: { action: "nothing_new" } },
+			"I could not look at your mail: the mail server refused the sign-in. Reconnect it in Apps.",
+		]);
+		now = Date.UTC(2026, 0, 6, 9, 0, 10);
+		await fireDue(routines, accountId, bot.id);
+		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.status, { timeout: 30_000 }).toBe("failed");
+		expect((await runsOf(client, routine.id))[0]).toMatchObject({ summary: "The mail server refused the sign-in." });
+		await expect.poll(said, { timeout: 10_000 }).toContain("I could not look at your mail: the mail server refused the sign-in. Reconnect it in Apps.");
+		expect((await harness.database.query("SELECT 1 FROM routine_retries WHERE routine_id = $1 AND due_at IS NOT NULL", [routine.id])).rowCount).toBe(0);
+		expect(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine).active).toBe(true);
+		socket.ws.close();
+	}, 90_000);
+
+	it("refuses nothing_new outside a routine run and in the owner's Test run, and failed without a reason", async () => {
+		const { bot, accountId } = await owner("Refuser");
+		const tool = (routineRun?: () => Promise<{ requestId: string; test: boolean; lane: "chat" | "alongside" } | undefined>) =>
+			myRoutinesTool({ database: scopedDatabase(pool), accountId, botId: bot.id, outside: async () => false, changed: async () => undefined, ...(routineRun ? { routineRun } : {}) });
+		const run = async (registration: ReturnType<typeof tool>, args: Record<string, unknown>) => {
+			const out = (await registration.execute(args as never, { conversationId: "c1" } as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+			return `${out.isError ? "ERROR " : ""}${out.output[0]!.text}`;
+		};
+		expect(await run(tool(), { action: "nothing_new" })).toMatch(/^ERROR nothing_new is only for a routine run/);
+		expect(await run(tool(async () => undefined), { action: "failed", reason: "x" })).toMatch(/^ERROR failed is only for a routine run/);
+		const testRun = tool(async () => ({ requestId: "routine:t:test-1", test: true, lane: "chat" }));
+		expect(await run(testRun, { action: "nothing_new" })).toMatch(/^This is the owner's Test run/);
+		expect(await run(testRun, { action: "failed" })).toMatch(/^ERROR failed needs the reason/);
+	}, 60_000);
 
 	it("retries a failed routine run after 1 minute, then 5, then pauses the routine and tells the owner", async () => {
 		// A process whose model always fails, holding this bot (it is created there and its work starts there).

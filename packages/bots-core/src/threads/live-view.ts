@@ -15,6 +15,7 @@ import {
 	type ConversationView,
 	type EntryRecord,
 	type LiveState,
+	ToolResultEntry,
 	UserEntry,
 } from "@knightcode/durable";
 
@@ -109,12 +110,21 @@ export function project(
 	let answeringBot = false;
 	// The tools the bot used since the owner's last message: its next reply carries them ("Show tools used").
 	let used: string[] = [];
+	// A routine run that said it found nothing new: its words are not shown, as a PASS answer's are not.
+	const quietCalls = quietRoutineCalls(all);
+	let quietTurn = false;
 	for (const entry of all) {
 		if (entry.kind !== UserEntry.kind && entry.kind !== AssistantEntry.kind) continue;
 		const message = entry.model?.[0] as Message | undefined;
 		if (!message) continue;
-		if (entry.kind === UserEntry.kind) used = [];
-		else for (const { name } of callsOf(entry)) if (name && !used.includes(name)) used.push(name);
+		if (entry.kind === UserEntry.kind) {
+			used = [];
+			quietTurn = false;
+		} else
+			for (const { id, name } of callsOf(entry)) {
+				if (name && !used.includes(name)) used.push(name);
+				if (id !== undefined && quietCalls.has(id)) quietTurn = true;
+			}
 		const attached = entry.kind === UserEntry.kind ? splitAttachments(textOf(message)) : { text: textOf(message) };
 		const shown = splitReplyContext(attached.text);
 		const text = entry.kind === UserEntry.kind ? withoutRoomNotes(shown.text) : textOf(message);
@@ -122,7 +132,7 @@ export function project(
 		if (answeringBot) continue;
 		// A reply that was only tool calls has nothing to show, nor has the note an approval sends the bot.
 		// Nor has a bot's choice to stay quiet, or the note that told it it may.
-		if (entry.kind === AssistantEntry.kind ? !text.trim() || isQuiet(text) : isHostNote(text)) continue;
+		if (entry.kind === AssistantEntry.kind ? !text.trim() || isQuiet(text) || quietTurn : isHostNote(text)) continue;
 		const context: { replyTo?: string; quote?: string } = entry.kind === UserEntry.kind ? shown : {};
 		// The provider's response id, kept on the stored reply (Copy request ID).
 		const responseId =
@@ -184,6 +194,33 @@ export function project(
 	const activity = live?.run ? runningActivity(live, all) : undefined;
 	return { entries, running: live?.run !== undefined, ...(activity ? { activity } : {}), hasEarlier: earlier };
 }
+
+/** The ids of my_routines calls that ended a routine run with nothing new: the run's words after them stay hidden. */
+function quietRoutineCalls(all: readonly EntryRecord[]): Set<string> {
+	const asked = new Set<string>();
+	for (const entry of all)
+		if (entry.kind === AssistantEntry.kind)
+			for (const call of callsOf(entry))
+				if (call.id && call.name === "my_routines" && call.arguments?.action === "nothing_new") asked.add(call.id);
+	const quiet = new Set<string>();
+	if (asked.size === 0) return quiet;
+	for (const entry of all) {
+		if (entry.kind !== ToolResultEntry.kind) continue;
+		const result = entry.model?.[0] as { toolCallId?: string; isError?: boolean; content?: unknown } | undefined;
+		// Only a call the tool took: a refusal (no routine here, the owner's Test run) keeps the answer on screen.
+		if (
+			result?.toolCallId &&
+			asked.has(result.toolCallId) &&
+			!result.isError &&
+			textOf(result as Message).startsWith(QUIET_TAKEN)
+		)
+			quiet.add(result.toolCallId);
+	}
+	return quiet;
+}
+
+/** How my_routines answers a nothing_new it took. */
+export const QUIET_TAKEN = "Noted: nothing from this run is shown or sent.";
 
 const callsOf = (entry: EntryRecord): (ToolCall & { type: string })[] => {
 	const content = (entry.model?.[0] as Message | undefined)?.content;

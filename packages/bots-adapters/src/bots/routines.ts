@@ -29,6 +29,7 @@ import {
 	routesFor,
 	startedByOf,
 	takeEvent,
+	takeRunVerdict,
 	type TriggerEvent,
 	TRIGGERS_PER_MINUTE,
 } from "@knightcode/bots-core/routines";
@@ -407,6 +408,10 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 		await store.markEnded(pending.routineId, record?.status !== "done" && ours && failure?.reason === "aborted");
 		// The bot is idle: runs that started while this one was going are over too.
 		await store.closeOpen();
+		// The bot said its task could not be done: the run shows as failed with its reason. It answered, so it is not
+		// tried again, nor counted towards turning the routine off.
+		const verdict = await takeRunVerdict(sql, botId, pending.requestId);
+		if (!failed && verdict && "failed" in verdict) await store.markFailed(pending.routineId, verdict.failed);
 		const routine = failed ? await store.get(pending.routineId) : undefined;
 		if (!routine) return void (await clear());
 		await store.markFailed(routine.id);

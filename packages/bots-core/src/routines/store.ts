@@ -38,8 +38,10 @@ export interface RoutineRun {
 	title: string;
 	startedBy: "routine" | "email" | "webhook" | "channel";
 	lateMs: number;
-	/** The run ended without an answer (the model failed, or the run broke). */
+	/** The run failed: it ended without an answer (the model failed, the run broke), or the bot said its task failed. */
 	failed?: boolean;
+	/** Why, when the bot said its task could not be done. */
+	failReason?: string;
 	/** When the run ended; unset while it runs. */
 	endedAt?: number;
 	/** The owner stopped it. */
@@ -308,11 +310,11 @@ export class RoutineStore {
 		return { id, routineId: routine.id, ...run };
 	}
 
-	/** Marks the routine's newest run as failed. */
-	async markFailed(routineId: string): Promise<void> {
+	/** Marks the routine's newest run as failed, with the reason the bot gave when it said its task failed. */
+	async markFailed(routineId: string, reason?: string): Promise<void> {
 		await this.#sql.query(
-			"UPDATE routine_runs SET failed = true WHERE id = (SELECT id FROM routine_runs WHERE routine_id = $1 ORDER BY fired_at DESC LIMIT 1)",
-			[routineId],
+			"UPDATE routine_runs SET failed = true, fail_reason = COALESCE($2, fail_reason) WHERE id = (SELECT id FROM routine_runs WHERE routine_id = $1 ORDER BY fired_at DESC LIMIT 1)",
+			[routineId, reason ?? null],
 		);
 	}
 
@@ -344,6 +346,7 @@ export class RoutineStore {
 			started_by: RoutineRun["startedBy"];
 			late_ms: string;
 			failed: boolean;
+			fail_reason: string | null;
 			ended_at: string | null;
 			stopped: boolean;
 		}>("SELECT * FROM routine_runs WHERE routine_id = $1 AND bot_id = $2 ORDER BY fired_at DESC", [
@@ -358,6 +361,7 @@ export class RoutineStore {
 			startedBy: row.started_by,
 			lateMs: Number(row.late_ms),
 			...(row.failed ? { failed: true } : {}),
+			...(row.fail_reason ? { failReason: row.fail_reason } : {}),
 			...(row.ended_at !== null ? { endedAt: Number(row.ended_at) } : {}),
 			...(row.stopped ? { stopped: true } : {}),
 		}));

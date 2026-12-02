@@ -10,8 +10,8 @@
 // routine, neither lane gets a grant, so an outside-marked action asks.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { meta, setMeta } from "@knightcode/bots-core/bots";
-import { RoutineStore } from "@knightcode/bots-core/routines";
-import { addHostEntry, viewOfFrames } from "@knightcode/bots-core/threads";
+import { RoutineStore, takeRunVerdict } from "@knightcode/bots-core/routines";
+import { addHostEntry, isQuiet, viewOfFrames } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import type { Grant } from "@knightcode/bots-protocol";
@@ -31,7 +31,8 @@ const RECENT = 8;
 
 export type AlongsideInput = Extract<BotInput, { kind: "alongside" }>;
 
-type Running = { requestId: string; routineId: string; name: string; submissionId?: number };
+/** The routine beside the chat; `conversationId` is its own conversation once it has started (my_routines finds it). */
+type Running = { requestId: string; routineId: string; name: string; submissionId?: number; conversationId?: string };
 
 export interface AlongsideConfig {
 	pool: pg.Pool;
@@ -122,6 +123,7 @@ export async function startAlongside(
 				routineId: input.routineId,
 				name: input.name,
 				submissionId: Number(submission.id),
+				conversationId: String(conversation.id),
 			} satisfies Running),
 		);
 		await addHostEntry(sql, accountId, botId, {
@@ -174,9 +176,14 @@ async function settle(config: AlongsideConfig, bot: RunningBot, running: Running
 	const ok = settled?.status === "done";
 	await config.database.account(accountId, async (sql) => {
 		const store = new RoutineStore(sql, accountId, botId);
+		const verdict = await takeRunVerdict(sql, botId, running.requestId);
+		// Nothing new (said with my_routines, or a PASS answer): nothing goes into the chat but the line that it ended.
+		if (ok && ((verdict && "quiet" in verdict) || isQuiet(text))) text = "";
 		if (ok) {
 			await store.markEnded(running.routineId, false);
 			await sql.query("DELETE FROM routine_retries WHERE routine_id = $1", [running.routineId]);
+			// It said its task could not be done: the run shows so, and its report still goes in the chat.
+			if (verdict && "failed" in verdict) await store.markFailed(running.routineId, verdict.failed);
 		} else await store.markFailed(running.routineId);
 		await sql.query("DELETE FROM run_inputs WHERE request_id = $1", [running.requestId]);
 		await setMeta(sql, accountId, botId, ALONGSIDE, "");
@@ -193,7 +200,7 @@ async function settle(config: AlongsideConfig, bot: RunningBot, running: Running
 				kind: "event",
 				id: `event-alongside-end-${running.requestId}`,
 				text: ok
-					? `Routine "${running.name}" finished beside this chat with nothing to say.`
+					? `Routine "${running.name}" finished beside this chat with nothing new to report.`
 					: `Routine "${running.name}" could not finish beside this chat. It runs again at its next time.`,
 				createdAt: Date.now(),
 			});

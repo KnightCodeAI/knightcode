@@ -63,7 +63,7 @@ import { addCard, patchCard } from "@knightcode/bots-core/threads";
 import { pageTools, refreshRoutineWidgets } from "@knightcode/bots-core/pages";
 import { myRoutinesTool } from "@knightcode/bots-core/routines";
 import { boardTool, dispatchReady, ticketPrompt } from "@knightcode/bots-core/board";
-import { resumeAlongside, startAlongside } from "./alongside.ts";
+import { ALONGSIDE, resumeAlongside, startAlongside } from "./alongside.ts";
 import { meetingsTool } from "@knightcode/bots-core/meetings";
 import { type BotMeetingsConfig, transcribeFile } from "../meetings/index.ts";
 import { wakeRun } from "../runs/wake.ts";
@@ -146,6 +146,8 @@ interface Hosted {
 	writing: Promise<void>;
 	/** The text of the newest answer this run, for the sidebar when the run ends. */
 	lastReply?: string;
+	/** This run is a routine run that said it found nothing new: its answer is not previewed or pushed. */
+	quiet?: boolean;
 	/** This run's provider responses, whose usage is recorded when its work ends. */
 	responses: AssistantMessage[];
 }
@@ -549,6 +551,35 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 						await cardsChanged(pool, botId);
 						if (appEvents) await routines.appEventsChanged?.(accountId);
 					},
+					// The routine run in that conversation: the one beside the chat in its own, else the chat's.
+					routineRun: async (conversationId) => {
+						const held = config.runner().held(botId);
+						const chat = held ? String((await held.harness.root(context)).id) : undefined;
+						return database.account(accountId, async (sql) => {
+							const beside = JSON.parse((await meta(sql, botId, ALONGSIDE)) || "null") as {
+								requestId: string;
+								conversationId?: string;
+							} | null;
+							if (beside?.conversationId === conversationId)
+								return { requestId: beside.requestId, test: false, lane: "alongside" as const };
+							if (chat !== undefined && conversationId !== chat) return undefined;
+							const pending = JSON.parse((await meta(sql, botId, "routine_input")) || "null") as {
+								requestId: string;
+								submission?: string;
+								run?: { test?: boolean };
+							} | null;
+							return pending?.submission
+								? { requestId: pending.requestId, test: pending.run?.test === true, lane: "chat" as const }
+								: undefined;
+						});
+					},
+					quieted: () => {
+						const entry = hosted.get(botId);
+						if (!entry) return;
+						// Words it wrote before saying so are not the run's report either.
+						entry.quiet = true;
+						entry.lastReply = undefined;
+					},
 				}),
 				helper,
 				...ownerCards(actions, settings.computerAccess ? config.computers : undefined, accountId, botId),
@@ -583,7 +614,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			onReply: (text) => {
 				// PASS is the bot choosing to say nothing: no preview, no push and no routine widget shows it.
 				const entry = hosted.get(botId);
-				if (entry && !isQuiet(text)) entry.lastReply = text;
+				if (entry && !isQuiet(text) && !entry.quiet) entry.lastReply = text;
 			},
 			onToolCalls: (names) => {
 				const bot = config.runner().held(botId);
@@ -815,7 +846,10 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			// "Message from" line.
 			const bySomeBot = reply !== undefined && (await chainHop(database, accountId, botId)) > 0;
 			const preview = reply && !bySomeBot ? previewLine(reply) : undefined;
-			if (entry && !wake.active) entry.lastReply = undefined;
+			if (entry && !wake.active) {
+				entry.lastReply = undefined;
+				entry.quiet = false;
+			}
 			if (preview && reply) {
 				const at = Date.now();
 				await database.account(accountId, async (sql) => {
