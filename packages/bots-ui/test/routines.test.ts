@@ -25,16 +25,22 @@ describe("routines", () => {
 });
 
 describe("the routines calendar", () => {
-	it("lays a month out in whole weeks from Monday, with blanks around it", () => {
+	it("lays every month out in six weeks from Monday, so the grid keeps its height, with blanks around the month", () => {
 		const cells = monthCells(monthStart(new Date(2026, 11, 15).getTime()));
-		// December 2026 starts on a Tuesday and has 31 days: one blank before, four after, five weeks.
-		expect(cells).toHaveLength(35);
+		// December 2026 starts on a Tuesday and has 31 days: one blank before, ten after.
+		expect(cells).toHaveLength(42);
 		expect(cells[0]).toBeUndefined();
 		expect(new Date(cells[1]!).getDate()).toBe(1);
 		expect(new Date(cells[31]!).getDate()).toBe(31);
-		expect(cells.slice(32)).toEqual([undefined, undefined, undefined]);
-		// February 2027 starts on a Monday: four whole weeks, no blanks.
-		expect(monthCells(monthStart(new Date(2027, 1, 10).getTime())).every((cell) => cell !== undefined)).toBe(true);
+		expect(cells.slice(32).every((cell) => cell === undefined)).toBe(true);
+		// February 2027 starts on a Monday and needs only four weeks; it still takes six rows.
+		const february = monthCells(monthStart(new Date(2027, 1, 10).getTime()));
+		expect(february).toHaveLength(42);
+		expect(february.filter((cell) => cell !== undefined)).toHaveLength(28);
+		// November 2026 starts on a Sunday and needs all six.
+		expect(monthCells(monthStart(new Date(2026, 10, 3).getTime())).filter((cell) => cell !== undefined)).toHaveLength(
+			30,
+		);
 	});
 
 	it("dots a day red when a run failed, teal while runs are to come, and green when all ran", () => {

@@ -346,12 +346,67 @@
 	gap: var(--kb-space-12);
 	min-height: 32px;
 }
-.kb-calendar__nav {
+.kb-calendar__label {
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-lg);
+	font-weight: 600;
+	letter-spacing: -0.2px;
+	font-variant-numeric: tabular-nums;
+}
+.kb-calendar__tools {
 	display: flex;
 	align-items: center;
-	gap: var(--kb-space-4);
+	gap: var(--kb-space-8);
 }
-.kb-calendar__step,
+/* Back, Today and forward as one control; Subscribe beside it at the same height. */
+.kb-calendar__stepper {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px;
+	border-radius: var(--kb-radius-full);
+	background: var(--kb-color-fill);
+}
+.kb-calendar__tool {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--kb-space-6);
+	min-width: 28px;
+	height: 28px;
+	padding: 0 var(--kb-space-6);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background: transparent;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	font-weight: 500;
+	cursor: pointer;
+	transition:
+		background-color 150ms ease,
+		color 150ms ease,
+		opacity 150ms ease,
+		transform 120ms var(--kb-ease-out);
+}
+.kb-calendar__today {
+	padding: 0 var(--kb-space-10);
+}
+.kb-calendar__today:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.kb-calendar__subscribe {
+	height: 32px;
+	padding: 0 var(--kb-space-12);
+	background: var(--kb-color-fill);
+}
+.kb-calendar__subscribe[data-state="open"] {
+	background: var(--kb-color-fill-hover);
+	color: var(--kb-color-text);
+}
+.kb-calendar__tool:not(:disabled):active {
+	transform: scale(0.95);
+}
 .kb-calendar__close {
 	display: inline-grid;
 	flex: none;
@@ -361,7 +416,7 @@
 	padding: 0;
 	border: 0;
 	border-radius: var(--kb-radius-full);
-	background: transparent;
+	background: var(--kb-color-fill);
 	color: var(--kb-color-text-secondary);
 	cursor: pointer;
 	transition:
@@ -369,19 +424,8 @@
 		color 150ms ease,
 		transform 120ms var(--kb-ease-out);
 }
-.kb-calendar__close {
-	background: var(--kb-color-fill);
-}
-.kb-calendar__step:active,
 .kb-calendar__close:active {
 	transform: scale(0.94);
-}
-.kb-calendar__label {
-	margin-inline-start: var(--kb-space-8);
-	color: var(--kb-color-text);
-	font-size: var(--kb-font-size-md);
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
 }
 
 /* A run's mark in its routine's colour: a ring to come, a filled dot ran, an alert failed. */
@@ -410,12 +454,31 @@ svg.kb-calendar__mark {
 /* The month's routines, each a chip in its colour; pointing picks one out, pressing shows only its days. */
 .kb-calendar__key {
 	display: flex;
-	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--kb-space-12);
+	height: 28px;
+}
+.kb-calendar__key-list {
+	display: flex;
+	flex: 1;
 	align-items: center;
 	gap: var(--kb-space-6);
+	min-width: 0;
+	height: 100%;
+	overflow-x: auto;
+	scrollbar-width: none;
+	mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.kb-calendar__key-list::-webkit-scrollbar {
+	display: none;
+}
+.kb-calendar__key-empty {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-sm);
 }
 .kb-calendar__key-item {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
 	gap: var(--kb-space-6);
 	max-width: 200px;
@@ -454,8 +517,8 @@ svg.kb-calendar__mark {
 }
 .kb-calendar__marks {
 	display: inline-flex;
+	flex: none;
 	gap: var(--kb-space-10);
-	margin-inline-start: auto;
 	color: var(--kb-color-text-tertiary);
 	font-size: var(--kb-font-size-xs);
 }
@@ -547,7 +610,7 @@ button.kb-calendar__cell {
 		background: var(--kb-cal-cell-hover);
 		box-shadow: 0 10px 20px rgb(0 0 0 / 0.18);
 	}
-	.kb-calendar__step:hover,
+	.kb-calendar__tool:not(:disabled):hover,
 	.kb-calendar__close:hover,
 	.kb-calendar__event:hover {
 		background: var(--kb-color-fill-hover);
@@ -566,7 +629,7 @@ button.kb-calendar__cell:active {
 .kb-calendar__cell:focus-visible,
 .kb-calendar__run:focus-visible,
 .kb-calendar__event:focus-visible,
-.kb-calendar__step:focus-visible,
+.kb-calendar__tool:focus-visible,
 .kb-calendar__close:focus-visible,
 .kb-calendar__key-item:focus-visible {
 	outline: 2px solid var(--kb-color-accent);
@@ -1035,7 +1098,7 @@ button.kb-calendar__cell:active {
 		border-width: 1.5px;
 	}
 	.kb-calendar__marks {
-		margin-inline-start: 0;
+		display: none;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1053,23 +1116,17 @@ button.kb-calendar__cell:active {
 	button.kb-calendar__cell:active,
 	.kb-calendar__run:active,
 	.kb-calendar__event:active,
-	.kb-calendar__step:active,
+	.kb-calendar__tool:active,
 	.kb-calendar__close:active {
 		transform: none;
 	}
 	.kb-calendar__run,
 	.kb-calendar__event,
-	.kb-calendar__step {
+	.kb-calendar__tool {
 		transition: background-color 150ms ease;
 	}
 }
 
-/* The calendar's tools at the end of its bar: This month, then Subscribe. */
-.kb-calendar__tools {
-	display: flex;
-	align-items: center;
-	gap: var(--kb-space-8);
-}
 
 /* Subscribe: the calendar link, made and shown once. */
 .kb-feed {

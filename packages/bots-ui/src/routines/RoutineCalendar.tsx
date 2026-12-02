@@ -71,8 +71,8 @@ function addMonths(start: number, months: number): number {
 }
 
 /**
- * The cells of the month starting at `start`: whole weeks from Monday, each cell its day's midnight, or undefined
- * before the 1st and after the last day.
+ * The cells of the month starting at `start`: six weeks from the Monday on or before the 1st (every month fits, so the
+ * grid keeps its height from month to month), each cell its day's midnight, or undefined outside the month.
  */
 export function monthCells(start: number): (number | undefined)[] {
 	const first = new Date(start);
@@ -80,7 +80,7 @@ export function monthCells(start: number): (number | undefined)[] {
 	const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
 	const cells: (number | undefined)[] = Array.from({ length: lead }, () => undefined);
 	for (let date = 1; date <= days; date++) cells.push(new Date(first.getFullYear(), first.getMonth(), date).getTime());
-	while (cells.length % 7 !== 0) cells.push(undefined);
+	while (cells.length < 42) cells.push(undefined);
 	return cells;
 }
 
@@ -230,39 +230,47 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 			dataRef="routine-calendar"
 		>
 			<div className="kb-calendar" ref={root}>
+				{/* One row of controls that never changes shape: Today stays, dimmed on the current month. */}
 				<div className="kb-calendar__bar">
-					<div className="kb-calendar__nav">
-						<button
-							type="button"
-							className="kb-calendar__step"
-							aria-label="Previous month"
-							onClick={() => setStart((current) => addMonths(current, -1))}
-						>
-							<ChevronLeft size={16} />
-						</button>
-						<button
-							type="button"
-							className="kb-calendar__step"
-							aria-label="Next month"
-							onClick={() => setStart((current) => addMonths(current, 1))}
-						>
-							<ChevronRight size={16} />
-						</button>
-						<span className="kb-calendar__label" aria-live="polite">
-							{label}
-						</span>
-					</div>
+					<span className="kb-calendar__label" aria-live="polite">
+						{label}
+					</span>
 					<div className="kb-calendar__tools">
-						{!thisMonth && (
-							<Button size="sm" variant="secondary" onClick={() => setStart(monthStart(Date.now()))}>
-								This month
-							</Button>
-						)}
+						<div className="kb-calendar__stepper" role="group" aria-label="Month">
+							<button
+								type="button"
+								className="kb-calendar__tool"
+								aria-label="Previous month"
+								onClick={() => setStart((current) => addMonths(current, -1))}
+							>
+								<ChevronLeft size={15} />
+							</button>
+							<button
+								type="button"
+								className="kb-calendar__tool kb-calendar__today"
+								disabled={thisMonth}
+								onClick={() => setStart(monthStart(Date.now()))}
+							>
+								Today
+							</button>
+							<button
+								type="button"
+								className="kb-calendar__tool"
+								aria-label="Next month"
+								onClick={() => setStart((current) => addMonths(current, 1))}
+							>
+								<ChevronRight size={15} />
+							</button>
+						</div>
 						<CalendarFeed />
 					</div>
 				</div>
-				{monthRoutines.length > 0 && (
-					<div className="kb-calendar__key" role="group" aria-label="Routines this month">
+				{/* The key keeps one line: its routines scroll sideways, or it says the month has none. */}
+				<div className="kb-calendar__key" role="group" aria-label="Routines this month">
+					<div className="kb-calendar__key-list">
+						{monthRoutines.length === 0 && (
+							<span className="kb-calendar__key-empty">{loading ? "" : "No routines run this month"}</span>
+						)}
 						{monthRoutines.map((id) => {
 							const routine = routines.get(id);
 							return (
@@ -285,19 +293,19 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 								</button>
 							);
 						})}
-						<span className="kb-calendar__marks" aria-hidden>
-							<span>
-								<Dot state="next" /> To come
-							</span>
-							<span>
-								<Dot state="done" /> Ran
-							</span>
-							<span>
-								<Dot state="failed" /> Failed
-							</span>
-						</span>
 					</div>
-				)}
+					<span className="kb-calendar__marks" aria-hidden>
+						<span>
+							<Dot state="next" /> To come
+						</span>
+						<span>
+							<Dot state="done" /> Ran
+						</span>
+						<span>
+							<Dot state="failed" /> Failed
+						</span>
+					</span>
+				</div>
 				<div className="kb-calendar__month" data-loading={loading || undefined}>
 					<div className="kb-calendar__weekdays" aria-hidden>
 						{WEEKDAYS.map((name, column) => (
@@ -400,9 +408,9 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 						</ul>
 					</section>
 				)}
-				{!loading && slots.length === 0 && onEvents.length === 0 && (
+				{!loading && (list?.routines.length ?? 0) === 0 && (
 					<p className="kb-calendar__empty">
-						No routines run this month. Ask a bot to do something on a schedule, or add one from its details.
+						No routines yet. Ask a bot to do something on a schedule, or add one from its details.
 					</p>
 				)}
 				{card && (
@@ -840,9 +848,9 @@ function CalendarFeed() {
 			// Opened: whether a calendar has read the link since. Closed: the link is not shown again.
 			onOpenChange={(open) => (open ? reload() : setUrl(undefined))}
 			trigger={
-				<Button size="sm" variant="secondary">
+				<button type="button" className="kb-calendar__tool kb-calendar__subscribe">
 					<Link size={14} /> Subscribe
-				</Button>
+				</button>
 			}
 		>
 			<div className="kb-feed__body">
