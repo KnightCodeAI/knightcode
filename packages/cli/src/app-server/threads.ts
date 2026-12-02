@@ -1303,7 +1303,8 @@ export class ThreadManager {
 		let sessionManager: SessionManager;
 		try {
 			// A handed-off thread runs where its manifest places it; its header keeps the cwd it was born in.
-			sessionManager = SessionManager.open(file, undefined, placed?.manifest ? placed.cwd : undefined);
+			// New files of the thread go next to its own.
+			sessionManager = SessionManager.open(file, dirname(file), placed?.manifest ? placed.cwd : undefined);
 		} catch (error) {
 			if (error instanceof SessionLockedError) {
 				throw new AppServerError("threadLockedElsewhere", "the thread is open in another KnightCode process");
