@@ -1,5 +1,21 @@
 # @knightcodeai/cli
 
+## 0.27.1
+
+### Fixed
+
+- Fixed `knightcode auth print-api-key --model` answering "Model not found" when the key comes from an environment variable or `models.json` instead of a stored sign-in.
+
+- Fixed DeepSeek prompt updates being sent in the wrong form: `deepseek-flash` now gets them in place mid-conversation and keeps its cached prefix, and `deepseek-v4-pro`, which moves them to the front anyway, gets one merged leading prompt.
+
+- Fixed Groq models failing with a 400 error such as `missing properties: 'timeout'` when they left out an optional tool argument: tools are now sent to Groq without strict mode, which it does not enforce for tool calls.
+
+- Fixed every loaded skill keeping the whole text of its `SKILL.md` in memory: only the name and description are kept now.
+
+### Security
+
+- Security Updated `cross-spawn` to 7.1.2 for GHSA-ghv9-86vm-4v8m, a command injection on Windows when a batch file is started through `cmd.exe`.
+
 ## 0.27.0
 
 ### Added
