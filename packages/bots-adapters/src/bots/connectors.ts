@@ -229,6 +229,15 @@ export function connectorAdapter(
 					return { ok: false, error: "The app is no longer connected to the owner's account." };
 				await giveBotApp(connectors, accountId, botId, appId);
 				await toolsChanged(actions.pool, botId);
+				// The bot's turn ended at the card: told, it goes on with what the owner asked for.
+				await actions.tellBot?.(
+					accountId,
+					botId,
+					cardAnswerNote(
+						`${appId} was turned on for you. Load its tools with tool_search and go on with what the owner asked.`,
+					),
+					`use-app:${action.id}`,
+				);
 				return { ok: true, confirmed: true };
 			},
 		};

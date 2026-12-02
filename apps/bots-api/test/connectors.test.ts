@@ -372,6 +372,25 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { appIds?: string[] }).appIds).toContain("team-hub");
 	}, 60_000);
 
+	it("turns on an app the owner approves on a use_app card, and the bot goes on with the request", async () => {
+		const { client, bot } = await accountWithBot(front, "Borrower");
+		const started = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
+		await allow(started.authorizeUrl);
+		await catalog(client);
+		const { card } = await turn(client, bot.id, "Use my Gmail", "use_app", { app: "gmail" }, { waits: true });
+		expect(card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "bot.use_app", target: "gmail" } } } });
+		const since = Date.now();
+		const [approval] = await approvalsOf(client, bot.id);
+		expect(((await (await client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).json()) as { result: string }).result).toBe("ok");
+		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { appIds?: string[] }).appIds).toContain("gmail");
+		// Without being told, the bot stopped at the card and the owner's request was never finished.
+		const woke = async () =>
+			((await (await fetch(models("/__requests"))).json()) as { requests: { bot?: string; recent: string; start: number }[] }).requests.some(
+				(request) => request.bot === "Borrower" && request.start >= since && request.recent.includes("was turned on for you"),
+			);
+		await expect.poll(woke, { timeout: 30_000 }).toBe(true);
+	}, 60_000);
+
 	it("adds an API from its OpenAPI document: its reads run, its writes wait for the owner", async () => {
 		const { client, bot } = await accountWithBot(other, "Api bot");
 		const document = `${api.url}/openapi.json`;
