@@ -393,7 +393,9 @@ describe("Models with image models", () => {
 		expect(images.length).toBeGreaterThan(0);
 		expect(provider.getModels().every((model) => isModelType(model, "chat"))).toBe(true);
 		expect(provider.getAllModels?.().some((model) => isModelType(model, "image"))).toBe(true);
-		expect(images.every((m) => m.type === "image" && m.api === "openrouter-images")).toBe(true);
+		expect(
+			images.every((m) => m.type === "image" && (m.api === "openrouter-chat-images" || m.api === "openrouter-images")),
+		).toBe(true);
 		// Radius may also ship image models in the static catalog (when its config was fetched); no other provider does.
 		expect(models.getModelsOfType("image").every((m) => m.provider === "openrouter" || m.provider === "radius")).toBe(
 			true,
@@ -403,7 +405,7 @@ describe("Models with image models", () => {
 		const chat = models.getModel("openrouter", "google/gemini-3-pro-image");
 		const image = models.getModelOfType("image", "openrouter", "google/gemini-3-pro-image");
 		expect(chat?.api).toBe("openai-completions");
-		expect(image?.api).toBe("openrouter-images");
+		expect(image?.api).toBe("openrouter-chat-images");
 
 		// One credential covers both.
 		expect((await models.getAuth(images[0]))?.auth.apiKey).toBe("or-key");

@@ -71,7 +71,7 @@ export function radiusProvider(options: RadiusProviderOptions = {}): Provider<"k
 						}
 					}
 					if (isModelType(model, "image") && model.api === "knightcode-image") {
-						return [{ ...model, api: "knightcode-image", compat: undefined }];
+						return [{ ...model, api: "knightcode-image" }];
 					}
 					return [];
 				});

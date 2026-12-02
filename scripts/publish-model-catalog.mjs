@@ -51,7 +51,10 @@ import {
 // 0.24.4: Chat Completions models no longer carry supportsDeveloperRole: false.
 // Older clients default that flag to true and would send the developer role,
 // which most hosts reject. 0.24.3 ships without this default.
-const MINIMUM_KNIGHTCODE_VERSION = "0.24.4";
+// 0.26.1: OpenRouter image models use openrouter-chat-images on chat completions
+// and openrouter-images on /api/v1/images. Older clients know only
+// openrouter-images, and pick the endpoint from compat.endpoint.
+const MINIMUM_KNIGHTCODE_VERSION = "0.26.1";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const INDEX_CACHE_CONTROL = "no-store";
