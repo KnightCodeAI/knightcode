@@ -1,17 +1,17 @@
-// A routine's run in the chat: the line under its row, and the event laid out for its kind in the opened run.
+// A routine's run in the chat: the few words on its row, and the event laid out for its kind in the opened run.
 import { describe, expect, it } from "vitest";
-import { eventParts, runPreview } from "../src/chat/RoutineRun.tsx";
+import { eventParts, runLabel } from "../src/chat/RoutineRun.tsx";
 
 describe("a routine's run in the chat", () => {
-	it("previews the answer with a list's items joined by dots, an introducing line by a space", () => {
-		expect(
-			runPreview(
-				"Three things today:\n\n1. **10:00** design review with Priya\n2. Invoice #2231 is overdue\n- The freeze starts at 17:00",
-			),
-		).toBe(
-			"Three things today: 10:00 design review with Priya · Invoice #2231 is overdue · The freeze starts at 17:00",
-		);
-		expect(runPreview("One line.")).toBe("One line.");
+	it("names what started a run in a few words for its row", () => {
+		expect(runLabel({ source: "email", title: "Received an email from ada@example.com" })).toBe("New email");
+		expect(runLabel({ source: "slack", title: "Raghav mentioned it in #deploys" })).toBe("Slack mention");
+		expect(runLabel({ source: "slack", title: "Raghav posted in #deploys" })).toBe("New Slack message");
+		expect(runLabel({ source: "github", title: "PR #12 opened in ada/site" })).toBe("PR opened");
+		expect(runLabel({ source: "webhook", title: "Received a webhook: deploy.finished" })).toBe("Webhook received");
+		expect(runLabel({ source: "schedule", title: "Ran on its schedule" })).toBe("Scheduled run");
+		for (const source of ["email", "webhook", "slack", "github", "app", "schedule", "reminder", "test"] as const)
+			expect(runLabel({ source, title: "x" }).split(" ").length).toBeLessThanOrEqual(5);
 	});
 
 	it("lays out an email under its subject and a webhook's JSON formatted", () => {

@@ -3260,9 +3260,8 @@ a.kb-acard__item:active,
 	line-clamp: 2;
 }
 
-/* A routine's run: nobody typed it, so it is one centered row, as a message between bots is. The routine in its own
-   colour (a tinted pill with its dot), what started it with that source's logo, and a line of what the bot said. It
-   opens the run over the chat. Quiet runs of one routine in a row fold into one line that lists them. */
+/* A routine's run: nobody typed it, so it is one short centered row, as a message between bots is. The routine in its
+   own colour (a tinted pill with its dot), then the source's logo and a few words. It opens the run over the chat. Quiet runs of one routine in a row fold into one line that lists them. */
 .kb-run,
 .kb-run-group {
 	display: flex;
@@ -3357,15 +3356,6 @@ a.kb-acard__item:active,
 .kb-run-row:hover .kb-run-row__chevron,
 .kb-run-row:focus-visible .kb-run-row__chevron {
 	opacity: 1;
-}
-.kb-run-row__preview {
-	display: -webkit-box;
-	max-width: 100%;
-	overflow: hidden;
-	color: var(--kb-color-text-secondary);
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
-	text-wrap: pretty;
 }
 .kb-run-row[data-status="quiet"] .kb-run-row__routine {
 	background-color: color-mix(in srgb, var(--kb-routine) 9%, transparent);

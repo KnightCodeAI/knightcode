@@ -1,6 +1,6 @@
-// A routine's run in the chat. Nobody typed it, so it is never a bubble of the owner's: it is one centered row, as a
-// message between bots is, naming the routine (in its colour) and what started it, with that source's logo ("Inbox
-// triage · Received an email from ada@…"), and a line of what the bot said. The row opens the run over the chat,
+// A routine's run in the chat. Nobody typed it, so it is never a bubble of the owner's: it is one short centered row,
+// as a message between bots is: the routine (in its colour), the source's logo and a few words ("Inbox triage · New
+// email"). What happened is not in the chat: the row opens the run over the chat,
 // read-only: the event as it arrived, the instruction, and the bot's words. Quiet runs of one routine in a row fold
 // into one line. Approvals the run needs stay in the chat as cards.
 import type {
@@ -11,7 +11,6 @@ import type {
 	RoutineRunEntry,
 	RoutineRunSource,
 } from "@knightcode/bots-protocol";
-import { previewLine } from "@knightcode/bots-protocol";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
 import { AppTile } from "../connectors/Catalog.tsx";
 import {
@@ -121,8 +120,7 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 				>
 					<span className="kb-run-row__line">
 						<RoutineName name={first.name} />
-						<span className="kb-run-row__title">checked {runs.length} times</span>
-						<span className="kb-run-row__state">· nothing new</span>
+						<span className="kb-run-row__title">{runs.length} runs, nothing new</span>
 						{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
 					</span>
 				</button>
@@ -132,7 +130,7 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 							<li key={run.id}>
 								<button type="button" className="kb-run-group__item" onClick={() => openRun(run.id)}>
 									<RunSource run={run} size={14} />
-									<span className="kb-run-group__title">{run.title}</span>
+									<span className="kb-run-group__title">{runLabel(run)}</span>
 									<time dateTime={new Date(run.createdAt).toISOString()}>{formatTime(run.createdAt)}</time>
 								</button>
 							</li>
@@ -141,8 +139,6 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 				)}
 			</div>
 		);
-	const last = first.messages.findLast((message) => !message.streaming);
-	const preview = first.status === "running" ? undefined : last && runPreview(last.text);
 	return (
 		<div className="kb-run" style={paint(color)}>
 			<button
@@ -156,30 +152,45 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 				<span className="kb-run-row__line">
 					<RoutineName name={first.name} />
 					<RunSource run={first} size={14} />
-					<span className="kb-run-row__title">{first.title}</span>
+					<span className="kb-run-row__title">{runLabel(first)}</span>
 					<RunState status={first.status} />
 					<ChevronRight size={12} className="kb-run-row__chevron" />
 				</span>
-				{preview && <span className="kb-run-row__preview">{preview}</span>}
 			</button>
 		</div>
 	);
 }
 
 /**
- * The bot's answer in one or two lines under the row: its lines joined with a dot (a list reads "a · b · c"), a line
- * that introduces the next ("Three things today:") joined with a space.
+ * What started a run in a few words, for its row beside the source's logo ("New email", "Slack mention", "PR opened");
+ * the whole story ("Received an email from ada@…") is in the run it opens.
  */
-export function runPreview(text: string): string {
-	const lines = text
-		.split("\n")
-		.map((line) => previewLine(line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""), 400))
-		.filter(Boolean);
-	const joined = lines.reduce((all, line, index) => {
-		if (index === 0) return line;
-		return `${all}${/[:\u2014-]$/.test(lines[index - 1]!) ? " " : " · "}${line}`;
-	}, "");
-	return joined.length > 240 ? `${joined.slice(0, 239).trimEnd()}…` : joined;
+export function runLabel(run: Pick<RoutineRunEntry, "source" | "title">): string {
+	switch (run.source) {
+		case "email":
+			return "New email";
+		case "webhook":
+			return "Webhook received";
+		case "slack":
+			return / mentioned it/.test(run.title)
+				? "Slack mention"
+				: / reacted/.test(run.title)
+					? "Slack reaction"
+					: "New Slack message";
+		case "github": {
+			// "PR #12 opened in ada/site" reads "PR opened".
+			const label = run.title.replace(/ #\d+/, "").replace(/ in \S+$/, "");
+			return label.split(" ").length <= 5 ? label : "GitHub event";
+		}
+		case "app":
+			return "App event";
+		case "schedule":
+			return run.title.includes("late") ? "Scheduled run, late" : "Scheduled run";
+		case "reminder":
+			return "Reminder";
+		case "test":
+			return "Test run";
+	}
 }
 
 /** The routine's name with its colour's dot. */
