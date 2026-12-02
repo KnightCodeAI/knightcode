@@ -3259,3 +3259,307 @@ a.kb-acard__item:active,
 	-webkit-line-clamp: 2;
 	line-clamp: 2;
 }
+
+/* A routine's run: nobody typed it, so it is one centered row, as a message between bots is. The routine in its own
+   colour (a tinted pill with its dot), what started it with that source's logo, and a line of what the bot said. It
+   opens the run over the chat. Quiet runs of one routine in a row fold into one line that lists them. */
+.kb-run,
+.kb-run-group {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	align-self: center;
+	width: min(var(--kb-layout-message), 92%);
+	margin-top: var(--kb-space-12);
+}
+.kb-run-row {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+	max-width: 100%;
+	padding: 5px 10px;
+	border: 0;
+	border-radius: 14px;
+	background: transparent;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	letter-spacing: var(--kb-tracking-base);
+	text-align: center;
+	cursor: pointer;
+	outline: none;
+	transition: background-color 120ms ease;
+}
+.kb-run-row:hover,
+.kb-run-row:focus-visible {
+	background-color: var(--kb-color-fill);
+}
+.kb-run-row:focus-visible {
+	box-shadow: 0 0 0 2px var(--kb-color-accent);
+}
+.kb-run-row__line {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+}
+.kb-run-row__routine {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	max-width: 220px;
+	height: 20px;
+	padding: 0 8px 0 6px;
+	border-radius: var(--kb-radius-full);
+	background-color: color-mix(in srgb, var(--kb-routine) 16%, transparent);
+	color: var(--kb-color-text);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-run-row__name,
+.kb-run-row__title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-run-row__dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background-color: var(--kb-routine);
+}
+.kb-run-row__state {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 3px;
+	color: var(--kb-color-text-tertiary);
+}
+.kb-run-row__state[data-state="failed"] {
+	color: var(--kb-color-danger);
+}
+.kb-run-row__typing {
+	flex: none;
+	scale: 0.7;
+	margin: 0 -4px;
+}
+.kb-run-row__chevron {
+	flex: none;
+	color: var(--kb-color-text-tertiary);
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+.kb-run-row:hover .kb-run-row__chevron,
+.kb-run-row:focus-visible .kb-run-row__chevron {
+	opacity: 1;
+}
+.kb-run-row__preview {
+	display: -webkit-box;
+	max-width: 100%;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	text-wrap: pretty;
+}
+.kb-run-row[data-status="quiet"] .kb-run-row__routine {
+	background-color: color-mix(in srgb, var(--kb-routine) 9%, transparent);
+	color: var(--kb-color-text-secondary);
+}
+.kb-run-source {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	color: var(--kb-color-text-secondary);
+}
+.kb-run-source[data-source="github"] {
+	color: var(--kb-color-text);
+}
+.kb-run-group__list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	width: min(360px, 100%);
+	margin: 4px 0 0;
+	padding: 4px;
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: 14px;
+	list-style: none;
+	animation: kb-fade-in 160ms var(--kb-ease-out) both;
+}
+.kb-run-group__item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	text-align: start;
+	cursor: pointer;
+}
+.kb-run-group__item:hover,
+.kb-run-group__item:focus-visible {
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text);
+	outline: none;
+}
+.kb-run-group__title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-run-group__item time {
+	flex: none;
+	color: var(--kb-color-text-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+
+/* The run over the chat: the event as its sender sent it (a card on the left, the sender's logo on top), the
+   instruction, then the bot's words as its bubbles. */
+.kb-run-head .kb-run-row__dot {
+	width: 10px;
+	height: 10px;
+	margin-inline: 7px;
+}
+.kb-run-sheet__start {
+	gap: 6px;
+}
+.kb-run-event {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: fit-content;
+	min-width: min(320px, 100%);
+	max-width: min(var(--kb-layout-message), 86%);
+	margin-top: var(--kb-space-8);
+	padding: 10px 14px 12px;
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-bubble);
+	background-color: var(--kb-color-surface);
+	color: var(--kb-color-text);
+	overflow-wrap: anywhere;
+}
+.kb-run-event__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+}
+.kb-run-event__sender {
+	flex: none;
+	color: var(--kb-color-text);
+	font-weight: var(--kb-font-weight-semibold);
+}
+.kb-run-event__title {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-run-event__subject {
+	margin: 2px 0 0;
+	font-size: var(--kb-font-size-md);
+	font-weight: var(--kb-font-weight-semibold);
+	line-height: var(--kb-line-height-sm);
+}
+.kb-run-event__body {
+	margin: 0;
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-md);
+	white-space: pre-wrap;
+}
+.kb-run-event__code {
+	margin: 0;
+	padding: 10px 12px;
+	overflow-x: auto;
+	border-radius: 10px;
+	background-color: var(--kb-color-fill-code);
+	color: var(--kb-color-text);
+	font-family: var(--kb-font-mono);
+	font-size: var(--kb-font-size-xs);
+	line-height: 1.55;
+	white-space: pre;
+}
+.kb-run-event__more {
+	align-self: flex-start;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+.kb-run-event__more:hover {
+	color: var(--kb-color-text);
+}
+.kb-run-prompt {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	align-self: center;
+	width: min(var(--kb-layout-message), 86%);
+	margin: var(--kb-space-12) 0 var(--kb-space-4);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	text-align: center;
+}
+.kb-run-prompt__label {
+	color: var(--kb-color-text-tertiary);
+}
+.kb-run-prompt__text {
+	display: -webkit-box;
+	max-width: 100%;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	background: none;
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	text-align: center;
+	text-wrap: pretty;
+	cursor: pointer;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+.kb-run-prompt[data-open] .kb-run-prompt__text {
+	display: block;
+	white-space: pre-wrap;
+}
+.kb-run-sheet .kb-event[data-state="failed"] .kb-event__label {
+	color: var(--kb-color-danger);
+}
+.kb-run-sheet__footer {
+	gap: var(--kb-space-8);
+}
+.kb-run-sheet__footer > .kb-button:not(.kb-exchange-sheet__close) {
+	height: 40px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-run-group__list {
+		animation: none;
+	}
+	.kb-run-row,
+	.kb-run-row__chevron {
+		transition: none;
+	}
+}

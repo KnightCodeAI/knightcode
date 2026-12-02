@@ -2,12 +2,13 @@
 // makes firing the same deadline or event twice one input, and how runs appear in Activity. Copied from the Worker's
 // BotObject (routineEvent, #fireRoutine's input, #clientRunsFor) and its constants; the state it keeps (other bots'
 // posts held for the next person's message) moved from the object's meta to `bot_meta`.
-import type { Routine, Run, RunStatus, Trigger } from "@knightcode/bots-protocol";
+import { isReminder, type Routine, type Run, type RunStatus, type Trigger } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { digestOf } from "../approvals/approvals.ts";
 import type { OutsideSource } from "../approvals/provenance.ts";
 import { meta, setMeta } from "../bots/bots.ts";
 import { ROUTINE_NOTE } from "../threads/live-view.ts";
+import { githubTitle, ROUTINE_RUN_ENTRY, type RoutineRunData, slackTitle } from "../threads/routine-runs.ts";
 import { appEventMatches } from "./app-events.ts";
 import { emailMatches } from "./email-trigger.ts";
 import { githubMatches } from "./github.ts";
@@ -114,7 +115,13 @@ export async function routineInput(
 	routine: Routine,
 	run: RoutineRunSpec,
 	attempt = 0,
-): Promise<{ requestId: string; content: string; ownerRequest: string }> {
+): Promise<{
+	requestId: string;
+	content: string;
+	ownerRequest: string;
+	/** The entry the input is placed as: the chat shows the run as a row of its own, not as the owner's message. */
+	entry: { kind: typeof ROUTINE_RUN_ENTRY; data: RoutineRunData };
+}> {
 	// A test run is named by when it was asked for: named by the deadline, a second test (or the scheduled firing
 	// after a test) would be the same input and admit nothing.
 	// An event its sender names (a webhook's delivery id) is that delivery: a retry admits nothing, and two deliveries
@@ -174,7 +181,57 @@ export async function routineInput(
 		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
 		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}${checked}${last}${unattended}`,
 		ownerRequest: `Routine "${routine.name}": ${routine.prompt}`.slice(0, 4000),
+		entry: { kind: ROUTINE_RUN_ENTRY, data: routineRunData(routine, run) },
 	};
+}
+
+/** What started a run, as its row in the chat names it: "Received an email from ada@example.com", with its source. */
+export function routineRunData(
+	routine: Pick<Routine, "id" | "name" | "triggers">,
+	run: RoutineRunSpec,
+): RoutineRunData {
+	const shown = { routineId: routine.id, name: routine.name };
+	const event = run.event;
+	if (run.test) return { ...shown, source: "test", title: "Test run" };
+	if (!event)
+		return isReminder(routine.triggers)
+			? { ...shown, source: "reminder", title: "Reminder" }
+			: {
+					...shown,
+					source: "schedule",
+					title:
+						run.lateMs > LATE_MS
+							? `Ran on its schedule, ${Math.round(run.lateMs / 60_000)} min late`
+							: "Ran on its schedule",
+				};
+	const fields = event.fields;
+	switch (event.kind) {
+		case "email":
+			return { ...shown, source: "email", title: `Received an email from ${fields.from ?? "someone"}` };
+		case "webhook":
+			return {
+				...shown,
+				source: "webhook",
+				title: fields.type ? `Received a webhook: ${fields.type}` : "Received a webhook",
+			};
+		case "slack":
+			return { ...shown, source: "slack", title: slackTitle(event.text.split("\n")[1] ?? "") };
+		case "github": {
+			// Its history title is "<event> #12 in Owner/Repo": the repository as GitHub spells it.
+			const number = /#(\d+)/.exec(event.title)?.[1];
+			const repo = / in (\S+)$/.exec(event.title)?.[1] ?? event.routeKey;
+			return {
+				...shown,
+				source: "github",
+				title: githubTitle(fields.event ?? "event", repo, number ? Number(number) : undefined),
+			};
+		}
+		default: {
+			// An app event's key is "<account>:<app>:<EVENT>".
+			const appId = event.routeKey.split(":")[1];
+			return { ...shown, source: "app", title: event.title, ...(appId ? { appId } : {}) };
+		}
+	}
 }
 
 /** A bot's routine runs as Activity shows them, newest first; the newest is running while the bot works. */

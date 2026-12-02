@@ -11,10 +11,10 @@
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { meta, setMeta } from "@knightcode/bots-core/bots";
 import { RoutineStore, takeRunVerdict } from "@knightcode/bots-core/routines";
-import { addHostEntry, isQuiet, viewOfFrames } from "@knightcode/bots-core/threads";
+import { addHostEntry, hostEntry, isQuiet, viewOfFrames } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
-import type { Grant } from "@knightcode/bots-protocol";
+import type { Grant, RoutineRunEntry } from "@knightcode/bots-protocol";
 import type { Extension, SubmissionId } from "@knightcode/durable";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
@@ -58,7 +58,7 @@ export async function queueAlongside(
 	sql: Sql,
 	accountId: string,
 	botId: string,
-	input: { requestId: string; routineId: string; name: string; prompt: string; grant?: Grant },
+	input: Omit<AlongsideInput, "kind">,
 ): Promise<void> {
 	await setMeta(
 		sql,
@@ -126,12 +126,21 @@ export async function startAlongside(
 				conversationId: String(conversation.id),
 			} satisfies Running),
 		);
+		// Its row in the chat, running; it ends with the run's answer (`settle`).
 		await addHostEntry(sql, accountId, botId, {
-			kind: "event",
-			id: `event-alongside-${input.requestId}`,
-			text: `Routine "${input.name}" is running beside this chat.`,
+			kind: "routine-run",
+			id: runRowId(input.requestId),
 			createdAt: Date.now(),
-		});
+			routineId: input.routineId,
+			name: input.name,
+			source: input.shown?.source ?? "schedule",
+			title: input.shown?.title ?? "Ran on its schedule",
+			prompt: input.shown?.prompt ?? "",
+			...(input.shown?.appId ? { appId: input.shown.appId } : {}),
+			...(input.shown?.event ? { event: input.shown.event } : {}),
+			status: "running",
+			messages: [],
+		} satisfies RoutineRunEntry);
 	});
 	await cardsChanged(config.pool, botId);
 	void settle(config, bot, {
@@ -141,6 +150,9 @@ export async function startAlongside(
 		submissionId: Number(submission.id),
 	}).catch((error: unknown) => console.error(`bot ${botId}: routine beside the chat`, error));
 }
+
+/** The id of a run's row beside the chat: started running, then ended with the answer. */
+const runRowId = (requestId: string) => `alongside-${requestId}`;
 
 /** When the bot opens: a routine beside the chat whose run outlived the process that started it is waited on here. */
 export async function resumeAlongside(config: AlongsideConfig, bot: RunningBot): Promise<void> {
@@ -187,23 +199,30 @@ async function settle(config: AlongsideConfig, bot: RunningBot, running: Running
 		} else await store.markFailed(running.routineId);
 		await sql.query("DELETE FROM run_inputs WHERE request_id = $1", [running.requestId]);
 		await setMeta(sql, accountId, botId, ALONGSIDE, "");
-		if (text)
-			await addHostEntry(sql, accountId, botId, {
-				kind: "message",
-				id: `alongside-${running.requestId}`,
-				role: "assistant",
-				text,
-				createdAt: Date.now(),
-			});
-		else
-			await addHostEntry(sql, accountId, botId, {
-				kind: "event",
-				id: `event-alongside-end-${running.requestId}`,
-				text: ok
-					? `Routine "${running.name}" finished beside this chat with nothing new to report.`
-					: `Routine "${running.name}" could not finish beside this chat. It runs again at its next time.`,
-				createdAt: Date.now(),
-			});
+		// Its row ends with the answer, or as nothing new, or failed. A row from before rows were kept starts here.
+		const row = await hostEntry(sql, botId, runRowId(running.requestId));
+		const now = Date.now();
+		const started: RoutineRunEntry =
+			row?.kind === "routine-run"
+				? row
+				: {
+						kind: "routine-run",
+						id: runRowId(running.requestId),
+						createdAt: now,
+						routineId: running.routineId,
+						name: running.name,
+						source: "schedule",
+						title: "Ran on its schedule",
+						prompt: "",
+						status: "running",
+						messages: [],
+					};
+		const failed = !ok || (verdict !== undefined && "failed" in verdict);
+		await addHostEntry(sql, accountId, botId, {
+			...started,
+			status: failed ? "failed" : text ? "done" : "quiet",
+			messages: text ? [{ id: `${started.id}-answer`, text, createdAt: now }] : [],
+		});
 		// The chat's own transcript learns what the routine said, without starting a run.
 		if (text)
 			await queueInput(sql, accountId, botId, {

@@ -1,9 +1,10 @@
-// One transcript row: a message bubble, a card, a bot-to-bot row, a passed group turn or an event.
+// One transcript row: a message bubble, a card, a bot-to-bot row, a routine's run, a passed group turn or an event.
 import {
 	type AnswerCard as AnswerCardData,
 	type Bot,
 	type Entry,
 	parseAnswerCard,
+	type RoutineRunEntry,
 	previewLine,
 } from "@knightcode/bots-protocol";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
@@ -17,6 +18,7 @@ import { firstLink, LinkPreview } from "./LinkPreview.tsx";
 import { type MessageActionHandlers, MessageActions, Reactions } from "./MessageActions.tsx";
 import { AnswerCard } from "./rich/AnswerCard.tsx";
 import { Markdown } from "./rich/Markdown.tsx";
+import { RoutineRunRow } from "./RoutineRun.tsx";
 import { ToolActivity } from "./ToolActivity.tsx";
 
 export type ChatActions = CardActions &
@@ -42,6 +44,8 @@ export interface MessageProps {
 	updatedBelow?: boolean;
 	/** A bot-to-bot row's consecutive bot messages (layout's `run`). */
 	run?: BotMessageEntry[];
+	/** Quiet runs of one routine in a row (layout's `runs`). */
+	runs?: RoutineRunEntry[];
 	/** Shown to read only (a bot exchange): no reactions or message actions. */
 	readOnly?: boolean;
 }
@@ -98,6 +102,7 @@ export function Message({
 	replyText,
 	updatedBelow,
 	run,
+	runs,
 	readOnly,
 }: MessageProps) {
 	const time = (
@@ -223,6 +228,13 @@ export function Message({
 			return (
 				<div className="kb-entry" data-ref="row" data-entry={entry.id}>
 					<BotMessageRow run={run ?? [entry]} bots={bots} />
+					{time}
+				</div>
+			);
+		case "routine-run":
+			return (
+				<div className="kb-entry" data-ref="row" data-entry={entry.id}>
+					<RoutineRunRow runs={runs ?? [entry]} botId={botId} />
 					{time}
 				</div>
 			);

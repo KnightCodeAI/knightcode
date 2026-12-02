@@ -1381,6 +1381,19 @@ export const CardSchema = Type.Union([
 ]);
 export type Card = Static<typeof CardSchema>;
 
+/** What started a routine's run: its schedule, a reminder's time, an event of one kind, or the owner's Test run. */
+export const ROUTINE_RUN_SOURCES = [
+	"schedule",
+	"reminder",
+	"email",
+	"webhook",
+	"slack",
+	"github",
+	"app",
+	"test",
+] as const;
+export type RoutineRunSource = (typeof ROUTINE_RUN_SOURCES)[number];
+
 /** One visible row of a thread. Internal runs and tool lifecycle are not entries. */
 export const EntrySchema = Type.Union([
 	Type.Object({
@@ -1428,8 +1441,40 @@ export const EntrySchema = Type.Union([
 		/** The run this note ends failed, and the owner may try it again: offered while the note is the chat's latest. */
 		retry: Opt(Type.Boolean()),
 	}),
+	/**
+	 * A routine's run: what started it and the bot's words in it. Nobody typed it, so the chat shows one row ("Inbox
+	 * triage · Received an email from …") that opens to the run, never a bubble of the owner's.
+	 */
+	Type.Object({
+		kind: Type.Literal("routine-run"),
+		id: Id,
+		createdAt: Time,
+		/** Absent on runs from before routines were named on their runs: the screen finds the routine by its name. */
+		routineId: Opt(Id),
+		name: Type.String(),
+		source: Lit(ROUTINE_RUN_SOURCES),
+		/** The app whose event started it (its logo), for an app event. */
+		appId: Opt(Type.String()),
+		/** What started it, in a few words: "Received an email from ada@example.com". */
+		title: Type.String(),
+		/** The routine's instruction as it ran. */
+		prompt: Type.String(),
+		/** The event as it arrived (outside text): the email, the webhook's body, the post. */
+		event: Opt(Type.String()),
+		status: Lit(["running", "done", "quiet", "failed"] as const),
+		/** The bot's words during the run, in order. */
+		messages: Type.Array(
+			Type.Object({
+				id: Id,
+				text: Type.String(),
+				createdAt: Time,
+				streaming: Opt(Type.Boolean()),
+			}),
+		),
+	}),
 ]);
 export type Entry = Static<typeof EntrySchema>;
+export type RoutineRunEntry = Extract<Entry, { kind: "routine-run" }>;
 
 /** The live state of one thread: what `view` frames carry and `ops` frames patch. */
 export const ConversationViewSchema = Type.Object({

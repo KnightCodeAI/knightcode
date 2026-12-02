@@ -22,3 +22,12 @@ export { APPROVAL_WAITING, ASKED_OWNER, askedOwner, guardModelReply, reasoningGu
 export { splitReplyContext, withReplyContext, type ReplyContext } from "./reply-context.ts";
 export { type Reactions, toggleReaction } from "./reactions.ts";
 export { decodeEntities } from "./entities.ts";
+export {
+	githubTitle,
+	isRoutineRunText,
+	ROUTINE_RUN_ENTRY,
+	type RoutineRunData,
+	type RoutineRunShown,
+	routineRunShown,
+	slackTitle,
+} from "./routine-runs.ts";

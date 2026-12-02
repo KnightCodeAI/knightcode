@@ -7,8 +7,9 @@
 // Copied from the Worker's bot/socket.ts unchanged; on Node the bot's holder stores each delivery (bot_frames).
 import type { Op } from "@knightcode/chord/delta";
 import { diffRevisions } from "@knightcode/chord/delta";
-import type { ConversationView as ProtocolView, Entry } from "@knightcode/bots-protocol";
+import type { ConversationView as ProtocolView, Entry, RoutineRunEntry } from "@knightcode/bots-protocol";
 import { activityOf, splitAttachments, splitReplyContext, statusOf, type ToolCall } from "./reply-context.ts";
+import { isRoutineRunText, ROUTINE_RUN_ENTRY, type RoutineRunData, routineRunShown } from "./routine-runs.ts";
 import {
 	AssistantEntry,
 	ConversationTranscript,
@@ -69,6 +70,10 @@ const LISTEN_NOTE_START = "(You are listening in this chat.";
 export const LISTEN_NOTE = `${LISTEN_NOTE_START} Silence is the default: answer only when you are directly needed, as when someone asks you something or names you, or when the owner's rules for this chat say to. Otherwise reply with exactly PASS and nothing is sent.)`;
 /** Starts the note carrying a room's rules, after the listening note; the transcript hides it too. */
 export const ROOM_RULES_NOTE = "(The owner's rules for this chat: ";
+/** How the id of the chat's note starts when a routine waited behind the work under way and was handed to it. */
+export const HANDOVER_EVENT = "event-handover:";
+/** How far from its input's time a run's handover note may be and still be its own. */
+const HANDOVER_WINDOW_MS = 30 * 60_000;
 /** Starts the notes a routine's run carries for the bot alone (what it does, until when); the transcript hides them. */
 export const ROUTINE_NOTE = "(This routine ";
 /** A room message as the owner wrote it, or a routine's run as its prompt: the notes added for the bot cut off. */
@@ -113,23 +118,67 @@ export function project(
 	// A routine run that said it found nothing new: its words are not shown, as a PASS answer's are not.
 	const quietCalls = quietRoutineCalls(all);
 	let quietTurn = false;
+	// A routine's run, from its input until the owner speaks again: one row that holds the bot's words, not bubbles.
+	let run: RoutineRunEntry | undefined;
+	// Routines handed to the work under way (their note in the chat names them): such a run joins that turn, so the
+	// turn's answer stays the chat's.
+	const handed = extras.entries.flatMap((extra) =>
+		extra.kind === "event" && extra.id.startsWith(HANDOVER_EVENT)
+			? [{ name: /^Routine "([\s\S]+?)" waited /.exec(extra.text)?.[1], at: extra.createdAt }]
+			: [],
+	);
 	for (const entry of all) {
-		if (entry.kind !== UserEntry.kind && entry.kind !== AssistantEntry.kind) continue;
+		const runInput = entry.kind === ROUTINE_RUN_ENTRY;
+		const fromUser = entry.kind === UserEntry.kind || runInput;
+		if (!fromUser && entry.kind !== AssistantEntry.kind) continue;
 		const message = entry.model?.[0] as Message | undefined;
 		if (!message) continue;
-		if (entry.kind === UserEntry.kind) {
+		let failed = false;
+		if (fromUser) {
 			used = [];
 			quietTurn = false;
 		} else
-			for (const { id, name } of callsOf(entry)) {
+			for (const { id, name, arguments: args } of callsOf(entry)) {
 				if (name && !used.includes(name)) used.push(name);
 				if (id !== undefined && quietCalls.has(id)) quietTurn = true;
+				if (name === "my_routines" && args?.action === "failed") failed = true;
 			}
 		const attached = entry.kind === UserEntry.kind ? splitAttachments(textOf(message)) : { text: textOf(message) };
 		const shown = splitReplyContext(attached.text);
-		const text = entry.kind === UserEntry.kind ? withoutRoomNotes(shown.text) : textOf(message);
-		if (entry.kind === UserEntry.kind && !isHostNote(text)) answeringBot = isBotMessageInput(text);
+		const text = fromUser ? withoutRoomNotes(shown.text) : textOf(message);
+		// Nobody typed a run's input: it is the run's row (a run from before its own entry kind, by its words).
+		if (runInput || (entry.kind === UserEntry.kind && isRoutineRunText(text))) {
+			answeringBot = false;
+			const row: RoutineRunEntry = {
+				kind: "routine-run",
+				id: String(entry.id),
+				createdAt: message.timestamp ?? 0,
+				...routineRunShown(text, runInput ? (entry.data as Partial<RoutineRunData> | undefined) : undefined),
+				status: "done",
+				messages: [],
+			};
+			entries.push(row);
+			// Its note was written as it was handed over, close to when it was queued and placed.
+			const joined = handed.findIndex(
+				(handover) => handover.name === row.name && Math.abs(handover.at - row.createdAt) <= HANDOVER_WINDOW_MS,
+			);
+			if (joined >= 0) handed.splice(joined, 1);
+			run = joined >= 0 ? undefined : row;
+			continue;
+		}
+		if (entry.kind === UserEntry.kind && !isHostNote(text)) {
+			answeringBot = isBotMessageInput(text);
+			run = undefined;
+		}
 		if (answeringBot) continue;
+		if (run && entry.kind === AssistantEntry.kind) {
+			// It said the task could not be done; or it found nothing the owner needs (its words stay in the run).
+			if (failed) run.status = "failed";
+			else if ((quietTurn || isQuiet(text)) && run.status === "done") run.status = "quiet";
+			if (text.trim() && !isQuiet(text))
+				run.messages.push({ id: String(entry.id), text, createdAt: message.timestamp ?? 0 });
+			continue;
+		}
 		// A reply that was only tool calls has nothing to show, nor has the note an approval sends the bot.
 		// Nor has a bot's choice to stay quiet, or the note that told it it may.
 		if (entry.kind === AssistantEntry.kind ? !text.trim() || isQuiet(text) || quietTurn : isHostNote(text)) continue;
@@ -175,6 +224,7 @@ export function project(
 		entries.splice(0, entries.length, ...kept);
 	}
 	const live = view.docs["knightcode.live"] as LiveState | undefined;
+	if (run && live?.run !== undefined) run.status = "running";
 	// Try again is offered only on the chat's latest entry, and not while the bot works.
 	for (const [index, entry] of entries.entries())
 		if (entry.kind === "event" && entry.retry && (index !== entries.length - 1 || live?.run !== undefined)) {
@@ -182,7 +232,10 @@ export function project(
 			entries[index] = plain;
 		}
 	const partial = live?.generation?.message as Message | undefined;
-	if (partial && textOf(partial) && !answeringBot)
+	// A routine's run writes into its row.
+	if (partial && textOf(partial) && run && !answeringBot)
+		run.messages.push({ id: "streaming", text: textOf(partial), createdAt: partial.timestamp ?? 0, streaming: true });
+	else if (partial && textOf(partial) && !answeringBot)
 		entries.push({
 			kind: "message",
 			id: "streaming",
@@ -233,7 +286,7 @@ const callsOf = (entry: EntryRecord): (ToolCall & { type: string })[] => {
  */
 export function runningActivity(live: LiveState, all: readonly EntryRecord[]): string | undefined {
 	for (const entry of all.toReversed()) {
-		if (entry.kind === UserEntry.kind) break;
+		if (entry.kind === UserEntry.kind || entry.kind === ROUTINE_RUN_ENTRY) break;
 		const status = callsOf(entry).findLast((call) => call.name === "set_status");
 		const shown = status && statusOf(status.arguments?.status);
 		if (shown) return shown;

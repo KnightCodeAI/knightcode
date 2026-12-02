@@ -113,9 +113,13 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		// The turn read the routine after its slow step, before it answered: one run did both (a follow-up would come after
 		// the answer, in a run of its own).
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
-		const said = (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "message" ? [`${entry.role}: ${entry.text.slice(0, 40)}`] : []));
-		const routineAt = said.findIndex((line) => line.startsWith('user: Routine "Inbox sweep" is running now'));
+		// The routine is its own row, not the owner's message; the turn's answer stays the chat's, after it.
+		const said = (socket.view(bot.id)?.entries ?? []).flatMap((entry) =>
+			entry.kind === "message" ? [`${entry.role}: ${entry.text.slice(0, 40)}`] : entry.kind === "routine-run" ? [`run: ${entry.name}`] : [],
+		);
+		const routineAt = said.indexOf("run: Inbox sweep");
 		expect(routineAt).toBeGreaterThan(0);
+		expect(said.some((line) => line.startsWith('user: Routine "'))).toBe(false);
 		expect(said.indexOf("assistant: Finished the long job.")).toBeGreaterThan(routineAt);
 		socket.ws.close();
 	}, 90_000);
@@ -139,19 +143,20 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 10_000 }).toBe(true);
 		now = Date.UTC(2026, 0, 5, 11, 0, 30);
 		await fireDue(routines, accountId, bot.id);
-		// It starts at once, beside the turn, and its answer is in the chat while the turn still works.
+		// It starts at once, beside the turn, as its own row, and its answer is in that row while the turn still works.
+		const row = () => socket.view(bot.id)?.entries.find((entry) => entry.kind === "routine-run" && entry.name === "Price check");
+		await expect.poll(() => row(), { timeout: 15_000 }).toMatchObject({ status: "running", routineId: routine.id, source: "schedule", prompt: "Check the flight price." });
 		await expect
-			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "event" && entry.text === 'Routine "Price check" is running beside this chat.'), { timeout: 15_000 })
-			.toBe(true);
-		await expect
-			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text === "The flight is now $412, down from $455."), { timeout: 15_000 })
-			.toBe(true);
+			.poll(() => row(), { timeout: 15_000 })
+			.toMatchObject({ status: "done", messages: [{ text: "The flight is now $412, down from $455." }] });
 		expect(socket.view(bot.id)?.running).toBe(true);
 		// Nothing was queued behind the turn, and no handover is due.
 		expect((await harness.database.query("SELECT 1 FROM bot_meta WHERE bot_id = $1 AND key = 'routine_handover_at' AND value <> ''", [bot.id])).rowCount).toBe(0);
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
-		const said = (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "message" ? [entry.text] : []));
-		expect(said.indexOf("The flight is now $412, down from $455.")).toBeLessThan(said.indexOf("Finished the long job."));
+		const said = (socket.view(bot.id)?.entries ?? []).flatMap((entry) =>
+			entry.kind === "message" ? [entry.text] : entry.kind === "routine-run" ? [`run: ${entry.name}`] : [],
+		);
+		expect(said.indexOf("run: Price check")).toBeLessThan(said.indexOf("Finished the long job."));
 		// The routine's own run read its prompt with the chat's latest words, and its run is recorded as ended.
 		const requests = ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string }[] }).requests.filter((request) => request.bot === "Beside");
 		expect(requests.some((request) => /^Routine "Price check" is running now[\s\S]*running beside your chat[\s\S]*Owner: Do the long job/.test(request.user))).toBe(true);
@@ -180,8 +185,8 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		now = Date.UTC(2026, 0, 5, 11, 0, 30);
 		await fireDue(routines, accountId, bot.id);
 		await expect
-			.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "event" && entry.text === 'Routine "Stock check" finished beside this chat with nothing new to report.'), { timeout: 20_000 })
-			.toBe(true);
+			.poll(() => socket.view(bot.id)?.entries.find((entry) => entry.kind === "routine-run" && entry.name === "Stock check"), { timeout: 20_000 })
+			.toMatchObject({ status: "quiet", messages: [] });
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
 		// Neither a "PASS" bubble nor a note in the chat's transcript that would start a run on it.
 		expect(socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text.trim() === "PASS")).toBe(false);
@@ -540,7 +545,11 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		await answering("Tester", ["First test.", "Second test."]);
 		// A schedule gives the routine a next deadline; a test run is not that firing.
 		const routine = await create(client, bot.id, { name: "Twice", prompt: "Say which test.", triggers: [{ kind: "schedule", cron: "0 9 * * 5", timeZone: "UTC" }], grant: noGrant });
-		const said = async () => (await (await client.get(`/api/bots/${bot.id}/history`)).json() as { entries: { kind: string; role?: string; text?: string }[] }).entries.flatMap((entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
+		// Each Test run is a row of its own in the chat, with the bot's answer in it.
+		const said = async () =>
+			(await (await client.get(`/api/bots/${bot.id}/history`)).json() as { entries: { kind: string; source?: string; messages?: { text: string }[] }[] }).entries.flatMap((entry) =>
+				entry.kind === "routine-run" && entry.source === "test" ? (entry.messages ?? []).map((message) => message.text) : [],
+			);
 		await client.post(`/api/routines/${routine.id}/test`, {});
 		await expect.poll(said, { timeout: 20_000 }).toEqual(["First test."]);
 		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.endedAt, { timeout: 20_000 }).toBeDefined();
@@ -636,6 +645,8 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		socket.send({ type: "subscribe", botId: bot.id });
 		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 		const said = () => (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
+		// What each run's row holds, newest last, and how it ended.
+		const runs = () => (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "routine-run" ? [entry] : []));
 		// A sentence instead of PASS: the tool's word is what keeps it quiet.
 		await answering("Quieter", [
 			{ tool: "tool_search", args: { query: "my_routines" } },
@@ -647,6 +658,8 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.endedAt, { timeout: 30_000 }).toBeDefined();
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 10_000 }).toBe(false);
 		expect(said()).not.toContain("Nothing urgent today, same as yesterday.");
+		// Its row says nothing new; the words stay inside the run, for whoever opens it.
+		expect(runs().at(-1)).toMatchObject({ status: "quiet", name: "Inbox sweep" });
 		expect((await runsOf(client, routine.id))[0]).toMatchObject({ status: "succeeded" });
 		// The sidebar's preview did not take the hidden words.
 		expect(JSON.stringify(await (await client.get(`/api/bots/${bot.id}`)).json())).not.toContain("same as yesterday");
@@ -661,7 +674,9 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		await fireDue(routines, accountId, bot.id);
 		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.status, { timeout: 30_000 }).toBe("failed");
 		expect((await runsOf(client, routine.id))[0]).toMatchObject({ summary: "The mail server refused the sign-in." });
-		await expect.poll(said, { timeout: 10_000 }).toContain("I could not look at your mail: the mail server refused the sign-in. Reconnect it in Apps.");
+		await expect
+			.poll(() => runs().at(-1), { timeout: 10_000 })
+			.toMatchObject({ status: "failed", messages: [{ text: "I could not look at your mail: the mail server refused the sign-in. Reconnect it in Apps." }] });
 		expect((await harness.database.query("SELECT 1 FROM routine_retries WHERE routine_id = $1 AND due_at IS NOT NULL", [routine.id])).rowCount).toBe(0);
 		expect(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine).active).toBe(true);
 		socket.ws.close();

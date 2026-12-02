@@ -1,0 +1,492 @@
+// A routine's run in the chat. Nobody typed it, so it is never a bubble of the owner's: it is one centered row, as a
+// message between bots is, naming the routine (in its colour) and what started it, with that source's logo ("Inbox
+// triage · Received an email from ada@…"), and a line of what the bot said. The row opens the run over the chat,
+// read-only: the event as it arrived, the instruction, and the bot's words. Quiet runs of one routine in a row fold
+// into one line. Approvals the run needs stay in the chat as cards.
+import type {
+	Bot,
+	CatalogEntry,
+	Entry,
+	RoutineColor,
+	RoutineRunEntry,
+	RoutineRunSource,
+} from "@knightcode/bots-protocol";
+import { previewLine } from "@knightcode/bots-protocol";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
+import { AppTile } from "../connectors/Catalog.tsx";
+import {
+	CalendarClock,
+	ChevronDown,
+	ChevronRight,
+	CircleAlert,
+	Mail,
+	Play,
+	SquarePen,
+	Webhook,
+	Zap,
+} from "../icons/index.ts";
+import { Button } from "../primitives/Button.tsx";
+import { routineColor } from "../routines/RoutineCalendar.tsx";
+import { navigate, setQueryParam } from "../shell/routes.ts";
+import { useResource } from "../state/store.ts";
+import { PeerAvatar } from "./BotMessageRow.tsx";
+import { formatStamp, formatTime, layoutEntries } from "./layout.ts";
+import { type ChatActions, Message } from "./Message.tsx";
+
+/** Each source as the run's sheet names its sender. */
+const SOURCE_NAMES: Record<RoutineRunSource, string> = {
+	schedule: "Schedule",
+	reminder: "Reminder",
+	email: "Email",
+	webhook: "Webhook",
+	slack: "Slack",
+	github: "GitHub",
+	app: "App event",
+	test: "Test run",
+};
+
+const paint = (color: RoutineColor) => ({ "--kb-routine": `var(--kb-routine-${color})` }) as CSSProperties;
+
+/** The routine a run belongs to and its colour; a run from before runs named their routine is found by its name. */
+export function useRunRoutine(run: Pick<RoutineRunEntry, "routineId" | "name">, botId: string | undefined) {
+	const { data } = useResource("routines:all", (api) => api.listRoutines({}));
+	const routines = data?.routines ?? [];
+	const routine =
+		routines.find((candidate) => candidate.id === run.routineId) ??
+		routines.find((candidate) => candidate.name === run.name && (!botId || candidate.botId === botId));
+	return {
+		routine,
+		color: routineColor(
+			routine,
+			routines.map((candidate) => candidate.id),
+		),
+	};
+}
+
+/** The catalog app for a source key ("slack", "github", an app id), for its logo. */
+function useApp(key: string | undefined): Pick<CatalogEntry, "name" | "icon"> | undefined {
+	const { data } = useResource("catalog", (api) => api.listCatalog({}));
+	if (!key) return undefined;
+	const wanted = key.toLowerCase();
+	return data?.entries.find((entry) => {
+		const id = entry.id.toLowerCase();
+		return id === wanted || id.endsWith(`:${wanted}`) || entry.name.toLowerCase() === wanted;
+	});
+}
+
+/** What started the run, as a mark: the app's logo where there is one, else its kind's icon. */
+export function RunSource({ run, size = 14 }: { run: Pick<RoutineRunEntry, "source" | "appId">; size?: number }) {
+	const key =
+		run.source === "app" ? run.appId : run.source === "slack" || run.source === "github" ? run.source : undefined;
+	const app = useApp(key);
+	if (app?.icon) return <AppTile entry={app} size={size} />;
+	const box = (icon: ReactNode) => (
+		<span className="kb-run-source" data-source={run.source} style={{ width: size, height: size }} aria-hidden>
+			{icon}
+		</span>
+	);
+	const glyph = Math.round(size * 0.86);
+	switch (run.source) {
+		case "slack":
+			return box(<SlackMark size={size} />);
+		case "github":
+			return box(<GithubMark size={size} />);
+		case "email":
+			return box(<Mail size={glyph} />);
+		case "webhook":
+			return box(<Webhook size={glyph} />);
+		case "app":
+			return app ? <AppTile entry={app} size={size} /> : box(<Zap size={glyph} />);
+		case "test":
+			return box(<Play size={glyph} />);
+		default:
+			return box(<CalendarClock size={glyph} />);
+	}
+}
+
+/** The row for a run, or for several quiet runs of one routine in a row. */
+export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[]; botId?: string }) {
+	const first = runs[0]!;
+	const { color } = useRunRoutine(first, botId);
+	const [open, setOpen] = useState(false);
+	if (runs.length > 1)
+		return (
+			<div className="kb-run-group" data-ref="routine-run-group" style={paint(color)}>
+				<button
+					type="button"
+					className="kb-run-row"
+					data-status="quiet"
+					aria-expanded={open}
+					onClick={() => setOpen((shown) => !shown)}
+				>
+					<span className="kb-run-row__line">
+						<RoutineName name={first.name} />
+						<span className="kb-run-row__title">checked {runs.length} times</span>
+						<span className="kb-run-row__state">· nothing new</span>
+						{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+					</span>
+				</button>
+				{open && (
+					<ul className="kb-run-group__list">
+						{runs.map((run) => (
+							<li key={run.id}>
+								<button type="button" className="kb-run-group__item" onClick={() => openRun(run.id)}>
+									<RunSource run={run} size={14} />
+									<span className="kb-run-group__title">{run.title}</span>
+									<time dateTime={new Date(run.createdAt).toISOString()}>{formatTime(run.createdAt)}</time>
+								</button>
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+		);
+	const last = first.messages.findLast((message) => !message.streaming);
+	const preview = first.status === "running" ? undefined : last && runPreview(last.text);
+	return (
+		<div className="kb-run" style={paint(color)}>
+			<button
+				type="button"
+				className="kb-run-row"
+				data-ref="routine-run"
+				data-status={first.status}
+				aria-label={`${first.name}: ${first.title}. Open the run`}
+				onClick={() => openRun(first.id)}
+			>
+				<span className="kb-run-row__line">
+					<RoutineName name={first.name} />
+					<RunSource run={first} size={14} />
+					<span className="kb-run-row__title">{first.title}</span>
+					<RunState status={first.status} />
+					<ChevronRight size={12} className="kb-run-row__chevron" />
+				</span>
+				{preview && <span className="kb-run-row__preview">{preview}</span>}
+			</button>
+		</div>
+	);
+}
+
+/**
+ * The bot's answer in one or two lines under the row: its lines joined with a dot (a list reads "a · b · c"), a line
+ * that introduces the next ("Three things today:") joined with a space.
+ */
+export function runPreview(text: string): string {
+	const lines = text
+		.split("\n")
+		.map((line) => previewLine(line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""), 400))
+		.filter(Boolean);
+	const joined = lines.reduce((all, line, index) => {
+		if (index === 0) return line;
+		return `${all}${/[:\u2014-]$/.test(lines[index - 1]!) ? " " : " · "}${line}`;
+	}, "");
+	return joined.length > 240 ? `${joined.slice(0, 239).trimEnd()}…` : joined;
+}
+
+/** The routine's name with its colour's dot. */
+function RoutineName({ name }: { name: string }) {
+	return (
+		<span className="kb-run-row__routine">
+			<span className="kb-run-row__dot" aria-hidden />
+			<span className="kb-run-row__name">{name}</span>
+		</span>
+	);
+}
+
+/** Running (dots), nothing new or failed; a run that answered says nothing more. */
+function RunState({ status }: { status: RoutineRunEntry["status"] }) {
+	if (status === "running")
+		return (
+			<span className="kb-typing kb-run-row__typing" aria-label="Running">
+				<span />
+				<span />
+				<span />
+			</span>
+		);
+	if (status === "quiet") return <span className="kb-run-row__state">· nothing new</span>;
+	if (status === "failed")
+		return (
+			<span className="kb-run-row__state" data-state="failed">
+				<CircleAlert size={12} /> failed
+			</span>
+		);
+	return null;
+}
+
+const openRun = (id: string) => setQueryParam("run", id);
+
+/** The header while a run is open: the bot, then the routine in its colour. */
+export function RoutineRunHeader({ bot, run }: { bot: Bot; run: RoutineRunEntry | undefined }) {
+	const { color } = useRunRoutine(run ?? { name: "" }, bot.id);
+	return (
+		<div role="group" data-ref="chat-header" style={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
+			<div
+				role="heading"
+				aria-level={2}
+				aria-label={run ? `${bot.name}, routine ${run.name}` : bot.name}
+				className="kb-identity kb-exchange-head"
+				data-ref="run-header"
+			>
+				<span className="kb-exchange-head__participant">
+					<PeerAvatar bot={bot} size={24} />
+					<span className="kb-identity__name">{bot.name}</span>
+				</span>
+				{run && (
+					<span className="kb-exchange-head__tail">
+						<span className="kb-exchange-head__tail-inner">
+							<span className="kb-exchange-head__arrow" aria-hidden="true">
+								<ChevronRight size={14} strokeWidth={2} />
+							</span>
+							<span className="kb-exchange-head__participant kb-run-head" style={paint(color)}>
+								<span className="kb-run-row__dot" aria-hidden />
+								<span className="kb-identity__name" title={run.name}>
+									{run.name}
+								</span>
+							</span>
+						</span>
+					</span>
+				)}
+			</div>
+		</div>
+	);
+}
+
+/** Read only: nothing in the sheet acts. */
+const NO_ACTIONS = {} as ChatActions;
+
+/** The run over the chat: what started it, the instruction, the bot's words. Escape or Close closes it. */
+export function RoutineRunSheet({
+	botId,
+	run,
+	bots,
+}: {
+	botId: string;
+	run: RoutineRunEntry | undefined;
+	bots: ReadonlyMap<string, Bot>;
+}) {
+	const { routine } = useRunRoutine(run ?? { name: "" }, botId);
+	const [closing, setClosing] = useState(false);
+	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const close = () => (reducedMotion ? setQueryParam("run", null) : setClosing(true));
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	});
+	const rows = useMemo(
+		() =>
+			layoutEntries(
+				(run?.messages ?? []).map((message): Entry => ({
+					kind: "message",
+					id: `run-${message.id}`,
+					role: "assistant",
+					text: message.text,
+					createdAt: message.createdAt,
+					...(message.streaming ? { streaming: true } : {}),
+				})),
+			).filter((row) => row.kind === "entry"),
+		[run],
+	);
+	return (
+		<section
+			className="kb-exchange-sheet kb-run-sheet"
+			aria-label="Routine run"
+			data-closing={closing ? "" : undefined}
+			data-ref="run-sheet"
+			onAnimationEnd={(event) => closing && event.target === event.currentTarget && setQueryParam("run", null)}
+		>
+			<div className="kb-transcript kb-exchange-sheet__messages" role="log" aria-label="Routine run transcript">
+				<div className="kb-transcript__inner">
+					{!run ? (
+						<p className="kb-exchange-sheet__empty">This run is no longer in the chat</p>
+					) : (
+						<>
+							<div className="kb-entry">
+								<div className="kb-day">
+									<time dateTime={new Date(run.createdAt).toISOString()}>{formatStamp(run.createdAt)}</time>
+								</div>
+							</div>
+							<RunEvent run={run} />
+							{run.prompt && <RunPrompt prompt={run.prompt} />}
+							{rows.map((row) =>
+								row.kind === "entry" ? (
+									<Message
+										key={row.key}
+										entry={row.entry}
+										place={row.place}
+										bots={bots}
+										botId={botId}
+										actions={NO_ACTIONS}
+										readOnly
+									/>
+								) : null,
+							)}
+							<RunEnd run={run} />
+						</>
+					)}
+				</div>
+			</div>
+			<div className="kb-exchange-sheet__fade" aria-hidden="true" />
+			<div className="kb-exchange-sheet__footer kb-run-sheet__footer">
+				{routine && (
+					<Button
+						variant="secondary"
+						onClick={() =>
+							navigate(`/bots/${encodeURIComponent(routine.botId)}/routines/${encodeURIComponent(routine.id)}`)
+						}
+					>
+						<SquarePen size={14} /> Open routine
+					</Button>
+				)}
+				<Button className="kb-exchange-sheet__close" onClick={close}>
+					Close
+				</Button>
+			</div>
+		</section>
+	);
+}
+
+/** What started the run: the event as its sender sent it, or a line for a schedule, a reminder or a Test run. */
+function RunEvent({ run }: { run: RoutineRunEntry }) {
+	if (!run.event)
+		return (
+			<div className="kb-entry">
+				<div className="kb-event kb-run-sheet__start">
+					<RunSource run={run} size={16} />
+					<span className="kb-event__label">
+						{run.title} · {formatTime(run.createdAt)}
+					</span>
+				</div>
+			</div>
+		);
+	return (
+		<div className="kb-entry" data-ref="run-event">
+			<div className="kb-run-event" data-source={run.source}>
+				<div className="kb-run-event__head">
+					<RunSource run={run} size={20} />
+					<span className="kb-run-event__sender">{SOURCE_NAMES[run.source]}</span>
+					<span className="kb-run-event__title">{run.title}</span>
+				</div>
+				<EventBody run={run} />
+			</div>
+		</div>
+	);
+}
+
+/** Longer than this, the body opens on "Show all". */
+const CLAMP = 700;
+
+/** The event's words, laid out for its kind: an email's subject over its text, a webhook's JSON formatted. */
+function EventBody({ run }: { run: RoutineRunEntry }) {
+	const [all, setAll] = useState(false);
+	const parts = eventParts(run);
+	const long = parts.body.length > CLAMP;
+	const body = long && !all ? `${parts.body.slice(0, CLAMP).trimEnd()}…` : parts.body;
+	return (
+		<>
+			{parts.subject && <p className="kb-run-event__subject">{parts.subject}</p>}
+			{body &&
+				(parts.code ? <pre className="kb-run-event__code">{body}</pre> : <p className="kb-run-event__body">{body}</p>)}
+			{long && (
+				<button type="button" className="kb-run-event__more" onClick={() => setAll((shown) => !shown)}>
+					{all ? "Show less" : "Show all"}
+				</button>
+			)}
+		</>
+	);
+}
+
+/** An event's subject (an email's) and body, and whether the body is code (a webhook's JSON). */
+export function eventParts(run: Pick<RoutineRunEntry, "source" | "event">): {
+	subject?: string;
+	body: string;
+	code?: boolean;
+} {
+	const text = run.event ?? "";
+	if (run.source === "email") {
+		const subject = /^Subject: (.*)$/m.exec(text)?.[1];
+		const blank = text.indexOf("\n\n");
+		return { ...(subject ? { subject } : {}), body: (blank >= 0 ? text.slice(blank + 2) : text).trim() };
+	}
+	if (run.source === "webhook") {
+		try {
+			return { body: JSON.stringify(JSON.parse(text), null, 2), code: true };
+		} catch {
+			return { body: text };
+		}
+	}
+	// A post or an app's event: its first line is the title the row already shows.
+	if (run.source === "slack") return { body: text.split("\n").slice(1).join("\n").trim() };
+	return { body: text };
+}
+
+/** The routine's instruction as it ran, a few lines until opened. */
+function RunPrompt({ prompt }: { prompt: string }) {
+	const [all, setAll] = useState(false);
+	return (
+		<div className="kb-entry">
+			<div className="kb-run-prompt" data-open={all ? "" : undefined}>
+				<span className="kb-run-prompt__label">Its instruction</span>
+				<button type="button" className="kb-run-prompt__text" onClick={() => setAll((shown) => !shown)}>
+					{prompt}
+				</button>
+			</div>
+		</div>
+	);
+}
+
+/** How the run ended, when its words do not say: still running, nothing new, failed, or no answer. */
+function RunEnd({ run }: { run: RoutineRunEntry }) {
+	const text =
+		run.status === "running"
+			? undefined
+			: run.status === "quiet"
+				? "Nothing new: this run found nothing you need to hear, so it stayed quiet."
+				: run.status === "failed"
+					? "This run could not finish its task."
+					: run.messages.length === 0
+						? // Handed to the work under way, it was answered there; a run that failed says so in the chat too.
+							"Its answer is in the chat."
+						: undefined;
+	if (run.status === "running" && !run.messages.some((message) => message.streaming))
+		return (
+			<div className="kb-entry">
+				<span className="kb-typing" aria-label="Running">
+					<span />
+					<span />
+					<span />
+				</span>
+			</div>
+		);
+	if (!text) return null;
+	return (
+		<div className="kb-entry">
+			<div className="kb-event" data-state={run.status}>
+				<span className="kb-event__label">{text}</span>
+			</div>
+		</div>
+	);
+}
+
+/** Slack's mark: four bars of its colours turning around the middle. */
+function SlackMark({ size }: { size: number }) {
+	const colors = ["#36C5F0", "#2EB67D", "#ECB22E", "#E01E5A"];
+	return (
+		<svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+			{colors.map((color, index) => (
+				<g key={color} transform={`rotate(${index * 90} 12 12)`} fill={color}>
+					<rect x="3" y="8.6" width="8.4" height="2.6" rx="1.3" />
+					<rect x="8.8" y="3" width="2.6" height="4.6" rx="1.3" />
+				</g>
+			))}
+		</svg>
+	);
+}
+
+/** GitHub's mark. */
+function GithubMark({ size }: { size: number }) {
+	return (
+		<svg width={size} height={size} viewBox="0 0 24 24" aria-hidden fill="currentColor">
+			<path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-1.97c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+		</svg>
+	);
+}

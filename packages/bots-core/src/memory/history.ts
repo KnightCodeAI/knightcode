@@ -9,6 +9,7 @@ import { AssistantEntry, defineTool, UserEntry } from "@knightcode/durable";
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { num, obj, opt, str } from "@knightcode/schema";
 import type { Database } from "@knightcode/bots-ports";
+import { ROUTINE_RUN_ENTRY } from "../threads/routine-runs.ts";
 import { anyWord } from "./notes.ts";
 import { redactSecrets } from "./redact.ts";
 
@@ -36,7 +37,9 @@ export class NotFound extends Error {
 type Message = { role?: string; content?: unknown; timestamp?: number };
 
 function messageText(entry: EntryRecord): { role: "user" | "assistant"; text: string; at: number } | undefined {
-	if (entry.kind !== UserEntry.kind && entry.kind !== AssistantEntry.kind) return undefined;
+	// A routine run's input is a user message to the model, placed as its own kind.
+	const fromUser = entry.kind === UserEntry.kind || entry.kind === ROUTINE_RUN_ENTRY;
+	if (!fromUser && entry.kind !== AssistantEntry.kind) return undefined;
 	const message = entry.model?.[0] as Message | undefined;
 	if (!message) return undefined;
 	const text =
@@ -50,7 +53,7 @@ function messageText(entry: EntryRecord): { role: "user" | "assistant"; text: st
 				: "";
 	// Secrets never reach the index or an excerpt (spec section 13).
 	return {
-		role: entry.kind === UserEntry.kind ? "user" : "assistant",
+		role: fromUser ? "user" : "assistant",
 		text: redactSecrets(text),
 		at: message.timestamp ?? 0,
 	};

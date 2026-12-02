@@ -24,6 +24,7 @@ import {
 	sharedText,
 } from "@knightcode/bots-core/memory";
 import { meta, setMeta } from "@knightcode/bots-core/bots";
+import { ROUTINE_RUN_ENTRY } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import type { Database } from "@knightcode/bots-ports";
 import type { Note } from "@knightcode/bots-protocol";
@@ -169,13 +170,14 @@ export async function learnFromRun(
 						.map((block) => block.text)
 						.join("");
 		if (!text) continue;
-		const who = UserEntry.is(entry)
-			? "user"
-			: AssistantEntry.is(entry)
-				? "assistant"
-				: ToolResultEntry.is(entry)
-					? "tool"
-					: undefined;
+		const who =
+			UserEntry.is(entry) || entry.kind === ROUTINE_RUN_ENTRY
+				? "user"
+				: AssistantEntry.is(entry)
+					? "assistant"
+					: ToolResultEntry.is(entry)
+						? "tool"
+						: undefined;
 		if (who) lines.push(`${who}: ${redactSecrets(text).slice(0, 4_000)}`);
 	}
 	// The helper call runs outside a transaction; the notes it returns are written in one.

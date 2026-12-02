@@ -5,10 +5,10 @@
 // change of model is idempotent by nature.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { Grant } from "@knightcode/bots-protocol";
-import { type AgentChange, InboxDoc, type UserInput } from "@knightcode/durable";
+import { type AgentChange, InboxDoc, type InputEntry, type UserInput } from "@knightcode/durable";
 import { type Fanout, inAccount, publish, topics } from "@knightcode/bots-db";
 import { isPaused } from "@knightcode/bots-core/bots";
-import { addHostEntry } from "@knightcode/bots-core/threads";
+import { addHostEntry, type RoutineRunShown } from "@knightcode/bots-core/threads";
 import type { Sql } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "./runner.ts";
@@ -30,6 +30,8 @@ export type BotInput =
 			grant?: Grant;
 			/** The owner's own message, as typed: notes relevant to it are recalled into the transcript ahead of it. */
 			recall?: string;
+			/** Placed as this entry, not as the owner's message (a routine's run); the model reads it as a user message still. */
+			entry?: InputEntry;
 	  }
 	/** The owner's Stop: queued inputs are withdrawn and the run's live tasks end. */
 	| { kind: "stop"; requestId: string }
@@ -49,7 +51,16 @@ export type BotInput =
 	 */
 	| { kind: "handover"; requestId: string; submission: string; note: string }
 	/** A routine due while the bot is busy, run beside its chat in a conversation of its own (bots/alongside.ts). */
-	| { kind: "alongside"; requestId: string; routineId: string; name: string; prompt: string; grant?: Grant };
+	| {
+			kind: "alongside";
+			requestId: string;
+			routineId: string;
+			name: string;
+			prompt: string;
+			grant?: Grant;
+			/** What its row in the chat shows: what started it, its instruction and the event. */
+			shown?: RoutineRunShown;
+	  };
 
 /** Commits `input` for the bot, then wakes the bot here or tells the process running it. */
 export async function wakeRun(
@@ -156,7 +167,13 @@ export async function takeInputs(pool: pg.Pool, bot: RunningBot, hooks?: InputHo
 			await hooks?.beforeSubmit?.(bot, input);
 			// Admission is idempotent by request id: an input taken again after a crash finds its submission.
 			const submission = await root.submit(
-				{ type: "input", content: input.content, requestId: input.requestId, whenBusy: input.whenBusy ?? "steer" },
+				{
+					type: "input",
+					content: input.content,
+					requestId: input.requestId,
+					whenBusy: input.whenBusy ?? "steer",
+					...(input.entry ? { entry: input.entry } : {}),
+				},
 				context,
 			);
 			await hooks?.onAdmitted?.(bot, input, String(submission.id));

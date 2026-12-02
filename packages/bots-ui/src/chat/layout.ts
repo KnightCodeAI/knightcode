@@ -1,15 +1,18 @@
 // How a thread's entries are laid out: a day stamp before each new day, and runs of messages from one speaker
 // grouped so their bubbles join.
-import type { Entry } from "@knightcode/bots-protocol";
+import type { Entry, RoutineRunEntry } from "@knightcode/bots-protocol";
 
 export type Place = "single" | "first" | "middle" | "last";
 
 export type BotMessageEntry = Extract<Entry, { kind: "bot-message" }>;
 
-/** `run`: a bot-to-bot row's consecutive bot messages, the row's own first; they show as one row. */
+/**
+ * `run`: a bot-to-bot row's consecutive bot messages, the row's own first; they show as one row. `runs`: quiet runs of
+ * one routine in a row (nothing new), the row's own first; they fold into one line.
+ */
 export type Row =
 	| { kind: "day"; key: string; at: number }
-	| { kind: "entry"; key: string; entry: Entry; place: Place; run?: BotMessageEntry[] };
+	| { kind: "entry"; key: string; entry: Entry; place: Place; run?: BotMessageEntry[]; runs?: RoutineRunEntry[] };
 
 /** A quiet spell this long gets its own stamp. ponytail: measured only as between 13 and 47 minutes; 30 is a guess. */
 export const STAMP_GAP_MS = 30 * 60_000;
@@ -31,6 +34,13 @@ export function layoutEntries(entries: readonly Entry[], timeZone?: string): Row
 			else rows.push({ kind: "entry", key: entry.id, entry, place: "single", run: [entry] });
 			continue;
 		}
+		if (entry.kind === "routine-run") {
+			const quiet = entry.status === "quiet";
+			const same = last?.kind === "entry" && last.runs?.[0] && sameRoutine(last.runs[0], entry);
+			if (quiet && same) last.runs!.push(entry);
+			else rows.push({ kind: "entry", key: entry.id, entry, place: "single", ...(quiet ? { runs: [entry] } : {}) });
+			continue;
+		}
 		const joinsPrevious = index > 0 && sameSpeaker(entries[index - 1]!, entry) && !stampBefore(index);
 		const joinsNext = index < entries.length - 1 && sameSpeaker(entry, entries[index + 1]!) && !stampBefore(index + 1);
 		const place: Place = joinsPrevious ? (joinsNext ? "middle" : "last") : joinsNext ? "first" : "single";
@@ -38,6 +48,10 @@ export function layoutEntries(entries: readonly Entry[], timeZone?: string): Row
 	}
 	return rows;
 }
+
+/** Two runs of one routine (a run from before runs named their routine, by its name). */
+const sameRoutine = (a: RoutineRunEntry, b: RoutineRunEntry) =>
+	a.routineId && b.routineId ? a.routineId === b.routineId : a.name === b.name;
 
 function sameSpeaker(a: Entry, b: Entry): boolean {
 	return a.kind === "message" && b.kind === "message" && a.role === b.role && a.botId === b.botId;

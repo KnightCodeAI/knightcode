@@ -36,7 +36,7 @@ import {
 } from "@knightcode/bots-core/routines";
 import { Inbox } from "@knightcode/bots-core/inbox";
 import { liveCodingRuns, RUN_LIMIT_MS } from "@knightcode/bots-core/runs";
-import { addHostEntry } from "@knightcode/bots-core/threads";
+import { addHostEntry, routineRunShown, withoutRoomNotes } from "@knightcode/bots-core/threads";
 import type { Grant, Routine } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { type Harness, LiveDoc, type Wake } from "@knightcode/durable";
@@ -147,6 +147,7 @@ async function fireIn(
 			name: routine.name,
 			prompt: input.content,
 			grant: routine.tellOnly ? ({ ...routine.grant, tellOnly: true } as Grant) : routine.grant,
+			shown: routineRunShown(withoutRoomNotes(input.content), input.entry.data),
 		});
 		await store.recordRun(routine, { ...run, delivery: attempt === 0 ? delivery : undefined });
 		return true;
@@ -169,6 +170,8 @@ async function fireIn(
 	await queueInput(sql, accountId, botId, {
 		requestId: input.requestId,
 		content: input.content,
+		// Its own entry: the chat shows the run as a row, not as the owner's message.
+		entry: input.entry,
 		whenBusy: "followUp",
 		// A routine that only reports carries that with its grant: every action in its run asks.
 		grant: routine.tellOnly ? ({ ...routine.grant, tellOnly: true } as Grant) : routine.grant,
