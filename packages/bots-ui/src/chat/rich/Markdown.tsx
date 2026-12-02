@@ -1,10 +1,12 @@
 // Markdown to React elements. Uses marked's lexer only: nothing is ever injected as HTML, and raw HTML in the
 // source is shown as text.
 import { type Token, type Tokens, lexer } from "marked";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { parseAnswerCard } from "@knightcode/bots-protocol";
+import { Check, Copy } from "../../icons/index.ts";
 import { AnswerCard } from "./AnswerCard.tsx";
 import { Chart, parseChartSpec } from "./Chart.tsx";
+import { tableCsv, tableMarkdown } from "./copy-text.ts";
 import { Mermaid } from "./Mermaid.tsx";
 
 export interface MarkdownProps {
@@ -71,35 +73,10 @@ function block(token: Token, key: number): ReactNode {
 			if (spec) return <Chart key={key} spec={spec} />;
 			const card = lang === "card" ? parseAnswerCard(code.text) : undefined;
 			if (card) return <AnswerCard key={key} card={card} />;
-			return (
-				<pre key={key}>
-					<code>{code.text}</code>
-				</pre>
-			);
+			return <CodeBlock key={key} text={code.text} lang={code.lang?.trim().split(/\s/)[0]} />;
 		}
-		case "table": {
-			const table = token as Tokens.Table;
-			return (
-				<table key={key}>
-					<thead>
-						<tr>
-							{table.header.map((cell, i) => (
-								<th key={i}>{inline(cell.tokens)}</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{table.rows.map((row, r) => (
-							<tr key={r}>
-								{row.map((cell, i) => (
-									<td key={i}>{inline(cell.tokens)}</td>
-								))}
-							</tr>
-						))}
-					</tbody>
-				</table>
-			);
-		}
+		case "table":
+			return <TableBlock key={key} table={token as Tokens.Table} />;
 		case "hr":
 			return <hr key={key} />;
 		case "space":
@@ -112,6 +89,81 @@ function block(token: Token, key: number): ReactNode {
 			// html and anything unknown: its source, as text.
 			return <p key={key}>{"raw" in token ? token.raw : ""}</p>;
 	}
+}
+
+/** A copy button that says Copied for a moment after it copies. */
+function CopyButton({ label, done = "Copied", text }: { label: string; done?: string; text: () => string }) {
+	const [copied, setCopied] = useState(false);
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
+	return (
+		<button
+			type="button"
+			className="kb-copy"
+			data-copied={copied ? "" : undefined}
+			onClick={() =>
+				void navigator.clipboard?.writeText(text()).then(() => {
+					setCopied(true);
+					clearTimeout(timer.current);
+					timer.current = setTimeout(() => setCopied(false), 1500);
+				})
+			}
+		>
+			{copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+			<span aria-live="polite">{copied ? done : label}</span>
+		</button>
+	);
+}
+
+/** A code block, with its language and a Copy button. */
+function CodeBlock({ text, lang }: { text: string; lang: string | undefined }) {
+	return (
+		<div className="kb-codeblock" data-ref="message-code">
+			<div className="kb-codeblock__bar">
+				{lang && <span className="kb-codeblock__lang">{lang}</span>}
+				<CopyButton label="Copy" text={() => text} />
+			</div>
+			<pre>
+				<code>{text}</code>
+			</pre>
+		</div>
+	);
+}
+
+/** A table that scrolls sideways when wide, and copies as Markdown or CSV. */
+function TableBlock({ table }: { table: Tokens.Table }) {
+	return (
+		<div className="kb-table" data-ref="message-table">
+			<div className="kb-table__scroll">
+				<table>
+					<thead>
+						<tr>
+							{table.header.map((cell, i) => (
+								<th key={i} style={table.align[i] ? { textAlign: table.align[i] } : undefined}>
+									{inline(cell.tokens)}
+								</th>
+							))}
+						</tr>
+					</thead>
+					<tbody>
+						{table.rows.map((row, r) => (
+							<tr key={r}>
+								{row.map((cell, i) => (
+									<td key={i} style={table.align[i] ? { textAlign: table.align[i] } : undefined}>
+										{inline(cell.tokens)}
+									</td>
+								))}
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			<div className="kb-table__bar">
+				<CopyButton label="Copy as Markdown" done="Copied as Markdown" text={() => tableMarkdown(table)} />
+				<CopyButton label="Copy as CSV" done="Copied as CSV" text={() => tableCsv(table)} />
+			</div>
+		</div>
+	);
 }
 
 function inline(tokens: Token[] | undefined): ReactNode[] {

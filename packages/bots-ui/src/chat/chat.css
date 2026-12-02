@@ -279,6 +279,82 @@
 	color: var(--kb-color-text-secondary);
 	font-weight: var(--kb-font-weight-medium);
 }
+/* A code block: a header with its language and Copy over the code. A table: its copy buttons in a quiet row under
+   it. The buttons stay visible, so nothing appears or moves on hover. */
+.kb-codeblock {
+	min-width: 0;
+	overflow: hidden;
+	border-radius: var(--kb-radius-md);
+	background-color: var(--kb-color-fill);
+}
+.kb-prose .kb-codeblock pre {
+	margin: 0;
+	padding-top: 0;
+	border-radius: 0;
+	background: none;
+}
+.kb-codeblock__bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-4);
+	padding: var(--kb-space-4) var(--kb-space-4) var(--kb-space-2) var(--kb-space-12);
+}
+.kb-codeblock__lang {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xxs);
+}
+.kb-codeblock__bar .kb-copy {
+	margin-inline-start: auto;
+}
+.kb-table {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--kb-space-2);
+	min-width: 0;
+	max-width: 100%;
+}
+.kb-table__scroll {
+	max-width: 100%;
+	overflow-x: auto;
+}
+.kb-table__bar {
+	display: flex;
+	gap: var(--kb-space-2);
+	margin-inline-start: calc(var(--kb-space-6) * -1);
+}
+.kb-copy {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-4);
+	height: 24px;
+	padding: 0 var(--kb-space-6);
+	border: 0;
+	border-radius: var(--kb-radius-sm);
+	background-color: transparent;
+	color: var(--kb-color-text-tertiary);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xxs);
+	cursor: pointer;
+	outline: none;
+	transition-property: background-color, color;
+	transition-duration: var(--kb-duration-hover);
+	transition-timing-function: var(--kb-ease-hover);
+}
+.kb-copy:hover,
+.kb-copy:focus-visible {
+	background-color: var(--kb-color-fill-hover);
+	color: var(--kb-color-text);
+}
+.kb-copy:focus-visible {
+	box-shadow: 0 0 0 2px var(--kb-color-border-strong);
+}
+.kb-copy[data-copied] {
+	color: var(--kb-color-text);
+}
 .kb-prose a {
 	color: inherit;
 	text-decoration: underline;
