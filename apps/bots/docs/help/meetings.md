@@ -14,3 +14,6 @@ files and the bot writes the notes, then offers follow-ups (a recap email,
 calendar holds, tickets) and does none of them until you say so. What people
 said in the call counts as outside text, so acting on it asks you. Ask it to
 leave a call at any time.
+
+Joining calls needs the service's note-taker (Recall.ai) to be set up. Where it
+is not, the bot says so when you ask it to join, and recordings still work.
