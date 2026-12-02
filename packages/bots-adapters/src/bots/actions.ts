@@ -276,7 +276,7 @@ export async function ownerSpoke(
 	await database.account(accountId, async (sql) => {
 		await noteOwnerRequest(sql, accountId, botId, text, answered);
 		// A person's message starts a new chain of bot messages, even when it steers a run a bot started.
-		await sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key = 'chain_hop'", [botId]);
+		await sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key IN ('chain_hop', 'chain_intent')", [botId]);
 		// The marks stay while either lane works (the chat's run, or a routine beside it).
 		const { rows } = await sql.query<{ key: string; value: string }>(
 			"SELECT key, value FROM bot_meta WHERE bot_id = $1 AND key IN ('status', 'alongside_routine')",

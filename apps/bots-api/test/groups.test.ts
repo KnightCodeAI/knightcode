@@ -317,6 +317,40 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		expect(bot.preview).toBe("Messaged RowB: The build is green.");
 	}, 90_000);
 
+	it("wakes a bot on a plain message, sends its answer back, and shows the sender's answer to that in its own chat", async () => {
+		const { client, accountId, bots } = await team(["HiA", "HiB"]);
+		const [a, b] = bots;
+		// HiB greets HiA (a status, not a request): HiA wakes and answers, and its answer goes back to HiB, whose answer to
+		// that result is for the owner.
+		await script({ forBot: { HiA: ["Hi HiB, all good here."], HiB: ["HiA says all is good."] } });
+		const sent = await messageBot(accountId, b!.id)({ to: "HiA", text: "Hello", intent: "status" });
+		expect(sent.isError).toBe(false);
+		const rows = async (botId: string) => (await entries(accountId, botId)).flatMap((entry) => (entry.kind === "bot-message" ? [`${entry.direction}:${entry.intent}:${entry.text}`] : []));
+		await expect.poll(() => rows(a!.id), { timeout: 30_000 }).toEqual(["from:status:Hello", "to:result:Hi HiB, all good here."]);
+		await expect.poll(() => rows(b!.id), { timeout: 30_000 }).toEqual(["to:status:Hello", "from:result:Hi HiB, all good here."]);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: b!.id });
+		await expect
+			.poll(() => socket.view(b!.id)?.entries.flatMap((entry) => (entry.kind === "message" ? [`${entry.role}:${entry.text}`] : [])), { timeout: 30_000 })
+			.toEqual(["assistant:HiA says all is good."]);
+		socket.ws.close();
+		// The owner hears it on the sidebar too, and HiB's answer did not go back to HiA.
+		await expect.poll(async () => ((await (await client.get(`/api/bots/${b!.id}`)).json()) as { preview?: string }).preview, { timeout: 10_000 }).toBe("HiA says all is good.");
+		expect(await rows(a!.id)).toHaveLength(2);
+	}, 90_000);
+
+	it("sends nothing back when the woken bot answers PASS", async () => {
+		const { accountId, bots } = await team(["PassA", "PassB"]);
+		const [a, b] = bots;
+		await script({ forBot: { PassA: ["PASS"] } });
+		await messageBot(accountId, b!.id)({ to: "PassA", text: "FYI: the deploy finished.", intent: "status" });
+		const asked = async () => ((await (await fetch(`${models()}/__requests`)).json()) as { requests: { bot?: string }[] }).requests.filter((request) => request.bot === "PassA").length;
+		await expect.poll(asked, { timeout: 30_000 }).toBeGreaterThan(0);
+		// Its run settled: the request it was answering is done with, and nothing went back.
+		await expect.poll(async () => (await harness.database.query("SELECT 1 FROM bot_requests WHERE bot_id = $1", [a!.id])).rowCount, { timeout: 30_000 }).toBe(0);
+		expect((await entries(accountId, b!.id)).filter((entry) => entry.kind === "bot-message")).toHaveLength(1);
+	}, 90_000);
+
 	it("sends a request's answer back when the asked bot first stopped at a card for the owner", async () => {
 		const { client, accountId, bots } = await team(["CardA", "CardB"]);
 		const [a, b] = bots;

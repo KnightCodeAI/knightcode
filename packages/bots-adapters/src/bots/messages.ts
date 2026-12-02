@@ -1,7 +1,8 @@
 // Messages between the owner's bots (spec section 11): message_bot sends a request, question, status or result to
-// another of the owner's bots, which takes it as outside text in its own run; a delivery seen before is dropped, a bot of
-// another account refuses it, and a chain stops after six hops. A request's or question's answer goes back as a result
-// when the receiving bot's run settles, unless it sent one itself. Both chats show a "Messaged"/"Message from" row, and
+// another of the owner's bots, which wakes and takes it as outside text in its own run; a delivery seen before is
+// dropped, a bot of another account refuses it, and a chain stops after six hops. The answer to anything but a result
+// goes back as a result when the receiving bot's run settles, unless it sent one itself or answered PASS; its answer to
+// a result is for the owner. Both chats show a "Messaged"/"Message from" row, and
 // the sidebar says so. Files go with a message from the sender's computer, into the owner's Library for the receiving
 // bot, and onto its computer in ~/from-bots/<sender>/. Copied from the Worker's BotObject (#sendBotMessage,
 // receiveBotMessage, #receiveFiles, #noteBotMessage, #returnResults); their edges changed to the account's Postgres
@@ -13,7 +14,7 @@ import { noteCap } from "./caps.ts";
 import { isPaused, meta, noteActivity, SettingsStore, setMeta } from "@knightcode/bots-core/bots";
 import { type BotMessage, MESSAGE_MAX, type SendResult } from "@knightcode/bots-core/groups";
 import { type FileStore, getFile, putFile } from "@knightcode/bots-core/files";
-import { addHostEntry, botMessageInput } from "@knightcode/bots-core/threads";
+import { addHostEntry, botMessageInput, isQuiet } from "@knightcode/bots-core/threads";
 import { appendAccountEvent } from "@knightcode/bots-db";
 import { previewLine } from "@knightcode/bots-protocol";
 import type { Database } from "@knightcode/bots-ports";
@@ -128,8 +129,8 @@ export async function sendBotMessage(
 		...(message.replyTo ? { replyTo: message.replyTo } : {}),
 		...(files.length ? { files } : {}),
 	};
-	// A result to a bot that asked: the automatic result is no longer needed.
-	if (message.intent === "result")
+	// A result (or status) to a bot that messaged this one: it has replied, so the automatic reply is no longer needed.
+	if (message.intent === "result" || message.intent === "status")
 		await config.database.account(accountId, (sql) =>
 			sql.query("UPDATE bot_requests SET result_sent = true WHERE bot_id = $1 AND from_bot = $2", [
 				fromBot,
@@ -143,7 +144,8 @@ export async function sendBotMessage(
 
 /**
  * A message from another of the owner's bots: outside text (section 13), dropped when its id was seen before, refused
- * for a bot that is not the account's. A request's or question's result goes back when this bot's run settles.
+ * for a bot that is not the account's. It wakes the bot; the answer to anything but a result goes back when this bot's
+ * run settles, so two bots can talk without either having to message the other again.
  */
 export async function receiveBotMessage(
 	config: BotMessagesConfig,
@@ -165,8 +167,10 @@ export async function receiveBotMessage(
 		if (rows.length === 0) return false;
 		// The run it starts belongs to this chain, and another bot's words are outside text.
 		await setMeta(sql, accountId, message.toBot, "chain_hop", String(message.hop));
+		// A result answers what this bot asked: its answer to it is for the owner (host.ts reads this).
+		await setMeta(sql, accountId, message.toBot, "chain_intent", message.intent);
 		await markOutside(sql, accountId, message.toBot, RUN_KEY, "bot");
-		if (message.intent === "request" || message.intent === "question")
+		if (message.intent !== "result")
 			await sql.query(
 				"INSERT INTO bot_requests (account_id, bot_id, request_id, from_bot, message_id, hop) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
 				[accountId, message.toBot, requestId, message.fromBot, message.id, message.hop],
@@ -307,7 +311,8 @@ export async function returnResults(config: BotMessagesConfig, bot: RunningBot):
 		await config.database.account(accountId, (sql) =>
 			sql.query("DELETE FROM bot_requests WHERE bot_id = $1 AND request_id = $2", [botId, row.request_id]),
 		);
-		if (!answered || !text) continue;
+		// PASS: it chose to say nothing back.
+		if (!answered || !text || isQuiet(text)) continue;
 		const fromName = await config.database.account(
 			accountId,
 			async (sql) => (await new SettingsStore(sql, accountId, botId).read()).name,

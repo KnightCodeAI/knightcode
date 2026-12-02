@@ -846,8 +846,11 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const entry = hosted.get(botId);
 			const reply = wake.active ? undefined : entry?.lastReply;
 			// A run another bot's message started is bots talking: the owner is not pinged for it, and the sidebar keeps the
-			// "Message from" line.
-			const bySomeBot = reply !== undefined && (await chainHop(database, accountId, botId)) > 0;
+			// "Message from" line. Its answer to a result (what it asked another bot for came back) is for the owner.
+			const bySomeBot =
+				reply !== undefined &&
+				(await chainHop(database, accountId, botId)) > 0 &&
+				(await database.account(accountId, (sql) => meta(sql, botId, "chain_intent"))) !== "result";
 			const preview = reply && !bySomeBot ? previewLine(reply) : undefined;
 			if (entry && !wake.active) {
 				entry.lastReply = undefined;
