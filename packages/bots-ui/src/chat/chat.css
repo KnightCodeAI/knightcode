@@ -3289,11 +3289,21 @@ a.kb-acard__item:active,
 	text-align: center;
 	cursor: pointer;
 	outline: none;
-	transition: background-color 120ms ease;
 }
-.kb-run-row:hover,
-.kb-run-row:focus-visible {
-	background-color: var(--kb-color-fill);
+/* Hover keeps the row's shape, as its neighbours have it: the words brighten, the pill deepens, the chevron shows. */
+.kb-run-row__title,
+.kb-run-row__routine {
+	transition:
+		color 120ms ease,
+		background-color 120ms ease;
+}
+.kb-run-row:hover .kb-run-row__title,
+.kb-run-row:focus-visible .kb-run-row__title {
+	color: var(--kb-color-text);
+}
+.kb-run-row:hover .kb-run-row__routine,
+.kb-run-row:focus-visible .kb-run-row__routine {
+	background-color: color-mix(in srgb, var(--kb-routine) 26%, transparent);
 }
 .kb-run-row:focus-visible {
 	box-shadow: 0 0 0 2px var(--kb-color-accent);
@@ -3365,9 +3375,6 @@ a.kb-acard__item:active,
 	display: inline-grid;
 	flex: none;
 	place-items: center;
-	color: var(--kb-color-text-secondary);
-}
-.kb-run-source[data-source="github"] {
 	color: var(--kb-color-text);
 }
 .kb-run-group__list {
@@ -3548,7 +3555,8 @@ a.kb-acard__item:active,
 	.kb-run-group__list {
 		animation: none;
 	}
-	.kb-run-row,
+	.kb-run-row__title,
+	.kb-run-row__routine,
 	.kb-run-row__chevron {
 		transition: none;
 	}

@@ -46,13 +46,24 @@ const SOURCE_NAMES: Record<RoutineRunSource, string> = {
 
 const paint = (color: RoutineColor) => ({ "--kb-routine": `var(--kb-routine-${color})` }) as CSSProperties;
 
+/** Routines the list was read again for, because a run named one it did not hold. */
+const reloadedFor = new Set<string>();
+
 /** The routine a run belongs to and its colour; a run from before runs named their routine is found by its name. */
 export function useRunRoutine(run: Pick<RoutineRunEntry, "routineId" | "name">, botId: string | undefined) {
-	const { data } = useResource("routines:all", (api) => api.listRoutines({}));
+	const { data, reload } = useResource("routines:all", (api) => api.listRoutines({}));
 	const routines = data?.routines ?? [];
 	const routine =
 		routines.find((candidate) => candidate.id === run.routineId) ??
 		routines.find((candidate) => candidate.name === run.name && (!botId || candidate.botId === botId));
+	// A routine made after the list was read (a bot set a reminder, say) runs with the default colour until the list
+	// knows it: read it again, once per routine, so a deleted routine does not read it on every render.
+	const missing = data !== undefined && run.routineId !== undefined && routine === undefined;
+	useEffect(() => {
+		if (!missing || reloadedFor.has(run.routineId!)) return;
+		reloadedFor.add(run.routineId!);
+		reload();
+	}, [missing, run.routineId, reload]);
 	return {
 		routine,
 		color: routineColor(
@@ -83,7 +94,8 @@ export function RunSource({ run, size = 14 }: { run: Pick<RoutineRunEntry, "sour
 			{icon}
 		</span>
 	);
-	const glyph = Math.round(size * 0.86);
+	// Line icons at the marks' full size, so a reminder's calendar weighs what GitHub's mark does beside it.
+	const glyph = size;
 	switch (run.source) {
 		case "slack":
 			return box(<SlackMark size={size} />);
