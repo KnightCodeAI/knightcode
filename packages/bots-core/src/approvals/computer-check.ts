@@ -69,9 +69,18 @@ export function computerActionShown(
 			return { on: "the owner's own computer", ...shownCommand(String(args.command ?? "")) };
 		case "browser_act":
 			// Answering a page's prompt types the answer into it, as typing does.
-			return (args.do === "type" || (args.do === "accept" && args.text !== undefined)) && !args.vaultItem
+			return typesIntoPage(args)
 				? { on: "a web page", page: page ? originOf(page) : "unknown", types: typed(args.text) }
 				: undefined;
+		case "browser_steps": {
+			// All the steps' typing at once: they run on one page (the steps stop once its address changes).
+			const steps = Array.isArray(args.steps) ? (args.steps as Record<string, unknown>[]) : [];
+			const types = steps
+				.filter(typesIntoPage)
+				.map((step) => String(step.text ?? ""))
+				.join("\n");
+			return types ? { on: "a web page", page: page ? originOf(page) : "unknown", types: typed(types) } : undefined;
+		}
 		case "my_screen_act": {
 			const steps = Array.isArray(args.actions) ? (args.actions as Record<string, unknown>[]) : [];
 			const types = steps
@@ -93,6 +102,10 @@ export function computerActionShown(
 			return undefined;
 	}
 }
+
+/** A browser step that puts the bot's words into the page: typing, or the answer to a page's prompt; not a vault fill. */
+const typesIntoPage = (step: Record<string, unknown>) =>
+	(step.do === "type" || (step.do === "accept" && step.text !== undefined)) && !step.vaultItem;
 
 function originOf(page: string): string {
 	try {
@@ -142,7 +155,7 @@ export async function decideComputerAction(
 	if (!shown) return undefined;
 	const words = await input.words();
 	// Typing into a page on a site the owner named goes to that site, which they chose.
-	if (tool === "browser_act" && input.page) {
+	if ((tool === "browser_act" || tool === "browser_steps") && input.page) {
 		try {
 			if (siteNamed(new URL(input.page), words)) return undefined;
 		} catch {

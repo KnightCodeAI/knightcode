@@ -75,6 +75,106 @@ const desktopOutput = (result: DesktopResult) => {
 	return { output: [{ type: "image" as const, data: result.image.data, mimeType: result.image.mimeType }] };
 };
 
+/** One browser_act call's fields, which each browser_steps step takes too. */
+const STEP_FIELDS = {
+	ref: str(),
+	do: union([
+		lit("click"),
+		lit("type"),
+		lit("select"),
+		lit("press"),
+		lit("hover"),
+		lit("scroll"),
+		lit("accept"),
+		lit("dismiss"),
+	]),
+	text: opt(str()),
+	vaultItem: opt(str({ description: "A login's vault item id (list_secrets shows them)" })),
+	field: opt(str({ description: "The login's field to fill: username, password, or another it has" })),
+};
+
+/** One browser_act call, or one step of browser_steps. */
+export type BrowserStep = {
+	ref: string;
+	do: "click" | "type" | "select" | "press" | "hover" | "scroll" | "accept" | "dismiss";
+	text?: string | undefined;
+	vaultItem?: string | undefined;
+	field?: string | undefined;
+};
+
+/** Steps one browser_steps call may run. */
+export const BROWSER_STEPS_MAX = 20;
+
+/**
+ * The ref as the bridge takes it. Models also send a whole snapshot line (`[12] button "Send"`) or the brackets
+ * (`[12]`); each is the element numbered 12. Other words ("page", "dialog") go through as they are.
+ */
+export function refOf(ref: string): string {
+	const trimmed = ref.trim();
+	return /^\[?(\d+)\]?(?:\s|$)/.exec(trimmed)?.[1] ?? trimmed;
+}
+
+/** Does one step: a vault fill, an answer to a page dialog, or an action on a ref. */
+async function actOnce(computer: ComputerAccess, step: BrowserStep): Promise<BrowserResult> {
+	const ref = refOf(step.ref);
+	if (step.vaultItem) {
+		if (!step.field)
+			return { error: "Say which field (username, password, or another the login has) to fill from the vault." };
+		return computer.fillLogin(ref, step.vaultItem, step.field);
+	}
+	if (step.do === "accept" || step.do === "dismiss")
+		return computer.browser({
+			action: "dialog",
+			accept: step.do === "accept",
+			...(step.text === undefined ? {} : { text: step.text }),
+		});
+	return computer.browser({
+		action: "act",
+		ref,
+		do: step.do,
+		...(step.text === undefined ? {} : { text: step.text }),
+	});
+}
+
+/** A step as the bot is told about it: "2 (type into 14)". */
+const stepName = (index: number, step: BrowserStep) =>
+	`${index + 1} (${step.do}${step.ref === "page" || step.ref === "dialog" ? ` the ${step.ref}` : ` ${refOf(step.ref)}`})`;
+
+/**
+ * Runs steps in order on the page the bot last saw and ends with a snapshot of the page, so a form takes one call, not
+ * one per field plus a look. It stops at the first step that fails (the steps before it stay done) and once the page's
+ * address changes: the old page's refs mean nothing on the new one, and typing on a page the bot has not seen would
+ * skip the check of what it types where.
+ */
+export async function browserSteps(computer: ComputerAccess, steps: readonly BrowserStep[]) {
+	if (steps.length === 0) return text("Give at least one step.", true);
+	if (steps.length > BROWSER_STEPS_MAX)
+		return text(`At most ${BROWSER_STEPS_MAX} steps in one call; split them.`, true);
+	let address = (await computer.browser({ action: "location" })).url;
+	for (const [index, step] of steps.entries()) {
+		const result = await actOnce(computer, step);
+		if (result.error) {
+			const done = index === 0 ? "No step was done." : `Steps 1 to ${index} were done.`;
+			const rest = index + 1 < steps.length ? " The steps after it were not run." : "";
+			const page = result.snapshot ? result : await computer.browser({ action: "snapshot" });
+			return browserOutput({ ...page, error: `Step ${stepName(index, step)} failed: ${result.error} ${done}${rest}` });
+		}
+		const moved = address !== undefined && result.url !== undefined && result.url !== address;
+		address = result.url ?? address;
+		if (moved && index + 1 < steps.length) {
+			const page = await computer.browser({ action: "snapshot" });
+			return browserOutput({
+				...page,
+				error: `The page changed to ${result.url} after step ${stepName(index, step)}, so steps ${index + 2} to ${steps.length} were not run: take them from the page below.`,
+			});
+		}
+	}
+	const page = await computer.browser({ action: "snapshot" });
+	if (page.error) return browserOutput(page);
+	const shown = browserOutput(page).output[0]!.text;
+	return text(`Did all ${steps.length} steps.\n\n${shown}`);
+}
+
 export function computerTools(computer: ComputerAccess) {
 	return [
 		defineTool({
@@ -97,45 +197,16 @@ export function computerTools(computer: ComputerAccess) {
 			name: "browser_act",
 			description:
 				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). A page dialog (ref "dialog"): accept (text answers a prompt) or dismiss. Sign-ins: vaultItem + field fills from the vault, unseen.',
-			parameters: obj({
-				ref: str(),
-				do: union([
-					lit("click"),
-					lit("type"),
-					lit("select"),
-					lit("press"),
-					lit("hover"),
-					lit("scroll"),
-					lit("accept"),
-					lit("dismiss"),
-				]),
-				text: opt(str()),
-				vaultItem: opt(str({ description: "A login's vault item id (list_secrets shows them)" })),
-				field: opt(str({ description: "The login's field to fill: username, password, or another it has" })),
-			}),
-			execute: async (args) => {
-				if (args.vaultItem) {
-					if (!args.field)
-						return text("Say which field (username, password, or another the login has) to fill from the vault.", true);
-					return browserOutput(await computer.fillLogin(args.ref, args.vaultItem, args.field));
-				}
-				if (args.do === "accept" || args.do === "dismiss")
-					return browserOutput(
-						await computer.browser({
-							action: "dialog",
-							accept: args.do === "accept",
-							...(args.text === undefined ? {} : { text: args.text }),
-						}),
-					);
-				return browserOutput(
-					await computer.browser({
-						action: "act",
-						ref: args.ref,
-						do: args.do,
-						...(args.text === undefined ? {} : { text: args.text }),
-					}),
-				);
-			},
+			parameters: obj(STEP_FIELDS),
+			execute: async (args) => browserOutput(await actOnce(computer, args)),
+		}),
+		defineTool({
+			name: "browser_steps",
+			description: `Several browser_act steps in one call, in order, on the page you last saw (fill a form's fields, then submit): each step takes browser_act's fields. Up to ${BROWSER_STEPS_MAX}. Stops at the first step that fails or once the page's address changes, then shows the page as browser_snapshot does.`,
+			// Loaded through tool_search: the always-sent tools have no room, and the system prompt names it.
+			deferred: true,
+			parameters: obj({ steps: arr(obj(STEP_FIELDS)) }),
+			execute: async ({ steps }) => browserSteps(computer, steps),
 		}),
 		defineTool({
 			name: "computer_screenshot",

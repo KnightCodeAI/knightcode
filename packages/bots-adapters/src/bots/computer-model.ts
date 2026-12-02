@@ -19,6 +19,7 @@ export const SCREEN_TOOLS: ReadonlySet<string> = new Set([
 	"computer_act",
 	"computer_screenshot",
 	"browser_act",
+	"browser_steps",
 	"browser_navigate",
 	"browser_snapshot",
 ]);
