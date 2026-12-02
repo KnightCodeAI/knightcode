@@ -673,6 +673,14 @@
 	align-self: flex-start;
 	margin-top: 1px;
 }
+/* A logo in the tile, in the text colour (the marks are one colour each). */
+.kb-prov__head > .kb-providers__mark[data-logo] {
+	color: var(--kb-color-text);
+}
+.kb-prov__head > .kb-providers__mark > svg {
+	width: 18px;
+	height: 18px;
+}
 .kb-prov__copy {
 	display: flex;
 	flex: 1;
@@ -703,20 +711,12 @@
 .kb-prov__badge {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
-	padding: 1px 8px 1px 7px;
+	padding: 1px 8px;
 	border-radius: var(--kb-radius-full);
 	background-color: color-mix(in srgb, var(--kb-avatar-green) 14%, transparent);
 	color: var(--kb-avatar-green);
 	font-size: var(--kb-font-size-xs);
 	font-weight: var(--kb-font-weight-medium);
-}
-.kb-prov__badge::before {
-	content: "";
-	width: 6px;
-	height: 6px;
-	border-radius: var(--kb-radius-full);
-	background-color: currentColor;
 }
 .kb-prov__badge[data-status="reconnect"] {
 	background-color: color-mix(in srgb, var(--kb-color-danger) 14%, transparent);

@@ -1,6 +1,7 @@
 // AI providers: the models your bots use come from your own accounts. Sign-ins run in the desktop app (it signs in
 // again for the cloud, never copying local tokens); API keys are entered here and stored in the vault.
 import type { ProviderConnection, SignInState } from "@knightcode/bots-protocol";
+import { providerMark } from "../bot/provider-marks.ts";
 import { Search } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { useDesktopHost } from "../platform.ts";
@@ -169,6 +170,30 @@ export function ConnectProviders() {
 	);
 }
 
+/** A provider's tile: its logo where there is one, else its initial. */
+function ProviderTile({ provider, name }: { provider: string; name: string }) {
+	const mark = providerMark(provider);
+	return (
+		<span className="kb-providers__mark" data-logo={mark ? "" : undefined} aria-hidden="true">
+			{mark ? (
+				<svg viewBox="0 0 24 24" fill="currentColor">
+					{mark.map((path) => (
+						<path
+							key={path.d}
+							d={path.d}
+							fillRule={path.evenodd ? "evenodd" : undefined}
+							clipRule={path.evenodd ? "evenodd" : undefined}
+							opacity={path.opacity}
+						/>
+					))}
+				</svg>
+			) : (
+				name.slice(0, 1).toUpperCase()
+			)}
+		</span>
+	);
+}
+
 function ProviderRow({
 	provider,
 	coding,
@@ -265,9 +290,7 @@ function ProviderRow({
 	return (
 		<div className="kb-prov" data-provider={provider.provider} data-open={adding || step ? "" : undefined}>
 			<div className="kb-prov__head">
-				<span className="kb-providers__mark" aria-hidden="true">
-					{provider.name.slice(0, 1).toUpperCase()}
-				</span>
+				<ProviderTile provider={provider.provider} name={provider.name} />
 				<div className="kb-prov__copy">
 					<div className="kb-prov__title">
 						<span>{provider.name}</span>
