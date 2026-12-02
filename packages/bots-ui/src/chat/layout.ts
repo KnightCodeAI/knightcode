@@ -17,8 +17,32 @@ export type Row =
 /** A quiet spell this long gets its own stamp. ponytail: measured only as between 13 and 47 minutes; 30 is a guess. */
 export const STAMP_GAP_MS = 30 * 60_000;
 
+/**
+ * A routine's run as its line, then its words as the bot's own messages in the chat, as any answer of the bot's is. A
+ * quiet run's words stay out: it found nothing to say. Words from a run beside a busy chat come from another
+ * conversation, so their ids take the run's to stay apart from the chat's own.
+ */
+export function withRunAnswers(entries: readonly Entry[]): Entry[] {
+	return entries.flatMap((entry): Entry[] =>
+		entry.kind !== "routine-run" || entry.status === "quiet"
+			? [entry]
+			: [
+					entry,
+					...entry.messages.map((message): Entry => ({
+						kind: "message",
+						id: message.streaming || entry.id.startsWith("alongside-") ? `${entry.id}:${message.id}` : message.id,
+						role: "assistant",
+						text: message.text,
+						createdAt: message.createdAt || entry.createdAt,
+						...(message.streaming ? { streaming: true } : {}),
+					})),
+				],
+	);
+}
+
 /** The rows to render for `entries`, in order. */
-export function layoutEntries(entries: readonly Entry[], timeZone?: string): Row[] {
+export function layoutEntries(all: readonly Entry[], timeZone?: string): Row[] {
+	const entries = withRunAnswers(all);
 	const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
 	const rows: Row[] = [];
 	// A stamp before each new day, and after a long quiet spell within one; runs never join across a stamp.

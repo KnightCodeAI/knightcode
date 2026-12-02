@@ -3260,8 +3260,9 @@ a.kb-acard__item:active,
 	line-clamp: 2;
 }
 
-/* A routine's run: nobody typed it, so it is one short centered row, as a message between bots is. "Routine ·", the
-   routine in a pill tinted with its own colour that holds the logo of what started the run, then a few words. It opens the run over the chat. Quiet runs of one routine in a row fold into one line that lists them. */
+/* A routine's run: nobody typed it, so it is one short centered line: the routine in a pill tinted with its own colour
+   that holds the logo of what started the run, then a few words. The bot's answer follows as its own messages; the
+   line opens, in place, what started the run. It opens the run over the chat. Quiet runs of one routine in a row fold into one line that lists them. */
 .kb-run,
 .kb-run-group {
 	display: flex;
@@ -3328,10 +3329,6 @@ a.kb-acard__item:active,
 	color: var(--kb-color-text);
 	font-weight: var(--kb-font-weight-medium);
 }
-.kb-run-row__kind {
-	flex: none;
-	color: var(--kb-color-text-tertiary);
-}
 .kb-run-row__name,
 .kb-run-row__title {
 	min-width: 0;
@@ -3361,7 +3358,8 @@ a.kb-acard__item:active,
 	transition: opacity 120ms ease;
 }
 .kb-run-row:hover .kb-run-row__chevron,
-.kb-run-row:focus-visible .kb-run-row__chevron {
+.kb-run-row:focus-visible .kb-run-row__chevron,
+.kb-run-row__chevron[data-open] {
 	opacity: 1;
 }
 .kb-run-row[data-status="quiet"] .kb-run-row__routine {
@@ -3425,17 +3423,27 @@ a.kb-acard__item:active,
 
 /* The run over the chat: the event as its sender sent it (a card on the left, the sender's logo on top), the
    instruction, then the bot's words as its bubbles. */
-.kb-run-head {
-	padding-block: 3px;
-	padding-inline: 8px 10px;
-	border-radius: var(--kb-radius-full);
-	background-color: color-mix(in srgb, var(--kb-routine) 18%, transparent);
+.kb-run-start {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--kb-space-8);
+	width: 100%;
+	margin-top: 6px;
+	animation: kb-fade-in 160ms var(--kb-ease-out) both;
 }
-.kb-run-head > .kb-run-source {
-	margin-inline: 2px;
+.kb-run-group__list .kb-run-start {
+	margin-bottom: 6px;
 }
-.kb-run-sheet__start {
-	gap: 6px;
+.kb-run-start__line {
+	margin: 0;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xs);
+	text-align: center;
+}
+.kb-run-start__line[data-state="failed"] {
+	color: var(--kb-color-danger);
 }
 .kb-run-event {
 	display: flex;
@@ -3443,8 +3451,7 @@ a.kb-acard__item:active,
 	gap: 6px;
 	width: fit-content;
 	min-width: min(320px, 100%);
-	max-width: min(var(--kb-layout-message), 86%);
-	margin-top: var(--kb-space-8);
+	max-width: 100%;
 	padding: 10px 14px 12px;
 	border: 1px solid var(--kb-color-border-subtle);
 	border-radius: var(--kb-radius-bubble);
@@ -3517,9 +3524,7 @@ a.kb-acard__item:active,
 	flex-direction: column;
 	align-items: center;
 	gap: 2px;
-	align-self: center;
-	width: min(var(--kb-layout-message), 86%);
-	margin: var(--kb-space-12) 0 var(--kb-space-4);
+	max-width: 100%;
 	font-size: var(--kb-font-size-xs);
 	line-height: var(--kb-line-height-xs);
 	text-align: center;
@@ -3546,17 +3551,9 @@ a.kb-acard__item:active,
 	display: block;
 	white-space: pre-wrap;
 }
-.kb-run-sheet .kb-event[data-state="failed"] .kb-event__label {
-	color: var(--kb-color-danger);
-}
-.kb-run-sheet__footer {
-	gap: var(--kb-space-8);
-}
-.kb-run-sheet__footer > .kb-button:not(.kb-exchange-sheet__close) {
-	height: 40px;
-}
 @media (prefers-reduced-motion: reduce) {
-	.kb-run-group__list {
+	.kb-run-group__list,
+	.kb-run-start {
 		animation: none;
 	}
 	.kb-run-row__title,

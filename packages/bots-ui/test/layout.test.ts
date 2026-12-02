@@ -52,6 +52,49 @@ describe("layoutEntries", () => {
 			"single",
 		]);
 	});
+
+	it("puts a routine run's answer in the chat as the bot's own messages, but not a quiet run's", () => {
+		const t = at("2026-10-19T21:25:00+05:30");
+		const run = (
+			id: string,
+			status: "done" | "quiet" | "running",
+			messages: { id: string; text: string; createdAt?: number; streaming?: boolean }[],
+		): Entry => ({
+			kind: "routine-run",
+			id,
+			createdAt: t,
+			routineId: "rt_1",
+			name: "PR review",
+			source: "github",
+			title: "PR #13 opened in ada/site",
+			prompt: "Review it.",
+			status,
+			messages: messages.map((message) => ({ createdAt: t, ...message })),
+		});
+		const rows = layoutEntries(
+			[
+				run("r1", "done", [
+					{ id: "41", text: "One fix in PR #13." },
+					{ id: "42", text: "The rest is fine." },
+				]),
+				run("r2", "quiet", [{ id: "43", text: "PASS" }]),
+				run("alongside-9", "running", [{ id: "1", text: "Read", createdAt: 0, streaming: true }]),
+			],
+			"Asia/Kolkata",
+		);
+		const entries = rows.flatMap((row) => (row.kind === "entry" ? [row] : []));
+		expect(entries.map((row) => [row.entry.kind, row.entry.id, row.place])).toEqual([
+			["routine-run", "r1", "single"],
+			["message", "41", "first"],
+			["message", "42", "last"],
+			["routine-run", "r2", "single"],
+			["routine-run", "alongside-9", "single"],
+			// A run beside a busy chat: its words' ids are the run's, and a word with no time takes the run's.
+			["message", "alongside-9:1", "single"],
+		]);
+		const last = entries.at(-1)!.entry;
+		expect(last.kind === "message" && last.role === "assistant" && last.streaming && last.createdAt).toBe(t);
+	});
 });
 
 describe("formatDay", () => {

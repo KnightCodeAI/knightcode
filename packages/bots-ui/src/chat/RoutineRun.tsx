@@ -1,38 +1,17 @@
-// A routine's run in the chat. Nobody typed it, so it is never a bubble of the owner's: it is one short centered row,
-// as a message between bots is: "Routine ·", the routine's pill in its colour with the logo of what started the run in
-// it, then a few words ("Routine · [mail] Inbox triage  New email"). What happened is not in the chat: the row opens the run over the chat,
-// read-only: the event as it arrived, the instruction, and the bot's words. Quiet runs of one routine in a row fold
-// into one line. Approvals the run needs stay in the chat as cards.
-import type {
-	Bot,
-	CatalogEntry,
-	Entry,
-	RoutineColor,
-	RoutineRunEntry,
-	RoutineRunSource,
-} from "@knightcode/bots-protocol";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
+// A routine's run in the chat. Nobody typed it, so it is never a bubble of the owner's: it is one short centered line,
+// the routine's pill in its colour with the logo of what started the run in it, then a few words ("[mail] Inbox triage
+// New email"). The bot's answer follows in the chat as its own messages (layout's withRunAnswers). The line opens, in
+// place, what started the run: the event as it arrived and the routine's instruction. Quiet runs of one routine in a
+// row fold into one line. Approvals the run needs stay in the chat as cards.
+import type { CatalogEntry, RoutineColor, RoutineRunEntry, RoutineRunSource } from "@knightcode/bots-protocol";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { AppTile } from "../connectors/Catalog.tsx";
-import {
-	CalendarClock,
-	ChevronDown,
-	ChevronRight,
-	CircleAlert,
-	Mail,
-	Play,
-	SquarePen,
-	Webhook,
-	Zap,
-} from "../icons/index.ts";
-import { Button } from "../primitives/Button.tsx";
+import { CalendarClock, ChevronDown, ChevronRight, CircleAlert, Mail, Play, Webhook, Zap } from "../icons/index.ts";
 import { routineColor } from "../routines/RoutineCalendar.tsx";
-import { navigate, setQueryParam } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
-import { PeerAvatar } from "./BotMessageRow.tsx";
-import { formatStamp, formatTime, layoutEntries } from "./layout.ts";
-import { type ChatActions, Message } from "./Message.tsx";
+import { formatTime } from "./layout.ts";
 
-/** Each source as the run's sheet names its sender. */
+/** Each source as the opened line names its sender. */
 const SOURCE_NAMES: Record<RoutineRunSource, string> = {
 	schedule: "Schedule",
 	reminder: "Reminder",
@@ -130,7 +109,6 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 					onClick={() => setOpen((shown) => !shown)}
 				>
 					<span className="kb-run-row__line">
-						<RunKind />
 						<RoutineName run={first} />
 						<span className="kb-run-row__title">{runs.length} runs, nothing new</span>
 						{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -139,13 +117,7 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 				{open && (
 					<ul className="kb-run-group__list">
 						{runs.map((run) => (
-							<li key={run.id}>
-								<button type="button" className="kb-run-group__item" onClick={() => openRun(run.id)}>
-									<RunSource run={run} size={14} />
-									<span className="kb-run-group__title">{run.label ?? runLabel(run)}</span>
-									<time dateTime={new Date(run.createdAt).toISOString()}>{formatTime(run.createdAt)}</time>
-								</button>
-							</li>
+							<GroupItem key={run.id} run={run} />
 						))}
 					</ul>
 				)}
@@ -158,24 +130,29 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 				className="kb-run-row"
 				data-ref="routine-run"
 				data-status={first.status}
-				aria-label={`${first.name}: ${first.label ?? first.title}. Open the run`}
-				onClick={() => openRun(first.id)}
+				aria-expanded={open}
+				aria-label={`Routine ${first.name}: ${first.label ?? first.title}. ${open ? "Hide" : "Show"} what started it`}
+				onClick={() => setOpen((shown) => !shown)}
 			>
 				<span className="kb-run-row__line">
-					<RunKind />
 					<RoutineName run={first} />
 					<span className="kb-run-row__title">{first.label ?? runLabel(first)}</span>
 					<RunState status={first.status} />
-					<ChevronRight size={12} className="kb-run-row__chevron" />
+					{open ? (
+						<ChevronDown size={12} className="kb-run-row__chevron" data-open="" />
+					) : (
+						<ChevronRight size={12} className="kb-run-row__chevron" />
+					)}
 				</span>
 			</button>
+			{open && <RunStart run={first} />}
 		</div>
 	);
 }
 
 /**
  * What started a run in a few words ("New email", "Slack mention", "PR #13 opened"), for its row until the bot names
- * the run itself ("Reviewing PR #13"); the whole story ("Received an email from ada@…") is in the run it opens.
+ * the run itself ("Reviewing PR #13"); the whole story ("Received an email from ada@…") is in what the line opens.
  */
 export function runLabel(run: Pick<RoutineRunEntry, "source" | "title">): string {
 	switch (run.source) {
@@ -203,15 +180,6 @@ export function runLabel(run: Pick<RoutineRunEntry, "source" | "title">): string
 		case "test":
 			return "Test run";
 	}
-}
-
-/** "Routine ·", so the row reads as a routine's run at a glance and never as something the owner sent. */
-function RunKind() {
-	return (
-		<span className="kb-run-row__kind">
-			Routine<span aria-hidden>{"\u00a0·"}</span>
-		</span>
-	);
 }
 
 /** The routine's name in a pill in its colour, with the logo of what started the run (GitHub, Slack, mail, a reminder's clock). */
@@ -244,162 +212,51 @@ function RunState({ status }: { status: RoutineRunEntry["status"] }) {
 	return null;
 }
 
-const openRun = (id: string) => setQueryParam("run", id);
-
-/** The header while a run is open: the bot, then the routine in its colour with the logo of what started the run. */
-export function RoutineRunHeader({ bot, run }: { bot: Bot; run: RoutineRunEntry | undefined }) {
-	const { color } = useRunRoutine(run ?? { name: "" }, bot.id);
+/** One of the folded quiet runs: its label and time, opening what started it in place. */
+function GroupItem({ run }: { run: RoutineRunEntry }) {
+	const [open, setOpen] = useState(false);
 	return (
-		<div role="group" data-ref="chat-header" style={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
-			<div
-				role="heading"
-				aria-level={2}
-				aria-label={run ? `${bot.name}, routine ${run.name}` : bot.name}
-				className="kb-identity kb-exchange-head"
-				data-ref="run-header"
+		<li>
+			<button
+				type="button"
+				className="kb-run-group__item"
+				aria-expanded={open}
+				onClick={() => setOpen((shown) => !shown)}
 			>
-				<span className="kb-exchange-head__participant">
-					<PeerAvatar bot={bot} size={24} />
-					<span className="kb-identity__name">{bot.name}</span>
-				</span>
-				{run && (
-					<span className="kb-exchange-head__tail">
-						<span className="kb-exchange-head__tail-inner">
-							<span className="kb-exchange-head__arrow" aria-hidden="true">
-								<ChevronRight size={14} strokeWidth={2} />
-							</span>
-							<span className="kb-exchange-head__participant kb-run-head" style={paint(color)}>
-								<RunSource run={run} size={16} />
-								<span className="kb-identity__name" title={run.name}>
-									{run.name}
-								</span>
-							</span>
-						</span>
-					</span>
-				)}
-			</div>
-		</div>
+				<RunSource run={run} size={14} />
+				<span className="kb-run-group__title">{run.label ?? runLabel(run)}</span>
+				<time dateTime={new Date(run.createdAt).toISOString()}>{formatTime(run.createdAt)}</time>
+			</button>
+			{open && <RunStart run={run} />}
+		</li>
 	);
 }
 
-/** Read only: nothing in the sheet acts. */
-const NO_ACTIONS = {} as ChatActions;
-
-/** The run over the chat: what started it, the instruction, the bot's words. Escape or Close closes it. */
-export function RoutineRunSheet({
-	botId,
-	run,
-	bots,
-}: {
-	botId: string;
-	run: RoutineRunEntry | undefined;
-	bots: ReadonlyMap<string, Bot>;
-}) {
-	const { routine } = useRunRoutine(run ?? { name: "" }, botId);
-	const [closing, setClosing] = useState(false);
-	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-	const close = () => (reducedMotion ? setQueryParam("run", null) : setClosing(true));
-	useEffect(() => {
-		const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	});
-	const rows = useMemo(
-		() =>
-			layoutEntries(
-				(run?.messages ?? []).map((message): Entry => ({
-					kind: "message",
-					id: `run-${message.id}`,
-					role: "assistant",
-					text: message.text,
-					createdAt: message.createdAt,
-					...(message.streaming ? { streaming: true } : {}),
-				})),
-			).filter((row) => row.kind === "entry"),
-		[run],
-	);
+/** What started the run, opened under its line: the event as its sender sent it (or a line for a schedule, a reminder
+ * or a Test run), then the routine's instruction. */
+function RunStart({ run }: { run: RoutineRunEntry }) {
 	return (
-		<section
-			className="kb-exchange-sheet kb-run-sheet"
-			aria-label="Routine run"
-			data-closing={closing ? "" : undefined}
-			data-ref="run-sheet"
-			onAnimationEnd={(event) => closing && event.target === event.currentTarget && setQueryParam("run", null)}
-		>
-			<div className="kb-transcript kb-exchange-sheet__messages" role="log" aria-label="Routine run transcript">
-				<div className="kb-transcript__inner">
-					{!run ? (
-						<p className="kb-exchange-sheet__empty">This run is no longer in the chat</p>
-					) : (
-						<>
-							<div className="kb-entry">
-								<div className="kb-day">
-									<time dateTime={new Date(run.createdAt).toISOString()}>{formatStamp(run.createdAt)}</time>
-								</div>
-							</div>
-							<RunEvent run={run} />
-							{run.prompt && <RunPrompt prompt={run.prompt} />}
-							{rows.map((row) =>
-								row.kind === "entry" ? (
-									<Message
-										key={row.key}
-										entry={row.entry}
-										place={row.place}
-										bots={bots}
-										botId={botId}
-										actions={NO_ACTIONS}
-										readOnly
-									/>
-								) : null,
-							)}
-							<RunEnd run={run} />
-						</>
-					)}
+		<div className="kb-run-start" data-ref="run-start">
+			{run.event ? (
+				<div className="kb-run-event" data-source={run.source}>
+					<div className="kb-run-event__head">
+						<RunSource run={run} size={20} />
+						<span className="kb-run-event__sender">{SOURCE_NAMES[run.source]}</span>
+						<span className="kb-run-event__title">{run.title}</span>
+					</div>
+					<EventBody run={run} />
 				</div>
-			</div>
-			<div className="kb-exchange-sheet__fade" aria-hidden="true" />
-			<div className="kb-exchange-sheet__footer kb-run-sheet__footer">
-				{routine && (
-					<Button
-						variant="secondary"
-						onClick={() =>
-							navigate(`/bots/${encodeURIComponent(routine.botId)}/routines/${encodeURIComponent(routine.id)}`)
-						}
-					>
-						<SquarePen size={14} /> Open routine
-					</Button>
-				)}
-				<Button className="kb-exchange-sheet__close" onClick={close}>
-					Close
-				</Button>
-			</div>
-		</section>
-	);
-}
-
-/** What started the run: the event as its sender sent it, or a line for a schedule, a reminder or a Test run. */
-function RunEvent({ run }: { run: RoutineRunEntry }) {
-	if (!run.event)
-		return (
-			<div className="kb-entry">
-				<div className="kb-event kb-run-sheet__start">
-					<RunSource run={run} size={16} />
-					<span className="kb-event__label">
-						{run.title} · {formatTime(run.createdAt)}
-					</span>
-				</div>
-			</div>
-		);
-	return (
-		<div className="kb-entry" data-ref="run-event">
-			<div className="kb-run-event" data-source={run.source}>
-				<div className="kb-run-event__head">
-					<RunSource run={run} size={20} />
-					<span className="kb-run-event__sender">{SOURCE_NAMES[run.source]}</span>
-					<span className="kb-run-event__title">{run.title}</span>
-				</div>
-				<EventBody run={run} />
-			</div>
+			) : (
+				<p className="kb-run-start__line">
+					{run.title} · {formatTime(run.createdAt)}
+				</p>
+			)}
+			{run.prompt && <RunPrompt prompt={run.prompt} />}
+			{run.status === "failed" && (
+				<p className="kb-run-start__line" data-state="failed">
+					This run could not finish its task.
+				</p>
+			)}
 		</div>
 	);
 }
@@ -473,49 +330,11 @@ export function eventParts(run: Pick<RoutineRunEntry, "source" | "event">): {
 function RunPrompt({ prompt }: { prompt: string }) {
 	const [all, setAll] = useState(false);
 	return (
-		<div className="kb-entry">
-			<div className="kb-run-prompt" data-open={all ? "" : undefined}>
-				<span className="kb-run-prompt__label">Its instruction</span>
-				<button type="button" className="kb-run-prompt__text" onClick={() => setAll((shown) => !shown)}>
-					{prompt}
-				</button>
-			</div>
-		</div>
-	);
-}
-
-/** How the run ended, when its words do not say: still running, nothing new, failed, or no answer. */
-function RunEnd({ run }: { run: RoutineRunEntry }) {
-	const text =
-		run.status === "running"
-			? undefined
-			: run.status === "quiet"
-				? "Nothing new: this run found nothing you need to hear, so it stayed quiet."
-				: run.status === "failed"
-					? "This run could not finish its task."
-					: run.joined
-						? // Handed to the work under way: that turn's answer, in the chat, is its answer too.
-							"It joined the work under way; its answer is in the chat."
-						: run.messages.length === 0
-							? // Stopped, or the model gave no answer (the chat says why).
-								"This run ended without an answer."
-							: undefined;
-	if (run.status === "running" && !run.messages.some((message) => message.streaming))
-		return (
-			<div className="kb-entry">
-				<span className="kb-typing" aria-label="Running">
-					<span />
-					<span />
-					<span />
-				</span>
-			</div>
-		);
-	if (!text) return null;
-	return (
-		<div className="kb-entry">
-			<div className="kb-event" data-state={run.status}>
-				<span className="kb-event__label">{text}</span>
-			</div>
+		<div className="kb-run-prompt" data-open={all ? "" : undefined}>
+			<span className="kb-run-prompt__label">Its instruction</span>
+			<button type="button" className="kb-run-prompt__text" onClick={() => setAll((shown) => !shown)}>
+				{prompt}
+			</button>
 		</div>
 	);
 }

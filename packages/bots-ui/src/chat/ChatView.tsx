@@ -15,7 +15,6 @@ import { BOTS, INBOX, useBots, useConversation, useResource, useStore } from "..
 import { ChatHistory, type HistoryMessage } from "./ChatHistory.tsx";
 import { Composer, type Draft, type Suggestion } from "./Composer.tsx";
 import { ExchangeHeader, ExchangeSheet } from "./Exchange.tsx";
-import { RoutineRunHeader, RoutineRunSheet } from "./RoutineRun.tsx";
 import { confirmSpend } from "./spend.ts";
 import type { ChatActions } from "./Message.tsx";
 import { Transcript } from "./Transcript.tsx";
@@ -38,16 +37,12 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 	const [reaction, react] = useAvatarReaction();
 	// A bot-to-bot row opened: the exchange covers the chat until it is closed.
 	const exchange = useQueryParam("exchange");
-	// A routine's run opened from its row: the run covers the chat the same way.
-	const runId = useQueryParam("run");
-	const run = runId ? view?.entries.find((entry) => entry.kind === "routine-run" && entry.id === runId) : undefined;
-	const openRun = run?.kind === "routine-run" ? run : undefined;
 	const { data: botList } = useBots();
 	const bots = useMemo(() => new Map((botList?.bots ?? []).map((b) => [b.id, b])), [botList]);
 	// The pill pops in when a chat opens, but not when an exchange closes: the exchange tail has already shrunk back
 	// into this bot's pill, so it is the same pill (as in the reference). Stays set until another bot's chat opens.
 	const quietPill = useRef<string | undefined>(undefined);
-	if (exchange || runId) quietPill.current = bot.id;
+	if (exchange) quietPill.current = bot.id;
 	else if (quietPill.current !== bot.id) quietPill.current = undefined;
 	// Waiting on the user outranks everything; then the user's upload, the bot's turn, and the user typing.
 	const thread = threadState(view);
@@ -62,8 +57,6 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 			<header className="kb-toolbar" data-ref="toolbar">
 				{exchange ? (
 					<ExchangeHeader bot={bot} entryId={exchange} bots={bots} />
-				) : runId ? (
-					<RoutineRunHeader bot={bot} run={openRun} />
 				) : (
 					<div role="group" data-ref="chat-header" style={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
 						<span role="heading" aria-level={1} aria-label={bot.name} style={{ display: "flex", minWidth: 0 }}>
@@ -103,13 +96,7 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 				onType={onType}
 				onUploading={setUploading}
 				onReact={react}
-				cover={
-					exchange ? (
-						<ExchangeSheet botId={bot.id} entryId={exchange} bots={bots} />
-					) : runId ? (
-						<RoutineRunSheet botId={bot.id} run={openRun} bots={bots} />
-					) : undefined
-				}
+				cover={exchange ? <ExchangeSheet botId={bot.id} entryId={exchange} bots={bots} /> : undefined}
 			/>
 		</>
 	);
