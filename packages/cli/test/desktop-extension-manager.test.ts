@@ -1,7 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { desktopControls } from "../src/app-server/desktop-extensions/control.ts";
 import { DesktopExtensionManager } from "../src/app-server/desktop-extensions/manager.ts";
 import { ProjectTrustStore } from "../src/core/trust-manager.ts";
 const roots: string[] = [];
@@ -326,5 +337,46 @@ describe("declared API and app version ranges", () => {
 		const { agent, source } = fixture();
 		declare(source, { app: ">=99.0.0" });
 		expect((await new DesktopExtensionManager(agent).list()).extensions[0]!.error).toBeUndefined();
+	});
+});
+
+describe("local sources and records on disk", () => {
+	it("lists a linked folder by its real path, so moving the link does not carry trust along", async () => {
+		const { agent, source } = fixture();
+		const elsewhere = mkdtempSync(join(tmpdir(), "kc-desktop-linked-"));
+		roots.push(elsewhere);
+		for (const file of ["package.json", "app.js"])
+			writeFileSync(join(elsewhere, file), readFileSync(join(source, file), "utf8"));
+		symlinkSync(elsewhere, join(agent, "desktop-extensions", "linked"), "junction");
+		const sources = (await new DesktopExtensionManager(agent).list()).extensions.map((entry) => entry.source);
+		expect(sources.sort()).toEqual([realpathSync(source), realpathSync(elsewhere)].sort());
+	});
+
+	it.each(["{", "[]"])("names the trust file it cannot read and runs nothing: %s", async (content) => {
+		const { agent } = fixture();
+		writeFileSync(join(agent, "desktop-extension-consent.json"), content);
+		await expect(new DesktopExtensionManager(agent).list()).rejects.toThrow("desktop-extension-consent.json");
+	});
+
+	it("removes the record of a crashed server and reports no unavailable one for it", async () => {
+		const { agent } = fixture();
+		// A port that was free a moment ago refuses connections.
+		const server = createServer();
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const { port } = server.address() as { port: number };
+		await new Promise((resolve) => server.close(resolve));
+		const directory = join(agent, "desktop-control");
+		mkdirSync(directory);
+		const record = (pid: number) => {
+			const file = join(directory, `${pid}-record.json`);
+			writeFileSync(file, JSON.stringify({ port, token: "a".repeat(64), pid }));
+			return file;
+		};
+		// No process has this id, and ours is running.
+		const dead = record(2 ** 22 + 1);
+		const live = record(process.pid);
+		await expect(desktopControls(agent, "status", agent)).rejects.toThrow(new RegExp(`${process.pid}-record`));
+		expect(existsSync(dead)).toBe(false);
+		expect(existsSync(live)).toBe(true);
 	});
 });

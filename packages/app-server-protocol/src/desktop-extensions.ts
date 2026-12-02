@@ -26,9 +26,16 @@ export const DesktopArtifact = Obj(
 );
 export const DesktopExtensionDiagnostic = Obj(
 	{
+		/** 0 is the app server, for a backend's own errors. */
 		windowId: Type.Integer(),
 		revision: Str,
-		phase: Type.Union([Type.Literal("active"), Type.Literal("load"), Type.Literal("render"), Type.Literal("dispose")]),
+		phase: Type.Union([
+			Type.Literal("active"),
+			Type.Literal("load"),
+			Type.Literal("render"),
+			Type.Literal("dispose"),
+			Type.Literal("backend"),
+		]),
 		message: Str,
 	},
 	strict,

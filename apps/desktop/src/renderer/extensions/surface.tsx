@@ -7,6 +7,7 @@ import {
 	type CSSProperties,
 	type ReactNode,
 	useContext,
+	useEffect,
 	useLayoutEffect,
 	useState,
 	useSyncExternalStore,
@@ -132,6 +133,20 @@ export function usePortalOwnership(): {
 	};
 }
 
+/** Reload feedback, drawn only once a reload is slow: most finish first, and the line would push content around. */
+function GateNotice() {
+	const [slow, setSlow] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setSlow(true), 300);
+		return () => clearTimeout(timer);
+	}, []);
+	return (
+		<div role="status" className={slow ? "text-xs text-secondary" : "sr-only"}>
+			Updating extension…
+		</div>
+	);
+}
+
 /** Use for each individual command/slot/provider, not for its surrounding replacement's owner. */
 export function ContributionRoot({
 	entry,
@@ -154,11 +169,7 @@ export function ContributionRoot({
 				fallback={fallback}
 				onError={(error) => entry.reportError(error, fallback === undefined ? undefined : "fallback")}
 			>
-				{gated && (
-					<div role="status" className="text-xs text-secondary">
-						Updating extension…
-					</div>
-				)}
+				{gated && <GateNotice />}
 				<div
 					inert={gated && !state.finishingInput}
 					aria-busy={gated || undefined}

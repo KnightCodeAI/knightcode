@@ -337,7 +337,13 @@ export interface experimental_Command {
 	order?: number;
 	label(context: experimental_CommandContext): string;
 	icon?: experimental_IconName;
+	/** Show a host shortcut that already does this. A command's own shortcut is `defaultKeys`. */
 	binding?: experimental_KeybindingId;
+	/**
+	 * Shortcuts such as `"mod+shift+y"` (mod is Ctrl, or Cmd on macOS); each needs a modifier or a function key. People
+	 * can change them in Settings > Keyboard shortcuts. Keys the app already uses stay the app's.
+	 */
+	defaultKeys?: readonly string[];
 	experimental_available?(context: experimental_CommandContext): boolean;
 	experimental_run(context: experimental_CommandContext, signal: AbortSignal): void | Promise<void>;
 }
@@ -450,11 +456,13 @@ export type experimental_WindowCommand =
 
 export interface experimental_Controllers {
 	experimental_showNew(cwd?: string): void;
+	/** An id without an owner is this extension's own command. */
 	experimental_runCommand(id: string, context: experimental_CommandContext): boolean;
 	experimental_addProject(): Promise<string | undefined>;
 	experimental_setSidebarOpen(open: boolean): void;
 	experimental_showSettings(page: experimental_SettingsPage): void;
 	experimental_goBack(delta: -1 | 1): boolean;
+	/** An id without an owner is this extension's own page. */
 	experimental_openPage(id: string): boolean;
 	experimental_openThread(id: string): Promise<boolean>;
 	experimental_removeProject(path: string): boolean;
@@ -803,7 +811,7 @@ export interface experimental_DesktopHost {
 	experimental_useToasts(): readonly experimental_Toast[];
 	experimental_Icon(props: experimental_IconProps): ReactElement;
 	experimental_Button(props: experimental_ButtonProps): ReactElement;
-	experimental_KeybindingKeys(props: { binding: experimental_KeybindingId }): ReactElement;
+	experimental_KeybindingKeys(props: { binding: experimental_KeybindingId | (string & {}) }): ReactElement;
 	experimental_Portal(props: { children: ReactNode }): ReactNode;
 	experimental_settingsServices: experimental_SettingsServices;
 	experimental_settingsControls: experimental_SettingsControls;
@@ -963,10 +971,10 @@ export function experimental_Portal(this: unknown, props: { children: ReactNode 
 	return host(this).experimental_Portal(props);
 }
 
-/** Draw the user\'s configured keys for a command. */
+/** Draw the user's keys for a host shortcut, or for this extension's command by the id it was registered with. */
 export function experimental_KeybindingKeys(
 	this: unknown,
-	props: { binding: experimental_KeybindingId },
+	props: { binding: experimental_KeybindingId | (string & {}) },
 ): ReactElement {
 	return host(this).experimental_KeybindingKeys(props);
 }

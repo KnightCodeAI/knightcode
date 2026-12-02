@@ -640,6 +640,24 @@ it("an inventory refresh that no longer finds a running source retires it in eve
 	expect(readFileSync(starts, "utf8")).toBe(before);
 });
 
+it("a removed source whose backend never stops is announced once, not on every later list", async () => {
+	const { client, ctx, agentDir, bindings } = await fixture();
+	vi.spyOn(DesktopBackend.prototype, "dispose").mockRejectedValue(new Error("service still running"));
+	rmSync(join(agentDir, "desktop-extensions", "example"), { recursive: true, force: true });
+	let changes = 0;
+	vi.spyOn(ctx, "broadcast").mockImplementation(() => {
+		changes++;
+	});
+	await client.request("desktopExtension/list", {});
+	await vi.waitFor(() => expect(bindings.size).toBe(0));
+	await vi.waitFor(async () => {
+		const before = changes;
+		await client.request("desktopExtension/list", {});
+		expect(changes).toBe(before);
+	});
+	expect(changes).toBeGreaterThan(0);
+});
+
 it("turning the preview off retires the live backend in every window; on activates a fresh epoch", async () => {
 	const { client, bindings, starts } = await fixture();
 	const old = bindings.get(1)!;

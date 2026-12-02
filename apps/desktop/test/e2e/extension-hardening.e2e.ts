@@ -140,7 +140,7 @@ export default defineDesktopExtension(app => {
 	for (const name of ["zz-first", "aa-second"]) {
 		await row(name).getByRole("button", { name: "Trust frontend", exact: true }).click();
 		await expect(
-			feedback.locator("option", { hasText: `${await row(name).getAttribute("data-extension")}/view` }),
+			feedback.locator(`option[value="${await row(name).getAttribute("data-extension")}/view"]`),
 		).toHaveCount(1);
 		await expect(feedback).toHaveValue("builtin.feedback/toasts");
 	}

@@ -104,6 +104,15 @@ export async function startDesktopControl(
 	};
 }
 
+function running(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+}
+
 /** Contact existing servers only; direct TCP cannot send a local bearer token through HTTP proxies. */
 export async function desktopControls(
 	agentDir: string,
@@ -149,6 +158,11 @@ export async function desktopControls(
 			if ("error" in value) throw new Error(value.error);
 			result.servers.push({ pid: endpoint.pid, ...value.result });
 		} catch (error) {
+			// A server that crashed cannot remove its own record; a refused connection to a dead process proves it.
+			if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED" && !running(Number.parseInt(file, 10))) {
+				rmSync(join(directory, file), { force: true });
+				continue;
+			}
 			result.unavailable.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}

@@ -379,6 +379,35 @@ describe("coordinated desktop revisions", () => {
 		expect(trace).not.toContain("v3:activate");
 	});
 
+	it("keeps the reason an old backend failed to stop, also for later revisions", async () => {
+		const { coordinator, old, trace } = await fixture();
+		old.dispose = async () => {
+			throw new Error("service still running");
+		};
+		const stuck = { status: "disabled", reason: "service still running", restart: true };
+		expect(await coordinator.update("v2", async () => backend("v2", trace))).toEqual(stuck);
+		expect(await coordinator.update("v3", async () => backend("v3", trace))).toEqual(stuck);
+	});
+
+	it("runs a fixed revision after a failed start that stopped cleanly, without a restart", async () => {
+		const { coordinator, trace } = await fixture();
+		const broken = backend("v2", trace);
+		broken.activate = async () => {
+			throw new Error("port in use");
+		};
+		expect(await coordinator.update("v2", async () => broken)).toEqual({
+			status: "disabled",
+			reason: "port in use",
+			restart: false,
+		});
+		expect(coordinator.binding("a")).toBeUndefined();
+		expect(trace).toContain("v1:dispose");
+		expect(trace).toContain("v2:dispose");
+		expect(await coordinator.update("v3", async () => backend("v3", trace))).toMatchObject({ status: "committed" });
+		expect(coordinator.binding("a")).toMatchObject({ revision: "v3" });
+		expect(coordinator.binding("b")).toMatchObject({ revision: "v3" });
+	});
+
 	it("disables globally instead of throwing if restoring paused services fails", async () => {
 		const { coordinator, old, trace } = await fixture();
 		const work = deferred<unknown>();

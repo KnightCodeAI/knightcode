@@ -261,9 +261,14 @@ export class DesktopExtensionManager {
 	private readConsents(): Consents {
 		const file = join(this.agent, "desktop-extension-consent.json");
 		if (!existsSync(file)) return {};
-		const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+		let value: unknown;
+		try {
+			value = JSON.parse(readFileSync(file, "utf8"));
+		} catch {
+			value = undefined;
+		}
 		if (!checkConsents.Check(value))
-			throw new Error("Invalid desktop native consent file; restore it through native recovery.");
+			throw new Error(`Cannot read ${file}, so no extension may run. Fix or delete it; deleting asks for trust again.`);
 		return value;
 	}
 
@@ -298,7 +303,8 @@ export class DesktopExtensionManager {
 		const local = join(this.agent, "desktop-extensions");
 		if (existsSync(local))
 			for (const entry of readdirSync(local, { withFileTypes: true }))
-				if (entry.isDirectory()) add(join(local, entry.name), "user");
+				// A linked folder is how an author works on a checkout kept elsewhere; consent still names its real path.
+				if (entry.isDirectory() || entry.isSymbolicLink()) add(join(local, entry.name), "user");
 		const projects = new Set([
 			...(cwd ? [resolve(cwd)] : []),
 			...Object.values(consents).flatMap((record) => (record.project ? [record.project] : [])),

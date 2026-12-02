@@ -38,6 +38,8 @@ const callbacks = new Map<string, (extension: unknown) => void>();
 let activeLoader: FrontendExtensions | undefined;
 const listeners = new Set<() => void>();
 let failures: ReadonlyMap<string, string> = new Map();
+let names: ReadonlyMap<string, string> = new Map();
+let settled = false;
 const lastDiagnostic = new Map<string, string>();
 const windowKey = `knightcode.desktop.providers.window.${window.knightcode?.windowId ?? 0}`;
 const providerCheck = Compile(DesktopProviderPreferences);
@@ -71,6 +73,10 @@ export const externalState = {
 	},
 	getFailures: () => failures,
 	getProviders: () => providers,
+	/** An extension as people know it; undefined when the last inventory did not list it. */
+	nameOf: (owner: string) => names.get(owner),
+	/** Whether extensions that may run had their chance to load, so a missing one is really missing. */
+	getSettled: () => settled,
 };
 
 export function reportExternal(
@@ -90,14 +96,13 @@ export function reportExternal(
 		});
 	const next = new Map(failures);
 	if (phase === "active") next.delete(owner);
-	else {
-		next.set(owner, message);
-		startupLayout.invalidateOwner(owner);
-	}
-	if (next.get(owner) !== failures.get(owner)) {
-		failures = next;
+	else next.set(owner, message);
+	if (next.get(owner) !== failures.get(owner)) failures = next;
+	// A throwing label, matcher or availability check is found while React renders, when no other view may update.
+	queueMicrotask(() => {
+		if (phase !== "active") startupLayout.invalidateOwner(owner);
 		for (const listener of listeners) listener();
-	}
+	});
 	void client
 		.host("host/desktopExtension/diagnostic", {
 			owner,
@@ -153,6 +158,11 @@ export function startExternalExtensions(registry: ExtensionRegistry): () => void
 	let refreshId = 0;
 	let generation = 0;
 	let connection: Promise<unknown> | undefined;
+	const settle = (value: boolean) => {
+		if (settled === value) return;
+		settled = value;
+		for (const listener of listeners) listener();
+	};
 	const refresh = async () => {
 		const id = ++refreshId;
 		const session = generation;
@@ -162,6 +172,7 @@ export function startExternalExtensions(registry: ExtensionRegistry): () => void
 			});
 			if (closed || id !== refreshId || session !== generation) return;
 			providers = next.providers;
+			names = new Map(next.extensions.map((entry) => [entry.owner, entry.name]));
 			startupLayout.reconcile(next.providers.app, next.extensions);
 			rememberProviders();
 			for (const owner of lastDiagnostic.keys())
@@ -180,9 +191,12 @@ export function startExternalExtensions(registry: ExtensionRegistry): () => void
 			await connection;
 			if (!closed && id === refreshId && session === generation)
 				await client.host("host/desktopExtension/reconcile", {});
+			// With the preview off nothing is missing, so nothing is called unavailable.
+			if (!closed && id === refreshId && session === generation) settle(next.preview);
 		} catch (error) {
 			if (!closed && id === refreshId && session === generation) {
 				connection = undefined;
+				settle(true);
 				reportExternal("host", "unknown", "load", error instanceof Error ? error.message : String(error));
 			}
 		}
@@ -249,6 +263,7 @@ export function startExternalExtensions(registry: ExtensionRegistry): () => void
 			refreshId++;
 			generation++;
 			connection = undefined;
+			settle(false);
 			loader.dispose();
 		}
 	});

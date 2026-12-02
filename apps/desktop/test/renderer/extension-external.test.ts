@@ -73,6 +73,7 @@ vi.mock("../../src/renderer/client.ts", () => ({
 	},
 	RequestError: class extends Error {},
 }));
+import { externalState } from "../../src/renderer/extensions/external.ts";
 import { initializeDesktopExtensions } from "../../src/renderer/extensions/host.tsx";
 
 function send(phase: DesktopExtensionPhase) {
@@ -103,6 +104,23 @@ test("unchanged-file reactivation gets a new admitted module lease even while th
 		).toBeUndefined();
 		expect(bridge.scripts).toHaveLength(2);
 		expect(bridge.scripts[0]).not.toBe(bridge.scripts[1]);
+	} finally {
+		dispose();
+	}
+});
+
+test("a chosen provider counts as missing only after extensions had their chance to load", async () => {
+	const dispose = initializeDesktopExtensions();
+	const server = (state: "ready" | "restarting") => {
+		for (const handler of bridge.events) handler({ event: "server/state", state });
+	};
+	try {
+		expect(externalState.getSettled()).toBe(false);
+		server("ready");
+		expect(externalState.getSettled()).toBe(false);
+		await vi.waitFor(() => expect(externalState.getSettled()).toBe(true));
+		server("restarting");
+		expect(externalState.getSettled()).toBe(false);
 	} finally {
 		dispose();
 	}

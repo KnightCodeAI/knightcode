@@ -16,3 +16,20 @@ export const STRUCTURAL_BUILTINS = {
 	settingsNav: "builtin.settings/nav",
 } as const;
 export type ProviderSurface = keyof typeof STRUCTURAL_BUILTINS;
+/** Surfaces as Settings and the recovery notice name them. */
+export const SURFACE_LABELS: Record<ProviderSurface, string> = {
+	feedback: "Feedback",
+	layout: "Layout",
+	navigation: "Navigation",
+	threadList: "Thread list",
+	home: "Home",
+	titleBar: "Title bar",
+	composer: "Composer",
+	threadHeader: "Thread header",
+	requests: "Requests",
+	terminal: "Terminal",
+	code: "Code",
+	diff: "Diff",
+	settings: "Settings",
+	settingsNav: "Settings navigation",
+};

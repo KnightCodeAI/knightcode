@@ -130,10 +130,6 @@
               "path": "desktop-extensions.md"
             },
             {
-              "title": "Native Desktop Extensions Preview",
-              "path": "desktop-extensions-preview.md"
-            },
-            {
               "title": "Desktop Extension API",
               "path": "desktop-api.md"
             },

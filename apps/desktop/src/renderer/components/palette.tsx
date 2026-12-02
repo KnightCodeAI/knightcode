@@ -9,9 +9,10 @@ import { experimental_Icon as Icon, experimental_KeybindingKeys as KeybindingKey
 import { createElement, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { GO_TO_THREAD, type KeybindingId } from "../../shared/keybindings.ts";
 import { basename, samePath } from "../format.ts";
-import { bindingLabel, matches } from "../keys.ts";
+import { bindingLabel, keyLabel, matches } from "../keys.ts";
 import { getState, navigate, openThread, selectProjects, setPaletteOpen, threadSlotsOf, useStore } from "../store.ts";
 import { useCommandContext } from "../extensions/command-context.ts";
+import { commandKeys } from "../extensions/command-shortcuts.ts";
 import type { CommandRegistration } from "../extensions/registry.ts";
 import { desktopExtensions } from "../extensions/runtime.ts";
 import { ContributionRoot } from "../extensions/surface.tsx";
@@ -27,6 +28,8 @@ interface Entry {
 	detail?: string;
 	icon?: ReactNode;
 	binding?: KeybindingId;
+	/** An extension command's own keys, which have no binding id. */
+	keys?: string;
 	run: () => void;
 	registration?: CommandRegistration;
 }
@@ -54,6 +57,7 @@ export function Palette() {
 						label,
 						icon: command.icon ? <Icon name={command.icon} size={16} /> : undefined,
 						binding: command.binding,
+						keys: command.binding ? undefined : commandKeys(registration)[0],
 						registration,
 						run: () => desktopExtensions.runCommand(registration, context),
 					},
@@ -162,6 +166,10 @@ export function Palette() {
 											) : (
 												<Kbd>{bindingLabel(entry.binding)}</Kbd>
 											)}
+										</span>
+									) : entry.keys ? (
+										<span className="opacity-80">
+											<Kbd>{keyLabel(entry.keys)}</Kbd>
 										</span>
 									) : null}
 								</div>

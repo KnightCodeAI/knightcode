@@ -963,6 +963,10 @@
 													{
 														"type": "string",
 														"const": "dispose"
+													},
+													{
+														"type": "string",
+														"const": "backend"
 													}
 												]
 											},
@@ -1120,6 +1124,10 @@
 									{
 										"type": "string",
 										"const": "dispose"
+									},
+									{
+										"type": "string",
+										"const": "backend"
 									}
 								]
 							},

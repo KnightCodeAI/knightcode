@@ -61,7 +61,8 @@ import {
 	unarchive,
 	useStore,
 } from "../store.ts";
-import { useCommandContext } from "./command-context.ts";
+import { readCommandContext, useCommandContext } from "./command-context.ts";
+import { extensionCommands } from "./command-shortcuts.ts";
 import { desktopExtensions } from "./runtime.ts";
 import { NativeExtensionsSettings } from "./settings.tsx";
 import { ContributionRoot, ThemeProvider, useContributionOwner } from "./surface.tsx";
@@ -109,6 +110,24 @@ export const SETTINGS_METHODS: ReadonlySet<string> = new Set<keyof experimental_
 	"worktree/list",
 ]);
 
+/** Every shortcut a person can change: the app's own, then each live extension command. */
+function keybindings(): { id: string; description: string; defaultKeys: readonly string[] }[] {
+	const context = readCommandContext();
+	return [
+		...(Object.keys(DESKTOP_KEYBINDINGS) as KeybindingId[]).map((id) => ({
+			id,
+			description: DESKTOP_KEYBINDINGS[id].description,
+			defaultKeys: DESKTOP_KEYBINDINGS[id].defaultKeys,
+		})),
+		...extensionCommands().flatMap((entry) => {
+			const description = desktopExtensions.commandLabel(entry, context);
+			return description === undefined
+				? []
+				: [{ id: entry.id, description, defaultKeys: entry.contribution.defaultKeys ?? [] }];
+		}),
+	];
+}
+
 const refused = () => Promise.reject(new Error("This extension is no longer active."));
 
 /** Settings services; `admitted` gates every intent so a retired revision's handles go inert. */
@@ -138,21 +157,17 @@ export function settingsServices(admitted: Gate = always): experimental_Settings
 			setPreference(key, value as never);
 			return true;
 		},
-		experimental_keybindings: () =>
-			(Object.keys(DESKTOP_KEYBINDINGS) as KeybindingId[]).map((id) => ({
-				id,
-				description: DESKTOP_KEYBINDINGS[id].description,
-				defaultKeys: DESKTOP_KEYBINDINGS[id].defaultKeys,
-			})),
+		experimental_keybindings: keybindings,
 		experimental_setKeybinding: (id, keys) => {
 			// Declaration boundary: ids come from extension code as plain strings.
+			const binding = keybindings().find((entry) => entry.id === id);
 			if (
 				!admitted() ||
-				!Object.hasOwn(DESKTOP_KEYBINDINGS, id) ||
+				!binding ||
 				(keys !== undefined && !(Array.isArray(keys) && keys.every((k) => typeof k === "string")))
 			)
 				return false;
-			setKeybinding(id as KeybindingId, keys);
+			setKeybinding(id, keys, binding.defaultKeys);
 			return true;
 		},
 		experimental_comboFromEvent: (event) => comboFromEvent(event, isMac()),
@@ -202,6 +217,9 @@ export function settingsServices(admitted: Gate = always): experimental_Settings
  * plugin trust and the full-access permission are granted only by the user in the built-in pages, never by extension
  * code that shares the renderer.
  */
+/** The one settings.json key that trusts projects by itself. */
+const grantsTrust = (key: unknown) => typeof key === "string" && key.split(".")[0] === "defaultProjectTrust";
+
 export function extensionSettingsServices(admitted: Gate): experimental_SettingsServices {
 	const services = settingsServices(admitted);
 	return {
@@ -210,6 +228,7 @@ export function extensionSettingsServices(admitted: Gate): experimental_Settings
 			// Wire boundary: extension params are not type-checked at runtime.
 			const grants =
 				method === "project/trust/set" ||
+				(method === "config/write" && grantsTrust((params as { key?: unknown } | undefined)?.key)) ||
 				((method === "plugin/set" || method === "plugin/install") &&
 					(params as { trust?: unknown } | undefined)?.trust !== undefined);
 			if (grants) return Promise.reject(new Error(`Extensions cannot change trust: ${method}`));
@@ -840,6 +859,7 @@ export function extensionSettingsControls(admitted: () => boolean): experimental
 			return {
 				...file,
 				write: async (key, value) => {
+					if (grantsTrust(key)) throw new Error(`Extensions cannot change trust: ${key}`);
 					if (mount.active && !entry?.signal.aborted && admitted()) await file.write(key, value);
 				},
 			};

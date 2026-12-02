@@ -34,6 +34,7 @@ type RevisionOptions = {
 	failBackend?: boolean;
 	failStart?: boolean;
 	failStop?: boolean;
+	stray?: boolean;
 };
 
 type Running = {
@@ -76,6 +77,7 @@ export const blockWindow = ${options?.blockWindow ?? -1};
 export const failBackend = ${options?.failBackend ?? false};
 export const failStart = ${options?.failStart ?? false};
 export const failStop = ${options?.failStop ?? false};
+export const stray = ${options?.stray ?? false};
 export const echo = { id: "echo", params: Type.${value === 1 ? "Number" : "String"}(), result: Type.${value === 1 ? "Number" : "String"}() };
 export const read = { id: "read", params: Type.Null(), result: Type.Number() };
 export const slowRead = { id: "slowRead", params: Type.Number(), result: Type.Number() };
@@ -93,7 +95,7 @@ export const tick = { id: "tick", schema: Type.Number() };`,
 		`import { experimental_defineDesktopBackend } from "@knightcodeai/cli/desktop-backend";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { Type } from "typebox";
-import { version, failBackend, failStart, failStop, echo, read, slowRead, slowWrite, tick } from "./contract.ts";
+import { version, failBackend, failStart, failStop, stray, echo, read, slowRead, slowWrite, tick } from "./contract.ts";
 export default experimental_defineDesktopBackend(app => {
  if (failBackend) throw new Error("Packaged backend preparation rejected");
  const count = app.experimental_storage({ id: "count", schema: Type.Number() });
@@ -110,6 +112,7 @@ export default experimental_defineDesktopBackend(app => {
  } });
  app.experimental_onActivate(context => {
   if (failStart) throw new Error("Packaged backend start failed");
+  if (stray) { setTimeout(() => { throw new Error("Packaged stray timer"); }, 100); setTimeout(() => { void Promise.reject(new Error("Packaged stray rejection")); }, 600); }
   appendFileSync(${JSON.stringify(starts)}, "start:" + version + "\\n"); writeFileSync(${JSON.stringify(pid)}, String(process.pid));
   let timer; const stop = () => { clearInterval(timer); timer = undefined; };
   const start = () => { timer = setInterval(() => event.experimental_emit(count.experimental_get() ?? 0), 100); };
@@ -484,6 +487,29 @@ test("packaged backend activation failure disables both windows instead of reviv
 			expect(await page.evaluate(() => window.__backendProofHandles![0]!.echo())).toEqual({ status: "disconnected" });
 		}
 		expect(readFileSync(app.starts, "utf8")).toBe("start:1\nstop:1\n");
+	});
+});
+
+test("packaged stray backend errors are reported without stopping the app server", async ({}, info) => {
+	test.setTimeout(180_000);
+	await packaged(info, async (app) => {
+		const pid = readFileSync(app.pid, "utf8");
+		app.version(2, { stray: true });
+		await expect.poll(app.status).toContain("Packaged stray rejection");
+		await app.page.getByRole("button", { name: "Echo backend" }).click();
+		await expect(app.page.getByLabel("Backend echo")).toHaveText("v2");
+		expect(readFileSync(app.pid, "utf8")).toBe(pid);
+	});
+});
+
+test("packaged backend start that failed cleanly runs again once it is fixed", async ({}, info) => {
+	test.setTimeout(180_000);
+	await packaged(info, async (app) => {
+		app.version(2, { failStart: true });
+		await expect.poll(app.status).toContain("Packaged backend start failed");
+		await expect(app.page.getByRole("region", { name: "Packaged backend" })).toHaveCount(0);
+		app.version(2);
+		await expect(app.page.getByText("Backend revision 2", { exact: true })).toBeVisible();
 	});
 });
 

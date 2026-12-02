@@ -12,7 +12,12 @@ import type { AppServer } from "../server.ts";
 import type { AppServerContext } from "../context.ts";
 import type { DesktopArtifact } from "./artifacts.ts";
 import { DesktopBackend, prepareDesktopBackend } from "./backend.ts";
-import { DesktopRevisionCoordinator, type DesktopCallResult, type DesktopWindowParticipant } from "./coordinator.ts";
+import {
+	DesktopRevisionCoordinator,
+	type DesktopCallResult,
+	type DesktopRevisionResult,
+	type DesktopWindowParticipant,
+} from "./coordinator.ts";
 import { retainDesktopArtifact } from "./artifact-cache.ts";
 import type { DesktopExtensionManager } from "./manager.ts";
 
@@ -32,6 +37,8 @@ type Owner = {
 	candidate?: Metadata;
 	pending?: Promise<void>;
 	retiring?: Promise<void>;
+	/** Retired, but its backend did not finish stopping; only an app server restart clears it. */
+	stuck?: boolean;
 };
 type Subscription = { binding: DesktopActivationBinding; event: string; id: string };
 type Peer = Identity & {
@@ -215,6 +222,13 @@ export class DesktopBackendRuntime {
 			});
 	}
 
+	/** A backend error that no call or activation was waiting for; the backend itself keeps running. */
+	reportBackend(owner: string, message: string): void {
+		const revision = this.owners.get(owner)?.live?.artifact.revision ?? "unknown";
+		// A backend is shared by every window, and no window has id 0.
+		this.manager.report(owner, { windowId: 0, revision, phase: "backend", message: message.slice(0, 4096) });
+	}
+
 	cancel(params: ParamsOf<"desktopExtension/cancel">, connection: AppServer): void {
 		const peer = this.peer(params, connection);
 		if (peer?.key === params.binding.window)
@@ -251,7 +265,7 @@ export class DesktopBackendRuntime {
 	/** Whether a live owner is missing from this inventory, as when its package folder was removed. */
 	outlives(status: ResultOf<"desktopExtension/list">): boolean {
 		const listed = new Set(status.extensions.map((entry) => entry.owner));
-		return [...this.owners.keys()].some((owner) => !listed.has(owner));
+		return [...this.owners].some(([id, owner]) => !owner.stuck && !listed.has(id));
 	}
 
 	/** Host/process teardown clears authority immediately; shutdown still accounts for admitted backend work. */
@@ -279,6 +293,7 @@ export class DesktopBackendRuntime {
 			this.clearSubscriptions(id);
 			owner.live = undefined;
 			if (result.status === "retired") this.owners.delete(id);
+			else owner.stuck = true;
 		} finally {
 			owner.retiring = undefined;
 		}
@@ -366,7 +381,7 @@ export class DesktopBackendRuntime {
 						windowId: peer.windowId,
 						revision: artifact.revision,
 						phase: "load",
-						message: result.reason.slice(0, 4096),
+						message: failure(result).slice(0, 4096),
 					});
 			for (const peer of this.peers.values()) this.ready(owner, peer);
 		} finally {
@@ -481,6 +496,12 @@ export class DesktopBackendRuntime {
 			for (const [key, subscription] of peer.subscriptions)
 				if (subscription.binding.owner === owner) peer.subscriptions.delete(key);
 	}
+}
+
+function failure(result: Exclude<DesktopRevisionResult, { status: "committed" }>): string {
+	return result.status === "disabled" && result.restart
+		? `${result.reason} Its backend did not finish stopping, so restart KnightCode before running this extension again.`
+		: result.reason;
 }
 
 function sameBinding(a: DesktopActivationBinding, b: DesktopActivationBinding): boolean {

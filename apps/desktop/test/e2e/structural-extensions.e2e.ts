@@ -78,7 +78,10 @@ test("structural provider choices preserve thread menus, keyboard navigation, br
 	await expect(page.getByRole("alert", { name: "Desktop extension recovery" })).toBeVisible();
 	await expect(page.getByLabel("Layout provider", { exact: true })).toHaveValue(`${workspaceOwner}/layout`);
 	await page.getByRole("button", { name: "Switch back", exact: true }).click();
-	await expect(page.getByLabel("Layout provider", { exact: true })).toHaveValue("builtin.layout/default");
+	// With the only other layout disabled there is nothing left to choose.
+	await expect(page.getByLabel("Layout provider", { exact: true })).toHaveCount(0);
+	// The same extension's thread list is still chosen, so the notice moves on to it.
+	await expect(page.getByRole("alert", { name: "Desktop extension recovery" })).toContainText("thread list");
 });
 
 test("slow selected chrome gets a bounded skeleton, built-in fallback and clean safe-mode startup", async ({
@@ -105,7 +108,7 @@ test("slow selected chrome gets a bounded skeleton, built-in fallback and clean 
 	await row.getByRole("button", { name: "Trust frontend", exact: true }).click();
 	const owner = await row.getAttribute("data-extension");
 	await expect(
-		page.getByLabel("Navigation provider", { exact: true }).locator("option", { hasText: `${owner}/rail` }),
+		page.getByLabel("Navigation provider", { exact: true }).locator(`option[value="${owner}/rail"]`),
 	).toHaveCount(1);
 	await page.getByLabel("Navigation provider", { exact: true }).selectOption(`${owner}/rail`);
 	await expect(page.getByRole("navigation", { name: "Alternate rail" })).toBeVisible();
@@ -173,11 +176,10 @@ export default defineDesktopExtension(app=>{
  app.experimental_registerSlot({id:"status",surface:"threadRowStatus",experimental_render:({context})=>h("span",{"data-row-status":context.row.id},"Ready")});
  app.experimental_registerSlot({id:"action",surface:"threadRowActions",experimental_render:({context})=>h("button",{"aria-label":"Extension pin action",onClick:()=>controllers().experimental_pinThread(context.row.id,true)},"Pin")});
  app.experimental_registerPage({id:"hidden",label:"Hidden page",hidden:true,experimental_render:()=>h("section",{"aria-label":"Hidden workspace",role:"region"},"Hidden workspace content")});
- app.experimental_registerCommand({id:"open",label:()=>"Open hidden page",experimental_run:()=>{controllers().experimental_openPage(OWNER+"/hidden")}});
+ app.experimental_registerCommand({id:"open",label:()=>"Open hidden page",defaultKeys:["mod+alt+h"],experimental_run:()=>{controllers().experimental_openPage("hidden")}});
  app.experimental_registerProvider({id:"home",surface:"home",experimental_render:()=>h("section",{"aria-label":"Alternate home",role:"region"},"Alternate home content")});
 });`;
-	// The host assigns the source identity; replace only the command's explicit namespaced page target after discovery.
-	writeFileSync(join(directory, "app.js"), source.replace("OWNER", '"pending"'));
+	writeFileSync(join(directory, "app.js"), source);
 	await app.evaluate(({ dialog }) => {
 		dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
 	});
@@ -186,7 +188,6 @@ export default defineDesktopExtension(app=>{
 		.locator("[data-extension]")
 		.filter({ has: page.getByRole("heading", { name: "sections", exact: true }) });
 	const owner = await row.getAttribute("data-extension");
-	writeFileSync(join(directory, "app.js"), source.replace("OWNER", JSON.stringify(owner)));
 	await row.getByRole("button", { name: "Trust frontend", exact: true }).click();
 	await expect(page.getByLabel("Home provider", { exact: true })).toHaveValue("builtin.home/default");
 	await page.keyboard.press(`${MOD}+N`);
@@ -206,10 +207,14 @@ export default defineDesktopExtension(app=>{
 	await page.keyboard.press(`${MOD}+N`);
 	await expect(page.getByRole("region", { name: "Alternate home" })).toBeVisible();
 	await page.keyboard.press(`${MOD}+K`);
-	await page.getByRole("option", { name: "Open hidden page", exact: true }).click();
+	await page.getByRole("option", { name: /^Open hidden page/ }).click();
 	await expect(page.getByRole("region", { name: "Hidden workspace" })).toBeVisible();
 	await page.getByRole("button", { name: "Back", exact: true }).click();
 	await expect(page.getByRole("region", { name: "Alternate home" })).toBeVisible();
+	// The command's own shortcut, listed in Settings with the app's and run by the same command.
+	await page.keyboard.press(`${MOD}+Alt+H`);
+	await expect(page.getByRole("region", { name: "Hidden workspace" })).toBeVisible();
+	await page.getByRole("button", { name: "Back", exact: true }).click();
 	await page.getByRole("button", { name: "Forward", exact: true }).click();
 	await expect(page.getByRole("region", { name: "Hidden workspace" })).toBeVisible();
 	writeFileSync(

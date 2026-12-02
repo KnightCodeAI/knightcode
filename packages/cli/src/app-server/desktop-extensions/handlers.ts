@@ -2,6 +2,7 @@
 import type { AppServerContext } from "../context.ts";
 import { AppServerError } from "../errors.ts";
 import type { Handlers } from "../server.ts";
+import { containBackendErrors } from "./containment.ts";
 import { DesktopExtensionManager } from "./manager.ts";
 import { startDesktopControl } from "./control.ts";
 import { DesktopDevelopmentWatcher } from "./watch.ts";
@@ -28,6 +29,7 @@ export function desktopExtensionHandlers(ctx: AppServerContext): Handlers {
 	const watcher = new DesktopDevelopmentWatcher(() => reload("source"));
 	ctx.onDispose(() => watcher.dispose());
 	if (process.env.KNIGHTCODE_CLIENT === "desktop") {
+		ctx.onDispose(containBackendErrors((owner, message) => runtime.reportBackend(owner, message)));
 		void startDesktopControl(ctx.agentDir, manager, () => reload("explicit"))
 			.then((close) => ctx.onDispose(close))
 			.catch((error: unknown) => process.stderr.write(`Desktop authoring controls: ${String(error)}\n`));

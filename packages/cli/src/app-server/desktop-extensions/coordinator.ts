@@ -38,7 +38,8 @@ export interface DesktopWindowParticipant {
 export type DesktopRevisionResult =
 	| { status: "committed"; epoch: string; failedWindows: string[] }
 	| { status: "retained"; reason: string }
-	| { status: "disabled"; reason: string };
+	/** `restart` means the old or new backend did not finish stopping, so only a new app server may run this owner. */
+	| { status: "disabled"; reason: string; restart: boolean };
 
 type WindowMount = {
 	participant: DesktopWindowParticipant;
@@ -64,7 +65,7 @@ export class DesktopRevisionCoordinator {
 	private readonly pending = new Set<Pending>();
 	private readonly drained = new Set<() => void>();
 	private active?: Activation;
-	private disabled = false;
+	private restartReason?: string;
 	private phase: "idle" | "preparing" | "quiescing" | "committing" | "disconnected" = "idle";
 	private serial: Promise<unknown> = Promise.resolve();
 	private transaction?: AbortController;
@@ -84,7 +85,7 @@ export class DesktopRevisionCoordinator {
 	}
 
 	private async joinWindow(participant: DesktopWindowParticipant): Promise<void> {
-		if (this.phase === "disconnected" || this.disabled || participant.signal.aborted) return;
+		if (this.phase === "disconnected" || this.restartReason !== undefined || participant.signal.aborted) return;
 		this.leave(participant.id);
 		const revoke = () => {
 			if (this.windows.get(participant.id)?.participant === participant) this.leave(participant.id);
@@ -293,7 +294,8 @@ export class DesktopRevisionCoordinator {
 		prepare: (signal: AbortSignal) => Promise<DesktopBackendActivation>,
 		admitted: () => boolean,
 	): Promise<DesktopRevisionResult> {
-		if (this.isDisconnected() || this.disabled) return { status: "disabled", reason: "restart-required" };
+		if (this.isDisconnected()) return { status: "disabled", reason: "disconnected", restart: true };
+		if (this.restartReason !== undefined) return { status: "disabled", reason: this.restartReason, restart: true };
 		const lifetime = new AbortController();
 		this.transaction = lifetime;
 		const old = this.active;
@@ -409,7 +411,6 @@ export class DesktopRevisionCoordinator {
 	}
 
 	private async disable(reason: string): Promise<DesktopRevisionResult> {
-		this.disabled = true;
 		for (const window of this.windows.values()) window.binding = undefined;
 		for (const pending of this.pending) pending.disconnect();
 		for (const window of this.windows.values()) window.participant.revoke();
@@ -418,9 +419,11 @@ export class DesktopRevisionCoordinator {
 			this.active = undefined;
 		} catch {
 			// Retain the handle so process shutdown can still account for the failed cleanup.
-			return { status: "disabled", reason: "restart-required" };
+			this.restartReason = reason;
 		}
-		return { status: "disabled", reason };
+		// Work that ignored its drain deadline may still write; a later revision must not run beside it.
+		if (this.pending.size) this.restartReason = reason;
+		return { status: "disabled", reason, restart: this.restartReason !== undefined };
 	}
 
 	private isDisconnected(): boolean {

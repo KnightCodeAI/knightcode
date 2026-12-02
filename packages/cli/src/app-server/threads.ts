@@ -756,7 +756,7 @@ export class ThreadManager {
 		}).finally(() => this.handingOff.delete(params.threadId));
 	}
 
-	/** What every handoff checks first: a saved thread, the direction, the environment. */
+	/** Refuse an action a desktop window aimed at a checkout this thread has since left. */
 	private assertDesktopCheckout(thread: LoadedThread, expected: ParamsOf<"desktopOperation/start">["target"]): void {
 		if (
 			!samePath(expected.cwd, thread.session.sessionManager.getCwd()) ||
@@ -765,6 +765,7 @@ export class ThreadManager {
 			throw new AppServerError("invalidParams", "The workspace has changed. Reopen the thread and try again.");
 	}
 
+	/** What every handoff checks first: a saved thread, the direction, the environment. */
 	private async handoffTarget(
 		params: ParamsOf<"thread/handoff">,
 		by: Subscriber,

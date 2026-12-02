@@ -179,7 +179,7 @@ export const CODE_KEYS = new Set([
 	"digit9",
 ]);
 
-function matchesKeys(event: KeyLike, keys: string, mac: boolean): boolean {
+export function matchesKeys(event: KeyLike, keys: string, mac: boolean): boolean {
 	const parts = keys.toLowerCase().split("+");
 	const key = parts.pop()!;
 	const wants = new Set(parts);

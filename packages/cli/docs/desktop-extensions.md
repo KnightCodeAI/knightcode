@@ -57,8 +57,8 @@ Controls use bounded, authenticated loopback TCP messages with a random token in
 `desktop-control/` discovery files. They expose status/reload, never approval.
 They accept no HTTP or browser-origin requests and bypass HTTP proxies.
 They are not a remote API; only processes using the same agent directory should
-use them. A stale file from a crashed server is reported as unavailable; after
-checking that instance has stopped, remove only its discovery file.
+use them. A file left by a server that crashed is removed when nothing runs under
+its process ID; any other server that does not answer is reported as unavailable.
 
 ## API
 
@@ -140,15 +140,21 @@ inventory (opening Settings → Extensions & skills, or Reload extensions). A fa
 preparation retains the old matching frontend/CSS/backend pair everywhere. Disable and revoke
 trust take effect without ending threads or terminals. Development-approved
 sources are watched; other sources require an explicit reload and new consent
-when their pinned revision changes.
+when their pinned revision changes. If the system cannot watch a folder, the app
+server logs it once and that source needs **Reload extensions**.
+
+An extension folder may be a link to a folder kept elsewhere, such as a checkout.
+Consent names the real folder, so moving the link does not carry trust along.
 
 Installing or reloading a provider never selects it. **Feedback provider**
 sets the app default, stored in `desktop-state.json`. A separate window choice
 survives renderer reloads but ends when that window closes. Missing or failed
 providers fall back to the built-in without deleting the selected preference.
-The recovery notice offers management, switching back, disabling the
-selected extension, and **Dismiss**, which hides it until another failure
-occurs. That notice and its settings are host-owned.
+The recovery notice names the extension and its error. It offers management,
+switching back from a chosen provider, disabling the extension at fault, and
+**Dismiss**, which hides it until another failure occurs. That notice and its
+settings are host-owned. Settings lists a provider choice only for surfaces
+that some extension can replace.
 
 To recover when the renderer cannot respond, use the View menu's
 **Restart without extensions** (on Windows it is in the app's own View menu
@@ -202,7 +208,14 @@ A stale callback cannot invoke a disposed command or publish late registrations.
 
 `experimental_registerCommand` adds an ordered palette entry; its label and
 availability receive a captured window/thread context, and its action receives
-an abort signal. `experimental_registerSlot` adds an ordered feedback node.
+an abort signal. `defaultKeys` gives it shortcuts, for example
+`["mod+shift+y"]` (`mod` is Ctrl, or Cmd on macOS). Each needs a modifier other
+than Shift, or a function key. People change them in Settings → Keyboard
+shortcuts, and keys the app already uses stay the app's; draw the current ones
+with `experimental_KeybindingKeys` and the command's ID. `binding` only shows a
+host shortcut that does the same thing. A label or availability callback that
+throws stops the extension in that window.
+`experimental_registerSlot` adds an ordered feedback node.
 `experimental_registerProvider` offers a named feedback replacement, selected
 only by the user. IDs are owner/local and must be unique across every
 registration kind: a slot and a command, or a panel tab and a settings section,
@@ -282,7 +295,13 @@ and waiting for admitted calls/IME input to drain, the host commits one epoch,
 disposes old services and publishes prepared frontends. A drain timeout resumes
 the old pair; post-commit renderer failure falls back only in that window.
 Failed backend activation/teardown disables all windows rather than reviving
-disposed services. Server restart requires a fresh handshake. Persistent writes
+disposed services. After a failed start that stopped cleanly, a fixed revision
+runs on the next reload. If a backend does not finish stopping, its diagnostic
+keeps the error and says KnightCode must restart before that extension runs.
+An error thrown later by a backend's own timer or unawaited promise does not
+stop the app server or your threads: it is reported in `status` with phase
+`backend`, and the backend keeps running. Catch errors where you start the work;
+an aborted request whose error names no code can still end the app server. Server restart requires a fresh handshake. Persistent writes
 are not rolled back; incompatible migrations need an explicit recovery plan.
 
 `experimental_registerPanelTab({ id, label, experimental_render })` adds an
@@ -317,7 +336,8 @@ visibility hints. A cache never grants trust or execution.
 
 `experimental_registerPage({ id, label, hidden, experimental_render })`
 declares a page. Hidden pages have no rail entry but remain reachable through
-`experimental_controllers().experimental_openPage("owner/id")`. Pages share
+`experimental_controllers().experimental_openPage("id")`, where a bare ID is
+this extension's own page; `owner/id` names another's. Pages share
 the host's back/forward history. Disposing a page shows an unavailable notice
 without redirecting a captured action to another page.
 `experimental_hideNavigation({ id, target: "home" | "profile" })` hides only

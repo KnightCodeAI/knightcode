@@ -63,6 +63,7 @@ vi.mock("../../src/renderer/client.ts", () => ({
 // Server rendering has no store snapshot; sections receive the same explicit context the host passes.
 vi.mock("../../src/renderer/extensions/command-context.ts", () => ({
 	useCommandContext: () => ({ sidebarOpen: true }),
+	readCommandContext: () => ({ sidebarOpen: true }),
 }));
 
 import { FrontendActivation } from "../../src/renderer/extensions/activation.ts";
@@ -391,6 +392,9 @@ test("an external activation cannot grant project or plugin trust or full access
 		).rejects.toThrow(/trust/);
 		await expect(
 			services.experimental_request("plugin/install", { scope: "global", source: "s", trust: true }),
+		).rejects.toThrow(/trust/);
+		await expect(
+			services.experimental_request("config/write", { scope: "global", key: "defaultProjectTrust", value: "always" }),
 		).rejects.toThrow(/trust/);
 		expect(requests).toEqual([]);
 		await services.experimental_request("plugin/set", { scope: "global", name: "p", enabled: false });

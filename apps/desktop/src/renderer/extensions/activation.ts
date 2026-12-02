@@ -9,6 +9,7 @@ import { panelServices } from "./panel.tsx";
 import { workspaceServices } from "./workspace.ts";
 import { appearance, extensionSettingsControls, extensionSettingsServices } from "./settings-host.tsx";
 import { followDrag } from "../drag.ts";
+import { DESKTOP_KEYBINDINGS } from "../../shared/keybindings.ts";
 
 type Phase = "prepared" | "published" | "live" | "quiescing" | "closed";
 export type ActivationState = { phase: Phase; finishingInput: boolean };
@@ -38,11 +39,13 @@ export class FrontendActivation {
 		const controller = (target: SDK.experimental_ComposerTarget) =>
 			composerController(target, this.signal, () => this.admitted());
 		const controls = host.experimental_controllers;
+		// Authors know only the ids they gave; the owner part is the host's.
+		const own = (id: string) => (id.includes("/") ? id : `${binding.owner}/${id}`);
 		const scopedControllers: SDK.experimental_Controllers = {
 			experimental_showNew: (cwd) => {
 				if (this.admitted()) controls.experimental_showNew(cwd);
 			},
-			experimental_runCommand: (id, context) => this.admitted() && controls.experimental_runCommand(id, context),
+			experimental_runCommand: (id, context) => this.admitted() && controls.experimental_runCommand(own(id), context),
 			experimental_addProject: async () => {
 				if (!this.admitted()) return;
 				const result = await controls.experimental_addProject();
@@ -55,7 +58,7 @@ export class FrontendActivation {
 				if (this.admitted()) controls.experimental_showSettings(page);
 			},
 			experimental_goBack: (delta) => this.admitted() && controls.experimental_goBack(delta),
-			experimental_openPage: (id) => this.admitted() && controls.experimental_openPage(id),
+			experimental_openPage: (id) => this.admitted() && controls.experimental_openPage(own(id)),
 			experimental_openThread: async (id) =>
 				this.admitted() && (await controls.experimental_openThread(id)) && this.admitted(),
 			experimental_removeProject: (path) => this.admitted() && controls.experimental_removeProject(path),
@@ -219,6 +222,8 @@ export class FrontendActivation {
 					() => undefined,
 				),
 			experimental_controllers: scopedControllers,
+			experimental_KeybindingKeys: ({ binding: id }) =>
+				host.experimental_KeybindingKeys({ binding: Object.hasOwn(DESKTOP_KEYBINDINGS, id) ? id : own(id) }),
 			experimental_conversationServices: scopedConversation,
 			experimental_shellServices: scopedShell,
 			experimental_composer: controller,

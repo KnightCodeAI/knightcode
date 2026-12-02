@@ -144,6 +144,7 @@ Do not edit by hand. See [the guide](desktop-extensions.md) and
 - `experimental_Command.label`
 - `experimental_Command.icon`
 - `experimental_Command.binding`
+- `experimental_Command.defaultKeys`
 - `experimental_Command.experimental_available`
 - `experimental_Command.experimental_run`
 - `experimental_Surface`

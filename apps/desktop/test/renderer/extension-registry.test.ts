@@ -615,7 +615,7 @@ test("a retained command label callback cannot run after its registration retire
 	expect(reads).toBe(1);
 });
 
-test("a throwing command label is contained instead of crashing the palette", () => {
+test("a throwing command label is contained instead of crashing the palette", async () => {
 	const report = vi.fn();
 	const registry = new ExtensionRegistry(report);
 	registry.register(
@@ -630,7 +630,47 @@ test("a throwing command label is contained instead of crashing the palette", ()
 		}),
 	);
 	expect(registry.commandLabel(registry.commands(context)[0]!, context)).toBeUndefined();
+	// The palette reads labels while it renders, when reporting would update another view.
+	expect(report).not.toHaveBeenCalled();
+	await Promise.resolve();
 	expect(report).toHaveBeenCalledWith("bad", expect.objectContaining({ message: "bad label" }));
+	expect(registry.commands(context)).toEqual([]);
+});
+
+test("a command that returns a plain value ran; it did not fail", async () => {
+	const report = vi.fn();
+	const registry = new ExtensionRegistry(report);
+	registry.register(
+		"plain",
+		defineDesktopExtension((app) => {
+			app.experimental_registerCommand({ ...command("one"), experimental_run: (() => true) as unknown as () => void });
+		}),
+	);
+	registry.runCommand(registry.commands(context)[0]!, context);
+	await Promise.resolve();
+	expect(report).not.toHaveBeenCalled();
+});
+
+test.each(["a", "shift+a", "enter", "mod+", "mod+shift", "ctrl shift a", "hyper+k"])(
+	"a command cannot claim the shortcut %j",
+	(keys) => {
+		const registry = new ExtensionRegistry(() => {});
+		const extension = defineDesktopExtension((app) => {
+			app.experimental_registerCommand({ ...command("one"), defaultKeys: [keys] });
+		});
+		expect(() => registry.register("keys", extension)).toThrow(/Invalid shortcut/);
+	},
+);
+
+test("a command may claim a modified key or a function key", () => {
+	const registry = new ExtensionRegistry(() => {});
+	registry.register(
+		"keys",
+		defineDesktopExtension((app) => {
+			app.experimental_registerCommand({ ...command("one"), defaultKeys: ["mod+shift+y", "alt+k", "f9", "shift+f9"] });
+		}),
+	);
+	expect(registry.commands(context)).toHaveLength(1);
 });
 
 test("provider default ignores import order; missing and unavailable choices fall back without changing preference", () => {

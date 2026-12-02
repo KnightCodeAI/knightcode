@@ -21,7 +21,6 @@ import { controls, shellServices, useNavigation, useThreadList, pickerServices }
 import { HostContent, Slots, StructuralSurface } from "./structural.tsx";
 import { Button, Kbd } from "../components/button.tsx";
 import * as icons from "../components/icons.tsx";
-import { bindingLabel } from "../keys.ts";
 import { composerDraftOf, useStore } from "../store.ts";
 import { composerController, composerKey, mountEditor } from "./composer-controller.ts";
 import { controllers } from "./controllers.ts";
@@ -29,6 +28,7 @@ import { desktopExtensions } from "./runtime.ts";
 import { OwnedPortal } from "./surface.tsx";
 import { startExternalExtensions } from "./external.ts";
 import { useCommandContext } from "./command-context.ts";
+import { shortcutLabel, startCommandShortcuts } from "./command-shortcuts.ts";
 import { panelServices } from "./panel.tsx";
 import { OperationRecovery, startWorkspaceOperations, workspaceServices } from "./workspace.ts";
 import { NativeExtensionRecovery } from "./settings.tsx";
@@ -47,6 +47,7 @@ export function initializeDesktopExtensions(): () => void {
 	const lifetime = new AbortController();
 	startWorkspaceOperations(lifetime.signal);
 	startZoomFeedback(lifetime.signal);
+	startCommandShortcuts(lifetime.signal);
 	const host: experimental_DesktopHost = {
 		experimental_signal: lifetime.signal,
 		experimental_panelServices: panelServices(lifetime.signal),
@@ -79,7 +80,7 @@ export function initializeDesktopExtensions(): () => void {
 		experimental_useToasts: () => useStore((s) => s.toasts),
 		experimental_Icon: ({ name, ...props }) => createElement(icons[name], props),
 		experimental_Button: (props) => createElement(Button, props),
-		experimental_KeybindingKeys: ({ binding }) => createElement(Kbd, { children: bindingLabel(binding) }),
+		experimental_KeybindingKeys: ({ binding }) => createElement(Kbd, { children: shortcutLabel(binding) }),
 		experimental_Portal: (props) => createElement(OwnedPortal, props),
 		experimental_settingsServices: settingsServices(),
 		experimental_settingsControls: settingsControls,

@@ -1367,9 +1367,8 @@ export function setPreference<K extends keyof Preferences>(key: K, value: Prefer
 }
 
 /** Rebind a shortcut (Settings › Keyboard shortcuts); undefined, or its defaults, drop the rebinding. */
-export function setKeybinding(id: KeybindingId, keys: string[] | undefined): void {
+export function setKeybinding(id: string, keys: string[] | undefined, defaults: readonly string[]): void {
 	const next = { ...(selectPreferences(state).keybindings ?? {}) };
-	const defaults: readonly string[] = DESKTOP_KEYBINDINGS[id].defaultKeys;
 	if (!keys || (keys.length === defaults.length && keys.every((k, i) => k === defaults[i]))) delete next[id];
 	else next[id] = keys;
 	setPreference("keybindings", next);

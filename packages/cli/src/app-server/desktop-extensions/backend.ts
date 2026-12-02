@@ -11,6 +11,7 @@ import type {
 } from "../../desktop-backend.ts";
 import type { AppServerContext } from "../context.ts";
 import type { DesktopBackendActivation } from "./coordinator.ts";
+import { runBackendCode } from "./containment.ts";
 import { DesktopDataSelector, resolveDesktopDataContext, type DesktopDataContext } from "./data-context.ts";
 import { DesktopBackendPersistence } from "./persistence.ts";
 
@@ -36,7 +37,7 @@ export async function prepareDesktopBackend(
 	emit: (id: string, value: unknown) => void,
 	context?: AppServerContext,
 ): Promise<DesktopBackend> {
-	const module = await importExtensionDefault(entry);
+	const module = await runBackendCode(owner, () => importExtensionDefault(entry));
 	// Executable default export is a trust boundary, not a same-host typed declaration.
 	if (
 		!module ||
@@ -51,6 +52,7 @@ export async function prepareDesktopBackend(
 }
 
 export class DesktopBackend implements DesktopBackendActivation {
+	private readonly owner: string;
 	private readonly methods = new Map<string, Method>();
 	private readonly events = new Map<string, TSchema>();
 	private readonly settings = new Map<string, Setting>();
@@ -74,6 +76,7 @@ export class DesktopBackend implements DesktopBackendActivation {
 	) {
 		// Host identity is a declaration-policy boundary: it becomes one local filename.
 		if (!/^[a-zA-Z0-9._-]+$/.test(owner) || owner === "." || owner === "..") throw new Error("Invalid backend owner.");
+		this.owner = owner;
 		this.persistence = new DesktopBackendPersistence(directory, owner);
 		const ids = new Set<string>();
 		let preparing = true;
@@ -198,7 +201,7 @@ export class DesktopBackend implements DesktopBackendActivation {
 			},
 		});
 		try {
-			const result: unknown = definition.experimental_setup(app);
+			const result: unknown = runBackendCode(owner, () => definition.experimental_setup(app));
 			// Declaration-policy boundary: a void callback may still return an async result.
 			if (
 				result !== null &&
@@ -238,7 +241,7 @@ export class DesktopBackend implements DesktopBackendActivation {
 		this.assertActive();
 		const declaration = this.methods.get(method);
 		if (!declaration) throw new Error(`Unknown backend RPC method: ${method}`);
-		return declaration.invoke(params, signal);
+		return runBackendCode(this.owner, () => declaration.invoke(params, signal));
 	}
 
 	/** Frontends receive an explicit non-secret projection, never the persisted settings document. */
@@ -277,9 +280,9 @@ export class DesktopBackend implements DesktopBackendActivation {
 			},
 		};
 		for (const activate of this.activators) {
-			const cleanup = await activate(context);
+			const cleanup = await runBackendCode(this.owner, () => activate(context));
 			if (this.lifetime.signal.aborted) {
-				if (cleanup) await cleanup();
+				if (cleanup) await runBackendCode(this.owner, cleanup);
 				throw new Error("Desktop backend is inactive.");
 			}
 			if (cleanup) this.cleanups.push(cleanup);
@@ -289,12 +292,12 @@ export class DesktopBackend implements DesktopBackendActivation {
 	async pause(): Promise<void> {
 		this.assertActive();
 		this.paused = true;
-		for (const pause of this.pauses) await pause();
+		for (const pause of this.pauses) await runBackendCode(this.owner, pause);
 	}
 
 	async resume(): Promise<void> {
 		this.assertActive();
-		for (const resume of this.resumes) await resume();
+		for (const resume of this.resumes) await runBackendCode(this.owner, resume);
 		this.paused = false;
 	}
 
@@ -307,7 +310,7 @@ export class DesktopBackend implements DesktopBackendActivation {
 			const errors: unknown[] = [];
 			for (const cleanup of this.cleanups.reverse()) {
 				try {
-					await cleanup();
+					await runBackendCode(this.owner, cleanup);
 				} catch (error) {
 					errors.push(error);
 				}

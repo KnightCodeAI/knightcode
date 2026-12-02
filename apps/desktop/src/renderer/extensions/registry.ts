@@ -44,6 +44,19 @@ export type SurfaceRegistration = Extract<Registration, { kind: "slot" | "provid
 export type SettingsSectionRegistration = Extract<Registration, { kind: "settingsSection" }>;
 export type ThemePresetRegistration = Extract<Registration, { kind: "themePreset" }>;
 
+/** A modifier other than Shift and one key, or a function key: never something people type into a field. */
+function validShortcut(keys: string): boolean {
+	const modifiers = keys.split("+");
+	const key = modifiers.pop()!;
+	const names = ["mod", "ctrl", "alt", "meta", "shift"];
+	return (
+		/^[a-z0-9]+$/.test(key) &&
+		!names.includes(key) &&
+		modifiers.every((name) => names.includes(name)) &&
+		(modifiers.some((name) => name !== "shift") || /^f\d{1,2}$/.test(key))
+	);
+}
+
 export class ExtensionRegistry {
 	private entries: readonly Registration[] = [];
 	private quarantined = new WeakSet<Registration>();
@@ -235,6 +248,13 @@ export class ExtensionRegistry {
 				// Declaration-policy boundary: slot-only locations cannot be selected as replacement surfaces.
 				if (entry.kind === "provider" && !Object.hasOwn(STRUCTURAL_BUILTINS, entry.contribution.surface))
 					throw new Error(`Unsupported provider surface: ${entry.contribution.surface}`);
+				// Declaration-policy boundary: a string type cannot say that a shortcut may not be a key people type.
+				const invalid =
+					entry.kind === "command" && entry.contribution.defaultKeys?.find((keys) => !validShortcut(keys));
+				if (invalid !== undefined && invalid !== false)
+					throw new Error(
+						`Invalid shortcut ${JSON.stringify(invalid)}: ${entry.id}. Use a modifier and a key, such as "mod+shift+y".`,
+					);
 				if (ids.has(entry.id)) throw new Error(`Duplicate registration: ${entry.id}`);
 				ids.add(entry.id);
 			}
@@ -353,7 +373,7 @@ export class ExtensionRegistry {
 		try {
 			return entry.contribution.label(context);
 		} catch (error) {
-			this.report(entry.owner, error);
+			entry.quarantine(error);
 			return undefined;
 		}
 	}
@@ -366,11 +386,10 @@ export class ExtensionRegistry {
 		)
 			return;
 		try {
-			const result = entry.contribution.experimental_run(context, entry.signal);
-			if (result)
-				void result.catch((error: unknown) => {
-					if (!entry.signal.aborted) this.report(entry.owner, error, entry.revision);
-				});
+			// Executable author code: an arrow function that returns a boolean or a thenable is not a failed command.
+			void Promise.resolve(entry.contribution.experimental_run(context, entry.signal)).catch((error: unknown) => {
+				if (!entry.signal.aborted) this.report(entry.owner, error, entry.revision);
+			});
 		} catch (error) {
 			if (!entry.signal.aborted) this.report(entry.owner, error, entry.revision);
 		}

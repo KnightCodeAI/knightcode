@@ -54,6 +54,35 @@ describe("desktop development directory watch", () => {
 		await new Promise((resolve) => setTimeout(resolve, 250));
 		expect(reloads).toBe(1);
 	});
+	it("a source that cannot be watched asks for no reloads, so listing it again cannot loop", async () => {
+		const root = mkdtempSync(join(tmpdir(), "kc-desktop-watch-"));
+		roots.push(root);
+		let reloads = 0;
+		const status = {
+			safeMode: false,
+			preview: true,
+			extensions: [
+				{
+					owner: "x",
+					source: join(root, "missing"),
+					name: "x",
+					scope: "user" as const,
+					approved: true,
+					enabled: true,
+					dev: true,
+					diagnostics: [],
+				},
+			],
+		};
+		const watcher: DesktopDevelopmentWatcher = new DesktopDevelopmentWatcher(() => {
+			reloads++;
+			watcher.update(status);
+		});
+		watchers.push(watcher);
+		watcher.update(status);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(reloads).toBeLessThanOrEqual(1);
+	});
 	it("safe mode never installs directory watches", async () => {
 		let reloads = 0;
 		const watcher = new DesktopDevelopmentWatcher(() => {

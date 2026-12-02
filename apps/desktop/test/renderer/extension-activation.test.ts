@@ -18,6 +18,7 @@ vi.mock("../../src/renderer/client.ts", () => ({
 import { ExtensionRegistry } from "../../src/renderer/extensions/registry.ts";
 import { FrontendActivation } from "../../src/renderer/extensions/activation.ts";
 import { initializeDesktopExtensions } from "../../src/renderer/extensions/host.tsx";
+import { desktopExtensions } from "../../src/renderer/extensions/runtime.ts";
 import { getState, navigate } from "../../src/renderer/store.ts";
 
 const cleanups: (() => void)[] = [];
@@ -82,6 +83,32 @@ test("an unused throwing provider cannot fail a live activation or remove siblin
 	const command = registry.commands({ sidebarOpen: false })[0]!;
 	registry.runCommand(command, { sidebarOpen: false });
 	expect(run).toHaveBeenCalledOnce();
+});
+
+test("a page or command id without an owner is the extension's own", () => {
+	const { activation, binding } = fixture("own-ids");
+	const run = vi.fn();
+	const entry = desktopExtensions
+		.prepare(
+			binding.owner,
+			defineDesktopExtension((app) => {
+				app.experimental_registerPage({ id: "page", label: "Page", hidden: true, experimental_render: () => null });
+				app.experimental_registerCommand({ id: "go", label: () => "Go", experimental_run: run });
+			}),
+			binding.revision,
+			activation,
+		)
+		.commit();
+	activation.publish();
+	activation.ready();
+	const owned = activation.sdk.experimental_controllers();
+	expect(owned.experimental_openPage("page")).toBe(true);
+	expect(getState().view).toEqual({ kind: "page", id: `${binding.owner}/page` });
+	expect(owned.experimental_openPage("missing")).toBe(false);
+	expect(owned.experimental_runCommand("go", { sidebarOpen: true })).toBe(true);
+	expect(run).toHaveBeenCalledOnce();
+	entry.dispose();
+	activation.dispose();
 });
 
 test("prepared and published-but-gated helpers cannot act, while revocation leaves the window host alive", () => {

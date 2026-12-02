@@ -8,7 +8,7 @@ import { Switch } from "../components/switch.tsx";
 import { errorText, navigate, toast } from "../store.ts";
 import { externalState } from "./external.ts";
 import { desktopExtensions } from "./runtime.ts";
-import { STRUCTURAL_BUILTINS, type ProviderSurface } from "./providers.ts";
+import { STRUCTURAL_BUILTINS, SURFACE_LABELS, type ProviderSurface } from "./providers.ts";
 
 export function NativeExtensionsSettings({ cwd }: { cwd?: string }) {
 	const [list, setList] = useState<ResultOf<"desktopExtension/list">>();
@@ -173,7 +173,8 @@ export function NativeExtensionsSettings({ cwd }: { cwd?: string }) {
 						.filter((diagnostic) => diagnostic.message)
 						.map((diagnostic) => (
 							<p key={diagnostic.windowId} className="mt-1 text-xs text-secondary">
-								Window {diagnostic.windowId} · {diagnostic.phase}: {diagnostic.message}
+								{diagnostic.windowId === 0 ? "" : `Window ${diagnostic.windowId} · `}
+								{diagnostic.phase}: {diagnostic.message}
 							</p>
 						))}
 				</div>
@@ -189,14 +190,9 @@ export function NativeExtensionsSettings({ cwd }: { cwd?: string }) {
 					);
 				const preferred = preferences.app[surface] ?? builtin;
 				const windowChoice = preferences.window[surface] ?? "";
-				const label =
-					surface === "feedback"
-						? "Feedback"
-						: surface === "threadList"
-							? "Thread list"
-							: surface === "titleBar"
-								? "Title bar"
-								: surface[0]!.toUpperCase() + surface.slice(1);
+				// Nothing to choose: only the built-in offers this surface, and nothing else was chosen before.
+				if (available.length < 2 && preferred === builtin && !windowChoice) return null;
+				const label = SURFACE_LABELS[surface as ProviderSurface];
 				return (
 					<div key={surface} className="flex flex-col gap-3">
 						<label className="flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -217,11 +213,11 @@ export function NativeExtensionsSettings({ cwd }: { cwd?: string }) {
 							>
 								{available.map((entry) => (
 									<option key={entry.id} value={entry.id}>
-										{entry.id}
+										{providerName(entry.id)}
 									</option>
 								))}
 								{!available.some((entry) => entry.id === preferred) ? (
-									<option value={preferred}>{preferred} (unavailable; using built-in)</option>
+									<option value={preferred}>{providerName(preferred)} (unavailable; using built-in)</option>
 								) : null}
 							</select>
 						</label>
@@ -244,11 +240,11 @@ export function NativeExtensionsSettings({ cwd }: { cwd?: string }) {
 								<option value="">Use app default</option>
 								{available.map((entry) => (
 									<option key={entry.id} value={entry.id}>
-										{entry.id}
+										{providerName(entry.id)}
 									</option>
 								))}
 								{windowChoice && !available.some((entry) => entry.id === windowChoice) ? (
-									<option value={windowChoice}>{windowChoice} (unavailable)</option>
+									<option value={windowChoice}>{providerName(windowChoice)} (unavailable)</option>
 								) : null}
 							</select>
 						</label>
@@ -259,6 +255,12 @@ export function NativeExtensionsSettings({ cwd }: { cwd?: string }) {
 	);
 }
 
+/** A provider as people choose it: the built-in, or the extension's name and the id it gave this provider. */
+function providerName(id: string): string {
+	const [owner, local] = id.split("/", 2);
+	return owner!.startsWith("builtin.") ? "Built-in" : `${externalState.nameOf(owner!) ?? owner} (${local})`;
+}
+
 /** Fallback notices remain outside the replaceable feedback surface and keep recovery reachable. */
 export function NativeExtensionRecovery({ context }: { context: experimental_CommandContext }) {
 	const failures = useSyncExternalStore(externalState.subscribe, externalState.getFailures, externalState.getFailures);
@@ -267,24 +269,32 @@ export function NativeExtensionRecovery({ context }: { context: experimental_Com
 		externalState.getProviders,
 		externalState.getProviders,
 	);
+	const settled = useSyncExternalStore(externalState.subscribe, externalState.getSettled, externalState.getSettled);
 	const dismissed = useSyncExternalStore(dismissal.subscribe, dismissal.get, dismissal.get);
 	useSyncExternalStore(desktopExtensions.subscribe, desktopExtensions.getSnapshot, desktopExtensions.getSnapshot);
 	const chosen = Object.entries(STRUCTURAL_BUILTINS).flatMap(([surface, builtin]) => {
 		const preferred = preferences.window[surface] ?? preferences.app[surface];
 		return preferred &&
 			preferred !== builtin &&
-			(desktopExtensions.resolveProvider(surface as ProviderSurface, builtin, preferred, context)?.id !== preferred ||
+			((settled &&
+				desktopExtensions.resolveProvider(surface as ProviderSurface, builtin, preferred, context)?.id !== preferred) ||
 				failures.has(preferred.split("/")[0]!))
 			? [{ surface: surface as ProviderSurface, builtin, preferred }]
 			: [];
 	})[0];
-	const preferred = chosen?.preferred;
-	const unavailable = !!chosen;
 	if (failures.size === 0 && !chosen) return null;
 	// Dismissal covers exactly what was showing; a new failure or provider fallback shows the notice again.
 	const shown = noticeKey(failures, chosen?.surface);
 	lastShown = shown;
 	if (dismissed === shown) return null;
+	const failed = [...failures.keys()];
+	// The one extension at fault, when there is one; the host's own connection failures are not an extension.
+	const owner = chosen
+		? chosen.preferred.split("/")[0]!
+		: failed.length === 1 && failed[0] !== "host"
+			? failed[0]
+			: undefined;
+	const message = owner === undefined ? undefined : failures.get(owner);
 	return (
 		<aside
 			role="alert"
@@ -293,36 +303,41 @@ export function NativeExtensionRecovery({ context }: { context: experimental_Com
 			className="fixed top-28 right-4 z-50 flex max-w-sm flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-sm shadow-lg"
 		>
 			<p>
-				{unavailable
-					? `The selected ${chosen!.surface} provider is unavailable. Using the built-in.`
-					: "A desktop extension failed. Working UI is retained where possible; failed views use the built-in."}
+				{chosen
+					? `${externalState.nameOf(owner!) ?? "The chosen extension"} is unavailable, so the built-in ${SURFACE_LABELS[chosen.surface].toLowerCase()} is showing.`
+					: owner === undefined
+						? "Desktop extensions failed. What still works stays, and the rest uses the built-in."
+						: `${externalState.nameOf(owner) ?? owner} failed. What still works stays, and the rest uses the built-in.`}
 			</p>
+			{message ? <p className="selectable line-clamp-3 text-xs break-words text-secondary">{message}</p> : null}
 			<div className="flex flex-wrap gap-2">
 				<Button variant="soft" toolbar onClick={() => navigate({ kind: "settings", page: "extensions" })}>
 					Manage extensions
 				</Button>
-				<Button
-					variant="soft"
-					toolbar
-					onClick={() => {
-						void client
-							.host("host/desktopExtension/provider/set", {
-								surface: chosen?.surface ?? "feedback",
-								scope: chosen && preferences.window[chosen.surface] ? "window" : "app",
-								provider: chosen?.builtin ?? "builtin.feedback/toasts",
-							})
-							.catch((error: unknown) => toast(errorText(error), "error"));
-					}}
-				>
-					Switch back
-				</Button>
-				{preferred && preferred !== "builtin.feedback/toasts" ? (
+				{chosen ? (
 					<Button
 						variant="soft"
 						toolbar
 						onClick={() => {
 							void client
-								.host("host/desktopExtension/set", { owner: preferred.split("/")[0]!, enabled: false })
+								.host("host/desktopExtension/provider/set", {
+									surface: chosen.surface,
+									scope: preferences.window[chosen.surface] ? "window" : "app",
+									provider: chosen.builtin,
+								})
+								.catch((error: unknown) => toast(errorText(error), "error"));
+						}}
+					>
+						Switch back
+					</Button>
+				) : null}
+				{owner !== undefined ? (
+					<Button
+						variant="soft"
+						toolbar
+						onClick={() => {
+							void client
+								.host("host/desktopExtension/set", { owner, enabled: false })
 								.catch((error: unknown) => toast(errorText(error), "error"));
 						}}
 					>
