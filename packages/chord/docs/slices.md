@@ -155,9 +155,103 @@ slice spec's section citations are for orientation, not a reading limit (owner, 
   `Holder.queriesChanged`, `ChordObject.queriesChanged`), a facade's follows of its sources and its `gone` at its end
   (`host/query-facade.ts`, `Attempt.#endFacade`), readers retiring (`Reading.retire`: `LiveQuery`, `List`); tests in
   `test/host/named-query.test.ts` (the describes "a facade: …"); example 83; `test/bench/query-facade.ts`.
+- **Ticks in remote contracts** (built 2026-11-29, no slice of its own; decisions "Ticks replace grantable members and
+  flags", "Ticks across versions", D149, D153): `ticks` in `remote(...)` replacing `grantable(...)` and
+  `flags` (`contracts/declare.ts`: `readTick`, `checkTickNames`; `contracts/ticks.ts`: closures and cycles
+  `versionTicks`, `tickMapping`, `ticksOf`; `contracts/images.ts`: images composed on first use from each version's
+  `tickStep`; `TickData`, `tickNames`, `grants`, `tickStep` and `ContractData.given` in `contracts/contract.ts`; the normal form in `fingerprint.ts`), `TickName` and
+  `GrantedName`, `evolve`'s tick edits and the end-of-version checks (`contracts/evolve.ts`), an older version's
+  granted set (`grantedAt`, `grantIndexes` in `contracts/contract.ts`; `Target.grantedFor` in `host/reference.ts`,
+  `host/object.ts`, `remote/remote-object.ts`), admission by tick closures (`host/admission.ts`: closure masks, one
+  expanded set per closure), staging's admission fingerprint over the ticks (`host/staging.ts`), `bound.granted`
+  indexing ticks and given members (protocol 4, D181); the grantable model test generating tick edits
+  (`test/host/grantable-model/`); examples 77 (rewritten) and 85.
+- **A base change asks for a restart, naming the files** (built 2026-11-29, no slice of its own; decision "A base
+  change answers restart needed"): `Plugins.changedBase(context)` in `node/plugins/watcher.ts` (the
+  differing base files and the source files new in a base directory, after a sweep and the comparisons under way; the
+  start's inventory owns the new ones; a file a base read and a plugin uses marks both; a comparison never held by a
+  pipe at a base path; a root the app marks `installed`, and a plugin it links, unwatched, D210); every tracked file
+  read and compared with each reader's hash by an apply, no timestamps, new directories tracked with the listing that
+  named their files, every build discovering again in full (D191) with the sweep's rules (its calls through the limiter
+  until the close, a call without a descriptor no answer, D207), so every save before it counts, reads bounded (D136,
+  D154,
+  D172, D179; `node/plugins/fingerprints.ts`, `content-reads.ts`, `Plugins.apply` answering `restartNeeded`); the app kit's
+  `applyChanges` waiting for `baseWatched`, and a base that did not build recorded as never built (`node/app/app.ts`);
+  the base child, one per request, for base builds and scans, killed at its context's abort
+  (`node/surfaces/base-process.ts`, `base-child.ts`); `node/surfaces/node-base.ts` (`nodeBaseInputs` in the child, a
+  missing static import gone, `editedSince`; exported from `chord/surfaces`); the surfaces' context and `close()` (the
+  kit ends their context before the HTTP drain); the scripts objects' tagged state (`src/surfaces/scripts.ts` version
+  2) followed by `self.follow` (`node/surfaces/current.ts`, `surface-build.ts`); `published.ts` encoding a plugin's
+  files once; example 86; `test/bench/surfaces.ts`.
+- **The plugins state names the changed base files** (built 2026-11-30, no slice of its own; decision "The plugins
+  state names the changed base files"): `PluginsState.base` the list of the differing and new base files
+  instead of a flag, kept from the comparisons (no sweep for a follower), one array shared with `changedBase`'s answer
+  until a comparison changes it (`node/plugins/watcher.ts`); tests in `test/node/plugins/watcher.test.ts` (the
+  describe "the marks name the changed base files, kept from comparisons"); example 86 shows a follower.
 - **Chord's shared code** (the shared package): `src/watch.ts` (`Watch`, `NativeWatch`, `WatchHandle`, `WatchEnd`,
   `NativeWatchable`), Delta (`track`, `diffRevisions`, `applyImmutable`, encoders, `PendingOps`, `appendText`),
   context, JSON, output, SQLite drivers.
+- **Lists over an ordered source and `bool` index columns** (built 2026-11-30, D231, D232): the ordered
+  member kind (`contracts/ordered.ts`), `self.ordered` (`host/ordered-source.ts`), a reference's ordered member
+  (`host/ordered-member.ts`), lists over it (`host/ordered-window.ts`, `host/ordered-list.ts`), `sortedSplices`
+  (`host/sorted-splices.ts`), the splice ops shared with the SQL list (`host/list-ops.ts`), the reader generalized
+  (`host/query-reader.ts`), `bool` index columns (`store/table.ts`, `columns.ts`); example 87;
+  `test/bench/ordered-list.ts`.
+- **Ordered sources over the owner's values** (built 2026-12-01, no slice of its own): `self.ordered(attach,
+  { project })` (`host/ordered-source.ts`: its typed observer and calls, every call applied at once), each window
+  projecting only the values it shows, the first past its end and a search's probes (`host/ordered-window.ts`), a
+  `project` that throws failing its lists as a list's mapping (`host/ordered-list.ts`), the source's and the list's
+  failures reported on a microtask once the failing call is applied (`host/read-declarations.ts`); example 92.
+- **Cached tables** (built 2026-12-01, no slice of its own): `self.cache(table, spec)` with indexes
+  declared over the row's own columns (`byEq`, `byPrefix`, `where`) and ordered indexes, each mirroring a table index
+  (`store/cache.ts`, `cache-index.ts`, `cache-ordered.ts`), loaded in one turn of the commit queue and kept by the
+  commit step: keys named, a bulk write's selected first, rows read back by key, a group's overlay, adoption commit by
+  commit with a change feed (`store/cache-step.ts`, `cache-overlay.ts`, `caches.ts`, `interner.ts`); step checks
+  (`tx.check`, `store/cache-check.ts`); the index forms (`contracts/cache-forms.ts`); `cached(cachedFacts(...))`
+  members (`contracts/cached.ts`, `host/cached-member.ts`, `host/cached-table.ts`); example 90;
+  `test/bench/cache.ts`.
+- **Cached records and one-row entries** (built 2026-12-01, no slice of its own): `self.cache(table, {
+  columns?, map, schema?, intern?, indexes?, ordered? })` keeps the owner's record of each row (`store/cache.ts`: the
+  routed-field check against the stored values, `FitsExactly` for a `cached` member's schema, records compared with
+  `sameJson`), `intern` with or without `map`; an index entry of one row as a `OneRow` (`store/cache-index.ts`); `put`
+  reads a row's own fields (`store/rows.ts`); example 91; `test/bench/cache.ts`'s entries, whole and records sections.
+- **Cached tables' costs per part** (built 2026-12-01, no slice of its own): ordered moves by a loop
+  (`store/cache-ordered.ts`), the read-back one statement per table, the keys bound as one JSON array
+  (`store/cache-step.ts`, `TableSql.getManyColumns`), a change's key computed once; `test/bench/cache.ts`'s parts and
+  costs sections; the targets re-stated per part (`benchmarks.md`, design §10).
+- **A cache's rows kept by a `where`** (built 2026-12-02, no slice of its own): `self.cache(table, {
+  where })` keeps only the rows storing its values, its columns cached or not (`store/cache.ts` `holds`, the load
+  through the table index of its columns then the key, `cache-step.ts`'s read-back taking a row outside it as absent);
+  `cachedFacts`' `where` (`contracts/cached.ts`, compared in `host/cached-member.ts`); index reads' `where` terms with
+  unary `+`; `test/bench/cache.ts`'s archive section; example 94.
+- **The commit feed of an object's caches** (built 2026-12-02, no slice of its own):
+  `self.subscribeCommit(listener)`, one call per adopted commit that changed any of the object's caches, with
+  `commit.changes(cache)` for each, after every cache adopted it and its per-table listeners ran
+  (`store/cache-commit.ts`: `CommitFeed`, `tellOwners`; `CacheRefresh.adopt`; `host/attempt.ts`,
+  `host/cached-table.ts`); declared before or after the caches, ended with the attempt, inert in a reload's staging;
+  a quiet commit allocates nothing for it (an allocation-sampled test); example 93.
+- **A cached table's rows** (built 2026-12-02, no slice of its own): `rows()` on `CachedRead`, every row a
+  cache holds, each once, in no stated order: the owner's handle its rows map's own iterator (`store/cache.ts`), a step
+  check's view the adopted rows with its group's overlay laid over them (`store/cache-overlay.ts`); an allocation test
+  against a `Map`'s `values()`, through an overlay one result per key walked and row yielded
+  (`test/store/cache.worker.ts`); example 95.
+- **A message of any namespace, formatters per options, preferences by the host's key** (built 2026-11-30, no slice of
+  its own; D280, D281, D282, D286): `renderMessage` over the bound `t.render` and the declaration
+  `defineMessages` puts on its first entry (`MessagesSource`, `surfaces/messages.ts`), kept per namespace in the index
+  (`TranslationIndex.own`, `surfaces/translations.ts`), formatters kept per language and options object
+  (`surfaces/format.ts`), `FacetHost.principalKey` (`host/facet.ts`, `staging.ts`) and picks keyed by it, stored
+  under a key that is never an array index (`surfaces/preference.ts`); tests in `test/surfaces/messages.test.ts`,
+  `translations.test.ts`, `format.test.ts`, `preference.test.ts`, `test/host/facet.test.ts`; example 88;
+  `test/bench/messages.ts`.
+- **A replacement gets the object's current members** (built 2026-12-01, no slice of its own; decision of the same
+  name): `call(args, ctx, current)` typed by the current version (`ReplacementMembers` in
+  `contracts/accepts.ts`), `Provider.replaces` (`data/args.ts`), the exposed members kept for it in an attempt's extras
+  (`host/attempt.ts`); one rule for an older consumer's grant (a tick only with every member it gives there, a member
+  removed since through a tick that gave it: `grantedAt` in `contracts/contract.ts`, the model in
+  `test/host/grantable-model/case.ts`, the call's check in `host/attempt.ts`, a hold's names in `remote/hold.ts`,
+  `host/adapted.ts`, a reference's last values in `host/reference.ts`); tests in `test/host/adapted.test.ts` (the
+  describe "a replacement of a removed method gets the object's current members"), `test/contracts/accepts.test.ts`,
+  `contract.test.ts`, `test/data/args.test.ts`, `test/remote/remote-object.test.ts`; example 89.
 
 ## The slices
 
@@ -219,9 +313,10 @@ pattern, no code. Decided cuts are noted where they apply.
 | 5 | version and fingerprint match at acquisition; reserved member names (`then`, `release`, `state`, `retry`) | 1 |
 | 5 | `remote` types, identity with principal key, calls checked against the binding | 3a |
 | 5 | grantable members and flags (`grantable`, `flags`, `GrantableName`), `allow({ granted })`, builders called only if granted, `forbidden` for a member not granted; variants removed | 15 |
+| 5 | ticks replacing grantable members and flags (`ticks`, closures, `TickName`, `GrantedName`, `ticksOf`), `allow({ granted })` naming ticks, the normal form with ticks; `evolve`'s tick edits, `tickMapping`, an older consumer's granted set | ticks |
 | 5 | `accepts` mappings at runtime (old consumers), keyed members per key, `contract_mismatch` | 7b |
 | 5 | event members (remote `events`, local `event(schema)`), `EventMember`/`EventSource`/`EventSubscription`, the member check for event members | events |
-| 5 | followed state members (`listOf(Row)`, `whileFollowed(schema)`, also `grantable(...)`), `VersionData.followed`, their node in the normal form, the list rule (a plain member reaches no followed source: a `self.list` value or a reference's followed member, at activation and staging) | the followed-members work |
+| 5 | followed state members (`listOf(Row)`, `whileFollowed(schema)`, also given by a tick), `VersionData.followed`, their node in the normal form, the list rule (a plain member reaches no followed source: a `self.list` value or a reference's followed member, at activation and staging) | the followed-members work |
 | 6 | lifecycle, one object per identity, lifetime from kind and params (Q-A), factory, activation, ending | 1 |
 | 6 | failure causes, backoff per identity, dependency recovery (R18) | 2 |
 | 6 | `retryOn` | 8 (first independently living source: registries) |
@@ -235,6 +330,7 @@ pattern, no code. Decided cuts are noted where they apply.
 | 7 | `ref.state` (tagged), `ref.retry()`, `host.hold`, calls parking, failed references | 3b |
 | 7 | getters wait through `waiting`; `host.hold` throws only for invalid params | 7a |
 | 7 | a reference's grantable members (optional, there while granted or before it was first live) and `granted` | 15 |
+| 7 | `granted` as ticks and the members they give; an older consumer's `granted` read back through the history | ticks |
 | 7 | `state: false` (C8: cut) | - |
 | 7 | remote references of one host sharing one wire hold (sharing key per path, seen members, a non-final release cancelling its own calls newest first, the private retry after `too_large/part`, the hold span as shared work; spec `shared-holds/design.md`) | shared holds |
 | 7 | optional dependencies as registries | doc (8) |
@@ -242,7 +338,7 @@ pattern, no code. Decided cuts are noted where they apply.
 | 8 | `ctx.principal`, `ctx.incarnation` (R20), `ctx.get` (3a); relayed incarnations (Q13, 4a) | 3a, 4a |
 | 8 | `ctx.trace` (C11) | 9 |
 | 8 | a job's `ctx.jobId`, `ctx.state` | 5 |
-| 9 | `defineState`, singleton and keyed handles, `self.state`, in-memory documents (P2) | 1 |
+| 9 | `defineDocument`, singleton and keyed handles, `self.document`, in-memory documents (P2) | 1 |
 | 9 | `self.tx`, `tx.draft`, `tx.retire`, drafts revoked (R12), no existence check (R13), lines per object | 1 |
 | 9 | `handle.change`/`handle.retire` shorthands (C14: kept) | 1 |
 | 9 | `initial()` checked once per definition (R8, D3) | 1 |
@@ -266,6 +362,15 @@ pattern, no code. Decided cuts are noted where they apply.
 | 3 | why a link closed (`chord.links.closed { reason }`), a heartbeat close reported (`link_closed`); a stall leaves no holder live and old | 15 |
 | 11 | a reference's named queries made on first use | 15 |
 | 11 | a facade: a reference's `queries` member re-exposed (a subset with the owner's schemas, read as the owner's declaration, one read with its direct readers, moves across the owner's and the facade's restarts) | facade |
+| 5, 11 | ordered members (`ordered(Row, { key, order, direction })`, local only, a fingerprint node of their own), `self.ordered` (attached while a list reads it, shared by the screens of one provider object, failures reported once and attached again after follow-over's backoff), lists over a reference's ordered member (a window through one end, ascending top-level splices clipped to it and their rows of a key sending their own diff, anything else whole, `more` at its call, `moreAfter` exact, the kept end across both objects' restarts), `sortedSplices`; a facade re-exposing one and a list over the own source refused | the ordered lists work |
+| 10 | `bool` index columns (tables, column sets, `evolveTable`'s `index`) | the ordered lists work |
+| 11 | ordered sources over the owner's values: `self.ordered(attach, { project })`, any values in the order of their projections, typed calls of them, every call applied at once (the array spliced in place or handed anew), projections only for window rows, the first past an end and a search's probes (`chord.ordered.projected`), a throwing `project` failing its lists as a mapping, failures reported on a microtask once the failing call is applied | the projected sources work |
+| 10 | cached tables: `self.cache(table, { columns?, indexes?, ordered? })`, `byEq`/`byPrefix` (with `where`, a prefix within `eq` columns) over the row's own cached columns, ordered `byEq` indexes, each mirroring a table index (its SQL read, plan-tested), the load in one queue turn fenced by its attempt's end with ordered entries sorted once, the commit step's key naming, bulk key selection, read-back by key (released on a failure midway), the group's overlay, adoption commit by commit with rows replaced in place when their routing is unchanged, the change feed after every cache of the commit adopted, interning per owner and release, the counters | the cached tables work |
+| 10, 5, 6 | a cached table's rows: `rows()` on the owner's handle, a step check's view (through its group's overlay) and a `cached` member's read, every row once, no order stated, no copy | the cached rows reading |
+| 10, 5 | cached records: `map` from the rows read back (`columns`) to the owner's records, typed by its result, the key, index and `intern` columns kept with the stored values (checked per record), equal records no change; `schema` exact at every depth for a `cached` member; `intern` columns; one-row index entries as a `OneRow`; `opt` columns and `put` by own presence | the cached records work |
+| 5, 6 | step checks (`tx.check((read) => …)`, synchronous by type and at runtime, before the commit's writes, through the group's overlay; a throw refuses the commit, the object stays live); `cached(cachedFacts({ name: { row, key, indexes?, ordered? } }))` members (local only, a fingerprint node of their own with the forms, the owner's own caches checked against the facts' rows, key and declared forms, a reference's read handle with no reads of its own resolved at a check's `read`, typed by the facts, moved by the owner's restart, `unavailable` without a live instance) | the cached tables work |
+| 10, 11 | cached tables' units loaded from disk on read (residency), loadable cross-unit indexes, cold ordered ranges: canceled, superseded by the World ("the World: the things layer's in-memory world serving every list") | canceled |
+| 11 | queries served from memory (`self.cachedQueries`), tracked reads of caches and memos, a `cached` member read inside them: canceled, superseded by the World ("the World: the things layer's in-memory world serving every list") | canceled |
 | 6 | admission with a typed value (`admission`, `admit`, the watch table, staging's rehearsal, no jobs in an admitted object) | 14 |
 | 6 | `deny(reason, message?)`: a message as data for the person in the denial's `details.message` | 15 |
 | 3 | a route's admission (`RouteOptions.admit`, one decision per principal and address, the fence after a denial, `createWorkers`' `admit`) | 14 |
@@ -295,9 +400,12 @@ pattern, no code. Decided cuts are noted where they apply.
 | 23 | `useLive` (`chord/react`), `TuiScope.live`: a reference read while live, following its `granted` (replace `useVariant` and `TuiScope.variant`) | 15 |
 | 23 | workers: a worker's exit published after its link's work ended, its incarnation in `WorkerState`; a route's `opened(incarnation)` (§3) | after 14 (2026-11-15) |
 | 27 | event edits (`event`, `addEvent`, `removeEvent`), `accepts.events`, one mapping per emit per older version (`event_mapping_failed`) | events |
+| 27 | a replacement's `current`: the object's current methods and state members (`call(args, ctx, current)`), kept by an attempt only when its provider has a replacement | the replacement members work |
 | 23 | HTTP (routes, wraps, responses as descriptions, request bodies, plugin sockets), workers; channels and chunked transfers stay owner patterns until a second user | 10 |
 | 23 | the app kit: `startServer`, `startWorker`, start-data objects, deny by default, sign-ins (`SignIns`), owner link and token file, device pairing, files (with chunked transfers), export and import per address, plugin roots and "apply changes", optional users, invite and ephemeral-login plugins | 13 |
 | 23 | web and TUI: base bundles, registered plugin scripts and the combined file, `WebScripts`/`TuiScripts`, `startPage` with the connection loop and in-place reloads, React bindings, the sandboxed terminal (launcher, sandbox, `TuiScope`), themes (`Themes`, `ThemeChoice`, CSS variables, terminal colours), CSS modules | 11 |
+| 21, 23 | a base change answers restart needed: `Plugins.changedBase` naming the files, an apply's sweep reading every tracked file so every save before it counts (D136, D172, D179; per reader, reads bounded, `compare_failed`: D154), the kit's `applyChanges` answering `restartNeeded`, a base that did not build recorded as never built, the start's inventory owning new base files, a base file a plugin uses marking both, roots marked `installed` and their links unwatched (D210), base builds and scans in the base child killed at close, the surfaces' context ended by the kit before the HTTP drain, `WebScripts`/`TuiScripts` v2 with a tagged building state followed by `self.follow`, a plugin's published files encoded once (no live rebuild: decision "A base change answers restart needed") | base changes (2026-11-29) |
+| 21, 23 | the marks' `base` names the changed base files (in order, empty when none), kept from the comparisons events and sweeps start, never a sweep of its own; the same array `changedBase` answers | the changed base files in the marks (2026-11-30) |
 | 24 | Durable integration: `chord(fn, context)` (Q6), a `RegistryReader` over composed registries; the harness object and its model and env registries are p3's (base code, owner, 2026-10-27) | 8 (Chord parts), p3 |
 | 24 | `StoreStorage` | 6b |
 | 27 | versions table: contracts (L1 done), registries 8, documents 6, jobs 5, link protocol 3a | as listed |
@@ -407,6 +515,19 @@ deleted (the slice's spec and code are the record). Moved here from `carry-over.
   "retire a provider side's record only once its event tickets drained"). Whether an ended attempt should cut what it
   reaches (its object, its links' records) is undecided. (Events build reviews.)
 
+### Cached tables: the access model's next Chord items (the cached tables work's design)
+
+- **Residency** ("cached tables (residency)"): canceled,
+  superseded by the World ("the World: the things layer's in-memory world serving every
+  list"). It was: a cache's units load from disk on read and may leave
+  memory; a cross-unit index loads by its SQL read (`statement`); a read of an index neither loaded nor whole is
+  pending, never short. Every cache stays resident whole.
+- **Queries served from memory** ("queries served from
+  memory"): canceled, superseded by the World ("the World:
+  the things layer's in-memory world serving every list"). It was:
+  `self.cachedQueries` over cached tables, following the change feed (`TableCache.subscribe`) in the commit's
+  publication; reads of a `cached` member inside its functions and memos (today only a step check's `read` reads one).
+
 ### Later: follows (when a case needs it)
 
 - **`self.follow(over, attach)` over a JSON watchable** (a reference's member, a document, a derive): only registry
@@ -508,15 +629,20 @@ Left by the first part itself:
   that is no named query (a state member, a method) is found at activation, when the reference is bound: the
   recorded reference does not carry its contract's member kinds. The case: a wrong member name in a reload that
   should keep the old code.
-- **`evolve` and `accepts` edits for named queries**: the first released contract with a `queries` member that
-  changes. A `queries` member is carried over unchanged by `evolve` today. With them, a facade's re-exposed member
- resolves only the names its current contract lists: an older consumer's names would have to be checked
-  there (`Attempt.queryMember`), and its member check compare the source's schemas at the consumer's version.
+- **`evolve` and `accepts` edits for named queries and ordered members** ("evolve and accepts
+  edits for ordered and queries members"; ordered members since
+  D232 6b): the first released contract with a `queries` or ordered member that changes. Both are carried
+  over unchanged by `evolve` today; nothing depends on the edits (p4's ordered sources change in place until its first
+  deploy). For an ordered member, an older consumer's list would read rows mapped to its version, in its order. With
+  them, a facade's re-exposed member resolves only the names its current contract lists: an older
+  consumer's names would have to be checked there (`Attempt.queryMember`), and its member check compare the source's
+  schemas at the consumer's version.
 - **A partner's row type in `map`** is `{ [column: string]: unknown }`: typed from the joined set when a second
   user asks.
-- `self.list`'s carry-over of the spec's §12 (opening at a given position, the spec's "bookmark", `more` towards the start, a live `moreAfter`,
-  sources that follow a value, offsets), a probe for counts, an in-memory evaluator before the probe, a left join,
-  aggregates, `matches`.
+- `self.list`'s carry-over of the spec's §12 (opening at a given position, the spec's "bookmark", `more` towards the
+  start, a live `moreAfter` (settled for lists over an ordered source since the ordered lists work: exact there; still the SQL
+  list's), sources that follow a value, offsets), a probe for counts, an in-memory evaluator before the probe, a left
+  join, aggregates, `matches`.
 
 ### Later: live queries (when a case needs it)
 
@@ -527,11 +653,6 @@ Left by the first part itself:
 
 ### After slice 11
 
-- **A tagged "building" state for the scripts object** (review, Opus, 2026-11-26): before its surface
-  built, the scripts object shows `ScriptSet` with `base: ""`, which clients skip (`surfaces/client.ts`). A tagged
-  value (`{ kind: "building" } | { kind: "built", set }`) would say it in the type instead of a sentinel. With it, decide
-  what a client that reconnected during the build shows when the first push then fails: today it keeps its old code
-  silently until the next step's push sends the set.
 - **Small examples** (owner, 2026-10-30: the 7c examples are complete but complex): once HTTP, workers, web and TUI
   exist, a pass of small, easy-to-read examples, each showing one thing a plugin author or app does.
 

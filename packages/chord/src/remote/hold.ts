@@ -14,6 +14,7 @@
 import type { TelemetryContext } from "@knightcode/telemetry";
 import type { Context } from "../context/index.ts";
 import {
+	grantedAt,
 	grantedMembers,
 	grantIndexes,
 	type MemberNames,
@@ -618,7 +619,7 @@ export class Hold implements Holder, UnboundRequest {
 		this.#failed = undefined;
 		this.#retired = NO_RETIRED;
 		chordMetrics(context.telemetry.metrics).counter("chord.link.encodes").add(1);
-		const granted = grantIndexes(versionAt(contract, version), instance.granted);
+		const granted = grantIndexes(contract, version, instance.granted);
 		const follows = this.#follows.set.n;
 		// After no follow set (most holds): no number at all, as before followed members.
 		return follows === 0
@@ -829,8 +830,10 @@ export class Hold implements Holder, UnboundRequest {
 	 * host's own messages.
 	 */
 	#bindTo(instance: Attempt): Bound {
-		const version = versionAt(instance.served.contract, this.contract.version);
-		const members = grantedMembers(version, instance.granted);
+		const { contract } = instance.served;
+		const version = versionAt(contract, this.contract.version);
+		// Its version's names (an older consumer's: a given member removed since included), as its `bound` grants them.
+		const members = grantedMembers(version, grantedAt(contract, this.contract.version, instance.granted));
 		const names = memberOrder(members);
 		const state: Bound = { kind: "bound", version, members, names, followed: NO_ITEMS, instance };
 		const latest = this.#latest;

@@ -1,6 +1,7 @@
 // Tests of the React bindings (slice 11 §3) in a real browser (Chromium; skipped without one), on the fixture's page:
 // `useHold` holds while mounted and releases on unmount, `useWatch` re-renders on change, `useRefState` follows the
-// reference's state, `useRegistry` the registry (the panels), `usePageState` keeps a value across a remount by another
+// reference's state, `useRegistry` the registry (the panels; a read whose registry changes never shows the one before's
+// value, and none for no registry), `usePageState` keeps a value across a remount by another
 // component function and starts a new key fresh, `useMessages` re-renders in a language chosen while the page runs,
 // half-typed inputs kept, `useEvents` calls the latest listener (also between a commit and its passive effects),
 // follows a member change and stops at unmount, `useLive` follows a reference's grant while mounted.
@@ -17,9 +18,9 @@ const DeskMode = local("test.desk.mode", { version: 1, params: {}, members: { mo
 /** A server plugin serving the fixture's `Desk`: a reader or an editor by `DeskMode` (`reader` at first), else denied. */
 const DESK_PLUGIN: Readonly<Record<string, string>> = {
 	"server.ts": [
-		'import { allow, defineFacet, deny, grantable, hostKind, local, method, remote, str } from "@test/app/v1";',
+		'import { allow, defineFacet, deny, hostKind, local, method, remote, str } from "@test/app/v1";',
 		'const DeskMode = local("test.desk.mode", { version: 1, params: {}, members: { mode: str(), set: method(str()) } });',
-		'const Desk = remote("test.desk", { version: 1, params: {}, hostAddress: () => hostKind("server")(), state: { text: str() }, methods: { write: grantable(method(str())) } });',
+		'const Desk = remote("test.desk", { version: 1, params: {}, hostAddress: () => hostKind("server")(), state: { text: str() }, methods: { write: method(str()) }, ticks: { writer: { gives: ["write"] } } });',
 		"export default defineFacet((h) => {",
 		"	h.serve(DeskMode, (_params, self) => {",
 		'		const mode = self.writable("reader");',
@@ -31,7 +32,7 @@ const DESK_PLUGIN: Readonly<Record<string, string>> = {
 		"		return { text: shown, write: async (next) => { text.set(next); return null; } };",
 		"	}, {",
 		"		admit: (_params, _principal, self) => self.derive([self.get(DeskMode, {}).mode], ([mode]) =>",
-		'			mode === "reader" ? allow({}) : mode === "editor" ? allow({ granted: ["write"] }) : deny("no access")),',
+		'			mode === "reader" ? allow({}) : mode === "editor" ? allow({ granted: ["writer"] }) : deny("no access")),',
 		"	});",
 		"});",
 	].join("\n"),
@@ -56,6 +57,17 @@ describe.skipIf(CHROMIUM === undefined)("React bindings", () => {
 			await signIn(browser, app.ownerLink());
 			// useRegistry: the plugin's panel.
 			await browser.wait('document.querySelector(".panel")?.textContent === "Notes"');
+			// useRegistry with another registry: never a value of the one before; with none: no value.
+			await browser.wait('globalThis.registryRenders.includes("panels:string")');
+			await browser.evaluate('globalThis.switchRegistry("parts")');
+			await browser.wait(
+				'globalThis.registryRenders.some((each) => each.startsWith("parts:") && each !== "parts:none")',
+			);
+			await browser.evaluate('globalThis.switchRegistry("none")');
+			await browser.wait('globalThis.registryRenders.includes("none:none")');
+			const renders = await browser.evaluate<string[]>("globalThis.registryRenders");
+			expect(renders.filter((each) => each.startsWith("parts:") && each.includes("string"))).toEqual([]);
+			expect(renders.filter((each) => each.startsWith("none:") && each !== "none:none")).toEqual([]);
 			// useHold + useRefState: the counter held and live.
 			await browser.wait('document.getElementById("count")?.dataset.state === "live"');
 			expect(await browser.evaluate<string>('document.getElementById("count").textContent')).toBe("0");
@@ -162,7 +174,7 @@ describe.skipIf(CHROMIUM === undefined)("React bindings", () => {
 			await browser.wait(mode("reader"));
 			// A reader's reference is no editor's: the click writes nothing.
 			await browser.evaluate('document.getElementById("desk").click()');
-			// Another allowed value while the component is mounted: the same reference, now granted `write`.
+			// Another allowed value while the component is mounted: the same reference, now granted `writer` (`write`).
 			await admit("editor");
 			await browser.wait(mode("editor"));
 			expect(await browser.evaluate<string>('document.getElementById("desk").textContent')).toBe("a desk");

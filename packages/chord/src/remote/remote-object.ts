@@ -312,6 +312,11 @@ export class RemoteObject implements Target {
 		return this.#bound?.granted ?? NO_GRANTS;
 	}
 
+	/** `granted`: its binding is at its own contract's version, which every reference sharing it has. */
+	grantedFor(_version: number): ReadonlySet<string> {
+		return this.granted;
+	}
+
 	/** Whether its state members have values: bound once. */
 	hydratedFor(): boolean {
 		return this.#bound !== undefined;
@@ -639,6 +644,16 @@ export class RemoteObject implements Target {
 	/** `queries` members are only in local contracts, as keyed ones (slice 14 §3.1). */
 	resolveQuery(member: string): never {
 		throw invalid("member", `${this.label} has no queries member "${member}": named queries are local`);
+	}
+
+	/** Ordered members are only in local contracts, as `queries` members. */
+	resolveOrdered(member: string): never {
+		throw invalid("member", `${this.label} has no ordered member "${member}": ordered members are local`);
+	}
+
+	/** `cached` members are only in local contracts. */
+	resolveCached(member: string): never {
+		throw invalid("member", `${this.label} has no cached member "${member}": cached members are local`);
 	}
 
 	/** Keyed members are only in local contracts, whose objects are never held over a link (slice 6a §12). */
