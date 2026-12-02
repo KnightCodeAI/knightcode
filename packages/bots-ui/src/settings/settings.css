@@ -645,40 +645,127 @@
 }
 
 /* Providers: what it is, its status, and whether coding runs can use it, one line each. */
-.kb-provider__about,
-.kb-provider__status,
-.kb-provider__coding {
-	display: block;
+/* AI providers: each provider is a row of its letter tile, its name (with a badge once connected), a line on what it
+   is, and its buttons. Adding a key opens a panel under the row instead of a field on every row, so the list reads
+   as names until one is picked. Rows are split by hairlines; a row being filled in is tinted. */
+.kb-prov {
+	display: flex;
+	flex-direction: column;
+	padding: var(--kb-space-12) 14px;
+	transition: background-color 160ms ease;
 }
-.kb-provider__about {
-	color: var(--kb-color-text-secondary);
+.kb-prov + .kb-prov {
+	border-top: 1px solid var(--kb-color-border-faint);
 }
-.kb-provider__status {
+.kb-prov[data-open] {
+	background-color: var(--kb-color-fill-hover);
+}
+.kb-prov__head {
 	display: flex;
 	align-items: center;
-	gap: var(--kb-space-6);
-	color: var(--kb-color-text);
+	gap: var(--kb-space-12);
 }
-/* Every state has its dot: green when connected, the quiet grey otherwise, so no state reads louder than another. */
-.kb-provider__status::before {
+.kb-prov__head > .kb-providers__mark {
+	width: 32px;
+	height: 32px;
+	border-radius: 9px;
+	font-size: var(--kb-font-size-sm);
+	align-self: flex-start;
+	margin-top: 1px;
+}
+.kb-prov__copy {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.kb-prov__title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--kb-space-8);
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-md);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-prov__about {
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	text-wrap: pretty;
+}
+.kb-prov__note,
+.kb-prov__muted {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	text-wrap: pretty;
+}
+.kb-prov__badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 1px 8px 1px 7px;
+	border-radius: var(--kb-radius-full);
+	background-color: color-mix(in srgb, var(--kb-avatar-green) 14%, transparent);
+	color: var(--kb-avatar-green);
+	font-size: var(--kb-font-size-xs);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-prov__badge::before {
 	content: "";
-	flex: none;
 	width: 6px;
 	height: 6px;
 	border-radius: var(--kb-radius-full);
-	background-color: var(--kb-color-text-tertiary);
+	background-color: currentColor;
 }
-.kb-provider__status:not([data-status="connected"]) {
+.kb-prov__badge[data-status="reconnect"] {
+	background-color: color-mix(in srgb, var(--kb-color-danger) 14%, transparent);
+	color: var(--kb-color-danger);
+}
+.kb-prov__actions {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--kb-space-6);
+}
+.kb-prov__panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-10);
+	margin: var(--kb-space-12) 0 var(--kb-space-2) 44px;
+}
+.kb-prov__field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4);
 	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
 }
-.kb-provider__status[data-status="connected"]::before {
-	background-color: var(--kb-avatar-green);
+.kb-prov__field .kb-input,
+.kb-prov__inline .kb-input {
+	width: 100%;
+	height: 34px;
 }
-.kb-provider__status[data-status="reconnect"]::before {
-	background-color: var(--kb-color-danger);
+.kb-prov__inline {
+	display: flex;
+	gap: var(--kb-space-8);
 }
-.kb-provider__coding {
-	color: var(--kb-color-text-tertiary);
+.kb-prov__panel-foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--kb-space-8);
+}
+.kb-prov__panel-buttons {
+	display: flex;
+	gap: var(--kb-space-6);
+	margin-left: auto;
+}
+.kb-prov__link {
+	width: fit-content;
+	color: var(--kb-color-accent);
+	font-size: var(--kb-font-size-sm);
 }
 
 /* Billing */
@@ -971,19 +1058,16 @@
 		flex: 1;
 		width: auto;
 	}
-	/* A connected provider's Disconnect sits on its name's line; the description and notes run full width below. */
-	.kb-set-row:has(.kb-provider__status[data-status="connected"]) {
-		position: relative;
+	/* A provider's buttons go under its name and line, and its panel uses the row's whole width. */
+	.kb-prov__head {
+		flex-wrap: wrap;
 	}
-	.kb-set-row:has(.kb-provider__status[data-status="connected"]) .kb-set-row__control {
-		position: absolute;
-		top: 6px;
-		right: 14px;
+	.kb-prov__actions {
+		width: 100%;
+		padding-left: 44px;
 	}
-	.kb-set-row:has(.kb-provider__status[data-status="connected"]) .kb-set-row__title {
-		min-height: 32px;
-		padding-right: 110px;
-		align-items: center;
+	.kb-prov__panel {
+		margin-left: 0;
 	}
 	/* Activity: status chips get the row; the date range goes on a line of its own under them. */
 	.kb-activity__filters {

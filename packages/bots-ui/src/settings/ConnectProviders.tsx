@@ -186,6 +186,8 @@ function ProviderRow({
 	const [key, setKey] = useState("");
 	const [settings, setSettings] = useState<Record<string, string>>({});
 	const [signingIn, setSigningIn] = useState(false);
+	// The key field opens on Add key, so a long list of providers is names and buttons until one is picked.
+	const [adding, setAdding] = useState(false);
 	// Disconnecting reaches every bot at once, so it is confirmed first.
 	const [confirming, setConfirming] = useState(false);
 	const [step, setStep] = useState<SignInState>();
@@ -207,145 +209,181 @@ function ProviderRow({
 		return () => clearInterval(timer);
 	}, [waiting, provider.provider]);
 	const connected = provider.status === "connected";
-	const status = [
-		STATUS[provider.status],
-		step?.instructions,
-		provider.signIn && !desktop && !provider.webSignIn && !connected && "Subscription sign-in is in the desktop app.",
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const reconnect = provider.status === "reconnect";
 	const about = ABOUT[provider.provider];
-	const hint = (
-		<>
-			{about && <span className="kb-provider__about">{about}</span>}
-			<span className="kb-provider__status" data-status={provider.status}>
-				{status}
-			</span>
-			{provider.note && <span className="kb-provider__coding">{provider.note}</span>}
-			{coding && <span className="kb-provider__coding">{coding}</span>}
-		</>
-	);
 	const fields = provider.fields ?? [];
 	const ready = key && fields.every((field) => field.optional || settings[field.name]);
 	const canSignIn = provider.signIn && (desktop || provider.webSignIn);
-	const signInButton = canSignIn && (
-		<Button
-			variant="subtle"
-			size="sm"
-			disabled={signingIn}
-			onClick={() => {
-				setSigningIn(true);
-				const started = desktop
-					? desktop.connectProvider(provider.provider).then(onChange)
-					: store.api.beginSignIn({ provider: provider.provider }).then(show);
-				void started.catch(failed).finally(() => setSigningIn(false));
-			}}
-		>
-			{signingIn ? (desktop ? "Waiting for the browser…" : "Starting…") : "Sign in"}
-		</Button>
-	);
-	let control;
-	if (step)
-		control = (
-			<div className="kb-set-signin">
-				{step.url && (
-					<a href={step.url} target="_blank" rel="noopener noreferrer">
-						Open {provider.name} sign-in
-					</a>
-				)}
-				{step.code && <code aria-label="Code to enter">{step.code}</code>}
-				{step.needsCode && (
-					<form
-						className="kb-set-inline"
-						onSubmit={(event) => {
-							event.preventDefault();
-							if (!code) return;
-							void store.api.answerSignIn({ provider: provider.provider, value: code }).then(show, failed);
-							setCode("");
-						}}
-					>
-						<Input
-							autoComplete="off"
-							aria-label={`${provider.name} sign-in code`}
-							placeholder="Paste the code"
-							value={code}
-							onChange={(e) => setCode(e.target.value)}
-						/>
-						<Button variant="subtle" size="sm" type="submit" disabled={!code}>
-							Continue
-						</Button>
-					</form>
-				)}
-				<Button
-					variant="subtle"
-					size="sm"
-					onClick={() => {
-						setStep(undefined);
-						void store.api.cancelSignIn({ provider: provider.provider }).catch(failed);
-					}}
-				>
-					Cancel
-				</Button>
-			</div>
-		);
+	// A sign-in only the desktop app can open: said in a line, since there is no button for it here.
+	const desktopOnly = provider.signIn && !canSignIn && !connected;
+	const takesKey = provider.kind === "api_key" && !connected && provider.status !== "unavailable";
+	const closeKey = () => {
+		setAdding(false);
+		setKey("");
+		setSettings({});
+	};
+	const startSignIn = () => {
+		setSigningIn(true);
+		const started = desktop
+			? desktop.connectProvider(provider.provider).then(onChange)
+			: store.api.beginSignIn({ provider: provider.provider }).then(show);
+		void started.catch(failed).finally(() => setSigningIn(false));
+	};
+	let actions;
+	if (step) actions = undefined;
 	else if (connected)
-		control = (
+		actions = (
 			<Button variant="subtle" size="sm" onClick={() => setConfirming(true)}>
 				Disconnect
 			</Button>
 		);
-	else if (provider.status === "unavailable") control = undefined;
-	else if (provider.kind === "api_key")
-		control = (
-			<form
-				className="kb-set-inline kb-set-inline--wrap"
-				onSubmit={(event) => {
-					event.preventDefault();
-					if (!ready) return;
-					void store.api.connectProvider({ provider: provider.provider, apiKey: key, env: settings }).then(() => {
-						setKey("");
-						setSettings({});
-						onChange();
-					}, failed);
-				}}
-			>
-				{fields.map((field) => (
-					<Input
-						key={field.name}
-						aria-label={`${provider.name} ${field.label}`}
-						placeholder={field.optional ? `${field.label} (optional)` : field.label}
-						value={settings[field.name] ?? ""}
-						onChange={(e) => setSettings({ ...settings, [field.name]: e.target.value })}
-					/>
-				))}
-				<Input
-					type="password"
-					autoComplete="off"
-					aria-label={`${provider.name} API key`}
-					placeholder="API key"
-					value={key}
-					onChange={(e) => setKey(e.target.value)}
-				/>
-				<Button variant="subtle" size="sm" type="submit" disabled={!ready}>
-					Save
-				</Button>
-				{signInButton}
-			</form>
-		);
-	else if (provider.signIn) control = signInButton || undefined;
+	else if (provider.status === "unavailable") actions = <span className="kb-prov__muted">Not available yet</span>;
 	else
-		control = (
-			<Button
-				variant="subtle"
-				size="sm"
-				onClick={() => void store.api.connectProvider({ provider: provider.provider }).then(onChange, failed)}
-			>
-				{provider.status === "reconnect" ? "Reconnect" : "Connect"}
-			</Button>
+		actions = (
+			<>
+				{takesKey && !adding && (
+					<Button variant={canSignIn ? "subtle" : "secondary"} size="sm" onClick={() => setAdding(true)}>
+						Add key
+					</Button>
+				)}
+				{canSignIn && (
+					<Button variant="secondary" size="sm" disabled={signingIn} onClick={startSignIn}>
+						{signingIn ? (desktop ? "Waiting for the browser…" : "Starting…") : "Sign in"}
+					</Button>
+				)}
+				{provider.kind !== "api_key" && !provider.signIn && (
+					<Button
+						variant="secondary"
+						size="sm"
+						onClick={() => void store.api.connectProvider({ provider: provider.provider }).then(onChange, failed)}
+					>
+						{reconnect ? "Reconnect" : "Connect"}
+					</Button>
+				)}
+			</>
 		);
 	return (
-		<>
-			<SettingsRow title={provider.name} hint={hint} control={control} />
+		<div className="kb-prov" data-provider={provider.provider} data-open={adding || step ? "" : undefined}>
+			<div className="kb-prov__head">
+				<span className="kb-providers__mark" aria-hidden="true">
+					{provider.name.slice(0, 1).toUpperCase()}
+				</span>
+				<div className="kb-prov__copy">
+					<div className="kb-prov__title">
+						<span>{provider.name}</span>
+						{(connected || reconnect) && (
+							<span className="kb-prov__badge" data-status={provider.status}>
+								{STATUS[provider.status]}
+							</span>
+						)}
+					</div>
+					{about && <span className="kb-prov__about">{about}</span>}
+					{provider.note && <span className="kb-prov__note">{provider.note}</span>}
+					{connected && coding && <span className="kb-prov__note">{coding}</span>}
+					{desktopOnly && <span className="kb-prov__note">Subscription sign-in opens in the desktop app.</span>}
+				</div>
+				{actions && <div className="kb-prov__actions">{actions}</div>}
+			</div>
+			{adding && !step && (
+				<form
+					className="kb-prov__panel"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (!ready) return;
+						void store.api.connectProvider({ provider: provider.provider, apiKey: key, env: settings }).then(() => {
+							closeKey();
+							onChange();
+						}, failed);
+					}}
+				>
+					{fields.map((field) => (
+						<label key={field.name} className="kb-prov__field">
+							<span>{field.optional ? `${field.label} (optional)` : field.label}</span>
+							<Input
+								aria-label={`${provider.name} ${field.label}`}
+								value={settings[field.name] ?? ""}
+								onChange={(e) => setSettings({ ...settings, [field.name]: e.target.value })}
+							/>
+						</label>
+					))}
+					<label className="kb-prov__field">
+						<span>API key</span>
+						<Input
+							type="password"
+							autoComplete="off"
+							autoFocus
+							aria-label={`${provider.name} API key`}
+							placeholder={`Paste your ${provider.name} key`}
+							value={key}
+							onChange={(e) => setKey(e.target.value)}
+							onKeyDown={(e) => {
+								if (e.key === "Escape") closeKey();
+							}}
+						/>
+					</label>
+					<div className="kb-prov__panel-foot">
+						<span className="kb-prov__muted">Kept in your vault. Billed per use by {provider.name}.</span>
+						<div className="kb-prov__panel-buttons">
+							<Button variant="subtle" size="sm" onClick={closeKey}>
+								Cancel
+							</Button>
+							<Button variant="primary" size="sm" type="submit" disabled={!ready}>
+								Save key
+							</Button>
+						</div>
+					</div>
+				</form>
+			)}
+			{step && (
+				<div className="kb-prov__panel">
+					{step.instructions && <span className="kb-prov__about">{step.instructions}</span>}
+					{step.url && (
+						<a href={step.url} target="_blank" rel="noopener noreferrer" className="kb-prov__link">
+							Open {provider.name} sign-in
+						</a>
+					)}
+					{step.code && (
+						<code className="kb-providers__code" aria-label="Code to enter">
+							{step.code}
+						</code>
+					)}
+					{step.needsCode && (
+						<form
+							className="kb-prov__inline"
+							onSubmit={(event) => {
+								event.preventDefault();
+								if (!code) return;
+								void store.api.answerSignIn({ provider: provider.provider, value: code }).then(show, failed);
+								setCode("");
+							}}
+						>
+							<Input
+								autoComplete="off"
+								aria-label={`${provider.name} sign-in code`}
+								placeholder="Paste the code"
+								value={code}
+								onChange={(e) => setCode(e.target.value)}
+							/>
+							<Button variant="primary" size="sm" type="submit" disabled={!code}>
+								Continue
+							</Button>
+						</form>
+					)}
+					<div className="kb-prov__panel-foot">
+						<span className="kb-prov__muted">Waiting for you to finish signing in…</span>
+						<Button
+							variant="subtle"
+							size="sm"
+							onClick={() => {
+								setStep(undefined);
+								void store.api.cancelSignIn({ provider: provider.provider }).catch(failed);
+							}}
+						>
+							Cancel
+						</Button>
+					</div>
+				</div>
+			)}
 			{confirming && (
 				<Confirm
 					danger
@@ -358,6 +396,6 @@ function ProviderRow({
 					Every bot stops using {provider.name} at once, coding runs included. You can connect it again later.
 				</Confirm>
 			)}
-		</>
+		</div>
 	);
 }
