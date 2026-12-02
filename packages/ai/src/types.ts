@@ -77,7 +77,7 @@ export type KnownApi =
 
 export type Api = KnownApi | (string & {});
 
-export type KnownImageApi = "openrouter-images" | "knightcode-image";
+export type KnownImageApi = "openrouter-chat-images" | "openrouter-images" | "knightcode-image";
 
 export type ImageApi = KnownImageApi | (string & {});
 
@@ -376,6 +376,8 @@ export interface ClassifierOptions extends ProviderRequestOptions<ClassifierMode
 	 * APIs that cannot apply it ignore it.
 	 */
 	temperature?: number;
+	/** Optional session identifier. */
+	sessionId?: string;
 }
 
 export interface ImagesOptions extends ProviderRequestOptions<ImageModel<ImageApi>> {
@@ -383,6 +385,8 @@ export interface ImagesOptions extends ProviderRequestOptions<ImageModel<ImageAp
 	aspectRatio?: string;
 	/** Desired resolution, e.g. `"1K"`, `"2K"`, `"4K"`. Sent to the provider unchanged; supported values depend on the model. */
 	size?: string;
+	/** Optional session identifier. */
+	sessionId?: string;
 	/**
 	 * Optional metadata to include in API requests.
 	 * Providers extract the fields they understand and ignore the rest.
@@ -929,8 +933,6 @@ export interface ImageModel<TApi extends ImageApi> extends BaseModel<TApi> {
 	type: "image";
 	/** Output modalities. Always includes `"image"`; `"text"` means the model can also return text blocks. */
 	output: ("text" | "image")[];
-	/** OpenRouter request path override. Defaults to chat completions. */
-	compat?: TApi extends "openrouter-images" ? { endpoint: "images" } : never;
 }
 
 /** Structured classifier model: usable with `classify()` only. */

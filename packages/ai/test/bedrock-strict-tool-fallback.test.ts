@@ -190,7 +190,6 @@ describe("Bedrock preferred strict tool fallback", () => {
 		expect(strictFlags()).toEqual([[true], [undefined], [true]]);
 	});
 
-	// Regression: REWRITE-ME.
 	it("sends preferred tools non-strict right away on later requests of a rejected session", async () => {
 		bedrockMock.respond = (attempt) =>
 			attempt === 1 ? Promise.reject(sdkError("ValidationException", unionLimitMessage)) : successResponse();
