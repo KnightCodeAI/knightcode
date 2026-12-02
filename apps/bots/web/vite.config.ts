@@ -99,7 +99,7 @@ export default defineConfig({
 		// Against the real Worker (BOTS_API_URL, the browser tests' wrangler dev): its paths go to it, sockets included.
 		// Shared pages are "^/p/" (a pattern), so the app's own /pages stays here.
 		...(process.env.BOTS_API_URL
-			? { proxy: Object.fromEntries(["/api", "/auth", "/hooks", "/__dev", "/v1", "^/p/", "^/t/"].map((path) => [path, { target: process.env.BOTS_API_URL, ws: true }])) }
+			? { proxy: Object.fromEntries(["/api", "/auth", "/hooks", "/feeds", "/__dev", "/v1", "^/p/", "^/t/"].map((path) => [path, { target: process.env.BOTS_API_URL, ws: true }])) }
 			: {}),
 	},
 });

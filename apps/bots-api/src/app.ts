@@ -78,6 +78,8 @@ import {
 	readableEvent,
 	recordInstallation,
 	slackEvent,
+	feedAccount,
+	routineFeed,
 	RoutineStore,
 	routesFor,
 	type TriggerEvent,
@@ -458,6 +460,19 @@ function mountHooks(app: Hono, routes: Routes): void {
 			console.error("app event: preparation", error),
 		);
 		return c.json({ ok: true, fired: await routes.routines.dispatch(event) });
+	});
+	// The account's routines as a calendar feed, for a calendar app that cannot sign in: the token in the URL is the key.
+	app.get("/feeds/routines/:file", async (c) => {
+		const token = /^([A-Za-z0-9_-]{16,64})\.ics$/.exec(c.req.param("file"))?.[1];
+		const accountId = token ? await routes.database.system("routine feed: read", (sql) => feedAccount(sql, token)) : undefined;
+		if (!accountId) return c.text("Not found", 404);
+		const body = await routes.database.account(accountId, async (sql) => {
+			const { rows } = await sql.query<{ id: string; name: string }>("SELECT id, name FROM bots ORDER BY sort_order, created_at");
+			const routines = [];
+			for (const bot of rows) routines.push(...(await new RoutineStore(sql, accountId, bot.id).list()));
+			return routineFeed({ routines, botNames: new Map(rows.map((bot) => [bot.id, bot.name])), origin: routes.appOrigin, now: Date.now() });
+		});
+		return c.body(body, 200, { "content-type": "text/calendar; charset=utf-8", "cache-control": "private, max-age=300" });
 	});
 	// A routine's webhook: the secret in the URL is checked against the stored hash before the body is read.
 	app.post("/hooks/w/:id/:secret", async (c) => {

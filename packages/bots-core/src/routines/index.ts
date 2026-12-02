@@ -34,6 +34,7 @@ export {
 	RoutineStore,
 	setRoutineClock,
 } from "./store.ts";
+export { FEED_DAYS, feedAccount, type FeedState, feedState, mintFeed, routineFeed, stopFeed } from "./feed.ts";
 export { myRoutinesTool, type RoutineRunHere, type RoutineToolContext } from "./tool.ts";
 export { FAIL_REASON_MAX, runVerdict, type RunVerdict, setRunVerdict, takeRunVerdict } from "./verdict.ts";
 export { asOutsideText, indexRoutine, routeKeys, routesFor, type TriggerEvent, type TriggerMatch } from "./triggers.ts";

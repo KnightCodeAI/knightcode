@@ -3,11 +3,14 @@
 // opens its routine. Moving between weeks swaps the week at once, as a control used again and again should.
 import type { Routine, Run, Trigger } from "@knightcode/bots-protocol";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck } from "../icons/index.ts";
+import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Copy, Link } from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
+import { Input } from "../primitives/Input.tsx";
+import { Popover } from "../primitives/Popover.tsx";
+import { useToast } from "../primitives/Toast.tsx";
 import { navigate } from "../shell/routes.ts";
-import { useBots, useResource } from "../state/store.ts";
+import { useBots, useResource, useStore } from "../state/store.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -127,11 +130,14 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 							{label}
 						</span>
 					</div>
-					{today === undefined && (
-						<Button size="sm" variant="secondary" onClick={() => setStart(weekStart(Date.now()))}>
-							This week
-						</Button>
-					)}
+					<div className="kb-calendar__tools">
+						{today === undefined && (
+							<Button size="sm" variant="secondary" onClick={() => setStart(weekStart(Date.now()))}>
+								This week
+							</Button>
+						)}
+						<CalendarFeed />
+					</div>
 				</div>
 				<div className="kb-calendar__week" data-loading={loading || undefined}>
 					{days.map((day, index) => {
@@ -203,5 +209,98 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 				)}
 			</div>
 		</Dialog>
+	);
+}
+
+const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+/**
+ * Subscribe: the routines as a calendar feed another calendar app reads. The link is shown once, when made, as a
+ * webhook URL is; it works like a password, so a new link replaces it and Turn off deletes it.
+ */
+function CalendarFeed() {
+	const store = useStore();
+	const toast = useToast();
+	const { data: state, reload } = useResource("routine-feed", (api) => api.routineFeed({}));
+	const [url, setUrl] = useState<string>();
+	const [busy, setBusy] = useState(false);
+	const make = async () => {
+		setBusy(true);
+		try {
+			setUrl((await store.api.mintRoutineFeed({})).url);
+			reload();
+		} finally {
+			setBusy(false);
+		}
+	};
+	const stop = async () => {
+		setBusy(true);
+		try {
+			await store.api.stopRoutineFeed({});
+			setUrl(undefined);
+			reload();
+			toast({ text: "The calendar link no longer works." });
+		} finally {
+			setBusy(false);
+		}
+	};
+	const copy = async () => {
+		if (!url) return;
+		await navigator.clipboard?.writeText(url).catch(() => undefined);
+		toast({ text: "Copied the calendar link" });
+	};
+	return (
+		<Popover
+			label="Subscribe in a calendar app"
+			align="end"
+			className="kb-feed"
+			// Opened: whether a calendar has read the link since. Closed: the link is not shown again.
+			onOpenChange={(open) => (open ? reload() : setUrl(undefined))}
+			trigger={
+				<Button size="sm" variant="secondary">
+					<Link size={14} /> Subscribe
+				</Button>
+			}
+		>
+			<div className="kb-feed__body">
+				<p className="kb-feed__title">See routines in your calendar</p>
+				<p className="kb-settings__hint">
+					Google Calendar, Apple Calendar and Outlook can subscribe to a private link that lists every scheduled run of
+					the next 30 days. It names each routine and its bot, not what it does.
+				</p>
+				{url ? (
+					<>
+						<div className="kb-feed__link">
+							<Input aria-label="Calendar link" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+							<Button size="sm" variant="secondary" aria-label="Copy calendar link" onClick={() => void copy()}>
+								<Copy size={14} />
+							</Button>
+						</div>
+						<p className="kb-settings__hint">
+							Copy it now: it is shown only once, and it works like a password. In Google Calendar: Other calendars,
+							then From URL.
+						</p>
+					</>
+				) : state?.on ? (
+					<p className="kb-settings__hint">
+						A link is on since {day(state.createdAt ?? Date.now())}
+						{state.lastReadAt
+							? `; a calendar last read it ${day(state.lastReadAt)}`
+							: ", and no calendar has read it yet"}
+						.
+					</p>
+				) : null}
+				<div className="kb-feed__actions">
+					{state?.on && (
+						<Button size="sm" variant="subtle" disabled={busy} onClick={() => void stop()}>
+							Turn off
+						</Button>
+					)}
+					<Button size="sm" variant="primary" disabled={busy} onClick={() => void make()}>
+						{state?.on ? "Make a new link" : "Make a calendar link"}
+					</Button>
+				</div>
+			</div>
+		</Popover>
 	);
 }

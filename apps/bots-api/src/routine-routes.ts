@@ -10,13 +10,16 @@ import { accountBotIds, BotError, meta, ownedBot } from "@knightcode/bots-core/b
 import {
 	CALENDAR_SPAN_MS,
 	clientRuns,
+	feedState,
 	filterPath,
 	indexRoutine,
+	mintFeed,
 	mintWebhook,
 	RoutineConflict,
 	routineCalendar,
 	routineNow,
 	RoutineStore,
+	stopFeed,
 	webhookEventOf,
 	webhookSkip,
 } from "@knightcode/bots-core/routines";
@@ -85,6 +88,16 @@ export const ROUTINE_HANDLERS: Handlers = {
 			for (const id of await accountBotIds(sql)) routines.push(...(await new RoutineStore(sql, principal.accountId, id).list()));
 			return { runs: routineCalendar(routines, from, to) };
 		});
+	},
+	routineFeed: async (deps, principal) => {
+		const state = await inAccount(deps, principal, (sql) => feedState(sql, principal.accountId));
+		return state ? { on: true, ...state } : { on: false };
+	},
+	mintRoutineFeed: async (deps, principal) =>
+		inAccount(deps, principal, (sql) => mintFeed(sql, principal.accountId, deps.routineRoutes.appOrigin)),
+	stopRoutineFeed: async (deps, principal) => {
+		await inAccount(deps, principal, (sql) => stopFeed(sql, principal.accountId));
+		return { ok: true };
 	},
 	getRoutine: async (deps, principal, { id }) =>
 		inAccount(deps, principal, async (sql) => {

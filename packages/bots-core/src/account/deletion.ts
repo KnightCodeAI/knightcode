@@ -19,6 +19,7 @@ const ACCOUNT_TABLES = [
 	"meetings",
 	"api_tasks",
 	"api_keys",
+	"routine_feeds",
 	"channel_replies",
 	"channel_links",
 	"link_codes",

@@ -177,6 +177,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 
 	let backupModels: ModelRef[] = [];
 	let computerModel: ModelRef | undefined;
+	/** When the routines calendar feed was made; undefined while it is off. */
+	let feed: number | undefined;
 	let localServers: LocalModelServer[] = [];
 	const localModels = () => ({ servers: localServers, desktopOnline: true });
 	let codingModel: { provider: string; modelId: string; thinking?: string } | undefined;
@@ -1258,6 +1260,15 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			const trigger = { ...kept, kind: "webhook" as const, id: hookId };
 			routine.triggers = [...routine.triggers.filter((existing) => existing.kind !== "webhook"), trigger];
 			return { trigger, url: `https://bots.knightcode.dev/hooks/${hookId}/${newId("secret")}` };
+		},
+		routineFeed: () => (feed ? { on: true, createdAt: feed } : { on: false }),
+		mintRoutineFeed: () => {
+			feed = Date.now();
+			return { url: `https://bots.knightcode.dev/feeds/routines/${newId("feed")}.ics`, createdAt: feed };
+		},
+		stopRoutineFeed: () => {
+			feed = undefined;
+			return { ok: true };
 		},
 		testWebhook: ({ id }) => {
 			const routine = find(state.routines, id, "routine");

@@ -503,3 +503,44 @@
 		transform: none;
 	}
 }
+
+/* The calendar's tools at the end of its bar: This week, then Subscribe. */
+.kb-calendar__tools {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+}
+
+/* Subscribe: the calendar link, made and shown once. */
+.kb-feed {
+	width: 340px;
+	padding: var(--kb-space-12);
+}
+.kb-feed__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+}
+.kb-feed__title {
+	margin: 0;
+	font-weight: 600;
+}
+.kb-feed__body .kb-settings__hint {
+	margin: 0;
+}
+.kb-feed__link {
+	display: flex;
+	gap: var(--kb-space-4);
+}
+.kb-feed__link input {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--kb-font-mono, monospace);
+	font-size: 12px;
+}
+.kb-feed__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--kb-space-8);
+	padding-top: var(--kb-space-4);
+}

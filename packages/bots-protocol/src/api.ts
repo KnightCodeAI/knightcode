@@ -908,6 +908,17 @@ export const ROUTES = [
 	),
 	route("deleteRoutine", "DELETE", "/api/routines/:id", Obj({ id: Id }), Ok),
 	route("testRoutine", "POST", "/api/routines/:id/test", Obj({ id: Id }), RunSchema),
+	/** The account's routines as a calendar feed: whether one is on (its URL is shown only when made). */
+	route(
+		"routineFeed",
+		"GET",
+		"/api/routine-feed",
+		Obj({}),
+		Obj({ on: Type.Boolean(), createdAt: Opt(Type.Number()), lastReadAt: Opt(Type.Number()) }),
+	),
+	/** A new feed URL, the only response that carries it; an earlier URL stops working. */
+	route("mintRoutineFeed", "POST", "/api/routine-feed", Obj({}), Obj({ url: Type.String(), createdAt: Type.Number() })),
+	route("stopRoutineFeed", "DELETE", "/api/routine-feed", Obj({}), Ok),
 	/** The only response that carries the webhook's secret URL; `updatedAt` is the routine's after the change. */
 	route(
 		"mintWebhook",

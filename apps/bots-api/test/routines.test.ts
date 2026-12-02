@@ -487,6 +487,29 @@ describe.skipIf(!testServerUrl)("routines", () => {
 			.toBe(true);
 	}, 60_000);
 
+	it("serves the account's routines as a calendar feed at a secret link, which a new link or Turn off ends", async () => {
+		const { client, bot } = await owner("Calendared");
+		await create(client, bot.id, { name: "Stand-up notes", prompt: "Post the notes.", triggers: [{ kind: "schedule", cron: "30 9 * * 1-5", timeZone: "UTC" }], grant: noGrant });
+		expect(await (await client.get("/api/routine-feed")).json()).toEqual({ on: false });
+		const first = (await (await client.post("/api/routine-feed", {})).json()) as { url: string; createdAt: number };
+		expect(first.url).toMatch(/\/feeds\/routines\/[A-Za-z0-9_-]{16,64}\.ics$/);
+		const read = (url: string) => fetch(url.replace(/^https?:\/\/[^/]+/, other));
+		const served = await read(first.url);
+		expect(served.status).toBe(200);
+		expect(served.headers.get("content-type")).toContain("text/calendar");
+		const ics = await served.text();
+		expect(ics).toContain("SUMMARY:Stand-up notes (Calendared)");
+		expect(ics).toMatch(/DTSTART:\d{8}T093000Z/);
+		// The state says it was read; the link itself is never shown again.
+		expect(await (await client.get("/api/routine-feed")).json()).toMatchObject({ on: true, createdAt: first.createdAt, lastReadAt: expect.any(Number) });
+		const second = (await (await client.post("/api/routine-feed", {})).json()) as { url: string };
+		expect((await read(first.url)).status).toBe(404);
+		expect((await read(second.url)).status).toBe(200);
+		expect((await client.delete("/api/routine-feed")).status).toBe(200);
+		expect((await read(second.url)).status).toBe(404);
+		expect((await read(`${other}/feeds/routines/not-a-token.ics`)).status).toBe(404);
+	}, 60_000);
+
 	it("records when a routine run ended, so its length stops growing once it is done", async () => {
 		const { client, bot } = await owner("Ender");
 		const routine = await create(client, bot.id, { name: "Ends", prompt: "Say ok.", triggers: [], grant: noGrant });
