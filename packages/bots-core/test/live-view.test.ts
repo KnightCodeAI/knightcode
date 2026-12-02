@@ -306,7 +306,7 @@ it("leaves a turn's answer in the chat when a routine was handed to that turn", 
 		reactions: {},
 	}).entries;
 	expect(shown.map((entry) => entry.kind)).toEqual(["message", "routine-run", "event", "message"]);
-	expect(shown[1]).toMatchObject({ name: "Inbox sweep", messages: [] });
+	expect(shown[1]).toMatchObject({ name: "Inbox sweep", messages: [], joined: true });
 	expect(shown[3]).toMatchObject({ role: "assistant", text: "Finished the long job." });
 });
 
@@ -372,4 +372,37 @@ it("names a routine's row with the run's first status, and tells every run to se
 		status: "running",
 		messages: [{ text: "Two issues in the diff." }],
 	});
+});
+
+it("reaches back to a run's input when the window starts inside the run, so its answer stays in the run's row", async () => {
+	const { LiveView } = await import("../src/threads/live-view.ts");
+	const input = {
+		id: 5,
+		conversationId: 1,
+		kind: "bots.routine-run",
+		data: { routineId: "rt", name: "PR review", source: "github", title: "PR #14 opened in ada/site" },
+		model: [{ role: "user", content: 'Routine "PR review" is running now: Review it.', timestamp: 5 }],
+	};
+	const answer = {
+		id: 7,
+		conversationId: 1,
+		kind: "knightcode.assistant",
+		model: [{ role: "assistant", content: [{ type: "text", text: "Two things to fix." }], timestamp: 7 }],
+	};
+	const loads: unknown[] = [];
+	const live = new LiveView(async (query) => {
+		loads.push(query);
+		// Newest first, as the conversation pages entries before the oldest one held.
+		const below = Number((query as { maxEntryId: number }).maxEntryId);
+		return { items: [answer, input].filter((entry) => entry.id <= below), next: undefined } as never;
+	});
+	// The window holds only the answer; the run's input is before it.
+	live.update({ entries: [answer], before: 6, docs: {} } as unknown as ConversationView);
+	expect(live.view.entries).toMatchObject([{ kind: "message", role: "assistant" }]);
+	await live.startAtInput({} as never);
+	live.refresh();
+	expect(loads).toHaveLength(1);
+	expect(live.view.entries).toMatchObject([
+		{ kind: "routine-run", name: "PR review", messages: [{ text: "Two things to fix." }] },
+	]);
 });

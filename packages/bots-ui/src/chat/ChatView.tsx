@@ -569,6 +569,8 @@ function Working({ view, bot, onStop }: { view: ConversationView | undefined; bo
 	else if (view?.activity) named.current = view.activity;
 	const label = useHeldText(named.current ?? thinking, running);
 	if (!view?.running || (last?.kind === "message" && last.streaming && getPrefs().streamReplies)) return null;
+	// A routine's run already says this on its row, with its dots; a later step ("Reading the diff") still shows here.
+	if (last?.kind === "routine-run" && last.status === "running" && last.label === label) return null;
 	// The face at work beside the words, not the thinking dots: the words already say it is thinking.
 	const state = threadState(view);
 	return (

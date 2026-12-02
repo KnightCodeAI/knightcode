@@ -804,6 +804,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				return entry.writing;
 			};
 			live.update(watch.value);
+			// A window that starts inside a run reaches back to its input, so the run keeps its row.
+			await live.startAtInput(context);
+			live.refresh();
 			// The base every socket starts from: a full view at this instance's first version.
 			await write({ type: "view", botId, version: live.version, view: live.view }, "view");
 			// Awaiting each write is the backpressure: changes committed meanwhile arrive folded into the next call, so a

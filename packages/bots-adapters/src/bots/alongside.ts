@@ -151,6 +151,26 @@ export async function startAlongside(
 	}).catch((error: unknown) => console.error(`bot ${botId}: routine beside the chat`, error));
 }
 
+/** How often a routine running beside the chat is looked at for the status that names its row. */
+const STATUS_POLL_MS = 2_000;
+
+/** The first status a run's own conversation set ("Reviewing PR #13"): it names the run's row. */
+async function firstStatus(harness: RunningBot["harness"], conversationId: unknown): Promise<string | undefined> {
+	const conversation = await harness.conversation(conversationId as never, context).catch(() => undefined);
+	const entries = conversation ? (await conversation.entries({}, 200, undefined, context)).items : [];
+	for (const entry of entries) {
+		const content = (entry.model?.[0] as { content?: unknown } | undefined)?.content;
+		const call = Array.isArray(content)
+			? (content as { type?: string; name?: string; arguments?: { status?: unknown } }[]).find(
+					(block) => block.type === "toolCall" && block.name === "set_status",
+				)
+			: undefined;
+		const label = call ? statusOf(call.arguments?.status) : undefined;
+		if (label) return label;
+	}
+	return undefined;
+}
+
 /** The id of a run's row beside the chat: started running, then ended with the answer. */
 const runRowId = (requestId: string) => `alongside-${requestId}`;
 
@@ -170,24 +190,28 @@ export async function resumeAlongside(config: AlongsideConfig, bot: RunningBot):
 async function settle(config: AlongsideConfig, bot: RunningBot, running: Running): Promise<void> {
 	const { accountId, botId, harness } = bot;
 	const submission = await harness.submission(running.submissionId as SubmissionId, context);
-	const settled = submission ? await submission.wait(context) : undefined;
-	let text = "";
+	// While it runs, its row takes the run's first status as soon as the bot sets it, as a run in the chat does.
 	let label: string | undefined;
-	if (settled?.type === "input") {
-		const conversation = await harness.conversation(settled.conversationId as never, context).catch(() => undefined);
-		// The run's first status names it on its row, as in the chat.
-		const entries = conversation ? (await conversation.entries({}, 200, undefined, context)).items : [];
-		for (const entry of entries) {
-			const content = (entry.model?.[0] as { content?: unknown } | undefined)?.content;
-			const call = Array.isArray(content)
-				? (content as { type?: string; name?: string; arguments?: { status?: unknown } }[]).find(
-						(block) => block.type === "toolCall" && block.name === "set_status",
-					)
-				: undefined;
-			label = call ? statusOf(call.arguments?.status) : undefined;
-			if (label) break;
-		}
-	}
+	const conversationId = submission ? (await submission.status(context)).conversationId : undefined;
+	const watch = setInterval(() => {
+		if (label || conversationId === undefined) return;
+		void firstStatus(harness, conversationId)
+			.then(async (found) => {
+				if (!found || label) return;
+				label = found;
+				await config.database.account(accountId, async (sql) => {
+					const row = await hostEntry(sql, botId, runRowId(running.requestId));
+					if (row?.kind === "routine-run" && row.status === "running")
+						await addHostEntry(sql, accountId, botId, { ...row, label: found });
+				});
+				await cardsChanged(config.pool, botId);
+			})
+			.catch((error: unknown) => console.error(`bot ${botId}: routine beside the chat, status`, error));
+	}, STATUS_POLL_MS);
+	const settled = submission ? await submission.wait(context).finally(() => clearInterval(watch)) : undefined;
+	clearInterval(watch);
+	let text = "";
+	if (settled?.type === "input") label ??= await firstStatus(harness, settled.conversationId);
 	if (settled?.status === "done" && settled.type === "input") {
 		const conversation = await harness.conversation(settled.conversationId as never, context).catch(() => undefined);
 		const answer = conversation

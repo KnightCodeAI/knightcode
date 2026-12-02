@@ -75,9 +75,8 @@ function useApp(key: string | undefined): Pick<CatalogEntry, "name" | "icon"> | 
 
 /** What started the run, as a mark: the app's logo where there is one, else its kind's icon. */
 export function RunSource({ run, size = 14 }: { run: Pick<RoutineRunEntry, "source" | "appId">; size?: number }) {
-	const key =
-		run.source === "app" ? run.appId : run.source === "slack" || run.source === "github" ? run.source : undefined;
-	const app = useApp(key);
+	// Slack and GitHub draw their own marks (crisp, and never a failed image); an app event takes the app's logo.
+	const app = useApp(run.source === "app" ? run.appId : undefined);
 	if (app?.icon) return <AppTile entry={app} size={size} />;
 	const box = (icon: ReactNode) => (
 		<span className="kb-run-source" data-source={run.source} style={{ width: size, height: size }} aria-hidden>
@@ -213,7 +212,7 @@ function RunState({ status }: { status: RoutineRunEntry["status"] }) {
 				<span />
 			</span>
 		);
-	if (status === "quiet") return <span className="kb-run-row__state">· nothing new</span>;
+	if (status === "quiet") return <span className="kb-run-row__state">{"· nothing new"}</span>;
 	if (status === "failed")
 		return (
 			<span className="kb-run-row__state" data-state="failed">
@@ -472,10 +471,13 @@ function RunEnd({ run }: { run: RoutineRunEntry }) {
 				? "Nothing new: this run found nothing you need to hear, so it stayed quiet."
 				: run.status === "failed"
 					? "This run could not finish its task."
-					: run.messages.length === 0
-						? // Handed to the work under way, it was answered there; a run that failed says so in the chat too.
-							"Its answer is in the chat."
-						: undefined;
+					: run.joined
+						? // Handed to the work under way: that turn's answer, in the chat, is its answer too.
+							"It joined the work under way; its answer is in the chat."
+						: run.messages.length === 0
+							? // Stopped, or the model gave no answer (the chat says why).
+								"This run ended without an answer."
+							: undefined;
 	if (run.status === "running" && !run.messages.some((message) => message.streaming))
 		return (
 			<div className="kb-entry">

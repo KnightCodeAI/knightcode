@@ -5,6 +5,7 @@
 // it missed: no gap and no repeated text. Versions start at the instance's start time, so a version a client holds
 // from an earlier instance is never mistaken for one of this instance's; that client gets a full view instead.
 // Copied from the Worker's bot/socket.ts unchanged; on Node the bot's holder stores each delivery (bot_frames).
+import type { Context } from "@knightcode/chord";
 import type { Op } from "@knightcode/chord/delta";
 import { diffRevisions } from "@knightcode/chord/delta";
 import type { ConversationView as ProtocolView, Entry, RoutineRunEntry } from "@knightcode/bots-protocol";
@@ -167,7 +168,10 @@ export function project(
 			const joined = handed.findIndex(
 				(handover) => handover.name === row.name && Math.abs(handover.at - row.createdAt) <= HANDOVER_WINDOW_MS,
 			);
-			if (joined >= 0) handed.splice(joined, 1);
+			if (joined >= 0) {
+				handed.splice(joined, 1);
+				row.joined = true;
+			}
 			run = joined >= 0 ? undefined : row;
 			continue;
 		}
@@ -251,6 +255,14 @@ export function project(
 		});
 	const activity = live?.run ? runningActivity(live, all) : undefined;
 	return { entries, running: live?.run !== undefined, ...(activity ? { activity } : {}), hasEarlier: earlier };
+}
+
+/** An entry that begins a turn: a routine's run, or a user message that is not a note the host wrote for the model. */
+function startsTurn(entry: EntryRecord): boolean {
+	if (entry.kind === ROUTINE_RUN_ENTRY) return true;
+	if (entry.kind !== UserEntry.kind) return false;
+	const message = entry.model?.[0] as Message | undefined;
+	return message !== undefined && !isHostNote(withoutRoomNotes(splitReplyContext(textOf(message)).text));
 }
 
 /** The ids of my_routines calls that ended a routine run with nothing new: the run's words after them stay hidden. */
@@ -339,6 +351,21 @@ export class LiveView {
 	/** The newest durable view as the harness gave it (its documents include the run's state). */
 	get durable(): ConversationView | undefined {
 		return this.#last?.next;
+	}
+
+	/**
+	 * Loads earlier entries until the transcript starts at an input that begins a turn (the owner's message or a routine's
+	 * run), at most `pages` pages: a window that starts inside a routine's run would show its answer as a bare reply
+	 * without the run's row. Call after the first `update`, then `refresh`.
+	 */
+	async startAtInput(context: Context, pages = 4): Promise<void> {
+		for (let page = 0; page < pages && this.#last?.earlier; page++) {
+			if (this.#last.entries.some(startsTurn)) return;
+			const loaded = await this.#transcript.loadEarlier(context);
+			const entries = loaded.items.flatMap((item) => (item.kind === "entry" ? [item.entry] : []));
+			if (entries.length === this.#last.entries.length) return;
+			this.#last = { ...this.#last, entries, earlier: loaded.items[0]?.kind === "earlier" };
+		}
 	}
 
 	/** Projects again after the host's entries or reactions changed (a card answered, say). */

@@ -1464,6 +1464,8 @@ export const EntrySchema = Type.Union([
 		/** The event as it arrived (outside text): the email, the webhook's body, the post. */
 		event: Opt(Type.String()),
 		status: Lit(["running", "done", "quiet", "failed"] as const),
+		/** Handed to the work under way: that turn's answer, in the chat, is its answer too. */
+		joined: Opt(Type.Boolean()),
 		/** The bot's words during the run, in order. */
 		messages: Type.Array(
 			Type.Object({
