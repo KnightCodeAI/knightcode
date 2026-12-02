@@ -3260,8 +3260,8 @@ a.kb-acard__item:active,
 	line-clamp: 2;
 }
 
-/* A routine's run: nobody typed it, so it is one short centered row, as a message between bots is. The routine in its
-   own colour (a tinted pill with its dot), then the source's logo and a few words. It opens the run over the chat. Quiet runs of one routine in a row fold into one line that lists them. */
+/* A routine's run: nobody typed it, so it is one short centered row, as a message between bots is. The routine in a
+   quiet pill that holds the logo of what started the run, then a few words. It opens the run over the chat. Quiet runs of one routine in a row fold into one line that lists them. */
 .kb-run,
 .kb-run-group {
 	display: flex;
@@ -3303,7 +3303,7 @@ a.kb-acard__item:active,
 }
 .kb-run-row:hover .kb-run-row__routine,
 .kb-run-row:focus-visible .kb-run-row__routine {
-	background-color: color-mix(in srgb, var(--kb-routine) 26%, transparent);
+	background-color: var(--kb-color-fill-strong);
 }
 .kb-run-row:focus-visible {
 	box-shadow: 0 0 0 2px var(--kb-color-accent);
@@ -3321,10 +3321,10 @@ a.kb-acard__item:active,
 	align-items: center;
 	gap: 5px;
 	max-width: 220px;
-	height: 20px;
-	padding: 0 8px 0 6px;
+	height: 22px;
+	padding: 0 9px 0 6px;
 	border-radius: var(--kb-radius-full);
-	background-color: color-mix(in srgb, var(--kb-routine) 16%, transparent);
+	background-color: var(--kb-color-fill);
 	color: var(--kb-color-text);
 	font-weight: var(--kb-font-weight-medium);
 }
@@ -3334,13 +3334,6 @@ a.kb-acard__item:active,
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-.kb-run-row__dot {
-	flex: none;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background-color: var(--kb-routine);
 }
 .kb-run-row__state {
 	display: inline-flex;
@@ -3368,8 +3361,10 @@ a.kb-acard__item:active,
 	opacity: 1;
 }
 .kb-run-row[data-status="quiet"] .kb-run-row__routine {
-	background-color: color-mix(in srgb, var(--kb-routine) 9%, transparent);
 	color: var(--kb-color-text-secondary);
+}
+.kb-run-row[data-status="quiet"] .kb-run-row__routine .kb-run-source {
+	opacity: 0.7;
 }
 .kb-run-source {
 	display: inline-grid;
@@ -3425,10 +3420,8 @@ a.kb-acard__item:active,
 
 /* The run over the chat: the event as its sender sent it (a card on the left, the sender's logo on top), the
    instruction, then the bot's words as its bubbles. */
-.kb-run-head .kb-run-row__dot {
-	width: 10px;
-	height: 10px;
-	margin-inline: 7px;
+.kb-run-head > .kb-run-source {
+	margin-inline: 4px;
 }
 .kb-run-sheet__start {
 	gap: 6px;

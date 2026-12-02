@@ -234,7 +234,7 @@ export function Message({
 		case "routine-run":
 			return (
 				<div className="kb-entry" data-ref="row" data-entry={entry.id}>
-					<RoutineRunRow runs={runs ?? [entry]} botId={botId} />
+					<RoutineRunRow runs={runs ?? [entry]} />
 					{time}
 				</div>
 			);

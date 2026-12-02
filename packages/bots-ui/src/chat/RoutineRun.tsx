@@ -1,17 +1,10 @@
 // A routine's run in the chat. Nobody typed it, so it is never a bubble of the owner's: it is one short centered row,
-// as a message between bots is: the routine (in its colour), the source's logo and a few words ("Inbox triage · New
-// email"). What happened is not in the chat: the row opens the run over the chat,
+// as a message between bots is: the routine's pill with the logo of what started the run in it, then a few words
+// ("Inbox triage · New email"). What happened is not in the chat: the row opens the run over the chat,
 // read-only: the event as it arrived, the instruction, and the bot's words. Quiet runs of one routine in a row fold
 // into one line. Approvals the run needs stay in the chat as cards.
-import type {
-	Bot,
-	CatalogEntry,
-	Entry,
-	RoutineColor,
-	RoutineRunEntry,
-	RoutineRunSource,
-} from "@knightcode/bots-protocol";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
+import type { Bot, CatalogEntry, Entry, RoutineRunEntry, RoutineRunSource } from "@knightcode/bots-protocol";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { AppTile } from "../connectors/Catalog.tsx";
 import {
 	CalendarClock,
@@ -25,7 +18,6 @@ import {
 	Zap,
 } from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
-import { routineColor } from "../routines/RoutineCalendar.tsx";
 import { navigate, setQueryParam } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
 import { PeerAvatar } from "./BotMessageRow.tsx";
@@ -44,12 +36,10 @@ const SOURCE_NAMES: Record<RoutineRunSource, string> = {
 	test: "Test run",
 };
 
-const paint = (color: RoutineColor) => ({ "--kb-routine": `var(--kb-routine-${color})` }) as CSSProperties;
-
 /** Routines the list was read again for, because a run named one it did not hold. */
 const reloadedFor = new Set<string>();
 
-/** The routine a run belongs to and its colour; a run from before runs named their routine is found by its name. */
+/** The routine a run belongs to; a run from before runs named their routine is found by its name. */
 export function useRunRoutine(run: Pick<RoutineRunEntry, "routineId" | "name">, botId: string | undefined) {
 	const { data, reload } = useResource("routines:all", (api) => api.listRoutines({}));
 	const routines = data?.routines ?? [];
@@ -64,13 +54,7 @@ export function useRunRoutine(run: Pick<RoutineRunEntry, "routineId" | "name">, 
 		reloadedFor.add(run.routineId!);
 		reload();
 	}, [missing, run.routineId, reload]);
-	return {
-		routine,
-		color: routineColor(
-			routine,
-			routines.map((candidate) => candidate.id),
-		),
-	};
+	return { routine };
 }
 
 /** The catalog app for a source key ("slack", "github", an app id), for its logo. */
@@ -115,13 +99,12 @@ export function RunSource({ run, size = 14 }: { run: Pick<RoutineRunEntry, "sour
 }
 
 /** The row for a run, or for several quiet runs of one routine in a row. */
-export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[]; botId?: string }) {
+export function RoutineRunRow({ runs }: { runs: readonly RoutineRunEntry[] }) {
 	const first = runs[0]!;
-	const { color } = useRunRoutine(first, botId);
 	const [open, setOpen] = useState(false);
 	if (runs.length > 1)
 		return (
-			<div className="kb-run-group" data-ref="routine-run-group" style={paint(color)}>
+			<div className="kb-run-group" data-ref="routine-run-group">
 				<button
 					type="button"
 					className="kb-run-row"
@@ -130,7 +113,7 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 					onClick={() => setOpen((shown) => !shown)}
 				>
 					<span className="kb-run-row__line">
-						<RoutineName name={first.name} />
+						<RoutineName run={first} />
 						<span className="kb-run-row__title">{runs.length} runs, nothing new</span>
 						{open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
 					</span>
@@ -151,7 +134,7 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 			</div>
 		);
 	return (
-		<div className="kb-run" style={paint(color)}>
+		<div className="kb-run">
 			<button
 				type="button"
 				className="kb-run-row"
@@ -161,9 +144,8 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 				onClick={() => openRun(first.id)}
 			>
 				<span className="kb-run-row__line">
-					<RoutineName name={first.name} />
+					<RoutineName run={first} />
 					<span className="kb-run-row__title">{first.label ?? runLabel(first)}</span>
-					<RunSource run={first} size={14} />
 					<RunState status={first.status} />
 					<ChevronRight size={12} className="kb-run-row__chevron" />
 				</span>
@@ -204,12 +186,12 @@ export function runLabel(run: Pick<RoutineRunEntry, "source" | "title">): string
 	}
 }
 
-/** The routine's name with its colour's dot. */
-function RoutineName({ name }: { name: string }) {
+/** The routine's name in a pill, with the logo of what started the run (GitHub, Slack, mail, a reminder's clock). */
+function RoutineName({ run }: { run: Pick<RoutineRunEntry, "name" | "source" | "appId"> }) {
 	return (
 		<span className="kb-run-row__routine">
-			<span className="kb-run-row__dot" aria-hidden />
-			<span className="kb-run-row__name">{name}</span>
+			<RunSource run={run} size={13} />
+			<span className="kb-run-row__name">{run.name}</span>
 		</span>
 	);
 }
@@ -236,9 +218,8 @@ function RunState({ status }: { status: RoutineRunEntry["status"] }) {
 
 const openRun = (id: string) => setQueryParam("run", id);
 
-/** The header while a run is open: the bot, then the routine in its colour. */
+/** The header while a run is open: the bot, then the routine with the logo of what started the run. */
 export function RoutineRunHeader({ bot, run }: { bot: Bot; run: RoutineRunEntry | undefined }) {
-	const { color } = useRunRoutine(run ?? { name: "" }, bot.id);
 	return (
 		<div role="group" data-ref="chat-header" style={{ display: "flex", justifyContent: "center", minWidth: 0 }}>
 			<div
@@ -258,8 +239,8 @@ export function RoutineRunHeader({ bot, run }: { bot: Bot; run: RoutineRunEntry 
 							<span className="kb-exchange-head__arrow" aria-hidden="true">
 								<ChevronRight size={14} strokeWidth={2} />
 							</span>
-							<span className="kb-exchange-head__participant kb-run-head" style={paint(color)}>
-								<span className="kb-run-row__dot" aria-hidden />
+							<span className="kb-exchange-head__participant kb-run-head">
+								<RunSource run={run} size={16} />
 								<span className="kb-identity__name" title={run.name}>
 									{run.name}
 								</span>
