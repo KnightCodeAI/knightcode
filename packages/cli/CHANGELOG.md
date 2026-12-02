@@ -1,5 +1,55 @@
 # @knightcodeai/cli
 
+## 0.27.0
+
+### Added
+
+- Added a JSON schema for `mcp.json`. Add `"$schema": "https://knightcode.dev/schemas/mcp.schema.json"` to get validation and completion in your editor. The docs now also describe `auth`, which sends a provider token to an MCP server.
+
+- Added a Subscriptions page to the docs: which plans you can use, how to connect each one, and which API keys they need.
+
+### Changed
+
+- Changed `/model` to list every unloaded llama.cpp model when the router loads models on demand, with the context size the router reports instead of 128000. Signing in to llama.cpp no longer says no models are loaded before the list has arrived.
+
+- Changed the default OpenCode Zen model to Kimi K3.1 Pro, since Kimi K2.7 Code is no longer listed there.
+
+- Changed OpenRouter image models to use two APIs: `openrouter-chat-images` for chat completions and `openrouter-images` for OpenRouter's images endpoint. Saved model lists are converted. Custom image models that used `openrouter-images` for chat completions need the new name, and `size` is now sent to the images endpoint as `resolution`.
+
+### Fixed
+
+- Fixed `@` file suggestions for names that start with `-`: `@-test` found nothing, and `@-u` listed ignored files.
+
+- Fixed `models.classify()` and `models.generateImages()` in `codemode` not passing the current session ID to the provider.
+
+- Fixed `codemode` scripts that declare their own `tools` or `console` failing with a syntax error before they ran.
+
+- Fixed two prompts sent to an idle session at the same moment both starting a run. The second one is now queued into the first run.
+
+- Fixed sessions opened from another folder being treated as stored in a custom `--session-dir`, which made `/new`, `/fork` and `/clone` save into the old project. New sessions now go to the custom folder only when you set one, otherwise to the default folder of the session directory. `SessionManager.getCustomSessionDir()` returns the custom folder.
+
+- Fixed Google thought signatures in URL-safe base64 being dropped on replay.
+
+- Fixed a second browser sign-in in the same process failing with `State mismatch.` and then hanging. Closing the sign-in server now drops connections the browser kept open.
+
+- Fixed sessions that outgrow OpenCode Go's 48 MiB request limit retrying the same request. The error is now treated as a full context, so the session compacts and continues.
+
+- Fixed prefilled fields opening with the cursor before the text, such as the search in `/model <term>` and `/login <provider>`, session rename and `/tree` labels. Undo after such a field changes no longer skips a value.
+
+- Fixed quoted lists losing the quote color after the bullet, and HTML and LaTeX blocks inside quotes using the normal text color.
+
+- Fixed reasoning signatures being dropped when an OpenAI-compatible endpoint such as OpenRouter sends them in a chunk without text, and separate reasoning entries being merged into one. Both broke replaying reasoning on the next turn.
+
+- Fixed uppercase letters and symbols such as `"` and `:` not being typed in dialogs and search boxes in xterm, tmux, VS Code, GNOME Terminal and Apple Terminal, and Shift+Backspace and Shift+Delete doing nothing there.
+
+- Fixed KnightCode exiting without saving the turn when its terminal goes away, for example when the Windows console host exits. It now saves the session, lets extensions shut down, and the next start says why it exited. A failed write to a child process is reported as a crash instead of ending KnightCode silently.
+
+- Fixed transient provider failures ending the turn instead of being retried: Gemini `MALFORMED_RESPONSE` stops, Amazon Bedrock `Too many tokens` throttling, and gateway `upstream SSE stream failed` errors. An empty reply through OpenRouter is now retried only for `MALFORMED_RESPONSE`, not for every unknown stop reason.
+
+- Fixed `/tree` branch summaries leaving out the selected message, so the summary never said what the branch was asked to do. Selecting your own message when it is the last one now puts it back in the editor instead of doing nothing.
+
+- Fixed long or multi-line bash commands running only partly under Git Bash on Windows, with exit code 0. The command is now passed in `KNIGHTCODE_BASH_COMMAND`. Extensions that start the shell from `getShellConfig()` must set that variable (`SHELL_COMMAND_ENV_VAR`) when `commandTransport` is `"env"`.
+
 ## 0.26.0
 
 ### Added
