@@ -1084,6 +1084,41 @@
 	border: 0;
 	background: none;
 	cursor: pointer;
+	outline: none;
+}
+/* Over the avatar while pointed at or focused: a tile tinted with the accent, darkened, with a pencil. */
+.kb-pane__avatar-edit {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	border-radius: 18px;
+	background-color: color-mix(in srgb, var(--kb-color-accent) 32%, rgb(0 0 0 / 0.62));
+	color: #fff;
+	opacity: 0;
+	transition: opacity 150ms var(--kb-ease-out);
+	pointer-events: none;
+}
+.kb-pane__avatar-edit > svg {
+	scale: 0.85;
+	transition: scale 180ms var(--kb-ease-out);
+}
+.kb-pane__avatar:hover .kb-pane__avatar-edit,
+.kb-pane__avatar:focus-visible .kb-pane__avatar-edit {
+	opacity: 1;
+}
+.kb-pane__avatar:hover .kb-pane__avatar-edit > svg,
+.kb-pane__avatar:focus-visible .kb-pane__avatar-edit > svg {
+	scale: 1;
+}
+.kb-pane__avatar:focus-visible .kb-pane__avatar-edit {
+	box-shadow: 0 0 0 2px var(--kb-color-accent);
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-pane__avatar-edit,
+	.kb-pane__avatar-edit > svg {
+		transition: none;
+	}
 }
 .kb-pane__name {
 	width: auto;

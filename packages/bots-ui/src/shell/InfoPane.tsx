@@ -2,12 +2,13 @@
 import { ModelPicker } from "../bot/ModelPicker.tsx";
 import { ApiError, type Bot } from "@knightcode/bots-protocol";
 import { useToast } from "../primitives/Toast.tsx";
-import { Share, X } from "../icons/index.ts";
+import { Pencil, Share, X } from "../icons/index.ts";
 import { useEffect, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { IconButton } from "../primitives/IconButton.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { Tabs } from "../primitives/Tabs.tsx";
+import { Tooltip } from "../primitives/Tooltip.tsx";
 import { exportRecipe } from "../bot/ExportBot.tsx";
 import { ComputerPane } from "../computer/ComputerPane.tsx";
 import { RoutineEditor } from "../routines/RoutineEditor.tsx";
@@ -125,15 +126,21 @@ function PaneHead({ bot }: { bot: Bot }) {
 	return (
 		<div>
 			<div className="kb-pane__head">
-				<button
-					type="button"
-					className="kb-pane__avatar"
-					data-avatar-box=""
-					aria-label="Edit Bot avatar"
-					onClick={() => navigate(`/bots/${encodeURIComponent(bot.id)}/settings?edit=1`)}
-				>
-					<BotAvatar bot={bot} size={64} pointerArea=".kb-pane" />
-				</button>
+				{/* Pointing at the avatar says it opens its editor: a tinted cover with a pencil, and "Edit avatar". */}
+				<Tooltip content="Edit avatar">
+					<button
+						type="button"
+						className="kb-pane__avatar"
+						data-avatar-box=""
+						aria-label="Edit avatar"
+						onClick={() => navigate(`/bots/${encodeURIComponent(bot.id)}/settings?edit=1`)}
+					>
+						<BotAvatar bot={bot} size={64} pointerArea=".kb-pane" />
+						<span className="kb-pane__avatar-edit" aria-hidden>
+							<Pencil size={20} />
+						</span>
+					</button>
+				</Tooltip>
 				<input
 					className="kb-pane__name"
 					aria-label="Bot name"
