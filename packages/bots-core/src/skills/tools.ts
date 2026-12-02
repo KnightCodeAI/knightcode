@@ -403,7 +403,7 @@ export function skillTools(context: AbilitiesContext): {
 						if (!existing) return skills.add({ ...fields, files, scope: "bot", botId });
 						for (const path of args.remove ?? []) await skills.deleteFile(existing.id, path);
 						if (files.length) await skills.putFiles(existing.id, files);
-						return skills.update(existing.id, fields);
+						return skills.update(existing.id, fields, botId);
 					});
 				} catch (error) {
 					return text(`Not saved: ${error instanceof Error ? error.message : String(error)}`, true);

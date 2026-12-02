@@ -9,7 +9,7 @@ import { skillTools } from "@knightcode/bots-core/skills";
 import { hostEntries } from "@knightcode/bots-core/threads";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
-import type { Routine, Skill } from "@knightcode/bots-protocol";
+import type { Routine, Skill, SkillRevision } from "@knightcode/bots-protocol";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
@@ -356,6 +356,30 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(await run("delete_skill", { name: "Returns" })).toMatch(/^ERROR The owner edited "Returns"/);
 		expect(await run("list_abilities", {})).toContain("- Returns (yours, edited by the owner: ask before changing it): Return an order");
 		expect((await steps()).content).toBe("1. Ask me first.");
+	}, 60_000);
+
+	it("keeps each version a change replaces, with who changed it, and puts one back on request", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Reviser");
+		const run = toolsOf(accountId, bot.id);
+		expect(await run("save_skill", { name: "Invoices", description: "Send invoices", content: "1. Open billing." })).toBe('Saved your skill "Invoices".');
+		const skill = (await skillsOf(client)).find((entry) => entry.name === "Invoices")!;
+		const revisions = async () => ((await (await client.get(`/api/skills/${skill.id}/revisions`)).json()) as { revisions: SkillRevision[] }).revisions;
+		expect(await revisions()).toEqual([]);
+		// The bot revises it, then the owner does: two earlier versions, newest first, each with who replaced it.
+		expect(await run("save_skill", { name: "Invoices", old: "Open billing.", new: "Open billing, then Invoices." })).toBe('Updated your skill "Invoices".');
+		expect((await client.patch(`/api/skills/${skill.id}`, { content: "1. Ask me which client." })).status).toBe(200);
+		// A change that leaves the text as it is keeps no version.
+		expect((await client.patch(`/api/skills/${skill.id}`, { ownerOnly: true })).status).toBe(200);
+		expect((await revisions()).map((entry) => ({ version: entry.version, content: entry.content, by: entry.replacedBy }))).toEqual([
+			{ version: 2, content: "1. Open billing, then Invoices.", by: "owner" },
+			{ version: 1, content: "1. Open billing.", by: bot.id },
+		]);
+		// Restoring the first version keeps the text it replaces as version 3.
+		const restored = (await (await client.post(`/api/skills/${skill.id}/revisions/1/restore`, {})).json()) as Skill;
+		expect(restored.content).toBe("1. Open billing.");
+		expect((await revisions())[0]).toMatchObject({ version: 3, content: "1. Ask me which client.", replacedBy: "owner" });
+		expect((await client.post(`/api/skills/${skill.id}/revisions/99/restore`, {})).status).toBe(404);
+		expect((await client.get("/api/skills/skill_missing/revisions")).status).toBe(404);
 	}, 60_000);
 
 	it("lists a skill only the owner starts with that mark, and the owner can set or clear it", async () => {

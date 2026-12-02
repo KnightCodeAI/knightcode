@@ -4,7 +4,7 @@
 // their edges changed from the user object's SQLite to `Sql` in the account's scope, file bodies as bytea (sent and read
 // as base64, since `Sql` carries no bytes). Run a change that must be whole (a skill with its files) in one transaction.
 import { readDoc, updateDoc } from "../account/docs.ts";
-import type { Skill, SkillFile, SkillFileUpload, SkillScope } from "@knightcode/bots-protocol";
+import type { Skill, SkillFile, SkillFileUpload, SkillRevision, SkillScope } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { SKILL_BYTES_MAX, SKILL_FILE_MAX, SKILL_FILES_MAX, skillFilePath, toBase64, uploadBytes } from "./files.ts";
 
@@ -133,6 +133,9 @@ async function putFile(
 const touch = (sql: Sql, id: string) => sql.query("UPDATE skills SET updated_at = $1 WHERE id = $2", [Date.now(), id]);
 
 /** One account's skills library. */
+/** How many earlier versions of a skill are kept. */
+export const SKILL_REVISIONS_KEPT = 20;
+
 export class SkillLibrary {
 	readonly #sql: Sql;
 	readonly #accountId: string;
@@ -215,12 +218,24 @@ export class SkillLibrary {
 			);
 	}
 
+	/**
+	 * Changes a skill. A change to its name, when to use it or its steps keeps the text it replaces as a version, with
+	 * who made the change (`by`: "owner" or a bot's id); the newest SKILL_REVISIONS_KEPT are kept.
+	 */
 	async update(
 		id: string,
 		patch: Partial<Pick<SkillInput, "name" | "description" | "content" | "ownerOnly">>,
+		by?: string,
 	): Promise<Skill> {
 		const current = await this.get(id);
 		if (!current) throw new SkillError("no such skill");
+		const next = {
+			name: (patch.name ?? current.name).trim().slice(0, 80),
+			description: oneLine(patch.description ?? current.description),
+			content: (patch.content ?? current.content).slice(0, 50_000),
+		};
+		if (next.name !== current.name || next.description !== current.description || next.content !== current.content)
+			await this.#keepRevision(current, by);
 		await this.#sql.query(
 			"UPDATE skills SET name = $1, description = $2, content = $3, updated_at = $4, owner_only = $6 WHERE id = $5",
 			[
@@ -233,6 +248,66 @@ export class SkillLibrary {
 			],
 		);
 		return (await this.get(id))!;
+	}
+
+	/** Keeps the skill's text as it is now as its next version, dropping versions past the newest kept. */
+	async #keepRevision(current: Skill, by: string | undefined, now = Date.now()): Promise<void> {
+		const { rows } = await this.#sql.query<{ version: number | null }>(
+			"SELECT max(version) AS version FROM skill_revisions WHERE skill_id = $1",
+			[current.id],
+		);
+		const version = (rows[0]?.version ?? 0) + 1;
+		await this.#sql.query(
+			`INSERT INTO skill_revisions (account_id, skill_id, version, name, description, content, written_at, replaced_at, replaced_by)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			[
+				this.#accountId,
+				current.id,
+				version,
+				current.name,
+				current.description,
+				current.content,
+				current.updatedAt,
+				now,
+				by ?? null,
+			],
+		);
+		await this.#sql.query("DELETE FROM skill_revisions WHERE skill_id = $1 AND version <= $2", [
+			current.id,
+			version - SKILL_REVISIONS_KEPT,
+		]);
+	}
+
+	/** The skill's earlier versions, newest first. */
+	async revisions(id: string): Promise<SkillRevision[]> {
+		const { rows } = await this.#sql.query<{
+			version: number;
+			name: string;
+			description: string;
+			content: string;
+			written_at: string;
+			replaced_at: string;
+			replaced_by: string | null;
+		}>(
+			"SELECT version, name, description, content, written_at, replaced_at, replaced_by FROM skill_revisions WHERE skill_id = $1 ORDER BY version DESC",
+			[id],
+		);
+		return rows.map((row) => ({
+			version: Number(row.version),
+			name: row.name,
+			description: row.description,
+			content: row.content,
+			writtenAt: Number(row.written_at),
+			replacedAt: Number(row.replaced_at),
+			...(row.replaced_by ? { replacedBy: row.replaced_by } : {}),
+		}));
+	}
+
+	/** Puts version `version` back (by `by`); the text it replaces is kept as a version in turn. */
+	async restore(id: string, version: number, by?: string): Promise<Skill> {
+		const revision = (await this.revisions(id)).find((entry) => entry.version === version);
+		if (!revision) throw new SkillError("no such version of that skill");
+		return this.update(id, { name: revision.name, description: revision.description, content: revision.content }, by);
 	}
 
 	/** The owner changed a bot's skill (its steps or files): the bot no longer changes it without asking. */

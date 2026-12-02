@@ -61,6 +61,7 @@ import {
 	SignInMethodSchema,
 	SkillDraftSchema,
 	SkillFileUploadSchema,
+	SkillRevisionSchema,
 	SkillSchema,
 	SkillScopeSchema,
 	SourceCoverageSchema,
@@ -857,6 +858,23 @@ export const ROUTES = [
 		SkillSchema,
 	),
 	route("deleteSkill", "DELETE", "/api/skills/:id", Obj({ id: Id }), Ok),
+	/** The skill's earlier versions (the newest 20), newest first. */
+	route(
+		"listSkillRevisions",
+		"GET",
+		"/api/skills/:id/revisions",
+		Obj({ id: Id }),
+		Obj({ revisions: Type.Array(SkillRevisionSchema) }),
+	),
+	/** Puts an earlier version back; the text it replaces becomes a version too. */
+	route(
+		"restoreSkillRevision",
+		"POST",
+		"/api/skills/:id/revisions/:version/restore",
+		// A path segment, so its digits.
+		Obj({ id: Id, version: Type.String({ pattern: "^[0-9]{1,6}$" }) }),
+		SkillSchema,
+	),
 	route("shareSkill", "POST", "/api/skills/:id/share", Obj({ id: Id }), SkillSchema),
 	/** One of a skill's files: `text` when it is UTF-8 text, else `base64`. */
 	route(

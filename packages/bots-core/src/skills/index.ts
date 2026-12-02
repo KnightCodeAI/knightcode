@@ -20,7 +20,7 @@ export {
 	parseSkillFile,
 	previewDrafts,
 } from "./github-import.ts";
-export { checkUploads, SkillError, type SkillInput, SkillLibrary } from "./library.ts";
+export { checkUploads, SKILL_REVISIONS_KEPT, SkillError, type SkillInput, SkillLibrary } from "./library.ts";
 export { draftFromDemonstration, type TeachEvent, Teaching } from "./teach.ts";
 export { type AbilitiesContext, skillTools } from "./tools.ts";
 export {

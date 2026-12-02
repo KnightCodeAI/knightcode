@@ -22,6 +22,7 @@ import { Toggle } from "../primitives/Toggle.tsx";
 import { SettingsRow } from "../settings/parts.tsx";
 import { useStore } from "../state/store.ts";
 import { type FileSource, SkillFileView } from "./SkillFileView.tsx";
+import { SkillHistory } from "./SkillHistory.tsx";
 import {
 	folderOf,
 	limitProblem,
@@ -206,6 +207,17 @@ export function SkillEditor({ skill, onClose, onSaved }: { skill?: Skill; onClos
 					readOnly={readOnly}
 					onChange={(e) => setContent(e.target.value)}
 				/>
+				{skill && !readOnly && (
+					<SkillHistory
+						skill={skill}
+						onRestored={(restored) => {
+							setName(restored.name);
+							setDescription(restored.description);
+							setContent(restored.content);
+							onSaved();
+						}}
+					/>
+				)}
 				<section className="kb-skill-files" aria-label="Files">
 					<header className="kb-skill-files__header">
 						<span className="kb-skill-files__title">

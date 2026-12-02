@@ -755,6 +755,20 @@ export const SkillSchema = Type.Object({
 });
 export type Skill = Static<typeof SkillSchema>;
 
+/** An earlier version of a skill: the text a change replaced, newest first. */
+export const SkillRevisionSchema = Type.Object({
+	version: Type.Number(),
+	name: Type.String(),
+	description: Type.String(),
+	content: Type.String(),
+	/** When this text was written. */
+	writtenAt: Time,
+	/** When a change replaced it, and who made that change: "owner", or the bot's id. */
+	replacedAt: Time,
+	replacedBy: Opt(Type.String()),
+});
+export type SkillRevision = Static<typeof SkillRevisionSchema>;
+
 export const SkillDraftSchema = Type.Object({
 	name: Type.String(),
 	description: Type.String(),

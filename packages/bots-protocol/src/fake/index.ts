@@ -16,6 +16,7 @@ import {
 	type Page,
 	type Run,
 	type Skill,
+	type SkillRevision,
 } from "../entities.ts";
 import type { WebSocketLike } from "../frames.ts";
 import type { Recipe } from "../recipe.ts";
@@ -100,6 +101,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 	const now = () => clock.now();
 	/** Each skill's files: path to its content as sent. */
 	const skillFiles = new Map<string, Map<string, { content: string; encoding?: "utf8" | "base64" }>>();
+	/** Each skill's earlier versions, newest first. */
+	const skillRevisions = new Map<string, SkillRevision[]>();
 	const fileSize = (file: { content: string; encoding?: string }) =>
 		file.encoding === "base64"
 			? Math.floor((file.content.length * 3) / 4) - (file.content.match(/=+$/)?.[0].length ?? 0)
@@ -1175,8 +1178,37 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			skillFiles.get(id)?.delete(path);
 			return withFiles(skill, []);
 		},
-		updateSkill: ({ id, ...patch }) =>
-			Object.assign(find(state.skills, id, "skill"), defined(patch), { updatedAt: now() }),
+		updateSkill: ({ id, ...patch }) => {
+			const skill = find(state.skills, id, "skill");
+			const list = skillRevisions.get(id) ?? [];
+			skillRevisions.set(id, [
+				{
+					version: (list[0]?.version ?? 0) + 1,
+					name: skill.name,
+					description: skill.description,
+					content: skill.content,
+					writtenAt: skill.updatedAt,
+					replacedAt: now(),
+					replacedBy: "owner",
+				},
+				...list,
+			]);
+			return Object.assign(skill, defined(patch), { updatedAt: now() });
+		},
+		listSkillRevisions: ({ id }) => {
+			find(state.skills, id, "skill");
+			return { revisions: skillRevisions.get(id) ?? [] };
+		},
+		restoreSkillRevision: ({ id, version }) => {
+			const revision = (skillRevisions.get(id) ?? []).find((entry) => entry.version === Number(version));
+			if (!revision) throw new FakeHttpError(404, "not_found", "no such version of that skill");
+			return handlers.updateSkill({
+				id,
+				name: revision.name,
+				description: revision.description,
+				content: revision.content,
+			});
+		},
 		deleteSkill: ({ id }) => {
 			state.skills = state.skills.filter((s) => s.id !== id);
 			return { ok: true };

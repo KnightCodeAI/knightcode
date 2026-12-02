@@ -53,9 +53,21 @@ export const SKILL_HANDLERS: Handlers = {
 				...(patch.description !== undefined ? { description: patch.description } : {}),
 				...(patch.content !== undefined ? { content: patch.content } : {}),
 				...(patch.ownerOnly !== undefined ? { ownerOnly: patch.ownerOnly } : {}),
-			});
+			}, "owner");
 			await skills.markOwnerEdited(id);
 			return (await skills.get(id))!;
+		}),
+	listSkillRevisions: async (deps, principal, { id }) =>
+		inLibrary(deps, principal, async (skills) => {
+			if (!(await skills.get(id))) throw new SkillError("no such skill");
+			return { revisions: await skills.revisions(id) };
+		}),
+	// Putting a version back is the owner's edit, as an edit in the editor is.
+	restoreSkillRevision: async (deps, principal, { id, version }) =>
+		inLibrary(deps, principal, async (skills) => {
+			const restored = await skills.restore(id, Number(version), "owner");
+			await skills.markOwnerEdited(id);
+			return restored;
 		}),
 	deleteSkill: async (deps, principal, { id }) => {
 		await inLibrary(deps, principal, (skills) => skills.delete(id));

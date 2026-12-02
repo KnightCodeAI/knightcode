@@ -191,3 +191,80 @@
 	color: var(--kb-color-text-tertiary);
 	font-size: var(--kb-font-size-xs);
 }
+
+/* A skill's earlier versions, under its steps: each a row with when it was written and who changed it, opening to
+   its steps, with Restore. */
+.kb-skill-history {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--kb-space-6);
+}
+.kb-skill-history__list {
+	display: flex;
+	flex-direction: column;
+	align-self: stretch;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-md);
+}
+.kb-skill-history__item + .kb-skill-history__item {
+	border-top: 1px solid var(--kb-color-border-subtle);
+}
+.kb-skill-history__row {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-6) var(--kb-space-8) var(--kb-space-6) var(--kb-space-4);
+}
+.kb-skill-history__open {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: flex-start;
+	min-width: 0;
+	padding: var(--kb-space-4) var(--kb-space-6);
+	border: 0;
+	border-radius: var(--kb-radius-sm);
+	background: none;
+	color: var(--kb-color-text);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+.kb-skill-history__open:hover,
+.kb-skill-history__open:focus-visible {
+	background-color: var(--kb-color-fill);
+	outline: none;
+}
+.kb-skill-history__when {
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-md);
+}
+.kb-skill-history__meta,
+.kb-skill-history__description {
+	margin: 0;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xxs);
+}
+.kb-skill-history__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-6);
+	padding: 0 var(--kb-space-10) var(--kb-space-10);
+}
+.kb-skill-history__content {
+	max-height: 200px;
+	margin: 0;
+	padding: var(--kb-space-8) var(--kb-space-10);
+	overflow: auto;
+	border-radius: var(--kb-radius-sm);
+	background-color: var(--kb-color-fill);
+	font-family: var(--kb-font-mono);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-sm);
+	white-space: pre-wrap;
+}
