@@ -1,6 +1,7 @@
-// Everything about one bot that is not in the details pane: avatar, name, what it is for, instructions and their
-// history, model, knowledge files, the sites it may open, notifications, tools shown, and export. Opened from the pane's avatar, the row
-// menu, or /bots/<id>/settings?edit=1. Credentials, tools and approval rules stay out of chat; here they are explicit.
+// Everything about one bot that is not in the details pane: name, what it is for, instructions and their history,
+// model, knowledge files, the sites it may open, notifications, tools shown, and export. The avatar is edited on the
+// pane's avatar. Opened from the pane's settings button, the row menu, or /bots/<id>/settings?edit=1. Credentials,
+// tools and approval rules stay out of chat; here they are explicit.
 import { ApiError, type Bot, type Notify, SITE_RULES_MAX, type SiteRules, siteName } from "@knightcode/bots-protocol";
 import { useEffect, useState } from "react";
 import { X } from "../icons/index.ts";
@@ -12,8 +13,6 @@ import { Select } from "../primitives/Select.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { navigate } from "../shell/routes.ts";
 import { BOTS, type BotList, useResource, useStore } from "../state/store.ts";
-import { uploadAvatarImage } from "./AvatarEditor.tsx";
-import { AvatarPicker } from "./CreateBot.tsx";
 import { ExportBot } from "./ExportBot.tsx";
 import { InstructionsHistory } from "./InstructionsHistory.tsx";
 import { KnowledgeFiles } from "./KnowledgeFiles.tsx";
@@ -28,7 +27,6 @@ type Patch = Partial<
 		| "purpose"
 		| "instructions"
 		| "model"
-		| "avatar"
 		| "notify"
 		| "showTools"
 		| "preparation"
@@ -81,21 +79,6 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 			className="kb-bot-settings"
 		>
 			<div className="kb-dialog__body kb-settings">
-				<Field label="Avatar">
-					{/* Picking a drawn face replaces a picture. */}
-					<AvatarPicker
-						value={bot.avatar}
-						onChange={(avatar) => void update({ avatar: { shape: avatar.shape, color: avatar.color } })}
-					/>
-					<AvatarImage
-						bot={bot}
-						onChange={(imageId) =>
-							void update({
-								avatar: { shape: bot.avatar.shape, color: bot.avatar.color, ...(imageId ? { imageId } : {}) },
-							})
-						}
-					/>
-				</Field>
 				<Field label="Name">
 					<Input
 						aria-label="Name"
@@ -446,55 +429,6 @@ function SiteList({
 				<span className="kb-sites__problem" role="alert">
 					{problem}
 				</span>
-			)}
-		</div>
-	);
-}
-
-/** The picture side of the avatar: upload one (cropped to a square, 256 px) or go back to the drawn face. */
-function AvatarImage({ bot, onChange }: { bot: Bot; onChange: (imageId: string | undefined) => void }) {
-	const store = useStore();
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string>();
-	const upload = async (file: File | undefined) => {
-		if (!file) return;
-		setError(undefined);
-		if (!file.type.startsWith("image/")) return setError("Choose an image file.");
-		setBusy(true);
-		try {
-			onChange(await uploadAvatarImage(store, bot, file));
-		} catch {
-			setError("That image could not be read.");
-		} finally {
-			setBusy(false);
-		}
-	};
-	return (
-		<div className="kb-settings__row">
-			<Button
-				variant="subtle"
-				size="sm"
-				disabled={busy}
-				onClick={() => document.getElementById(`avatar-file-${bot.id}`)?.click()}
-			>
-				{busy ? "Uploading…" : bot.avatar.imageId ? "Change picture" : "Upload a picture"}
-			</Button>
-			{bot.avatar.imageId && (
-				<Button variant="subtle" size="sm" onClick={() => onChange(undefined)}>
-					Use the drawn face
-				</Button>
-			)}
-			<input
-				id={`avatar-file-${bot.id}`}
-				type="file"
-				accept="image/*"
-				hidden
-				onChange={(event) => void upload(event.target.files?.[0]).then(() => (event.target.value = ""))}
-			/>
-			{error && (
-				<p className="kb-settings__hint" role="alert">
-					{error}
-				</p>
 			)}
 		</div>
 	);
