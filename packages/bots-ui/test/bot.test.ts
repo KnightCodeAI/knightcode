@@ -4,7 +4,7 @@ import { extractJson } from "../src/bot/ImportAgent.tsx";
 import { letGoLine, noteAge } from "../src/bot/MemoryViewer.tsx";
 import { cleanRecipe, defaultSelection, memoryBlocked, redactCredentials } from "../src/bot/RecipePreview.tsx";
 import { TEMPLATE_AREAS, TEMPLATES } from "../src/bot/templates-data.ts";
-import { firstTasks } from "../src/chat/Transcript.tsx";
+import { firstTasks } from "../src/chat/BotIntro.tsx";
 
 const recipe: Recipe = {
 	profile: { name: "Old", description: "Use key sk-abcdefghijklmnopqrstuv to call the API" },

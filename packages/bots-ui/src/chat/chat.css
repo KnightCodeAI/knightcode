@@ -46,44 +46,217 @@
 	line-height: var(--kb-line-height-md);
 	text-wrap: pretty;
 }
-/* Example tasks under the hint: each puts its text in the message box. */
-.kb-starters {
+/* A bot's empty chat: the bot speaks first. Its greeting sits where its replies do, low in the column just above the
+   message box; the owner's first moves sit on their side as outlined bubbles in their own message colour. */
+.kb-transcript__inner:has(> .kb-intro) {
+	box-sizing: border-box;
+	min-height: 100%;
+}
+.kb-intro {
 	display: flex;
 	flex-direction: column;
-	align-items: stretch;
+	gap: var(--kb-space-20);
+	margin-top: auto;
+	padding-top: var(--kb-space-32);
+}
+.kb-intro__bot {
+	display: flex;
+	align-items: flex-end;
+	gap: var(--kb-space-10);
+}
+.kb-intro__avatar {
+	flex: none;
+	margin-bottom: 2px;
+}
+.kb-intro__bubble {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4);
+	border-radius: 18px 18px 18px 6px;
+	transform-origin: bottom left;
+}
+.kb-intro__bubble[data-shown] {
+	animation: kb-intro-pop 320ms var(--kb-ease-out) both;
+}
+@keyframes kb-intro-pop {
+	from {
+		opacity: 0;
+		transform: scale(0.96) translateY(4px);
+	}
+}
+.kb-intro__bubble .kb-typing {
+	margin: 6px 2px;
+}
+.kb-intro__hello,
+.kb-intro__purpose {
+	margin: 0;
+}
+.kb-intro__hello strong {
+	font-weight: var(--kb-font-weight-semibold);
+}
+.kb-intro__purpose {
+	color: var(--kb-color-text-secondary);
+	text-wrap: pretty;
+}
+/* What it has to work with: its apps, its computer, apps to connect, and its routines. */
+.kb-intro__kit {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+	margin-top: var(--kb-space-8);
+	padding-top: var(--kb-space-10);
+	border-top: 1px solid var(--kb-color-border-faint);
+}
+.kb-intro__tools {
+	display: flex;
+	flex-wrap: wrap;
 	gap: var(--kb-space-6);
-	width: min(100%, 420px);
-	margin: var(--kb-space-16) 0 0;
+}
+.kb-intro__tool {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	height: 24px;
+	padding: 0 var(--kb-space-8) 0 var(--kb-space-6);
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-full);
+	background: var(--kb-color-surface);
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	line-height: 1;
+}
+.kb-intro__connect {
+	border-style: dashed;
+	background: transparent;
+	color: var(--kb-color-text);
+	cursor: pointer;
+	transition:
+		background-color var(--kb-duration-hover) var(--kb-ease-hover),
+		border-color var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-intro__connect:hover,
+.kb-intro__connect:focus-visible {
+	border-style: solid;
+	border-color: var(--kb-color-border-strong);
+	background: var(--kb-color-fill-hover);
+	outline: none;
+}
+.kb-intro__routines {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+}
+.kb-intro__routines li {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--kb-space-6);
+}
+.kb-intro__routines svg {
+	flex: none;
+	margin-top: 2px;
+	color: var(--kb-color-text-tertiary);
+}
+.kb-intro__routines strong {
+	color: var(--kb-color-text);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-intro__more {
+	padding-inline-start: 19px;
+	color: var(--kb-color-text-tertiary);
+}
+
+/* The owner's side: first moves as outlined bubbles in their own message colour, each going into the message box. */
+.kb-intro__you {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: var(--kb-space-6);
+}
+.kb-intro__label,
+.kb-intro__hint {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-intro__hint {
+	animation: kb-intro-move 300ms var(--kb-ease-out) 400ms both;
+}
+.kb-intro__moves {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: var(--kb-space-6);
+	margin: 0;
 	padding: 0;
 	list-style: none;
 }
-.kb-starter {
-	width: 100%;
-	padding: 9px 14px;
-	border: 1px solid var(--kb-color-border-subtle);
-	border-radius: var(--kb-radius-lg);
-	background-color: var(--kb-color-surface);
-	color: var(--kb-color-text-secondary);
+.kb-intro__moves li {
+	max-width: min(var(--kb-layout-message), 85%);
+	animation: kb-intro-move 300ms var(--kb-ease-out) both;
+}
+@keyframes kb-intro-move {
+	from {
+		opacity: 0;
+		transform: translateX(10px);
+	}
+}
+.kb-intro__move {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+	max-width: 100%;
+	padding: 7px var(--kb-space-8) 7px var(--kb-space-12);
+	border: 1.5px solid color-mix(in srgb, var(--kb-intro-you) 70%, transparent);
+	border-radius: 18px 18px 6px;
+	background: color-mix(in srgb, var(--kb-intro-you) 8%, transparent);
+	color: var(--kb-color-text);
 	font: inherit;
-	font-size: var(--kb-font-size-md);
+	font-size: var(--kb-font-size-lg);
 	line-height: var(--kb-line-height-md);
 	text-align: start;
 	cursor: pointer;
+	transition:
+		background-color var(--kb-duration-hover) var(--kb-ease-hover),
+		border-color var(--kb-duration-hover) var(--kb-ease-hover),
+		transform 120ms var(--kb-ease-out);
+}
+.kb-intro__send {
+	flex: none;
+	padding: 3px;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--kb-intro-you) 22%, transparent);
+	opacity: 0.55;
+	box-sizing: content-box;
+	transition: opacity var(--kb-duration-hover) var(--kb-ease-hover);
+}
+.kb-intro__move:hover,
+.kb-intro__move:focus-visible {
+	border-color: var(--kb-intro-you);
+	background: color-mix(in srgb, var(--kb-intro-you) 18%, transparent);
 	outline: none;
-	transition-property: background-color, border-color, color;
-	transition-duration: var(--kb-duration-hover);
-	transition-timing-function: var(--kb-ease-hover);
 }
-.kb-starter:hover {
-	background-color: var(--kb-color-fill);
-	color: var(--kb-color-text);
+.kb-intro__move:hover .kb-intro__send,
+.kb-intro__move:focus-visible .kb-intro__send {
+	opacity: 1;
 }
-.kb-starter:focus-visible {
-	border-color: var(--kb-color-border-strong);
-	color: var(--kb-color-text);
+.kb-intro__move:active {
+	transform: scale(0.98);
 }
-.kb-starter:active {
-	background-color: var(--kb-color-fill-hover);
+@media (prefers-reduced-motion: reduce) {
+	.kb-intro__bubble[data-shown],
+	.kb-intro__moves li,
+	.kb-intro__hint {
+		animation: none;
+	}
+	.kb-intro__move:active {
+		transform: none;
+	}
 }
 @keyframes kb-empty-in {
 	from {

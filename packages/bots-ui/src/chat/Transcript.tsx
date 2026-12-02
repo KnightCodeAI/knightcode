@@ -2,8 +2,8 @@
 import type { ReactNode, RefObject } from "react";
 import type { Bot, ConversationView } from "@knightcode/bots-protocol";
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { ErrorBoundary } from "../primitives/ErrorBoundary.tsx";
+import { BotIntro } from "./BotIntro.tsx";
 import { formatStamp, layoutEntries } from "./layout.ts";
 import { type ChatActions, Message } from "./Message.tsx";
 import { SelectionQuote } from "./SelectionQuote.tsx";
@@ -139,17 +139,7 @@ export function Transcript({
 	);
 }
 
-/** What a new chat offers to start from: the bot's own example tasks, or general ones that fit what it can do. */
-export function firstTasks(bot: Bot): string[] {
-	if (bot.starters?.length) return bot.starters;
-	return [
-		"What can you help me with?",
-		bot.computerAccess ? "Open this page and give me the main points:" : "Help me write a short email to:",
-		"Every Friday at 4pm, remind me to review my week",
-	];
-}
-
-/** A thread with nothing in it yet: who is on the other end, what it is for, and tasks to start from. */
+/** A thread with nothing in it yet: the bot speaks first (BotIntro); a group chat says how to start. */
 function EmptyThread({
 	bot,
 	name,
@@ -159,25 +149,11 @@ function EmptyThread({
 	name: string | undefined;
 	onPick: ((text: string) => void) | undefined;
 }) {
-	const tasks = bot && onPick && !bot.archived ? firstTasks(bot) : [];
+	if (bot) return <BotIntro bot={bot} {...(onPick ? { onPick } : {})} />;
 	return (
 		<div className="kb-transcript__empty" data-ref="transcript-empty">
-			{bot && <BotAvatar bot={bot} size={56} />}
 			<p className="kb-transcript__empty-title">{name ? `Start a chat with ${name}` : "Start the conversation"}</p>
-			<p className="kb-transcript__empty-hint">
-				{bot?.purpose.trim() || "Ask a question, or hand over a task to work on."}
-			</p>
-			{tasks.length > 0 && (
-				<ul className="kb-starters" aria-label="Things to ask">
-					{tasks.map((task) => (
-						<li key={task}>
-							<button type="button" className="kb-starter" onClick={() => onPick?.(task)}>
-								{task}
-							</button>
-						</li>
-					))}
-				</ul>
-			)}
+			<p className="kb-transcript__empty-hint">Ask a question, or hand over a task to work on.</p>
 		</div>
 	);
 }

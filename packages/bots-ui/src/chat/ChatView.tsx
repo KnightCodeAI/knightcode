@@ -19,6 +19,7 @@ import { confirmSpend } from "./spend.ts";
 import type { ChatActions } from "./Message.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { PinnedMenu, usePinAction, usePins } from "./PinnedMenu.tsx";
+import { firstTasks } from "./BotIntro.tsx";
 import { AnswerSend } from "./rich/AnswerCard.tsx";
 import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 
@@ -396,6 +397,11 @@ export function Thread({
 						openPage ? undefined : { open: historyOpen, count: sent.length, onToggle: () => setHistoryOpen((o) => !o) }
 					}
 					onTeach={botId ? () => navigate(`/bots/${encodeURIComponent(botId)}/computer?teach=1`) : undefined}
+					suggestions={
+						"botId" in target && botId && view && view.entries.length === 0 && bots.get(botId)
+							? firstTasks(bots.get(botId)!)
+							: undefined
+					}
 					onType={onType}
 					above={
 						pausedBot ? (

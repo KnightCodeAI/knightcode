@@ -47,7 +47,12 @@ export interface ComposerProps {
 	blocked?: boolean;
 	/** Shown before the buttons beside Send: the bot's model, when the owner turned that on. */
 	model?: ReactNode;
+	/** First things to ask, while the chat is empty: the empty box offers them in turn, and Tab takes the one shown. */
+	suggestions?: readonly string[];
 }
+
+/** How long the empty box shows each suggestion. */
+const SUGGESTION_MS = 4000;
 
 type Trigger = { char: "@" | "/"; start: number; query: string };
 
@@ -67,6 +72,7 @@ export function Composer({
 	history,
 	blocked,
 	model,
+	suggestions,
 }: ComposerProps) {
 	const [text, setText] = useState(() => takeDraftFor(shareFor) ?? "");
 	// Shared while this chat was already open: added to what is typed, not sent.
@@ -133,6 +139,16 @@ export function Composer({
 			requestAnimationFrame(() => field.current?.setSelectionRange(end, end));
 		}
 	}, [context]);
+
+	// The suggestion the empty box shows, moving on every few seconds (not with reduced motion).
+	const [suggested, setSuggested] = useState(0);
+	const offered = !text && !replyTo && suggestions?.length ? suggestions[suggested % suggestions.length] : undefined;
+	useEffect(() => {
+		if (!suggestions?.length || text) return;
+		if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const timer = window.setInterval(() => setSuggested((index) => index + 1), SUGGESTION_MS);
+		return () => window.clearInterval(timer);
+	}, [suggestions, text]);
 
 	const trigger = useMemo(() => findTrigger(text, caret), [text, caret]);
 	const open = trigger && trigger.start !== dismissed ? trigger : undefined;
@@ -301,7 +317,7 @@ export function Composer({
 								aria-label="Message"
 								aria-autocomplete="list"
 								aria-expanded={Boolean(open)}
-								placeholder={replyTo ? "Reply…" : placeholder}
+								placeholder={replyTo ? "Reply…" : offered ? `Try “${offered}”  ·  Tab` : placeholder}
 								rows={1}
 								value={text}
 								onChange={(event) => {
@@ -336,6 +352,14 @@ export function Composer({
 											pick(options[selected]!);
 											return;
 										}
+									}
+									// Tab in the empty box takes the suggestion it shows.
+									if (offered && event.key === "Tab" && !event.shiftKey) {
+										event.preventDefault();
+										setText(offered);
+										setCaret(offered.length);
+										onType?.();
+										return;
 									}
 									if (open && event.key === "Escape") {
 										event.preventDefault();
