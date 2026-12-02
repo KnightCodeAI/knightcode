@@ -493,6 +493,21 @@ export const NoteSchema = Type.Object({
 });
 export type Note = Static<typeof NoteSchema>;
 
+/** A message the owner pinned in a bot's chat, with its first words, to find it again. */
+export const PinnedMessageSchema = Type.Object({
+	entryId: Id,
+	/** Its text as one line, cut short. */
+	text: Type.String({ maxLength: 300 }),
+	/** The owner's own message, not the bot's. */
+	mine: Type.Boolean(),
+	at: Time,
+	pinnedAt: Time,
+});
+export type PinnedMessage = Static<typeof PinnedMessageSchema>;
+
+/** The most messages pinned in one chat. */
+export const PINS_MAX = 20;
+
 export const OpenWorkItemSchema = Type.Object({ id: Id, text: Type.String(), done: Type.Boolean(), createdAt: Time });
 export type OpenWorkItem = Static<typeof OpenWorkItemSchema>;
 

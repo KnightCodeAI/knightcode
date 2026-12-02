@@ -18,11 +18,37 @@ import {
 } from "@knightcode/bots-core/threads";
 import { vaultPut } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
-import type { Card } from "@knightcode/bots-protocol";
+import { type Card, type PinnedMessage, PINS_MAX, previewLine } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { type Handlers, HttpError, type RouteDependencies } from "./routes.ts";
 
+/** The chat's pins, newest first (none when unset or unreadable). */
+async function readPins(sql: Sql, botId: string): Promise<PinnedMessage[]> {
+	try {
+		const pins = JSON.parse((await meta(sql, botId, "pins")) || "[]") as unknown;
+		return Array.isArray(pins) ? (pins as PinnedMessage[]) : [];
+	} catch {
+		return [];
+	}
+}
+
 export const THREAD_HANDLERS: Handlers = {
+	listPins: async (deps, principal, { botId }) => ({ pins: await inBot(deps, principal, botId, (sql) => readPins(sql, botId)) }),
+	pinMessage: async (deps, principal, { botId, entryId, text, mine, at }) => ({
+		pins: await inBot(deps, principal, botId, async (sql) => {
+			const pin: PinnedMessage = { entryId, text: previewLine(text, 300), mine, at, pinnedAt: Date.now() };
+			const pins = [pin, ...(await readPins(sql, botId)).filter((entry) => entry.entryId !== entryId)].slice(0, PINS_MAX);
+			await setMeta(sql, principal.accountId, botId, "pins", JSON.stringify(pins));
+			return pins;
+		}),
+	}),
+	unpinMessage: async (deps, principal, { botId, entryId }) => ({
+		pins: await inBot(deps, principal, botId, async (sql) => {
+			const pins = (await readPins(sql, botId)).filter((entry) => entry.entryId !== entryId);
+			await setMeta(sql, principal.accountId, botId, "pins", JSON.stringify(pins));
+			return pins;
+		}),
+	}),
 	react: async (deps, principal, { botId, entryId, emoji }) => {
 		await inBot(deps, principal, botId, async (sql) => {
 			const reactions = JSON.parse((await meta(sql, botId, "reactions")) || "{}");
@@ -50,6 +76,8 @@ export const THREAD_HANDLERS: Handlers = {
 			const cards = (await hostEntries(sql, botId)).filter((entry) => entry.kind === "card").map((entry) => entry.id);
 			await setMeta(sql, principal.accountId, botId, "cleared_at", String(Date.now()));
 			await setMeta(sql, principal.accountId, botId, "last_preview", "");
+			// Pins point at messages the chat no longer shows.
+			await setMeta(sql, principal.accountId, botId, "pins", "[]");
 			await queueInput(sql, principal.accountId, botId, { kind: "clear", requestId: `clear:${crypto.randomUUID()}` });
 			return { approvals, cards };
 		});

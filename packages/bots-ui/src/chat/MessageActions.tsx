@@ -1,6 +1,6 @@
 // A message's hover toolbar (react, reply, more) and its reactions.
 import type { Entry } from "@knightcode/bots-protocol";
-import { Copy, MoreHorizontal, Quote, Reply, SmilePlus } from "../icons/index.ts";
+import { Copy, MoreHorizontal, Pin, PinOff, Quote, Reply, SmilePlus } from "../icons/index.ts";
 import { useState } from "react";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { Tooltip } from "../primitives/Tooltip.tsx";
@@ -12,6 +12,9 @@ export interface MessageActionHandlers {
 	react: (entryId: string, emoji: string) => void;
 	reply: (entry: MessageEntry) => void;
 	quote: (text: string) => void;
+	/** Pins or unpins a message (a bot's own chat only), and whether it is pinned. */
+	pin?: (entry: MessageEntry, pinned: boolean) => void;
+	pinned?: (entryId: string) => boolean;
 }
 
 /** Appears beside the bubble on hover or keyboard focus. */
@@ -87,6 +90,16 @@ export function MessageActions({
 				<MenuItem icon={<Quote size={14} />} onSelect={() => handlers.quote(selected ?? entry.text)}>
 					Quote
 				</MenuItem>
+				{handlers.pin &&
+					(handlers.pinned?.(entry.id) ? (
+						<MenuItem icon={<PinOff size={14} />} onSelect={() => handlers.pin?.(entry, false)}>
+							Unpin
+						</MenuItem>
+					) : (
+						<MenuItem icon={<Pin size={14} />} onSelect={() => handlers.pin?.(entry, true)}>
+							Pin
+						</MenuItem>
+					))}
 			</Menu>
 		</div>
 	);

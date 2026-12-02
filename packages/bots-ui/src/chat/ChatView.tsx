@@ -18,6 +18,7 @@ import { ExchangeHeader, ExchangeSheet } from "./Exchange.tsx";
 import { confirmSpend } from "./spend.ts";
 import type { ChatActions } from "./Message.tsx";
 import { Transcript } from "./Transcript.tsx";
+import { PinnedMenu, usePinAction, usePins } from "./PinnedMenu.tsx";
 import { AnswerSend } from "./rich/AnswerCard.tsx";
 import { ModelPicker, useModels } from "../bot/ModelPicker.tsx";
 
@@ -79,6 +80,7 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 									<ChevronRight size={14} strokeWidth={2} />
 								</span>
 							</button>
+							<PinnedMenu botId={bot.id} botName={bot.name} />
 						</span>
 					</div>
 				)}
@@ -154,6 +156,9 @@ export function Thread({
 		nonce: number;
 	}>();
 	const entry = useQueryParam("entry");
+	// Pins are a bot chat's own; a group chat has none.
+	const pinIds = new Set(usePins(botId && "botId" in target ? botId : undefined).map((pin) => pin.entryId));
+	const pin = usePinAction(botId && "botId" in target ? botId : undefined);
 	// A page open over the chat (from a page card); the composer stays, so changes can be asked for while it shows.
 	const openPage = useQueryParam("page");
 	const [pageOpenedAt, setPageOpenedAt] = useState(0);
@@ -250,6 +255,14 @@ export function Thread({
 		quote: (text) => setContext({ quote: text.slice(0, 500), nonce: Date.now() }),
 		draft: (text) => setContext({ text, nonce: Date.now() }),
 		...("botId" in target ? { retry: (entryId: string) => store.socket.retry(target, entryId) } : {}),
+		...(pin
+			? {
+					pin: (message, pinned) => {
+						void pin(message, pinned).then(() => toast({ text: pinned ? "Pinned" : "Unpinned" }));
+					},
+					pinned: (entryId) => pinIds.has(entryId),
+				}
+			: {}),
 	};
 
 	const send = async (text: string, draft: Draft) => {

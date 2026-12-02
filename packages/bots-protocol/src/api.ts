@@ -61,6 +61,7 @@ import {
 	SignInMethodSchema,
 	SkillDraftSchema,
 	SkillFileUploadSchema,
+	PinnedMessageSchema,
 	SkillRevisionSchema,
 	SkillSchema,
 	SkillScopeSchema,
@@ -308,6 +309,23 @@ export const ROUTES = [
 	route("stopCodingRun", "POST", "/api/bots/:botId/coding/:runId/stop", Obj({ botId: Id, runId: Id }), Ok),
 	/** A fresh start: the chat empties and the bot's context begins again. Notes, skills, files and settings stay. */
 	route("clearConversation", "POST", "/api/bots/:botId/clear", Obj({ botId: Id }), Ok),
+	/** The messages pinned in the bot's chat, newest pin first. */
+	route("listPins", "GET", "/api/bots/:botId/pins", Obj({ botId: Id }), Obj({ pins: Type.Array(PinnedMessageSchema) })),
+	/** Pins a message (again, it moves to the top); past PINS_MAX the oldest pin goes. */
+	route(
+		"pinMessage",
+		"POST",
+		"/api/bots/:botId/pins",
+		Obj({ botId: Id, ...Type.Omit(PinnedMessageSchema, ["pinnedAt"]).properties }),
+		Obj({ pins: Type.Array(PinnedMessageSchema) }),
+	),
+	route(
+		"unpinMessage",
+		"DELETE",
+		"/api/bots/:botId/pins/:entryId",
+		Obj({ botId: Id, entryId: Id }),
+		Obj({ pins: Type.Array(PinnedMessageSchema) }),
+	),
 	route("archiveBot", "POST", "/api/bots/:botId/archive", Obj({ botId: Id }), BotSchema),
 	route("restoreBot", "POST", "/api/bots/:botId/restore", Obj({ botId: Id }), BotSchema),
 	route("pauseBot", "POST", "/api/bots/:botId/pause", Obj({ botId: Id }), BotSchema),

@@ -8,7 +8,7 @@ import { addCard, decodeEntities, hostEntries } from "@knightcode/bots-core/thre
 import { vaultList } from "@knightcode/bots-core/vault";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
-import type { Bot, Card, ConversationView, Group, InboxItem } from "@knightcode/bots-protocol";
+import { type Bot, type Card, type ConversationView, type Group, type InboxItem, type PinnedMessage, PINS_MAX } from "@knightcode/bots-protocol";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
@@ -72,6 +72,27 @@ describe.skipIf(!testServerUrl)("threads", () => {
 		const view = await json<ConversationView>(await client.get(`/api/groups/${group.id}/history`));
 		expect(view.entries[0]).toMatchObject({ id: `${group.id}-1`, reactions: [{ emoji: "🎉", count: 1, mine: true }] });
 		expect((await client.post(`/api/groups/${group.id}/entries/nowhere/reactions`, { emoji: "🎉" })).status).toBe(404);
+	}, 60_000);
+
+	it("pins messages newest first, once each, up to the limit, and a fresh start clears them", async () => {
+		const { client, bot } = await accountWithBot(front, "Pinner");
+		const pins = async () => (await json<{ pins: PinnedMessage[] }>(await client.get(`/api/bots/${bot.id}/pins`))).pins;
+		expect(await pins()).toEqual([]);
+		const pin = (entryId: string, text: string) => client.post(`/api/bots/${bot.id}/pins`, { entryId, text, mine: false, at: 1_000 });
+		await json(await pin("e1", "The launch is on   Friday.\nBring the deck."));
+		await json(await pin("e2", "Second"));
+		// Pinned again, it moves to the top.
+		await json(await pin("e1", "The launch is on Friday."));
+		expect((await pins()).map((entry) => [entry.entryId, entry.text])).toEqual([
+			["e1", "The launch is on Friday."],
+			["e2", "Second"],
+		]);
+		expect((await json<{ pins: PinnedMessage[] }>(await client.delete(`/api/bots/${bot.id}/pins/e2`))).pins.map((entry) => entry.entryId)).toEqual(["e1"]);
+		for (let i = 0; i < PINS_MAX + 2; i++) await json(await pin(`many${i}`, `Pin ${i}`));
+		expect(await pins()).toHaveLength(PINS_MAX);
+		expect((await pins())[0]!.entryId).toBe(`many${PINS_MAX + 1}`);
+		await json(await client.post(`/api/bots/${bot.id}/clear`, {}));
+		expect(await pins()).toEqual([]);
 	}, 60_000);
 
 	it("starts the chat again: nothing older shows, the old question is closed, and the next answer stands alone", async () => {

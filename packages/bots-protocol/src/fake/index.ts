@@ -16,6 +16,8 @@ import {
 	type Page,
 	type Run,
 	type Skill,
+	type PinnedMessage,
+	PINS_MAX,
 	type SkillRevision,
 } from "../entities.ts";
 import type { WebSocketLike } from "../frames.ts";
@@ -101,6 +103,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 	const now = () => clock.now();
 	/** Each skill's files: path to its content as sent. */
 	const skillFiles = new Map<string, Map<string, { content: string; encoding?: "utf8" | "base64" }>>();
+	/** Each bot chat's pinned messages, newest pin first. */
+	const pins = new Map<string, PinnedMessage[]>();
 	/** Each skill's earlier versions, newest first. */
 	const skillRevisions = new Map<string, SkillRevision[]>();
 	const fileSize = (file: { content: string; encoding?: string }) =>
@@ -522,7 +526,22 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		clearConversation: ({ botId }) => {
 			bot(botId);
 			hub.commit(`bot:${botId}`, [["s", ["entries"], []]]);
+			pins.delete(botId);
 			return { ok: true };
+		},
+		listPins: ({ botId }) => ({ pins: pins.get(bot(botId).id) ?? [] }),
+		pinMessage: ({ botId, ...pin }) => {
+			const list = [
+				{ ...pin, pinnedAt: now() },
+				...(pins.get(bot(botId).id) ?? []).filter((entry) => entry.entryId !== pin.entryId),
+			].slice(0, PINS_MAX);
+			pins.set(botId, list);
+			return { pins: list };
+		},
+		unpinMessage: ({ botId, entryId }) => {
+			const list = (pins.get(bot(botId).id) ?? []).filter((entry) => entry.entryId !== entryId);
+			pins.set(botId, list);
+			return { pins: list };
 		},
 		archiveBot: ({ botId }) => updateBot(botId, { archived: true, pinned: false }),
 		restoreBot: ({ botId }) => updateBot(botId, { archived: false }),

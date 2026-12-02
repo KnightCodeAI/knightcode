@@ -3026,3 +3026,63 @@ a.kb-acard__item:active,
 .kb-math--display .katex-display {
 	margin: 0;
 }
+
+/* Pinned messages: a small pill beside the chat's name, opening the list. */
+.kb-pinned {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-4);
+	align-self: center;
+	height: 28px;
+	margin-inline-start: var(--kb-space-6);
+	padding: 0 var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: var(--kb-color-surface);
+	box-shadow: 0 0 0 1px var(--kb-color-border-subtle);
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+	outline: none;
+	transition-property: background-color, color;
+	transition-duration: var(--kb-duration-hover);
+	transition-timing-function: var(--kb-ease-hover);
+}
+.kb-pinned:hover,
+.kb-pinned:focus-visible,
+.kb-pinned[data-state="open"] {
+	background-color: var(--kb-color-fill-hover);
+	color: var(--kb-color-text);
+}
+/* A pin takes two lines: who and when, then its first words. */
+.kb-menu__item:has(.kb-pinned__item) {
+	height: auto;
+	min-height: 32px;
+}
+.kb-pinned__item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 300px;
+	max-width: 100%;
+	min-width: 0;
+}
+.kb-pinned__who {
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+	line-height: var(--kb-line-height-xxs);
+}
+.kb-menu__item-label:has(> .kb-pinned__item) {
+	overflow: visible;
+	white-space: normal;
+}
+.kb-pinned__text {
+	display: -webkit-box;
+	white-space: normal;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+}
