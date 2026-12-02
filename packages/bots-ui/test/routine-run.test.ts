@@ -7,7 +7,7 @@ describe("a routine's run in the chat", () => {
 		expect(runLabel({ source: "email", title: "Received an email from ada@example.com" })).toBe("New email");
 		expect(runLabel({ source: "slack", title: "Raghav mentioned it in #deploys" })).toBe("Slack mention");
 		expect(runLabel({ source: "slack", title: "Raghav posted in #deploys" })).toBe("New Slack message");
-		expect(runLabel({ source: "github", title: "PR #12 opened in ada/site" })).toBe("PR opened");
+		expect(runLabel({ source: "github", title: "PR #12 opened in ada/site" })).toBe("PR #12 opened");
 		expect(runLabel({ source: "webhook", title: "Received a webhook: deploy.finished" })).toBe("Webhook received");
 		expect(runLabel({ source: "schedule", title: "Ran on its schedule" })).toBe("Scheduled run");
 		for (const source of ["email", "webhook", "slack", "github", "app", "schedule", "reminder", "test"] as const)
@@ -24,6 +24,14 @@ describe("a routine's run in the chat", () => {
 		});
 		// Not JSON: the body as it came.
 		expect(eventParts({ source: "webhook", event: "plain text" })).toEqual({ body: "plain text" });
+		// A pull request: its number and title, then its description and link.
+		expect(
+			eventParts({
+				source: "github",
+				event:
+					"event: pr.opened\nrepository: ada/site\nnumber: 13\ntitle: Add retry\nby: ada\ndescription:\nRetries uploads.\nurl: https://github.com/ada/site/pull/13",
+			}),
+		).toEqual({ subject: "#13 Add retry", body: "Retries uploads.\n\nhttps://github.com/ada/site/pull/13" });
 		// A Slack post's first line is the title the row shows.
 		expect(eventParts({ source: "slack", event: "mention by Ada in #deploys\nship it?" })).toEqual({
 			body: "ship it?",

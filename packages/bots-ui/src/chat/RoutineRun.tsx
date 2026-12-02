@@ -130,7 +130,7 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 							<li key={run.id}>
 								<button type="button" className="kb-run-group__item" onClick={() => openRun(run.id)}>
 									<RunSource run={run} size={14} />
-									<span className="kb-run-group__title">{runLabel(run)}</span>
+									<span className="kb-run-group__title">{run.label ?? runLabel(run)}</span>
 									<time dateTime={new Date(run.createdAt).toISOString()}>{formatTime(run.createdAt)}</time>
 								</button>
 							</li>
@@ -146,13 +146,13 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 				className="kb-run-row"
 				data-ref="routine-run"
 				data-status={first.status}
-				aria-label={`${first.name}: ${first.title}. Open the run`}
+				aria-label={`${first.name}: ${first.label ?? first.title}. Open the run`}
 				onClick={() => openRun(first.id)}
 			>
 				<span className="kb-run-row__line">
 					<RoutineName name={first.name} />
+					<span className="kb-run-row__title">{first.label ?? runLabel(first)}</span>
 					<RunSource run={first} size={14} />
-					<span className="kb-run-row__title">{runLabel(first)}</span>
 					<RunState status={first.status} />
 					<ChevronRight size={12} className="kb-run-row__chevron" />
 				</span>
@@ -162,8 +162,8 @@ export function RoutineRunRow({ runs, botId }: { runs: readonly RoutineRunEntry[
 }
 
 /**
- * What started a run in a few words, for its row beside the source's logo ("New email", "Slack mention", "PR opened");
- * the whole story ("Received an email from ada@…") is in the run it opens.
+ * What started a run in a few words ("New email", "Slack mention", "PR #13 opened"), for its row until the bot names
+ * the run itself ("Reviewing PR #13"); the whole story ("Received an email from ada@…") is in the run it opens.
  */
 export function runLabel(run: Pick<RoutineRunEntry, "source" | "title">): string {
 	switch (run.source) {
@@ -178,8 +178,8 @@ export function runLabel(run: Pick<RoutineRunEntry, "source" | "title">): string
 					? "Slack reaction"
 					: "New Slack message";
 		case "github": {
-			// "PR #12 opened in ada/site" reads "PR opened".
-			const label = run.title.replace(/ #\d+/, "").replace(/ in \S+$/, "");
+			// "PR #12 opened in ada/site" reads "PR #12 opened".
+			const label = run.title.replace(/ in \S+$/, "");
 			return label.split(" ").length <= 5 ? label : "GitHub event";
 		}
 		case "app":
@@ -424,6 +424,24 @@ export function eventParts(run: Pick<RoutineRunEntry, "source" | "event">): {
 		} catch {
 			return { body: text };
 		}
+	}
+	// A GitHub event: the pull request's or issue's title over what was written (the comment, review or description).
+	if (run.source === "github") {
+		const field = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(text)?.[1];
+		const number = field("number");
+		const title = field("title");
+		// What was written runs from its label to the next label or the end.
+		const written =
+			/^(?:comment|review|description):\n([\s\S]*?)(?=\n(?:url|description|review|comment):|(?![\s\S]))/m.exec(
+				text,
+			)?.[1];
+		const url = field("url");
+		if (title)
+			return {
+				subject: number ? `#${number} ${title}` : title,
+				body: [written?.trim(), url].filter(Boolean).join("\n\n"),
+			};
+		return { body: text };
 	}
 	// A post or an app's event: its first line is the title the row already shows.
 	if (run.source === "slack") return { body: text.split("\n").slice(1).join("\n").trim() };

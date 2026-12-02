@@ -1457,6 +1457,8 @@ export const EntrySchema = Type.Union([
 		appId: Opt(Type.String()),
 		/** What started it, in a few words: "Received an email from ada@example.com". */
 		title: Type.String(),
+		/** What the run does, in the bot's own few words ("Reviewing PR #13"): its first status. */
+		label: Opt(Type.String()),
 		/** The routine's instruction as it ran. */
 		prompt: Type.String(),
 		/** The event as it arrived (outside text): the email, the webhook's body, the post. */

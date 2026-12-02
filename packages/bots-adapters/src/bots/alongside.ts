@@ -11,7 +11,7 @@
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { meta, setMeta } from "@knightcode/bots-core/bots";
 import { RoutineStore, takeRunVerdict } from "@knightcode/bots-core/routines";
-import { addHostEntry, hostEntry, isQuiet, viewOfFrames } from "@knightcode/bots-core/threads";
+import { addHostEntry, hostEntry, isQuiet, statusOf, viewOfFrames } from "@knightcode/bots-core/threads";
 import { framesSince } from "@knightcode/bots-db";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import type { Grant, RoutineRunEntry } from "@knightcode/bots-protocol";
@@ -172,6 +172,22 @@ async function settle(config: AlongsideConfig, bot: RunningBot, running: Running
 	const submission = await harness.submission(running.submissionId as SubmissionId, context);
 	const settled = submission ? await submission.wait(context) : undefined;
 	let text = "";
+	let label: string | undefined;
+	if (settled?.type === "input") {
+		const conversation = await harness.conversation(settled.conversationId as never, context).catch(() => undefined);
+		// The run's first status names it on its row, as in the chat.
+		const entries = conversation ? (await conversation.entries({}, 200, undefined, context)).items : [];
+		for (const entry of entries) {
+			const content = (entry.model?.[0] as { content?: unknown } | undefined)?.content;
+			const call = Array.isArray(content)
+				? (content as { type?: string; name?: string; arguments?: { status?: unknown } }[]).find(
+						(block) => block.type === "toolCall" && block.name === "set_status",
+					)
+				: undefined;
+			label = call ? statusOf(call.arguments?.status) : undefined;
+			if (label) break;
+		}
+	}
 	if (settled?.status === "done" && settled.type === "input") {
 		const conversation = await harness.conversation(settled.conversationId as never, context).catch(() => undefined);
 		const answer = conversation
@@ -220,6 +236,7 @@ async function settle(config: AlongsideConfig, bot: RunningBot, running: Running
 		const failed = !ok || (verdict !== undefined && "failed" in verdict);
 		await addHostEntry(sql, accountId, botId, {
 			...started,
+			...(label ? { label } : {}),
 			status: failed ? "failed" : text ? "done" : "quiet",
 			messages: text ? [{ id: `${started.id}-answer`, text, createdAt: now }] : [],
 		});

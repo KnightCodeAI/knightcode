@@ -145,6 +145,8 @@ export async function routineInput(
 	// What the run does and until when: a routine that only reports asks before every action anyway; an outcome is the
 	// bot's to end once reached.
 	// Last, after any event, so the chat (which cuts at the first of them) still shows the event to the owner.
+	// The run names itself: its row in the chat shows these words ("Reviewing PR #13"), not the event.
+	const name = `\n\n${ROUTINE_NOTE}run, for its row in the chat: before anything else, call set_status with what this run does in two to five words, naming what it is about, such as "Reviewing PR #13" or "Triaging Ada's invoice email".)`;
 	const tell = routine.tellOnly
 		? `\n\n${ROUTINE_NOTE}only tells the owner what it found: report it, and change, send or delete nothing. Any action you try asks the owner first.)`
 		: "";
@@ -179,7 +181,7 @@ export async function routineInput(
 	return {
 		requestId: `routine:${routine.id}:${digest}${attempt ? `:retry${attempt}` : ""}`,
 		// "Running now": a reminder's text ("Remind me to…") otherwise reads as a request to schedule it again.
-		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${tell}${until}${checked}${last}${unattended}`,
+		content: `Routine "${routine.name}" is running now: ${routine.prompt}${late}${run.event ? `\n\n${run.event.text}` : ""}${name}${tell}${until}${checked}${last}${unattended}`,
 		ownerRequest: `Routine "${routine.name}": ${routine.prompt}`.slice(0, 4000),
 		entry: { kind: ROUTINE_RUN_ENTRY, data: routineRunData(routine, run) },
 	};

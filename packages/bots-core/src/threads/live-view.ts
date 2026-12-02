@@ -142,6 +142,11 @@ export function project(
 				if (name && !used.includes(name)) used.push(name);
 				if (id !== undefined && quietCalls.has(id)) quietTurn = true;
 				if (name === "my_routines" && args?.action === "failed") failed = true;
+				// The run's first status names it on its row.
+				if (run && name === "set_status" && run.label === undefined) {
+					const label = statusOf(args?.status);
+					if (label) run.label = label;
+				}
 			}
 		const attached = entry.kind === UserEntry.kind ? splitAttachments(textOf(message)) : { text: textOf(message) };
 		const shown = splitReplyContext(attached.text);

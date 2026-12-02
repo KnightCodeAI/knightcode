@@ -309,3 +309,67 @@ it("leaves a turn's answer in the chat when a routine was handed to that turn", 
 	expect(shown[1]).toMatchObject({ name: "Inbox sweep", messages: [] });
 	expect(shown[3]).toMatchObject({ role: "assistant", text: "Finished the long job." });
 });
+
+it("names a routine's row with the run's first status, and tells every run to set one", async () => {
+	const { project } = await import("../src/threads/live-view.ts");
+	const { routineInput } = await import("../src/routines/fire.ts");
+	const { content } = await routineInput(
+		{
+			id: "rt",
+			botId: "b",
+			name: "PR review",
+			prompt: "Review it.",
+			triggers: [],
+			grant: { actions: [], targets: [], limits: {} },
+			active: true,
+		} as never,
+		{ firedAt: 1, title: "t", startedBy: "routine", lateMs: 0, test: true },
+	);
+	expect(content).toMatch(/call set_status with what this run does in two to five words/);
+	const entries = [
+		{
+			id: 1,
+			conversationId: 1,
+			kind: "bots.routine-run",
+			data: { routineId: "rt", name: "PR review", source: "github", title: "PR #13 opened in ada/site" },
+			model: [{ role: "user", content: content, timestamp: 1 }],
+		},
+		{
+			id: 2,
+			conversationId: 1,
+			kind: "knightcode.assistant",
+			model: [
+				{
+					role: "assistant",
+					content: [{ type: "toolCall", id: "s1", name: "set_status", arguments: { status: "reviewing PR #13." } }],
+					timestamp: 2,
+				},
+			],
+		},
+		{
+			id: 3,
+			conversationId: 1,
+			kind: "knightcode.assistant",
+			model: [
+				{
+					role: "assistant",
+					content: [
+						{ type: "toolCall", id: "s2", name: "set_status", arguments: { status: "Writing the review" } },
+						{ type: "text", text: "Two issues in the diff." },
+					],
+					timestamp: 3,
+				},
+			],
+		},
+	];
+	const [row] = project(
+		{ entries, docs: { "knightcode.live": { run: {} } } } as unknown as ConversationView,
+		entries as never,
+	).entries;
+	expect(row).toMatchObject({
+		kind: "routine-run",
+		label: "Reviewing PR #13",
+		status: "running",
+		messages: [{ text: "Two issues in the diff." }],
+	});
+});
