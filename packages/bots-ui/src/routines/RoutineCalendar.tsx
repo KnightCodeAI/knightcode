@@ -588,6 +588,9 @@ function DayCard({
 	const date = new Date(day);
 	const dayName = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 	const failed = slots.filter((slot) => slotState(slot) === "failed").length;
+	const isToday = day === new Date(now).setHours(0, 0, 0, 0);
+	// Today's list draws a "Now" line between the runs behind and the runs to come, when there are both.
+	const nowAt = isToday ? slots.findIndex((slot) => slot.at > now) : -1;
 	const closeButton = (
 		<button ref={close} type="button" className="kb-calendar__close" aria-label="Close" onClick={shut}>
 			<X size={14} />
@@ -618,25 +621,37 @@ function DayCard({
 						/>
 					) : (
 						<>
-							<header className="kb-calendar__card-head">
+							<header className="kb-calendar__card-head" data-day="">
 								<span className="kb-calendar__card-date">
-									<span className="kb-calendar__card-day">{date.getDate()}</span>
+									<span className="kb-calendar__card-day" data-today={isToday || undefined}>
+										<span className="kb-calendar__card-month">
+											{date.toLocaleDateString(undefined, { month: "short" })}
+										</span>
+										{date.getDate()}
+									</span>
 									<span className="kb-calendar__card-title">
 										<span>{date.toLocaleDateString(undefined, { weekday: "long" })}</span>
 										<span className="kb-calendar__card-sub">
+											{isToday ? "Today · " : ""}
 											{slots.length} {slots.length === 1 ? "run" : "runs"}
-											{failed > 0 ? ` · ${failed} failed` : ""}
+											{failed > 0 && <span className="kb-calendar__card-failed"> · {failed} failed</span>}
 										</span>
 									</span>
 								</span>
 								{closeButton}
 							</header>
 							<ul className="kb-calendar__runs">
-								{slots.map((slot) => {
+								{slots.map((slot, index) => {
 									const routine = routines.get(slot.routineId);
 									const state = slotState(slot);
-									return (
-										<li key={slot.key}>
+									const stagger = { animationDelay: `${120 + Math.min(index, 8) * 35}ms` };
+									return [
+										index === nowAt && index > 0 && (
+											<li key="now" className="kb-calendar__now" style={stagger} aria-hidden>
+												<span>Now</span>
+											</li>
+										),
+										<li key={slot.key} style={stagger}>
 											<button
 												type="button"
 												className="kb-calendar__run"
@@ -644,21 +659,20 @@ function DayCard({
 												style={paint(colorOf(slot.routineId))}
 												onClick={() => setShownSlot(slot)}
 											>
-												<span className="kb-calendar__time">
+												<span className="kb-calendar__run-icon" aria-hidden>
 													<Mark state={state} />
-													{time(slot.at)}
 												</span>
 												<span className="kb-calendar__what">
 													<span className="kb-calendar__name">{routine?.name ?? slot.done?.title ?? "Routine"}</span>
 													<span className="kb-calendar__bot">
-														{botOf(slot.botId)?.name ?? "A bot"}
-														{slot.done?.summary ? ` · ${slot.done.summary}` : ""}
+														{botOf(slot.botId)?.name ?? "A bot"} · {slot.done?.summary ?? stateWord(slot)}
 													</span>
 												</span>
+												<span className="kb-calendar__time">{time(slot.at)}</span>
 												<ChevronRight size={14} className="kb-calendar__chevron" aria-hidden />
 											</button>
-										</li>
-									);
+										</li>,
+									];
 								})}
 							</ul>
 						</>
@@ -667,6 +681,14 @@ function DayCard({
 			</div>
 		</>
 	);
+}
+
+/** How a run stands, in a word, for its row in the day's list. */
+function stateWord(slot: Slot): string {
+	if (slot.done?.status === "running") return "Running";
+	if (slot.done?.status === "queued") return "Waiting to start";
+	const state = slotState(slot);
+	return state === "failed" ? "Failed" : state === "done" ? "Ran" : "To come";
 }
 
 /** One run in the card: its routine, how it went and what it found, what the routine does and when it runs. */
