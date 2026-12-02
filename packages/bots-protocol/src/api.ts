@@ -119,6 +119,7 @@ const BotFields = Type.Partial(
 		"sites",
 		"caps",
 		"suggestSkills",
+		"starters",
 		"pinned",
 		"sectionId",
 	]),

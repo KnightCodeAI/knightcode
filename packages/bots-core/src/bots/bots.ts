@@ -121,6 +121,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		...(settings.sites && (settings.sites.only || settings.sites.never?.length) ? { sites: settings.sites } : {}),
 		...(settings.caps && Object.keys(settings.caps).length ? { caps: settings.caps } : {}),
 		...(settings.suggestSkills ? { suggestSkills: true } : {}),
+		...(settings.starters?.length ? { starters: settings.starters } : {}),
 		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
 		...(settings.manager ? { manager: true } : {}),
 		...(last ? { lastActivityAt: Number(last) } : {}),
@@ -177,12 +178,19 @@ function fromClient(patch: Partial<Bot>): Partial<BotSettings> {
 	if (patch.sites !== undefined) out.sites = siteRules(patch.sites);
 	if (patch.caps !== undefined) out.caps = capLimits(patch.caps);
 	if (patch.suggestSkills !== undefined) out.suggestSkills = patch.suggestSkills;
+	if (patch.starters !== undefined) out.starters = starters(patch.starters);
 	if (patch.avatar !== undefined) out.avatar = patch.avatar;
 	if (patch.model !== undefined) {
 		out.model = { provider: patch.model.provider, modelId: patch.model.modelId };
 		if (patch.model.thinking !== undefined) out.thinking = patch.model.thinking;
 	}
 	return out;
+}
+
+/** Example tasks as saved: trimmed, on one line each, without blanks or repeats, three at most. */
+function starters(tasks: readonly string[]): string[] {
+	const lines = tasks.map((task) => task.replace(/\s+/g, " ").trim().slice(0, 200)).filter(Boolean);
+	return [...new Set(lines)].slice(0, 3);
 }
 
 /** Site rules as saved: each site as siteName writes it, once each; `only` kept (even empty) only when it was sent. */

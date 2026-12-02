@@ -101,7 +101,9 @@ export function Transcript({
 			}}
 		>
 			<div className="kb-transcript__inner">
-				{view && rows.length === 0 && <EmptyThread bot={botId ? bots.get(botId) : undefined} name={botName} />}
+				{view && rows.length === 0 && (
+					<EmptyThread bot={botId ? bots.get(botId) : undefined} name={botName} onPick={actions.draft} />
+				)}
 				{rows.map((row) =>
 					row.kind === "day" ? (
 						<div key={row.key} className="kb-entry">
@@ -137,13 +139,45 @@ export function Transcript({
 	);
 }
 
-/** A thread with nothing in it yet: who is on the other end and what to do first. */
-function EmptyThread({ bot, name }: { bot: Bot | undefined; name: string | undefined }) {
+/** What a new chat offers to start from: the bot's own example tasks, or general ones that fit what it can do. */
+export function firstTasks(bot: Bot): string[] {
+	if (bot.starters?.length) return bot.starters;
+	return [
+		"What can you help me with?",
+		bot.computerAccess ? "Open this page and give me the main points:" : "Help me write a short email to:",
+		"Every Friday at 4pm, remind me to review my week",
+	];
+}
+
+/** A thread with nothing in it yet: who is on the other end, what it is for, and tasks to start from. */
+function EmptyThread({
+	bot,
+	name,
+	onPick,
+}: {
+	bot: Bot | undefined;
+	name: string | undefined;
+	onPick: ((text: string) => void) | undefined;
+}) {
+	const tasks = bot && onPick && !bot.archived ? firstTasks(bot) : [];
 	return (
 		<div className="kb-transcript__empty" data-ref="transcript-empty">
 			{bot && <BotAvatar bot={bot} size={56} />}
 			<p className="kb-transcript__empty-title">{name ? `Start a chat with ${name}` : "Start the conversation"}</p>
-			<p className="kb-transcript__empty-hint">Ask a question, or hand over a task to work on.</p>
+			<p className="kb-transcript__empty-hint">
+				{bot?.purpose.trim() || "Ask a question, or hand over a task to work on."}
+			</p>
+			{tasks.length > 0 && (
+				<ul className="kb-starters" aria-label="Things to ask">
+					{tasks.map((task) => (
+						<li key={task}>
+							<button type="button" className="kb-starter" onClick={() => onPick?.(task)}>
+								{task}
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
 		</div>
 	);
 }

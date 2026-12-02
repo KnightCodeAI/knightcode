@@ -32,6 +32,8 @@ export interface BotSettings {
 	caps?: { dailyUsd?: number; monthlyUsd?: number; dailyTokens?: number; monthlyTokens?: number };
 	/** It proposes skills from its recent work (see skills/review.ts). */
 	suggestSkills?: boolean;
+	/** Example first tasks for its empty chat (see Bot.starters). */
+	starters?: string[];
 	/** The bot's model, when changed from what it was created with. */
 	model?: { provider: string; modelId: string };
 	thinking?: string;

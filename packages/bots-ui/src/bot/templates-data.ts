@@ -30,7 +30,7 @@ function t(
 	return { id, name, area, description, instructions, avatar: { shape, color }, connectors, routines };
 }
 
-export const TEMPLATES: Template[] = [
+const GALLERY: Template[] = [
 	// Engineering
 	t(
 		"pr-reviewer",
@@ -464,3 +464,232 @@ export const TEMPLATES: Template[] = [
 		["google-drive"],
 	),
 ];
+
+/** What to ask each template's bot first, shown as suggestions in its empty chat: three each, as a user would type them. */
+const STARTERS: Record<string, [string, string, string]> = {
+	"pr-reviewer": [
+		"Review my latest open pull request",
+		"What should I check before merging a database migration?",
+		"List the pull requests waiting on my review",
+	],
+	"issue-triager": [
+		"Triage the issues opened this week",
+		"Find duplicate issues in my repository",
+		"Which open issues are missing steps to reproduce?",
+	],
+	"bug-reproduction": [
+		"Here is a bug report. Work out how to reproduce it:",
+		"Reproduce the newest bug in my issue tracker",
+		"What do you need from me to reproduce a bug?",
+	],
+	"product-performance": [
+		"What changed in errors over the last day?",
+		"Find the slowest pages and say why they are slow",
+		"Explain this error and how often it happens:",
+	],
+	"coding-agent-orchestrator": [
+		"Split this feature into tasks I can hand out:",
+		"What coding work is in progress and what is stuck?",
+		"Plan the work for my next release",
+	],
+	"playtest-operator": [
+		"Play the latest build for ten minutes and tell me what broke",
+		"Try the first level on your computer and note anything confusing",
+		"Write a playtest checklist for this build:",
+	],
+	"prototype-builder": [
+		"Build a quick prototype of this idea:",
+		"Make a clickable mockup of a sign-up flow",
+		"What is the fastest way to test this idea?",
+	],
+	devbot: [
+		"Clone my repository and get it running on your computer",
+		"Write a script that renames these files:",
+		"Explain what this code does:",
+	],
+	"figma-assistant": [
+		"Summarise the changes in my latest Figma file",
+		"Which components in this design have no spec yet?",
+		"Write handoff notes for this screen:",
+	],
+	"motion-playground": [
+		"Prototype a smooth open animation for a menu",
+		"Why does this animation feel slow?",
+		"Suggest timing for a page transition",
+	],
+	"design-exploration": [
+		"Explore three directions for this brief:",
+		"Show me two layouts for a pricing page",
+		"What would make this design feel calmer?",
+	],
+	"social-media-manager": [
+		"Draft three posts about our latest launch",
+		"Plan next week's posts for LinkedIn and X",
+		"Rewrite this announcement for each network:",
+	],
+	"seo-auditor": [
+		"Audit my homepage for search problems",
+		"Which of my pages have missing titles or descriptions?",
+		"Find the keywords my competitor ranks for that I do not",
+	],
+	"newsletter-writer": [
+		"Draft this week's newsletter",
+		"Turn these notes into a newsletter section:",
+		"Suggest five subject lines for this issue",
+	],
+	"competitive-intelligence": [
+		"What changed on my competitors' sites this week?",
+		"Compare our pricing with our top three competitors",
+		"Start watching this competitor for me:",
+	],
+	"paid-media": [
+		"Which campaigns spent the most for the least last month?",
+		"Where should I move budget next week?",
+		"Explain why this campaign's cost went up",
+	],
+	"ticket-triage": [
+		"Sort today's new tickets by urgency",
+		"Draft first replies to the oldest open tickets",
+		"Which problems came up most in tickets this week?",
+	],
+	"account-health": [
+		"Which accounts look at risk right now?",
+		"Why might this customer be unhappy?",
+		"List accounts whose usage dropped this month",
+	],
+	"account-manager": [
+		"Give me a one-page summary of this customer:",
+		"What did each of my customers ask for this month?",
+		"Which customers have I not spoken to in a while?",
+	],
+	"enablement-assistant": [
+		"How does our product handle single sign-on?",
+		"Write a short answer to this customer question:",
+		"Which questions do the docs not answer yet?",
+	],
+	"feedback-analyst": [
+		"Group this month's feedback into themes",
+		"What are customers saying about onboarding?",
+		"Find quotes that show why people cancel",
+	],
+	"feature-request-tracker": [
+		"What are the most requested features?",
+		"Add this request and who asked for it:",
+		"Who asked for a better export?",
+	],
+	"docs-auditor": [
+		"Find pages in our docs that look outdated",
+		"Which features have no documentation?",
+		"Check this page against how the product works today:",
+	],
+	"beta-adoption-watcher": [
+		"Who tried the beta this week?",
+		"Where do beta users stop?",
+		"Who should I talk to about the beta next?",
+	],
+	"call-faq-miner": [
+		"What questions came up most on calls this month?",
+		"Read these call notes and list the questions:",
+		"Draft doc answers for the top five questions",
+	],
+	"expense-manager": [
+		"Match this month's receipts to card spending",
+		"Which expenses are missing a receipt?",
+		"Summarise spending by category this quarter",
+	],
+	"invoice-coordinator": [
+		"Which invoices are overdue?",
+		"Draft a polite reminder for a late invoice",
+		"What do we owe in the next two weeks?",
+	],
+	"contract-desk": [
+		"Summarise this contract in plain words:",
+		"Which contracts renew in the next 60 days?",
+		"Flag anything unusual in this agreement:",
+	],
+	"security-questionnaire-filler": [
+		"Draft answers to this security questionnaire:",
+		"How do we answer questions about data encryption?",
+		"Which questions need a person to answer?",
+	],
+	"vendor-portal-operator": [
+		"Download last month's invoices from our vendor portals",
+		"Check the status of our open orders",
+		"Update our billing address in this portal:",
+	],
+	"talent-scout": [
+		"Find candidates for a senior backend engineer role",
+		"Write a sourcing plan for this role:",
+		"Where do people with these skills spend time online?",
+	],
+	"hiring-screener": [
+		"Screen these applications against the role:",
+		"What should the must-haves be for this role?",
+		"Which applicants should I talk to first?",
+	],
+	"calendar-coordinator": [
+		"Find three times for an interview next week",
+		"Book a 30 minute call with this candidate:",
+		"What does my week look like?",
+	],
+	"onboarding-manager": [
+		"Make a first-week plan for a new engineer",
+		"What does a new hire need on day one?",
+		"Write a welcome message for someone starting Monday",
+	],
+	"sales-outbound": [
+		"Research this company and draft a first email:",
+		"Find ten companies that look like our best customers",
+		"Rewrite this cold email so it is shorter:",
+	],
+	"account-research": [
+		"Write a one-page brief on this company:",
+		"Who are the decision makers at this account?",
+		"What has this company announced lately?",
+	],
+	"meeting-prep": [
+		"Prepare a brief for my next meeting",
+		"What should I ask in tomorrow's meetings?",
+		"Who is in this meeting and what did we talk about last time?",
+	],
+	"pipeline-analyst": [
+		"What is slipping in the pipeline this month?",
+		"Which deals have gone quiet?",
+		"Explain how the pipeline changed since last week",
+	],
+	"sales-call-coach": [
+		"Give me feedback on this call transcript:",
+		"Which buyer questions went unanswered on my calls?",
+		"What should I try differently on my next call?",
+	],
+	"chief-of-staff": [
+		"What matters today?",
+		"Which follow-ups am I behind on?",
+		"Plan my week around these priorities:",
+	],
+	"daily-briefing": [
+		"Write this morning's briefing",
+		"What deadlines are coming up this week?",
+		"Watch for mail from this person and tell me in the briefing:",
+	],
+	"executive-assistant": [
+		"What does my day look like?",
+		"Find a time for lunch with this person next week:",
+		"Draft a reply to my most important unread email",
+	],
+	"inbox-manager": [
+		"Sort my unread mail and tell me what needs a reply",
+		"Draft replies to the emails that matter today",
+		"Which newsletters could I unsubscribe from?",
+	],
+	"presentation-designer": [
+		"Turn these notes into a short deck:",
+		"Make a five-slide deck about our quarter",
+		"How should I structure a pitch for investors?",
+	],
+};
+
+export const TEMPLATES: Template[] = GALLERY.map((template) => ({
+	...template,
+	starters: STARTERS[template.id] ?? [],
+}));

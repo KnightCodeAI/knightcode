@@ -345,6 +345,8 @@ export const BotSchema = Type.Object({
 	caps: Opt(CapLimitsSchema),
 	/** It proposes skills from its recent work, as cards the owner saves or dismisses. Off unless turned on. */
 	suggestSkills: Opt(Type.Boolean()),
+	/** Example first tasks, shown in its empty chat to put in the message box; absent: general ones. */
+	starters: Opt(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 3 })),
 	status: BotStatusSchema,
 	pinned: Type.Boolean(),
 	archived: Type.Boolean(),
@@ -451,6 +453,8 @@ export const TemplateSchema = Type.Object({
 	avatar: AvatarSchema,
 	connectors: Type.Array(Id),
 	routines: Type.Array(Type.Object({ name: Type.String(), prompt: Type.String() })),
+	/** Example first tasks for bots made from it (see Bot.starters). */
+	starters: Opt(Type.Array(Type.String())),
 	/** Bots made from it are a Chief of Staff (see Bot.manager). */
 	manager: Opt(Type.Boolean()),
 });

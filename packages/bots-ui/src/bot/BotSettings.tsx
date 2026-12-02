@@ -38,6 +38,7 @@ type Patch = Partial<
 		| "sites"
 		| "caps"
 		| "suggestSkills"
+		| "starters"
 	>
 >;
 
@@ -49,6 +50,7 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 	const [name, setName] = useState(bot.name);
 	const [purpose, setPurpose] = useState(bot.purpose);
 	const [instructions, setInstructions] = useState(bot.instructions);
+	const [starters, setStarters] = useState((bot.starters ?? []).join("\n"));
 	const [history, setHistory] = useState(false);
 	const [computerError, setComputerError] = useState<string>();
 	const [nameError, setNameError] = useState<string>();
@@ -114,6 +116,27 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 						maxLength={160}
 						onChange={(e) => setPurpose(e.target.value)}
 						onBlur={() => saveText("purpose", purpose)}
+					/>
+				</Field>
+				<Field
+					label="Example tasks"
+					hint="Up to three, one per line. A new chat with this bot offers them to start from."
+				>
+					<Textarea
+						aria-label="Example tasks"
+						rows={3}
+						value={starters}
+						placeholder={"Summarise my unread mail\nWhat is on my calendar today?"}
+						onChange={(e) => setStarters(e.target.value)}
+						onBlur={() => {
+							const next = starters
+								.split("\n")
+								.map((line) => line.trim())
+								.filter(Boolean)
+								.slice(0, 3);
+							if (next.join("\n") !== (bot.starters ?? []).join("\n"))
+								void update({ starters: next }).then(() => setStarters(next.join("\n")));
+						}}
 					/>
 				</Field>
 				<Field label="Instructions">

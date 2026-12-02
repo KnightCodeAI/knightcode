@@ -1,9 +1,10 @@
-import type { Recipe } from "@knightcode/bots-protocol";
+import type { Bot, Recipe } from "@knightcode/bots-protocol";
 import { describe, expect, it } from "vitest";
 import { extractJson } from "../src/bot/ImportAgent.tsx";
 import { letGoLine, noteAge } from "../src/bot/MemoryViewer.tsx";
 import { cleanRecipe, defaultSelection, memoryBlocked, redactCredentials } from "../src/bot/RecipePreview.tsx";
 import { TEMPLATE_AREAS, TEMPLATES } from "../src/bot/templates-data.ts";
+import { firstTasks } from "../src/chat/Transcript.tsx";
 
 const recipe: Recipe = {
 	profile: { name: "Old", description: "Use key sk-abcdefghijklmnopqrstuv to call the API" },
@@ -49,6 +50,23 @@ describe("templates", () => {
 		expect(TEMPLATES).toHaveLength(44);
 		expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(44);
 		for (const t of TEMPLATES) expect(TEMPLATE_AREAS).toContain(t.area);
+	});
+
+	it("each offer three different example tasks a bot can take", () => {
+		for (const t of TEMPLATES) {
+			expect(new Set(t.starters).size, t.id).toBe(3);
+			for (const task of t.starters ?? []) expect(task.length, task).toBeLessThanOrEqual(200);
+		}
+	});
+});
+
+describe("firstTasks", () => {
+	const bot = { starters: undefined, computerAccess: true } as unknown as Bot;
+	it("offers the bot's own example tasks, or general ones that fit what it can do", () => {
+		expect(firstTasks({ ...bot, starters: ["Plan my week"] })).toEqual(["Plan my week"]);
+		expect(firstTasks(bot)).toContain("Open this page and give me the main points:");
+		expect(firstTasks({ ...bot, computerAccess: false })).toContain("Help me write a short email to:");
+		expect(firstTasks(bot)).toHaveLength(3);
 	});
 });
 

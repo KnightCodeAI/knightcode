@@ -4,7 +4,7 @@
 // Tailscale and 1Password's settings. From the Worker's backup-models.test.ts (its first two cases; the thinking-level
 // case's rule is the first case's), with the run driven through the fake model server, which now refuses on request.
 import { testServerUrl } from "@knightcode/bots-db/testing";
-import type { HomeRouting, Tailscale } from "@knightcode/bots-protocol";
+import type { Bot, HomeRouting, Tailscale } from "@knightcode/bots-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
 
@@ -148,5 +148,20 @@ describe.skipIf(!testServerUrl)("settings", () => {
 		const rename = await client.patch(`/api/bots/${bot.id}`, { name: " " });
 		expect(rename.status).toBe(400);
 		expect(((await json<{ name: string }>(await client.get(`/api/bots/${bot.id}`))).name)).toBe("Namer");
+	});
+
+	it("gives a bot made from a template its example tasks, and keeps the owner's own trimmed, once each, three at most", async () => {
+		const { client, bot } = await accountWithBot(front, "Starter");
+		expect((await json<Bot>(await client.get(`/api/bots/${bot.id}`))).starters).toBeUndefined();
+		const reviewer = await json<Bot>(await client.post("/api/bots", { name: "Reviewer", templateId: "pr-reviewer" }));
+		expect(reviewer.starters).toHaveLength(3);
+		expect(reviewer.starters?.[0]).toBe("Review my latest open pull request");
+		const edited = await json<Bot>(
+			await client.patch(`/api/bots/${bot.id}`, { starters: ["  Plan   my week ", "", "Plan my week"] }),
+		);
+		expect(edited.starters).toEqual(["Plan my week"]);
+		const tooMany = await client.patch(`/api/bots/${bot.id}`, { starters: ["a", "b", "c", "d"] });
+		expect(tooMany.status).toBe(400);
+		expect((await json<Bot>(await client.patch(`/api/bots/${bot.id}`, { starters: [] }))).starters).toBeUndefined();
 	});
 });

@@ -31,7 +31,8 @@ export interface ComposerProps {
 	mentions: Suggestion[];
 	skills: Suggestion[];
 	/** Set from outside (Reply, Quote): merged into the draft. */
-	context?: { replyTo?: { id: string; text: string }; quote?: string; nonce: number };
+	/** A reply, quote or text to put in the box (replacing what is there), set again with a new nonce to repeat it. */
+	context?: { replyTo?: { id: string; text: string }; quote?: string; text?: string; nonce: number };
 	/** Opens Teach a task on the bot's computer; a group chat has none. */
 	onTeach?: () => void;
 	/** Called on every keystroke in the message box. */
@@ -122,7 +123,15 @@ export function Composer({
 		if (!context) return;
 		if (context.replyTo) setReplyTo(context.replyTo);
 		if (context.quote) setQuote(context.quote);
+		if (context.text !== undefined) {
+			setText(context.text);
+			setCaret(context.text.length);
+		}
 		field.current?.focus();
+		if (context.text !== undefined) {
+			const end = context.text.length;
+			requestAnimationFrame(() => field.current?.setSelectionRange(end, end));
+		}
 	}, [context]);
 
 	const trigger = useMemo(() => findTrigger(text, caret), [text, caret]);

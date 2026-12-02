@@ -40,11 +40,50 @@
 }
 .kb-transcript__empty-hint {
 	margin: 0;
-	max-width: 32ch;
+	max-width: 44ch;
 	color: var(--kb-color-text-secondary);
 	font-size: var(--kb-font-size-md);
 	line-height: var(--kb-line-height-md);
 	text-wrap: pretty;
+}
+/* Example tasks under the hint: each puts its text in the message box. */
+.kb-starters {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--kb-space-6);
+	width: min(100%, 420px);
+	margin: var(--kb-space-16) 0 0;
+	padding: 0;
+	list-style: none;
+}
+.kb-starter {
+	width: 100%;
+	padding: 9px 14px;
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-lg);
+	background-color: var(--kb-color-surface);
+	color: var(--kb-color-text-secondary);
+	font: inherit;
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-md);
+	text-align: start;
+	cursor: pointer;
+	outline: none;
+	transition-property: background-color, border-color, color;
+	transition-duration: var(--kb-duration-hover);
+	transition-timing-function: var(--kb-ease-hover);
+}
+.kb-starter:hover {
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text);
+}
+.kb-starter:focus-visible {
+	border-color: var(--kb-color-border-strong);
+	color: var(--kb-color-text);
+}
+.kb-starter:active {
+	background-color: var(--kb-color-fill-hover);
 }
 @keyframes kb-empty-in {
 	from {

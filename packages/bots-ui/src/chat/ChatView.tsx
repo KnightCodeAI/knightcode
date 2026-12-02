@@ -147,7 +147,12 @@ export function Thread({
 			})),
 		[skillList],
 	);
-	const [context, setContext] = useState<{ replyTo?: { id: string; text: string }; quote?: string; nonce: number }>();
+	const [context, setContext] = useState<{
+		replyTo?: { id: string; text: string };
+		quote?: string;
+		text?: string;
+		nonce: number;
+	}>();
 	const entry = useQueryParam("entry");
 	// A page open over the chat (from a page card); the composer stays, so changes can be asked for while it shows.
 	const openPage = useQueryParam("page");
@@ -243,6 +248,7 @@ export function Thread({
 		},
 		reply: (entry) => setContext({ replyTo: { id: entry.id, text: previewLine(entry.text, 300) }, nonce: Date.now() }),
 		quote: (text) => setContext({ quote: text.slice(0, 500), nonce: Date.now() }),
+		draft: (text) => setContext({ text, nonce: Date.now() }),
 		...("botId" in target ? { retry: (entryId: string) => store.socket.retry(target, entryId) } : {}),
 	};
 

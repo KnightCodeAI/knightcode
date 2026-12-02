@@ -217,7 +217,15 @@ export async function newBot(deps: RouteDependencies, principal: Principal, { te
 	const bot = await botCall(() =>
 		inAccount(deps, principal, async (sql) => {
 			const created = await createBot(sql, principal.accountId, {
-				...(template ? { purpose: template.description, instructions: template.instructions, avatar: template.avatar, appIds: template.connectors } : {}),
+				...(template
+					? {
+							purpose: template.description,
+							instructions: template.instructions,
+							avatar: template.avatar,
+							appIds: template.connectors,
+							...(template.starters?.length ? { starters: template.starters } : {}),
+						}
+					: {}),
 				...defined(fields),
 				...(model ? { model } : {}),
 				name: fields.name,

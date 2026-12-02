@@ -23,6 +23,8 @@ export type ChatActions = CardActions &
 	MessageActionHandlers & {
 		/** Tries again the failed run the note `entryId` ended (a bot's own chat only). */
 		retry?: (entryId: string) => void;
+		/** Puts text in the message box to edit and send. */
+		draft?: (text: string) => void;
 	};
 
 export interface MessageProps {

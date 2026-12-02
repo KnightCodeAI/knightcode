@@ -472,6 +472,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 							instructions: template.instructions,
 							avatar: template.avatar,
 							appIds: template.connectors,
+							...(template.starters?.length ? { starters: template.starters } : {}),
 							...(template.manager ? { manager: true } : {}),
 						}
 					: {}),
