@@ -17,6 +17,9 @@
     "./images/node": "./src/images/node.ts",
     "./images/cloudflare": "./src/images/cloudflare.ts",
     "./images/fit": "./src/images/fit.ts",
+    "./images/knightcode-images": "./src/images/knightcode-images/index.ts",
+    "./images/knightcode-images/node": "./src/images/knightcode-images/node.ts",
+    "./images/knightcode-images/cloudflare": "./src/images/knightcode-images/cloudflare.ts",
     "./storage/memory": "./src/storage/memory.ts",
     "./storage/indexeddb": "./src/storage/indexeddb.ts",
     "./storage/jsonl": "./src/storage/jsonl/index.ts",
@@ -31,6 +34,7 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
+    "@earendil-works/pi-images": "0.1.1",
     "@knightcode/ai": "workspace:*",
     "@knightcode/chord": "workspace:*",
     "@knightcode/codemode": "workspace:*",
