@@ -15,6 +15,16 @@ export type { OpenAICodexResponsesOptions, OpenAICodexWebSocketDebugStats } from
 export type { OpenAICompletionsOptions } from "./api/openai-completions.ts";
 export type { OpenAIResponsesOptions } from "./api/openai-responses.ts";
 export type {
+	KnightCodeDecisionOptions,
+	KnightCodeDecisionRequest,
+	KnightCodeDecisionResponse,
+} from "./api/knightcode-decision.ts";
+export type {
+	KnightCodeImageOptions,
+	KnightCodeImageRequest,
+	KnightCodeImageResponse,
+} from "./api/knightcode-image.ts";
+export type {
 	KnightCodeMessagesEvent,
 	KnightCodeMessagesOptions,
 	KnightCodeMessagesRewriteImpact,

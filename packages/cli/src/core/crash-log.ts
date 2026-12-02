@@ -7,7 +7,8 @@ import { isSyntheticPath } from "./source-info.ts";
 export interface CrashRecord {
 	timestamp: string;
 	version: string;
-	kind: "uncaught_exception" | "fatal_error";
+	/** `terminal_lost`: KnightCode exited because its terminal went away. Not a KnightCode bug; recorded so the next start can say why KnightCode disappeared. */
+	kind: "uncaught_exception" | "fatal_error" | "terminal_lost";
 	message: string;
 	stack: string | null;
 	sessionFile: string | null;

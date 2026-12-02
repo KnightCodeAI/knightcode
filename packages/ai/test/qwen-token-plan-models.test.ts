@@ -81,6 +81,7 @@ const INDIVIDUAL_TEXT_MODELS = [
 	"qwen3.7-plus",
 	"qwen3.8-flash",
 	"qwen3.8-max",
+	"qwen4-max",
 ];
 
 const IMAGE_MODELS = ["qwen-image-2.0", "qwen-image-2.0-pro", "wan2.7-image", "wan2.7-image-pro"];
@@ -109,12 +110,15 @@ const QWEN_THINKING_MODEL_CASES: QwenTokenPlanModelCase[] = [
 	...(["qwen-token-plan", "qwen-token-plan-cn"] as const).flatMap((provider) =>
 		QWEN_THINKING_MODELS.map((modelId) => ({ provider, modelId })),
 	),
-	...INDIVIDUAL_TEXT_MODELS.map((modelId) => ({ provider: "qwen-token-plan-individual" as const, modelId })),
-	...INDIVIDUAL_TEXT_MODELS.map((modelId) => ({ provider: "qwen-token-plan-individual-cn" as const, modelId })),
+	...(["qwen-token-plan-individual", "qwen-token-plan-individual-cn"] as const).flatMap((provider) =>
+		INDIVIDUAL_TEXT_MODELS.map((modelId) => ({ provider, modelId })),
+	),
 ];
 
 const QWEN_REASONING_EFFORT_MODELS = ["deepseek-v4-pro", "glm-5", "glm-5.1", "glm-5.2"] as const;
 const QWEN38_MODELS = ["qwen3.8-flash", "qwen3.8-max"] as const;
+// models.dev lists a `low` reasoning effort for these; the rest of the reasoning-effort models have high and max only.
+const LOW_EFFORT_MODEL_IDS = new Set(["deepseek-v4-flash-0731", "deepseek-v4-pro-0813", "glm-5.3"]);
 
 const QWEN_REASONING_EFFORT_MODEL_CASES: QwenTokenPlanModelCase[] = [
 	...(["qwen-token-plan", "qwen-token-plan-cn"] as const).flatMap((provider) =>
@@ -136,21 +140,16 @@ const QWEN38_MODEL_CASES: QwenTokenPlanModelCase[] = (
 
 describe("Qwen Token Plan models", () => {
 	// #9021
-	it("exposes exactly the documented Individual text models", () => {
-		const modelIds = getModels("qwen-token-plan-individual")
-			.map((model) => model.id)
-			.sort();
+	it.each(["qwen-token-plan-individual", "qwen-token-plan-individual-cn"] as const)(
+		"exposes exactly the documented Individual text models on %s",
+		(provider) => {
+			const modelIds = getModels(provider)
+				.map((model) => model.id)
+				.sort();
 
-		expect(modelIds).toEqual([...INDIVIDUAL_TEXT_MODELS].sort());
-	});
-
-	it("exposes exactly the documented Individual text models on the China endpoint", () => {
-		const modelIds = getModels("qwen-token-plan-individual-cn")
-			.map((model) => model.id)
-			.sort();
-
-		expect(modelIds).toEqual([...INDIVIDUAL_TEXT_MODELS].sort());
-	});
+			expect(modelIds).toEqual([...INDIVIDUAL_TEXT_MODELS].sort());
+		},
+	);
 
 	// A plan-specific key wins over the shared regional key, and the shared key still works alone.
 	it.each([
@@ -238,7 +237,7 @@ describe("Qwen Token Plan models", () => {
 
 			expect(model.thinkingLevelMap).toMatchObject({
 				minimal: null,
-				low: modelId === "glm-5.3" ? "low" : null,
+				low: LOW_EFFORT_MODEL_IDS.has(modelId) ? "low" : null,
 				medium: null,
 				high: "high",
 				xhigh: null,

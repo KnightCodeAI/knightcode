@@ -27,7 +27,7 @@ export async function bootSession(
 	const sessionManager = SessionManager.inMemory(tempDir);
 	const resourceLoader = new DefaultResourceLoader({ cwd: tempDir, agentDir, settingsManager, extensionFactories });
 	await resourceLoader.reload();
-	const model = getModel("anthropic", "claude-sonnet-4-5")!;
+	const model = getModel("anthropic", "claude-sonnet-4-6")!;
 	const { session } = await createAgentSession({
 		cwd: tempDir,
 		agentDir,

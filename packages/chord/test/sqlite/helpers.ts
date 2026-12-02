@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import type { DurableObjectSqliteStorage } from "../../src/sqlite/cloudflare.ts";
 import type { SqliteExecutor } from "../../src/sqlite/index.ts";
+import { NodeSqliteDatabase } from "../../src/sqlite/node.ts";
 
 type SqlValue = ArrayBuffer | string | number | null;
 
@@ -95,3 +96,51 @@ export async function runChanges(database: SqliteExecutor): Promise<Record<strin
 
 /** What `runChanges` reports on every driver. */
 export const RUN_CHANGES = { insert: 1, update: 1, none: 0, bulk: 10, upsert: 1, delete: 1, bulkDelete: 10 };
+
+/** SQLite's authorizer action code of a `SELECT` and its answer allowing it (https://sqlite.org/c3ref/c_alter_table.html). */
+const SQLITE_SELECT = 21;
+const SQLITE_OK = 0;
+
+/**
+ * Whether compiles can be counted here: node:sqlite has `DatabaseSync.setAuthorizer` (Node 26 has it, Node 24.4 has
+ * not), and its SQLite keeps a prepared `ORDER BY ... LIMIT` read with a bound equality on an index prefix. SQLite 3.54
+ * plans such a read again at every run whatever its limit (measured: 3.53.4 compiles it once, 3.54.1 at every run, a
+ * literal `LIMIT 5` too), so there a count says nothing about how a statement binds its limit. Tests of compiles are
+ * skipped otherwise, saying so in their names.
+ */
+export const COUNTS_COMPILES = "setAuthorizer" in DatabaseSync.prototype && keepsOrderedReadsPrepared();
+
+function keepsOrderedReadsPrepared(): boolean {
+	const database = new DatabaseSync(":memory:");
+	try {
+		database.exec("CREATE TABLE probe (owner TEXT, id INTEGER, PRIMARY KEY (owner, id)) WITHOUT ROWID");
+		let compiles = 0;
+		(database as unknown as { setAuthorizer(authorize: (action: number) => number): void }).setAuthorizer((action) => {
+			if (action === SQLITE_SELECT) compiles++;
+			return SQLITE_OK;
+		});
+		const statement = database.prepare("SELECT id FROM probe WHERE owner = ? ORDER BY id LIMIT 5");
+		statement.all("a");
+		const before = compiles;
+		statement.all("a");
+		return compiles === before;
+	} finally {
+		database.close();
+	}
+}
+
+/**
+ * A Node SQLite facade on `:memory:` counting the `SELECT`s SQLite compiles: its authorizer is asked only while a
+ * statement compiles, so a cached statement that counts again was prepared again (a bound `LIMIT ?` does that at every
+ * run, D83). Needs `COUNTS_COMPILES`.
+ */
+export function compileCounting(): { readonly db: NodeSqliteDatabase; compiles(): number } {
+	const database = new DatabaseSync(":memory:");
+	let compiles = 0;
+	// `@types/node` 22 doesn't declare `setAuthorizer` (feature-detected by `COUNTS_COMPILES`).
+	(database as unknown as { setAuthorizer(authorize: (action: number) => number): void }).setAuthorizer((action) => {
+		if (action === SQLITE_SELECT) compiles++;
+		return SQLITE_OK;
+	});
+	return { db: new NodeSqliteDatabase(database), compiles: () => compiles };
+}

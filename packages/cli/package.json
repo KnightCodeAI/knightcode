@@ -1,6 +1,6 @@
 {
   "name": "@knightcodeai/cli",
-  "version": "0.24.2",
+  "version": "0.27.0",
   "description": "KnightCode — a local, BYOK terminal coding agent powered by OpenRouter.",
   "type": "module",
   "repository": {
@@ -55,6 +55,7 @@
     "@knightcode/codemode": "workspace:*",
     "@knightcode/mcp": "workspace:*",
     "@knightcode/remote": "workspace:*",
+    "@knightcode/schema": "workspace:*",
     "@knightcode/tools": "workspace:*",
     "@knightcode/tui": "workspace:*",
     "@types/cross-spawn": "6.0.6",
