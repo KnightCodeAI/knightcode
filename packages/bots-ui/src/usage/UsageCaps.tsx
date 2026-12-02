@@ -1,11 +1,11 @@
-// Usage caps on the Usage page: the caps on all bots together and what a reached cap stops, then every cap that is set
-// (the account's and each bot's) with its use this day or month. A bot's own caps are set in its settings, with the
-// same fields (CapFields).
+// Usage caps on the Usage page: the caps on all bots together, each bot's own caps (also in its settings, with the
+// same fields, CapFields), what a reached cap stops, then every cap that is set with its use this day or month.
 import type { Bot, CapLimits, CapState, UsageCaps as Caps } from "@knightcode/bots-protocol";
 import { useEffect, useState } from "react";
 import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
-import { useResource, useStore } from "../state/store.ts";
+import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
+import { BOTS, type BotList, useResource, useStore } from "../state/store.ts";
 
 const FIELDS = [
 	{ field: "dailyUsd", label: "Per day", unit: "usd" },
@@ -142,6 +142,14 @@ export function UsageCaps({ bots }: { bots: readonly Bot[] }) {
 		await store.api.updateAccount({ usageCaps: next });
 		await Promise.all([store.reload("account"), store.reload("usage-caps")]);
 	};
+	const saveBot = async (bot: Bot, next: CapLimits) => {
+		const saved = await store.api.updateBot({ botId: bot.id, caps: next });
+		store.set<BotList>(
+			BOTS,
+			(list) => list && { ...list, bots: list.bots.map((b) => (b.id === saved.id ? saved : b)) },
+		);
+		await store.reload("usage-caps");
+	};
 	const nameOf = (cap: CapState) =>
 		cap.scope === "account" ? "All bots" : (bots.find((bot) => bot.id === cap.botId)?.name ?? "A bot");
 	const states = data?.caps ?? [];
@@ -153,7 +161,7 @@ export function UsageCaps({ bots }: { bots: readonly Bot[] }) {
 					<div className="kb-usage-row__copy">
 						<span>All bots together</span>
 						<span className="kb-usage-row__hint">
-							Model use across your bots. Set one bot's own caps in its settings.
+							Model use across all your bots. A bot's own caps are under Each bot.
 						</span>
 					</div>
 					<CapFields label="All bots" limits={caps.account} onSave={(account) => save({ ...caps, account })} />
@@ -175,6 +183,28 @@ export function UsageCaps({ bots }: { bots: readonly Bot[] }) {
 					/>
 				</div>
 			</div>
+			{bots.length > 0 && (
+				<>
+					<h4 className="kb-usage-block__title kb-caps__sub">Each bot</h4>
+					<div className="kb-usage-card kb-usage-card--rows">
+						{bots.map((bot) => (
+							<div key={bot.id} className="kb-usage-row kb-caps__row" data-ref="bot-caps">
+								<div className="kb-usage-row__copy kb-caps__bot">
+									<BotAvatarView
+										shape={bot.avatar.shape}
+										color={bot.avatar.color}
+										size={20}
+										isInteractive={false}
+										isFollowingPointer={false}
+									/>
+									<span>{bot.name}</span>
+								</div>
+								<CapFields label={`${bot.name}'s caps`} limits={bot.caps} onSave={(next) => saveBot(bot, next)} />
+							</div>
+						))}
+					</div>
+				</>
+			)}
 			{states.length > 0 && (
 				<ul className="kb-caps__uses" aria-label="Caps and their use">
 					{states.map((cap) => (

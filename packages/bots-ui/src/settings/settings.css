@@ -1328,6 +1328,35 @@
 .kb-caps__use[data-tone="reached"] .kb-caps__caption {
 	color: var(--kb-color-danger);
 }
+.kb-caps__sub {
+	margin-top: var(--kb-space-16);
+}
+/* A bot's row of caps: its face and name in place of a hint. */
+.kb-usage-row__copy.kb-caps__bot {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--kb-space-8);
+}
+/* The spending limit: the list, and after Custom a dollar field beside it; a problem shows under both. */
+.kb-spend {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: var(--kb-space-6);
+	min-width: 0;
+}
+.kb-spend__controls {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+}
+.kb-spend .kb-caps__input {
+	width: 112px;
+}
+.kb-spend .kb-caps__problem {
+	max-width: 280px;
+	text-align: end;
+}
 @media (max-width: 640px) {
 	.kb-caps__fields {
 		grid-template-columns: repeat(2, minmax(0, 1fr));

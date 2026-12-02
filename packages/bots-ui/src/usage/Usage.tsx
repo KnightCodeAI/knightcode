@@ -1,8 +1,10 @@
 // Usage: the plan, this month's computer hours against what the plan includes, the spending limit for credits, and what
 // each bot used. Model costs are the providers' own; the user pays them directly.
 import type { Billing, Bot, UsageRow } from "@knightcode/bots-protocol";
+import { useEffect, useRef, useState } from "react";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { Button } from "../primitives/Button.tsx";
+import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useBots, useResource, useStore } from "../state/store.ts";
@@ -17,7 +19,104 @@ const LIMITS = [
 	{ value: "100", label: "$100" },
 ];
 
+const CUSTOM = "custom";
+
 const DAY = 86_400_000;
+
+/**
+ * The monthly limit on computer credits: a common amount from the list, or any amount the user types after choosing
+ * Custom (whole dollars or cents). Shown at once; saving waits on the computer, which can take seconds to answer.
+ */
+function SpendingLimit({ value }: { value: number | null }) {
+	const store = useStore();
+	const [typing, setTyping] = useState<string>();
+	const [problem, setProblem] = useState<string>();
+	const field = useRef<HTMLInputElement>(null);
+	const open = typing !== undefined;
+	// The list hands focus back to itself as it closes, after this renders: the field takes it once that is done.
+	useEffect(() => {
+		if (!open) return;
+		const timer = setTimeout(() => field.current?.focus(), 0);
+		return () => clearTimeout(timer);
+	}, [open]);
+	const current = value == null ? "none" : String(value);
+	const options = [
+		...(LIMITS.some((l) => l.value === current)
+			? LIMITS
+			: [...LIMITS, { value: current, label: `$${Number.isInteger(value) ? value : value?.toFixed(2)}` }]),
+		{ value: CUSTOM, label: "Custom…" },
+	];
+	const save = (next: number | null) => {
+		store.set<Billing>("billing", (billing) => billing && { ...billing, spendingLimit: next });
+		void store.api
+			.setSpendingLimit({ limit: next })
+			.then((saved) => store.set("billing", () => saved))
+			.catch(() => store.reload("billing"));
+	};
+	const saveTyped = () => {
+		if (typing === undefined) return;
+		const raw = typing.trim().replace(/[$,\s]/g, "");
+		// Left empty: nothing was typed, so the limit stays as it was.
+		if (!raw) {
+			setTyping(undefined);
+			return setProblem(undefined);
+		}
+		const amount = Number(raw);
+		if (!Number.isFinite(amount) || amount <= 0)
+			return setProblem("Type an amount above $0, such as 75 or 12.50, or choose None for no limit.");
+		const cents = Math.round(amount * 100) / 100;
+		setProblem(undefined);
+		setTyping(undefined);
+		if (cents !== value) save(cents);
+	};
+	return (
+		<div className="kb-spend">
+			<div className="kb-spend__controls">
+				{typing !== undefined && (
+					<span className="kb-caps__input" data-unit="usd">
+						<span className="kb-caps__prefix">$</span>
+						<Input
+							aria-label="Custom spending limit, in dollars"
+							data-ref="spending-limit-custom"
+							inputMode="decimal"
+							placeholder="Amount"
+							ref={field}
+							value={typing}
+							onChange={(event) => {
+								setTyping(event.target.value);
+								setProblem(undefined);
+							}}
+							onBlur={saveTyped}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") saveTyped();
+								if (event.key === "Escape") {
+									setTyping(undefined);
+									setProblem(undefined);
+								}
+							}}
+						/>
+					</span>
+				)}
+				<Select
+					label="Spending limit"
+					value={typing !== undefined ? CUSTOM : current}
+					options={options}
+					onValueChange={(next) => {
+						if (next === CUSTOM) return setTyping(value == null ? "" : String(value));
+						setTyping(undefined);
+						setProblem(undefined);
+						save(next === "none" ? null : Number(next));
+					}}
+				/>
+			</div>
+			{problem && (
+				<span className="kb-caps__problem" role="alert">
+					{problem}
+				</span>
+			)}
+		</div>
+	);
+}
 
 /** Scrolls to the billing part of this page (top-ups, receipts). */
 export function showBilling(): void {
@@ -105,8 +204,6 @@ export function Usage() {
 	);
 	const plan = billing?.plan ?? "none";
 	const subscribed = plan === "active" || plan === "trial";
-	const limit = billing?.spendingLimit == null ? "none" : String(billing.spendingLimit);
-	const limits = LIMITS.some((l) => l.value === limit) ? LIMITS : [...LIMITS, { value: limit, label: `$${limit}` }];
 	const planHint = billing.endsAt
 		? `Cancelled, ends on ${formatDay(billing.endsAt)}.`
 		: plan === "trial" && billing?.trialEndsAt
@@ -169,20 +266,7 @@ export function Usage() {
 									Monthly limit on computer credits. Bot purchases have their own limits in Payments.
 								</span>
 							</div>
-							<Select
-								label="Spending limit"
-								value={limit}
-								options={limits}
-								onValueChange={(value) => {
-									const next = value === "none" ? null : Number(value);
-									// Shown at once: saving waits on the computer, which can take seconds to answer.
-									store.set<Billing>("billing", (current) => current && { ...current, spendingLimit: next });
-									void store.api
-										.setSpendingLimit({ limit: next })
-										.then((saved) => store.set("billing", () => saved))
-										.catch(() => store.reload("billing"));
-								}}
-							/>
+							<SpendingLimit value={billing.spendingLimit ?? null} />
 						</div>
 					</div>
 				</section>
