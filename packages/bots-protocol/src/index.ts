@@ -1,6 +1,7 @@
 // Public entry point of @knightcode/bots-protocol.
 export * from "./api.ts";
 export * from "./avatars.ts";
+export * from "./routine-colors.ts";
 export * from "./entities.ts";
 export * from "./frames.ts";
 export * from "./page-frame.ts";

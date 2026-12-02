@@ -1,6 +1,7 @@
 // An in-memory KnightCode Bots backend that serves every route and frame, for UI work and tests.
 import { matchRoute, queryToRequest, type RouteName, type RouteRequest, type RouteResponse } from "../api.ts";
 import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarShape } from "../avatars.ts";
+import { freeRoutineColor } from "../routine-colors.ts";
 import {
 	type Approval,
 	type Bot,
@@ -1282,7 +1283,13 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		getRoutine: ({ id }) => find(state.routines, id, "routine"),
 		createRoutine: ({ endsAt, until, ...fields }) => {
 			bot(fields.botId);
-			const routine = { id: newId("rt"), ...fields, ...(endsAt ? { endsAt } : {}), ...(until ? { until } : {}) };
+			const routine = {
+				id: newId("rt"),
+				...fields,
+				color: fields.color ?? freeRoutineColor(state.routines.map((entry) => entry.color)),
+				...(endsAt ? { endsAt } : {}),
+				...(until ? { until } : {}),
+			};
 			state.routines.push(routine);
 			return routine;
 		},

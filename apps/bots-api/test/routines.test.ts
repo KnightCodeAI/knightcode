@@ -67,6 +67,20 @@ describe.skipIf(!testServerUrl)("routines", () => {
 	const mailTo = (address: string, body: string, authenticated = true) =>
 		postMail(other, MAIL_SECRET, { from: "Dana <dana@example.com>", to: address, raw: rawMail({ subject: "Review", body, authenticated }) });
 
+	it("gives each new routine the account's least-used colour, keeps one chosen, and lets the owner change it", async () => {
+		const { client, bot } = await accountWithBot(front, "Painter");
+		const made: Routine[] = [];
+		for (const name of ["One", "Two", "Three"])
+			made.push(await create(client, bot.id, { name, prompt: "Do it.", triggers: [], grant: noGrant }));
+		expect(made.map((routine) => routine.color)).toEqual(["blue", "orange", "violet"]);
+		// One chosen at creation is kept, and the next free one skips it.
+		expect((await create(client, bot.id, { name: "Four", prompt: "Do it.", triggers: [], grant: noGrant, color: "green" })).color).toBe("green");
+		expect((await create(client, bot.id, { name: "Five", prompt: "Do it.", triggers: [], grant: noGrant })).color).toBe("pink");
+		const changed = (await (await client.patch(`/api/routines/${made[0]!.id}`, { color: "teal" })).json()) as Routine;
+		expect(changed.color).toBe("teal");
+		expect((await client.patch(`/api/routines/${made[0]!.id}`, { color: "chartreuse" })).status).toBe(400);
+	}, 60_000);
+
 	it("hands a routine that waited five minutes behind a long turn to that turn, which does it after its next step", async () => {
 		let now = Date.UTC(2026, 0, 5, 10, 58);
 		setRoutineClock(() => now);

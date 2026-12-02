@@ -270,15 +270,68 @@
 	align-self: center;
 }
 
-/* The routines calendar: a month of rounded day cells under weekday pills. A day with runs shows its bots' faces, a
-   wash of the first bot's colour and a status dot (teal to come, green ran, red failed); it lifts on hover and grows
-   into a card of that day's runs over a blurred calendar. Cells come in with a short stagger when a month opens. */
+/* The routine palette (ROUTINE_COLORS): fourteen hues set far apart, brighter on dark and deeper on light so each
+   reads on its theme's surface and as a tint. */
+:root,
+[data-theme="dark"] {
+	--kb-routine-blue: rgb(70, 152, 255);
+	--kb-routine-orange: rgb(255, 140, 56);
+	--kb-routine-violet: rgb(166, 120, 255);
+	--kb-routine-green: rgb(46, 204, 122);
+	--kb-routine-pink: rgb(255, 102, 176);
+	--kb-routine-teal: rgb(32, 199, 184);
+	--kb-routine-yellow: rgb(245, 196, 54);
+	--kb-routine-red: rgb(255, 92, 92);
+	--kb-routine-indigo: rgb(112, 124, 255);
+	--kb-routine-lime: rgb(160, 214, 58);
+	--kb-routine-magenta: rgb(222, 98, 240);
+	--kb-routine-sky: rgb(76, 200, 246);
+	--kb-routine-brown: rgb(190, 132, 84);
+	--kb-routine-slate: rgb(146, 162, 186);
+}
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme="dark"]) {
+		--kb-routine-blue: rgb(22, 112, 230);
+		--kb-routine-orange: rgb(226, 104, 16);
+		--kb-routine-violet: rgb(124, 78, 232);
+		--kb-routine-green: rgb(18, 158, 88);
+		--kb-routine-pink: rgb(222, 52, 140);
+		--kb-routine-teal: rgb(8, 148, 138);
+		--kb-routine-yellow: rgb(196, 142, 0);
+		--kb-routine-red: rgb(214, 46, 52);
+		--kb-routine-indigo: rgb(72, 86, 226);
+		--kb-routine-lime: rgb(104, 160, 18);
+		--kb-routine-magenta: rgb(176, 56, 202);
+		--kb-routine-sky: rgb(8, 146, 204);
+		--kb-routine-brown: rgb(148, 94, 50);
+		--kb-routine-slate: rgb(92, 108, 134);
+	}
+}
+[data-theme="light"] {
+	--kb-routine-blue: rgb(22, 112, 230);
+	--kb-routine-orange: rgb(226, 104, 16);
+	--kb-routine-violet: rgb(124, 78, 232);
+	--kb-routine-green: rgb(18, 158, 88);
+	--kb-routine-pink: rgb(222, 52, 140);
+	--kb-routine-teal: rgb(8, 148, 138);
+	--kb-routine-yellow: rgb(196, 142, 0);
+	--kb-routine-red: rgb(214, 46, 52);
+	--kb-routine-indigo: rgb(72, 86, 226);
+	--kb-routine-lime: rgb(104, 160, 18);
+	--kb-routine-magenta: rgb(176, 56, 202);
+	--kb-routine-sky: rgb(8, 146, 204);
+	--kb-routine-brown: rgb(148, 94, 50);
+	--kb-routine-slate: rgb(92, 108, 134);
+}
+
+/* The routines calendar: a month of rounded day cells under weekday pills. Each routine has its own colour; a day
+   names its routines as chips in their colours, with a mark for how the runs stand (ring to come, dot ran, alert
+   failed). A key of the month's routines picks one out. A day lifts on hover and grows into a card over a blurred
+   calendar. Cells come in with a short stagger when a month opens. */
 .kb-calendar {
-	--kb-cal-next: var(--kb-avatar-cyan);
-	--kb-cal-done: var(--kb-avatar-green);
-	--kb-cal-failed: var(--kb-color-danger);
 	--kb-cal-cell: var(--kb-color-fill);
 	--kb-cal-cell-hover: var(--kb-color-fill-hover);
+	--kb-cal-failed: var(--kb-color-danger);
 	--kb-cal-ease: cubic-bezier(0.22, 1, 0.36, 1);
 	position: relative;
 	display: flex;
@@ -301,6 +354,7 @@
 .kb-calendar__step,
 .kb-calendar__close {
 	display: inline-grid;
+	flex: none;
 	place-items: center;
 	width: 28px;
 	height: 28px;
@@ -330,33 +384,85 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* What the dots mean, quietly under the bar. */
-.kb-calendar__legend {
-	display: flex;
-	gap: var(--kb-space-12);
-	color: var(--kb-color-text-tertiary);
-	font-size: var(--kb-font-size-xs);
+/* A run's mark in its routine's colour: a ring to come, a filled dot ran, an alert failed. */
+.kb-calendar__mark {
+	display: inline-block;
+	flex: none;
+	width: 8px;
+	height: 8px;
+	box-sizing: border-box;
+	border-radius: 50%;
+	background: var(--kb-routine, var(--kb-color-text-secondary));
 }
-.kb-calendar__legend span {
-	display: inline-flex;
+.kb-calendar__mark[data-state="next"] {
+	border: 1.5px solid var(--kb-routine, var(--kb-color-text-secondary));
+	background: transparent;
+}
+svg.kb-calendar__mark {
+	width: 11px;
+	height: 11px;
+	margin: -1.5px;
+	border-radius: 0;
+	background: none;
+	color: var(--kb-cal-failed);
+}
+
+/* The month's routines, each a chip in its colour; pointing picks one out, pressing shows only its days. */
+.kb-calendar__key {
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--kb-space-6);
 }
-.kb-calendar__legend span::before {
-	content: "";
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--kb-cal-dot);
+.kb-calendar__key-item {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	max-width: 200px;
+	height: 26px;
+	padding: 0 var(--kb-space-10) 0 var(--kb-space-8);
+	overflow: hidden;
+	border: 1px solid color-mix(in srgb, var(--kb-routine) 35%, transparent);
+	border-radius: var(--kb-radius-full);
+	background: color-mix(in srgb, var(--kb-routine) 10%, transparent);
+	color: var(--kb-color-text);
+	font: inherit;
+	font-size: var(--kb-font-size-xs);
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		opacity 200ms ease,
+		background-color 150ms ease,
+		border-color 150ms ease;
 }
-.kb-calendar [data-state="next"] {
-	--kb-cal-dot: var(--kb-cal-next);
+.kb-calendar__key-item[aria-pressed="true"] {
+	border-color: var(--kb-routine);
+	background: color-mix(in srgb, var(--kb-routine) 24%, transparent);
 }
-.kb-calendar [data-state="done"] {
-	--kb-cal-dot: var(--kb-cal-done);
+.kb-calendar__key-item[data-dim] {
+	opacity: 0.45;
 }
-.kb-calendar [data-state="failed"] {
-	--kb-cal-dot: var(--kb-cal-failed);
+.kb-calendar__swatch {
+	display: inline-block;
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 3px;
+	background: var(--kb-routine);
+}
+.kb-calendar__marks {
+	display: inline-flex;
+	gap: var(--kb-space-10);
+	margin-inline-start: auto;
+	color: var(--kb-color-text-tertiary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-calendar__marks > span {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-4);
 }
 
 .kb-calendar__month {
@@ -397,21 +503,25 @@
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	align-items: center;
-	justify-content: flex-end;
-	height: 72px;
-	padding: 0 0 var(--kb-space-8);
+	align-items: stretch;
+	justify-content: space-between;
+	gap: var(--kb-space-4);
+	min-width: 0;
+	height: 64px;
+	padding: var(--kb-space-8);
 	border: 1px solid transparent;
 	border-radius: 14px;
 	background: var(--kb-cal-cell);
 	color: var(--kb-color-text);
 	font: inherit;
+	text-align: start;
 	animation: kb-cal-cell-in 400ms var(--kb-cal-ease) backwards;
 	transition:
 		transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
 		background-color 300ms ease,
 		border-color 300ms ease,
-		box-shadow 300ms ease;
+		box-shadow 300ms ease,
+		opacity 200ms ease;
 }
 @keyframes kb-cal-cell-in {
 	from {
@@ -423,9 +533,8 @@
 	background: transparent;
 	animation: none;
 }
-/* A day with runs: a wash of its first bot's colour. */
-.kb-calendar__cell[data-state] {
-	background: color-mix(in srgb, var(--kb-cal-tint, var(--kb-cal-next)) 12%, var(--kb-cal-cell));
+.kb-calendar__cell[data-dim] {
+	opacity: 0.35;
 }
 button.kb-calendar__cell {
 	cursor: pointer;
@@ -433,17 +542,22 @@ button.kb-calendar__cell {
 @media (hover: hover) and (pointer: fine) {
 	button.kb-calendar__cell:hover {
 		z-index: 2;
-		transform: scale(1.08);
-		border-color: color-mix(in srgb, var(--kb-cal-tint, var(--kb-cal-next)) 45%, transparent);
-		background: color-mix(in srgb, var(--kb-cal-tint, var(--kb-cal-next)) 18%, var(--kb-cal-cell-hover));
+		transform: scale(1.06);
+		border-color: var(--kb-color-border-strong);
+		background: var(--kb-cal-cell-hover);
 		box-shadow: 0 10px 20px rgb(0 0 0 / 0.18);
 	}
 	.kb-calendar__step:hover,
 	.kb-calendar__close:hover,
-	.kb-calendar__run:hover,
 	.kb-calendar__event:hover {
 		background: var(--kb-color-fill-hover);
 		color: var(--kb-color-text);
+	}
+	.kb-calendar__run:hover {
+		background: color-mix(in srgb, var(--kb-routine) 16%, transparent);
+	}
+	.kb-calendar__key-item:hover {
+		background: color-mix(in srgb, var(--kb-routine) 18%, transparent);
 	}
 }
 button.kb-calendar__cell:active {
@@ -453,17 +567,22 @@ button.kb-calendar__cell:active {
 .kb-calendar__run:focus-visible,
 .kb-calendar__event:focus-visible,
 .kb-calendar__step:focus-visible,
-.kb-calendar__close:focus-visible {
+.kb-calendar__close:focus-visible,
+.kb-calendar__key-item:focus-visible {
 	outline: 2px solid var(--kb-color-accent);
 	outline-offset: 1px;
 }
 .kb-calendar__num {
+	order: 2;
+	align-self: flex-end;
+	padding-inline-end: var(--kb-space-2);
 	color: var(--kb-color-text-secondary);
 	font-size: var(--kb-font-size-xs);
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
+	line-height: 1;
 }
-.kb-calendar__cell[data-past]:not([data-state]) .kb-calendar__num {
+.kb-calendar__cell[data-past]:not([data-busy]) .kb-calendar__num {
 	color: var(--kb-color-text-tertiary);
 }
 .kb-calendar__cell[data-today] {
@@ -473,33 +592,72 @@ button.kb-calendar__cell:active {
 	color: var(--kb-color-text);
 	font-weight: 700;
 }
-.kb-calendar__faces {
-	position: absolute;
-	top: var(--kb-space-8);
-	left: 50%;
+/* The day's routines: one dot each in its colour (ring to come, filled ran, filled with a red outline failed), then
+   "+N". The routine the key points at grows. */
+.kb-calendar__dots {
 	display: flex;
-	align-items: center;
-	transform: translateX(-50%);
-	pointer-events: none;
+	flex-wrap: wrap;
+	align-content: flex-start;
+	gap: 5px;
+	min-width: 0;
+	padding: 2px;
 }
-.kb-calendar__faces > * + * {
-	margin-inline-start: -5px;
+.kb-calendar__dot {
+	display: inline-block;
+	flex: none;
+	width: 10px;
+	height: 10px;
+	box-sizing: border-box;
+	border-radius: 50%;
+	background: var(--kb-routine, var(--kb-color-text-secondary));
+	transition: transform 200ms var(--kb-cal-ease);
+}
+.kb-calendar__dot[data-state="next"] {
+	border: 2px solid var(--kb-routine, var(--kb-color-text-secondary));
+	background: transparent;
+}
+.kb-calendar__dot[data-state="failed"] {
+	box-shadow:
+		0 0 0 1.5px var(--kb-cal-cell),
+		0 0 0 3px var(--kb-cal-failed);
+}
+.kb-calendar__dot[data-picked] {
+	transform: scale(1.35);
+}
+.kb-calendar__marks .kb-calendar__dot {
+	width: 8px;
+	height: 8px;
+}
+.kb-calendar__marks .kb-calendar__dot[data-state="next"] {
+	border-width: 1.5px;
+}
+.kb-calendar__marks .kb-calendar__dot[data-state="failed"] {
+	box-shadow:
+		0 0 0 1px var(--kb-color-surface),
+		0 0 0 2.5px var(--kb-cal-failed);
 }
 .kb-calendar__more {
-	margin-inline-start: 2px;
 	color: var(--kb-color-text-secondary);
 	font-size: 10px;
 	font-weight: 600;
+	line-height: 10px;
 }
-.kb-calendar__dot {
+/* A day with a failed run: a red badge on its corner. */
+.kb-calendar__alert {
 	position: absolute;
-	top: -1px;
-	right: -1px;
-	width: 8px;
-	height: 8px;
+	top: -4px;
+	right: -4px;
+	display: grid;
+	place-items: center;
+	width: 15px;
+	height: 15px;
 	border: 2px solid var(--kb-color-surface);
 	border-radius: 50%;
-	background: var(--kb-cal-dot);
+	background: var(--kb-cal-failed);
+	color: #fff;
+	font-size: 9px;
+	font-weight: 800;
+	line-height: 1;
 }
 
 /* The day card: a blurred calendar under it, the card itself grown from the day's cell. */
@@ -526,11 +684,11 @@ button.kb-calendar__cell:active {
 	background: var(--kb-color-surface);
 	box-shadow: 0 30px 60px rgb(0 0 0 / 0.28);
 	transition:
-		top var(--kb-cal-open-ms) var(--kb-cal-ease),
-		left var(--kb-cal-open-ms) var(--kb-cal-ease),
-		width var(--kb-cal-open-ms) var(--kb-cal-ease),
-		height var(--kb-cal-open-ms) var(--kb-cal-ease),
-		border-radius var(--kb-cal-open-ms) var(--kb-cal-ease),
+		top 560ms var(--kb-cal-ease),
+		left 560ms var(--kb-cal-ease),
+		width 560ms var(--kb-cal-ease),
+		height 420ms var(--kb-cal-ease),
+		border-radius 560ms var(--kb-cal-ease),
 		opacity 200ms ease;
 }
 .kb-calendar__card[data-open] {
@@ -539,20 +697,21 @@ button.kb-calendar__cell:active {
 .kb-calendar__card[data-closing] {
 	opacity: 0;
 	transition:
-		top var(--kb-cal-close-ms) var(--kb-cal-ease),
-		left var(--kb-cal-close-ms) var(--kb-cal-ease),
-		width var(--kb-cal-close-ms) var(--kb-cal-ease),
-		height var(--kb-cal-close-ms) var(--kb-cal-ease),
-		border-radius var(--kb-cal-close-ms) var(--kb-cal-ease),
+		top 440ms var(--kb-cal-ease),
+		left 440ms var(--kb-cal-ease),
+		width 440ms var(--kb-cal-ease),
+		height 440ms var(--kb-cal-ease),
+		border-radius 440ms var(--kb-cal-ease),
 		opacity 200ms ease 240ms;
 }
-/* The card's content keeps its final width, so it does not reflow while the card grows; it fades in once moving. */
+/* The card's content keeps its final width, so it does not reflow while the card grows; it fades in once moving, and
+   again when the card turns from the day's list to one run. */
 .kb-calendar__card-body {
 	display: flex;
 	flex-direction: column;
-	width: min(360px, 100%);
-	min-width: 280px;
-	max-height: 420px;
+	width: min(380px, 100%);
+	min-width: 300px;
+	max-height: 480px;
 	overflow-y: auto;
 	opacity: 0;
 	transition: opacity 200ms ease;
@@ -560,6 +719,13 @@ button.kb-calendar__cell:active {
 .kb-calendar__card[data-open] .kb-calendar__card-body {
 	opacity: 1;
 	transition-delay: 150ms;
+	animation: kb-cal-view-in 260ms var(--kb-cal-ease);
+}
+@keyframes kb-cal-view-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
 }
 .kb-calendar__card-head {
 	display: flex;
@@ -572,10 +738,12 @@ button.kb-calendar__cell:active {
 .kb-calendar__card-date {
 	display: flex;
 	align-items: center;
-	gap: var(--kb-space-12);
+	gap: var(--kb-space-10);
+	min-width: 0;
 }
 .kb-calendar__card-day {
 	display: grid;
+	flex: none;
 	place-items: center;
 	width: 36px;
 	height: 36px;
@@ -586,13 +754,39 @@ button.kb-calendar__cell:active {
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 }
+/* A run's badge: a tile in its routine's colour, with the run's mark on it. */
+.kb-calendar__badge {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 12px;
+	background: color-mix(in srgb, var(--kb-routine) 22%, var(--kb-color-surface));
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-routine) 45%, transparent);
+}
+.kb-calendar__badge .kb-calendar__mark {
+	width: 12px;
+	height: 12px;
+}
+.kb-calendar__badge svg.kb-calendar__mark {
+	width: 16px;
+	height: 16px;
+	margin: 0;
+}
 .kb-calendar__card-title {
 	display: flex;
 	flex-direction: column;
+	min-width: 0;
 	color: var(--kb-color-text);
 	font-size: var(--kb-font-size-md);
 	font-weight: 600;
 	letter-spacing: -0.2px;
+}
+.kb-calendar__card-title > :first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .kb-calendar__card-sub {
 	color: var(--kb-color-text-secondary);
@@ -602,7 +796,9 @@ button.kb-calendar__cell:active {
 }
 
 .kb-calendar__runs,
-.kb-calendar__event-list {
+.kb-calendar__event-list,
+.kb-calendar__when,
+.kb-calendar__flags {
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-2);
@@ -611,6 +807,7 @@ button.kb-calendar__cell:active {
 	list-style: none;
 }
 .kb-calendar__runs {
+	gap: var(--kb-space-4);
 	padding: var(--kb-space-8);
 }
 .kb-calendar__run {
@@ -620,9 +817,9 @@ button.kb-calendar__cell:active {
 	width: 100%;
 	padding: var(--kb-space-8) var(--kb-space-10);
 	border: 0;
-	border-inline-start: 3px solid var(--kb-cal-tint, var(--kb-color-border));
 	border-radius: var(--kb-radius-md);
-	background: color-mix(in srgb, var(--kb-cal-tint, transparent) 7%, transparent);
+	background: color-mix(in srgb, var(--kb-routine) 8%, transparent);
+	box-shadow: inset 3px 0 0 var(--kb-routine);
 	color: var(--kb-color-text);
 	font: inherit;
 	text-align: start;
@@ -630,6 +827,11 @@ button.kb-calendar__cell:active {
 	transition:
 		background-color 150ms ease,
 		transform 120ms var(--kb-ease-out);
+}
+.kb-calendar__chevron {
+	flex: none;
+	margin-inline-start: auto;
+	color: var(--kb-color-text-tertiary);
 }
 .kb-calendar__event {
 	display: flex;
@@ -657,24 +859,14 @@ button.kb-calendar__cell:active {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
-	gap: var(--kb-space-4);
-	min-width: 72px;
+	gap: var(--kb-space-6);
+	min-width: 74px;
 	color: var(--kb-color-text-secondary);
 	font-size: var(--kb-font-size-xs);
 	font-variant-numeric: tabular-nums;
 }
-.kb-calendar__run[data-state="done"] .kb-calendar__time {
-	color: var(--kb-cal-done);
-}
 .kb-calendar__run[data-state="failed"] .kb-calendar__time {
 	color: var(--kb-cal-failed);
-}
-.kb-calendar__pending {
-	width: 8px;
-	height: 8px;
-	margin: 0 2px;
-	border-radius: 50%;
-	background: var(--kb-cal-next);
 }
 .kb-calendar__what {
 	display: flex;
@@ -683,6 +875,9 @@ button.kb-calendar__cell:active {
 	min-width: 0;
 }
 .kb-calendar__name {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-6);
 	max-width: 100%;
 	overflow: hidden;
 	font-size: var(--kb-font-size-sm);
@@ -702,10 +897,94 @@ button.kb-calendar__cell:active {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.kb-calendar__run[data-state="done"] .kb-calendar__name,
-.kb-calendar__run[data-state="failed"] .kb-calendar__name {
+
+/* One run's details: how it went, what it found, what the routine does and when it runs, then its links. */
+.kb-calendar__facts {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-12);
+	padding: var(--kb-space-12) var(--kb-space-16);
+}
+.kb-calendar__status {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	margin: 0;
+	padding: var(--kb-space-6) var(--kb-space-10);
+	border-radius: var(--kb-radius-md);
+	background: color-mix(in srgb, var(--kb-routine) 10%, transparent);
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-sm);
+}
+.kb-calendar__status svg {
+	flex: none;
+	color: var(--kb-routine);
+}
+.kb-calendar__status[data-state="failed"] {
+	background: color-mix(in srgb, var(--kb-cal-failed) 12%, transparent);
+}
+.kb-calendar__status[data-state="failed"] svg {
+	color: var(--kb-cal-failed);
+}
+.kb-calendar__fact {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4);
+}
+.kb-calendar__fact h4 {
+	margin: 0;
+	color: var(--kb-color-text-tertiary);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.5px;
+	text-transform: uppercase;
+}
+.kb-calendar__result,
+.kb-calendar__prompt {
+	margin: 0;
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-sm);
+	line-height: 1.5;
+	white-space: pre-wrap;
+}
+.kb-calendar__result[data-empty] {
 	color: var(--kb-color-text-secondary);
 }
+.kb-calendar__prompt {
+	display: -webkit-box;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	line-clamp: 4;
+}
+.kb-calendar__when {
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+}
+.kb-calendar__when li:first-child {
+	color: var(--kb-color-text);
+}
+.kb-calendar__flags {
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: var(--kb-space-4);
+}
+.kb-calendar__flags li {
+	padding: 2px var(--kb-space-8);
+	border-radius: var(--kb-radius-full);
+	background: var(--kb-color-fill);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-calendar__card-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-12) var(--kb-space-16) var(--kb-space-16);
+	border-top: 1px solid var(--kb-color-border-faint);
+}
+
 .kb-calendar__events {
 	display: flex;
 	flex-direction: column;
@@ -742,14 +1021,21 @@ button.kb-calendar__cell:active {
 	}
 	.kb-calendar__cell {
 		height: 52px;
-		padding-bottom: var(--kb-space-4);
+		padding: var(--kb-space-4);
 		border-radius: 10px;
 	}
-	.kb-calendar__faces {
-		top: var(--kb-space-4);
+	.kb-calendar__dots {
+		gap: 3px;
 	}
-	.kb-calendar__faces > :nth-child(n + 2) {
-		display: none;
+	.kb-calendar__dot {
+		width: 7px;
+		height: 7px;
+	}
+	.kb-calendar__dot[data-state="next"] {
+		border-width: 1.5px;
+	}
+	.kb-calendar__marks {
+		margin-inline-start: 0;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -757,7 +1043,11 @@ button.kb-calendar__cell:active {
 		animation: none;
 		transition:
 			background-color 150ms ease,
-			border-color 150ms ease;
+			border-color 150ms ease,
+			opacity 150ms ease;
+	}
+	.kb-calendar__card[data-open] .kb-calendar__card-body {
+		animation: none;
 	}
 	button.kb-calendar__cell:hover,
 	button.kb-calendar__cell:active,
@@ -813,4 +1103,34 @@ button.kb-calendar__cell:active {
 	justify-content: flex-end;
 	gap: var(--kb-space-8);
 	padding-top: var(--kb-space-4);
+}
+
+/* A routine's colour: a row of swatches, the chosen one ringed. */
+.kb-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--kb-space-8);
+}
+.kb-swatch {
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: var(--kb-swatch);
+	box-shadow: 0 0 0 2px var(--kb-color-surface), 0 0 0 3px transparent;
+	cursor: pointer;
+	transition:
+		box-shadow 150ms ease,
+		transform 120ms var(--kb-ease-out);
+}
+.kb-swatch[aria-checked="true"] {
+	box-shadow: 0 0 0 2px var(--kb-color-surface), 0 0 0 4px var(--kb-swatch);
+}
+.kb-swatch:active {
+	transform: scale(0.92);
+}
+.kb-swatch:focus-visible {
+	outline: 2px solid var(--kb-color-accent);
+	outline-offset: 4px;
 }

@@ -133,6 +133,7 @@ const RoutineFields = {
 		"triggers",
 		"grant",
 		"active",
+		"color",
 		"model",
 		"note",
 		"tellOnly",

@@ -1,8 +1,17 @@
 // A routine: its prompt, triggers (any of which fires it), standing grant, optional model, Active, Test run and run
 // history. Shown in the bot's details pane.
-import { ApiError, type Bot, type Grant, type Routine, type Trigger } from "@knightcode/bots-protocol";
+import {
+	ApiError,
+	type Bot,
+	freeRoutineColor,
+	type Grant,
+	ROUTINE_COLORS,
+	type Routine,
+	type RoutineColor,
+	type Trigger,
+} from "@knightcode/bots-protocol";
 import { ChevronLeft } from "../icons/index.ts";
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { ModelPicker } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
@@ -62,6 +71,11 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	const [until, setUntil] = useState(routine?.until ?? "");
 	const [tellOnly, setTellOnly] = useState(routine?.tellOnly === true);
 	const [beside, setBeside] = useState(routine?.whenBusy !== "wait");
+	const { data: everyRoutine } = useResource("routines:all", (api) => api.listRoutines({}));
+	// A new routine starts on the colour it would get anyway: the account's least-used one.
+	const [color, setColor] = useState<RoutineColor | undefined>(routine?.color);
+	const shownColor =
+		color ?? freeRoutineColor((everyRoutine?.routines ?? []).filter((r) => r.id !== routine?.id).map((r) => r.color));
 	const [busy, setBusy] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	// The copy this editor started from: a save from it is refused once the routine changed elsewhere.
@@ -78,6 +92,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 		triggers,
 		grant,
 		active,
+		color: shownColor,
 		model: ownModel ? model : undefined,
 		tellOnly,
 		whenBusy: beside ? ("alongside" as const) : ("wait" as const),
@@ -125,6 +140,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 				<span className="kb-settings__label">Name</span>
 				<Input placeholder="Weekday standup notes" value={name} onChange={(e) => setName(e.target.value)} />
 			</label>
+			<RoutineColorField value={shownColor} onChange={setColor} />
 			<label className="kb-settings__field">
 				<span className="kb-settings__label">What to do each time</span>
 				<Textarea
@@ -257,6 +273,31 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 					It will no longer run. This cannot be undone.
 				</Confirm>
 			)}
+		</div>
+	);
+}
+
+/** The routine's colour on the calendar: one swatch per colour of the routine palette. */
+function RoutineColorField({ value, onChange }: { value: RoutineColor; onChange: (color: RoutineColor) => void }) {
+	return (
+		<div className="kb-settings__field">
+			<span className="kb-settings__label" id="routine-color-label">
+				Colour on the calendar
+			</span>
+			<div className="kb-swatches" role="radiogroup" aria-labelledby="routine-color-label">
+				{ROUTINE_COLORS.map((color) => (
+					<button
+						key={color}
+						type="button"
+						role="radio"
+						aria-checked={value === color}
+						aria-label={color}
+						className="kb-swatch"
+						style={{ "--kb-swatch": `var(--kb-routine-${color})` } as CSSProperties}
+						onClick={() => onChange(color)}
+					/>
+				))}
+			</div>
 		</div>
 	);
 }

@@ -1,6 +1,7 @@
 // The records every KnightCode Bots client and the Worker exchange, as TypeBox schemas.
 import { type Static, type TSchema, Type } from "typebox";
 import { AvatarSchema } from "./avatars.ts";
+import { RoutineColorSchema } from "./routine-colors.ts";
 
 const Id = Type.String({ minLength: 1 });
 /** Milliseconds since the Unix epoch. */
@@ -587,6 +588,8 @@ export const RoutineSchema = Type.Object({
 	triggers: Type.Array(TriggerSchema),
 	grant: GrantSchema,
 	active: Type.Boolean(),
+	/** Its colour on the calendar; a new routine takes the account's least-used one (freeRoutineColor). */
+	color: Opt(RoutineColorSchema),
 	model: Opt(ModelRefSchema),
 	/** Kept from an import: the trigger descriptions the recipe had no field for. */
 	note: Opt(Type.String()),

@@ -4,7 +4,15 @@
 // catch-up run that is told it is late. One-off reminders are schedules that fire once. A routine can end: on a date
 // (no run starts after it, and it turns itself off) or when the bot reaches the outcome it runs until. Copied from the Worker's
 // routines/routines.ts; its edges changed from the bot object's SQLite and D1 to `Sql` in the account's scope.
-import { isReminder, type Grant, type ModelRef, type Routine, type Trigger } from "@knightcode/bots-protocol";
+import {
+	freeRoutineColor,
+	isReminder,
+	type Grant,
+	type ModelRef,
+	type Routine,
+	type RoutineColor,
+	type Trigger,
+} from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { nextFire } from "./schedule.ts";
 
@@ -21,6 +29,8 @@ export interface RoutineInput {
 	triggers: Trigger[];
 	grant: Grant;
 	active?: boolean;
+	/** Its calendar colour; a new routine without one takes the account's least-used colour. */
+	color?: RoutineColor;
 	model?: ModelRef;
 	/** No run starts after this time; null clears it. */
 	endsAt?: number | null;
@@ -68,6 +78,7 @@ type Row = {
 	when_busy: string | null;
 	ended: string | null;
 	last_check: NonNullable<Routine["lastCheck"]> | null;
+	color: RoutineColor | null;
 };
 
 const toRoutine = (row: Row): Routine => ({
@@ -78,6 +89,7 @@ const toRoutine = (row: Row): Routine => ({
 	triggers: row.triggers,
 	grant: row.grant_json,
 	active: row.active,
+	...(row.color ? { color: row.color } : {}),
 	...(row.model ? { model: row.model } : {}),
 	...(row.next_at ? { nextRunAt: Number(row.next_at) } : {}),
 	...(row.last_run_at ? { lastRunAt: Number(row.last_run_at) } : {}),
@@ -186,8 +198,18 @@ export class RoutineStore {
 	async create(input: RoutineInput, options: { madeByBot?: boolean } = {}): Promise<Routine> {
 		const id = `rt_${crypto.randomUUID()}`;
 		const now = routineNow();
+		// Each routine its own colour while the palette lasts: the least-used one across the account's routines.
+		const color =
+			input.color ??
+			freeRoutineColor(
+				(
+					await this.#sql.query<{ color: string | null }>("SELECT color FROM routines WHERE account_id = $1", [
+						this.#accountId,
+					])
+				).rows.map((row) => row.color ?? undefined),
+			);
 		await this.#sql.query(
-			"INSERT INTO routines (id, account_id, bot_id, name, prompt, triggers, grant_json, active, model, next_at, created_at, updated_at, made_by_bot, ends_at, until_text, tell_only, when_busy) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15, $16)",
+			"INSERT INTO routines (id, account_id, bot_id, name, prompt, triggers, grant_json, active, model, next_at, created_at, updated_at, made_by_bot, ends_at, until_text, tell_only, when_busy, color) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15, $16, $17)",
 			[
 				id,
 				this.#accountId,
@@ -205,6 +227,7 @@ export class RoutineStore {
 				cleanUntil(input.until),
 				input.tellOnly === true,
 				input.whenBusy === "wait" ? "wait" : null,
+				color,
 			],
 		);
 		return (await this.get(id))!;
@@ -229,7 +252,7 @@ export class RoutineStore {
 				? null
 				: (current.ended ?? null);
 		await this.#sql.query(
-			"UPDATE routines SET name = $1, prompt = $2, triggers = $3, grant_json = $4, active = $5, model = $6, next_at = $7, updated_at = $8, ends_at = $10, until_text = $11, tell_only = $12, ended = $13, when_busy = $14 WHERE id = $9",
+			"UPDATE routines SET name = $1, prompt = $2, triggers = $3, grant_json = $4, active = $5, model = $6, next_at = $7, updated_at = $8, ends_at = $10, until_text = $11, tell_only = $12, ended = $13, when_busy = $14, color = $15 WHERE id = $9",
 			[
 				next.name,
 				next.prompt,
@@ -246,6 +269,7 @@ export class RoutineStore {
 				next.tellOnly === true,
 				ended,
 				next.whenBusy === "wait" ? "wait" : null,
+				next.color ?? null,
 			],
 		);
 		return (await this.get(id))!;

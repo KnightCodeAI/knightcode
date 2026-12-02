@@ -1,13 +1,42 @@
-// Every bot's routines on one month: a grid of day cells (Monday first) under the weekday pills, each day showing the
-// bots that run then and a dot for how its runs stand (teal to come, green ran, red failed). Choosing a day grows its
-// cell into a card in the middle of the calendar listing that day's runs, at the times the scheduler fires them; a run
-// opens its routine. Below, the routines that start on an event instead of a time.
+// Every routine on one month: a grid of day cells (Monday first) under the weekday pills. Each routine has its own colour
+// (chosen in its editor), and a day lists the routines that run then as chips in their colours; the chip's mark says how
+// its runs stand: a ring to come, a filled dot ran, an alert failed. The routines of the month form a key above the grid;
+// pointing at one picks it out, pressing it shows only its days. Choosing a day grows its cell into a card: a day with
+// one run opens on that run, a busier day lists its runs, and a run opens to its routine, result, schedule and links.
+// Below, the routines that start on an event instead of a time.
 // The look and the cell-to-card expansion are adapted from the MIT-licensed "Cell-to-Card Calendar Expansion"
 // component (Cue Foundations), rewritten for this app's tokens, data and keyboard use.
-import type { Bot, Routine, Run, Trigger } from "@knightcode/bots-protocol";
-import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type Bot,
+	ROUTINE_COLORS,
+	type Routine,
+	type RoutineColor,
+	type Run,
+	type Trigger,
+} from "@knightcode/bots-protocol";
+import {
+	type CSSProperties,
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
-import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Copy, Link, X } from "../icons/index.ts";
+import {
+	ChevronLeft,
+	ChevronRight,
+	CircleAlert,
+	CircleCheck,
+	CalendarClock,
+	Copy,
+	Link,
+	MessageCircle,
+	SquarePen,
+	X,
+} from "../icons/index.ts";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
@@ -15,6 +44,8 @@ import { Popover } from "../primitives/Popover.tsx";
 import { useToast } from "../primitives/Toast.tsx";
 import { navigate } from "../shell/routes.ts";
 import { useBots, useResource, useStore } from "../state/store.ts";
+import { runDuration } from "./RunHistory.tsx";
+import { triggerWords } from "./schedule-words.ts";
 
 /** Midnight on the Monday of the week `time` falls in, in this device's time zone. */
 export function weekStart(time: number): number {
@@ -58,35 +89,69 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** One run on the calendar: done (from the run history) or still to come. */
 type Slot = { key: string; routineId: string; botId: string; at: number; done?: Run };
 
-/** How a day's runs stand, for its dot: a failure first, then runs to come, then runs that went well. */
-export type DayState = "failed" | "next" | "done";
-export function dayState(slots: readonly Pick<Slot, "done">[]): DayState | undefined {
+/** How runs stand: a failure first, then runs to come (or running), then runs that went well. */
+export type RunState = "failed" | "next" | "done";
+export function slotState(slot: Pick<Slot, "done">): RunState {
+	if (!slot.done || slot.done.status === "running" || slot.done.status === "queued") return "next";
+	return slot.done.status === "failed" ? "failed" : "done";
+}
+export function dayState(slots: readonly Pick<Slot, "done">[]): RunState | undefined {
 	if (slots.length === 0) return undefined;
-	if (slots.some((slot) => slot.done?.status === "failed")) return "failed";
-	if (slots.some((slot) => !slot.done)) return "next";
-	return "done";
+	const states = slots.map(slotState);
+	return states.includes("failed") ? "failed" : states.includes("next") ? "next" : "done";
 }
 
-/** What starts a routine that has no time: its event triggers in a few words. */
-function eventWords(triggers: readonly Trigger[]): string {
-	const words: Record<string, string> = {
-		github: "GitHub events",
-		slack: "Slack messages",
-		email: "email",
-		composio: "app events",
-		webhook: "a webhook",
-		watch: "a watch",
-	};
-	return [
-		...new Set(
-			triggers.flatMap((trigger) => (trigger.kind === "schedule" ? [] : [words[trigger.kind] ?? trigger.kind])),
-		),
-	].join(", ");
+/** A routine's colour: its own, or for one saved before routines had colours, one from its place in the account. */
+export function routineColor(
+	routine: Pick<Routine, "id" | "color"> | undefined,
+	order: readonly string[],
+): RoutineColor {
+	if (routine?.color) return routine.color;
+	const index = routine ? order.indexOf(routine.id) : -1;
+	return ROUTINE_COLORS[(index < 0 ? 0 : index) % ROUTINE_COLORS.length]!;
 }
 
+/** A day's runs grouped by routine, in the order the routines first run that day. */
+export function byRoutine(slots: readonly Slot[]): { routineId: string; slots: Slot[] }[] {
+	const groups = new Map<string, Slot[]>();
+	for (const slot of slots) groups.set(slot.routineId, [...(groups.get(slot.routineId) ?? []), slot]);
+	return [...groups].map(([routineId, list]) => ({ routineId, slots: list }));
+}
+
+const paint = (color: RoutineColor) => ({ "--kb-routine": `var(--kb-routine-${color})` }) as CSSProperties;
 const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-/** The most bots a cell shows; more read as "+N". */
-const CELL_BOTS = 3;
+const moment = (at: number) =>
+	new Date(at).toLocaleString(undefined, {
+		weekday: "short",
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	});
+/** The most routine dots a cell shows; more read as "+N". */
+const CELL_DOTS = 8;
+
+/** A routine's dot in a day cell and in the legend: a ring to come, filled ran, filled with a red outline failed. */
+function Dot({ state, color, picked }: { state: RunState; color?: RoutineColor; picked?: boolean }) {
+	return (
+		<span
+			className="kb-calendar__dot"
+			data-state={state}
+			data-picked={picked || undefined}
+			style={color ? paint(color) : undefined}
+			aria-hidden
+		/>
+	);
+}
+
+/** A run's mark in its routine's colour, in the day card: a ring to come, a filled dot ran, an alert failed. */
+function Mark({ state }: { state: RunState }) {
+	return state === "failed" ? (
+		<CircleAlert size={11} className="kb-calendar__mark" data-state="failed" aria-hidden />
+	) : (
+		<span className="kb-calendar__mark" data-state={state} aria-hidden />
+	);
+}
 
 export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 	const [start, setStart] = useState(() => monthStart(Date.now()));
@@ -108,6 +173,8 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 		api.listRuns({ from: start, to: end }),
 	);
 	const routines = new Map((list?.routines ?? []).map((routine) => [routine.id, routine] as const));
+	const order = (list?.routines ?? []).map((routine) => routine.id);
+	const colorOf = (id: string) => routineColor(routines.get(id), order);
 	const botOf = (id: string) => bots?.bots.find((bot) => bot.id === id);
 	const slots: Slot[] = [
 		...(history?.runs ?? [])
@@ -123,8 +190,15 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 			.filter((run) => run.at >= now)
 			.map((run) => ({ key: `next:${run.routineId}:${run.at}`, ...run })),
 	].sort((a, b) => a.at - b.at);
+	// The key: the month's routines in the order they first run. Pointing picks one out; pressing shows only its days.
+	const monthRoutines = [...new Set(slots.map((slot) => slot.routineId))];
+	const [only, setOnly] = useState<string>();
+	const [pointed, setPointed] = useState<string>();
+	useEffect(() => setOnly(undefined), [start]);
+	const shown = only ? slots.filter((slot) => slot.routineId === only) : slots;
+	const picked = pointed ?? only;
 	const byDay = new Map<number, Slot[]>();
-	for (const slot of slots) {
+	for (const slot of shown) {
 		const day = new Date(slot.at).setHours(0, 0, 0, 0);
 		byDay.set(day, [...(byDay.get(day) ?? []), slot]);
 	}
@@ -151,7 +225,7 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 			open
 			onOpenChange={(isOpen) => !isOpen && onClose()}
 			title="Routines"
-			width={760}
+			width={780}
 			className="kb-calendar-dialog"
 			dataRef="routine-calendar"
 		>
@@ -187,11 +261,43 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 						<CalendarFeed />
 					</div>
 				</div>
-				<div className="kb-calendar__legend" aria-hidden>
-					<span data-state="next">To come</span>
-					<span data-state="done">Ran</span>
-					<span data-state="failed">Failed</span>
-				</div>
+				{monthRoutines.length > 0 && (
+					<div className="kb-calendar__key" role="group" aria-label="Routines this month">
+						{monthRoutines.map((id) => {
+							const routine = routines.get(id);
+							return (
+								<button
+									key={id}
+									type="button"
+									className="kb-calendar__key-item"
+									style={paint(colorOf(id))}
+									aria-pressed={only === id}
+									data-dim={(picked !== undefined && picked !== id) || undefined}
+									title={`${routine?.name ?? "Routine"} · ${botOf(routine?.botId ?? "")?.name ?? "A bot"}`}
+									onPointerEnter={() => setPointed(id)}
+									onPointerLeave={() => setPointed(undefined)}
+									onFocus={() => setPointed(id)}
+									onBlur={() => setPointed(undefined)}
+									onClick={() => setOnly((current) => (current === id ? undefined : id))}
+								>
+									<span className="kb-calendar__swatch" aria-hidden />
+									{routine?.name ?? "Routine"}
+								</button>
+							);
+						})}
+						<span className="kb-calendar__marks" aria-hidden>
+							<span>
+								<Dot state="next" /> To come
+							</span>
+							<span>
+								<Dot state="done" /> Ran
+							</span>
+							<span>
+								<Dot state="failed" /> Failed
+							</span>
+						</span>
+					</div>
+				)}
 				<div className="kb-calendar__month" data-loading={loading || undefined}>
 					<div className="kb-calendar__weekdays" aria-hidden>
 						{WEEKDAYS.map((name, column) => (
@@ -206,46 +312,49 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 							if (day === undefined)
 								return <span key={`blank-${index}`} className="kb-calendar__cell" data-blank="" aria-hidden />;
 							const inDay = byDay.get(day) ?? [];
-							const state = dayState(inDay);
-							const dayBots = [...new Set(inDay.map((slot) => slot.botId))]
-								.map(botOf)
-								.filter((bot): bot is Bot => bot !== undefined);
+							const groups = byRoutine(inDay);
+							const failed = inDay.some((slot) => slotState(slot) === "failed");
 							const date = new Date(day);
 							const name = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-							const style = {
-								animationDelay: `${index * 12}ms`,
-								...(dayBots[0] ? { "--kb-cal-tint": `var(--kb-avatar-${dayBots[0].avatar.color})` } : {}),
-							} as CSSProperties;
 							const common = {
 								className: "kb-calendar__cell",
 								"data-today": day === today || undefined,
 								"data-past": day < today || undefined,
-								"data-state": state,
-								style,
+								"data-busy": groups.length > 0 || undefined,
+								"data-dim": (picked !== undefined && !groups.some((group) => group.routineId === picked)) || undefined,
+								style: { animationDelay: `${index * 12}ms` },
 							};
 							const face = (
 								<>
-									{dayBots.length > 0 && (
-										<span className="kb-calendar__faces">
-											{dayBots.slice(0, CELL_BOTS).map((bot) => (
-												<BotAvatar
-													key={bot.id}
-													bot={bot}
-													size={18}
-													isPlaying={false}
-													isFollowingPointer={false}
-													isInteractive={false}
+									{groups.length > 0 && (
+										<span className="kb-calendar__dots">
+											{groups.slice(0, CELL_DOTS).map((group) => (
+												<Dot
+													key={group.routineId}
+													state={dayState(group.slots)!}
+													color={colorOf(group.routineId)}
+													picked={picked === group.routineId}
 												/>
 											))}
-											{dayBots.length > CELL_BOTS && (
-												<span className="kb-calendar__more">+{dayBots.length - CELL_BOTS}</span>
+											{groups.length > CELL_DOTS && (
+												<span className="kb-calendar__more">+{groups.length - CELL_DOTS}</span>
 											)}
 										</span>
 									)}
 									<span className="kb-calendar__num">{date.getDate()}</span>
-									{state && <span className="kb-calendar__dot" />}
+									{failed && (
+										<span className="kb-calendar__alert" aria-hidden>
+											!
+										</span>
+									)}
 								</>
 							);
+							const said = groups
+								.map(
+									(group) =>
+										`${routines.get(group.routineId)?.name ?? "Routine"}${group.slots.length > 1 ? ` ${group.slots.length} times` : ""}`,
+								)
+								.join(", ");
 							return inDay.length === 0 ? (
 								<span key={day} {...common} aria-label={`${name}: nothing`}>
 									{face}
@@ -256,7 +365,7 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 									type="button"
 									{...common}
 									data-day={day}
-									aria-label={`${name}: ${inDay.length} ${inDay.length === 1 ? "run" : "runs"}${state === "failed" ? ", one failed" : ""}`}
+									aria-label={`${name}: ${said}${failed ? "; a run failed" : ""}`}
 									aria-haspopup="dialog"
 									onClick={(event) => setCard({ day, cell: event.currentTarget })}
 								>
@@ -272,8 +381,16 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 						<ul className="kb-calendar__event-list">
 							{onEvents.map((routine) => (
 								<li key={routine.id}>
-									<button type="button" className="kb-calendar__event" onClick={() => open(routine)}>
-										<span className="kb-calendar__name">{routine.name}</span>
+									<button
+										type="button"
+										className="kb-calendar__event"
+										style={paint(colorOf(routine.id))}
+										onClick={() => open(routine)}
+									>
+										<span className="kb-calendar__name">
+											<span className="kb-calendar__swatch" aria-hidden />
+											{routine.name}
+										</span>
 										<span className="kb-calendar__bot">
 											{botOf(routine.botId)?.name ?? "A bot"} · {eventWords(routine.triggers)}
 										</span>
@@ -295,7 +412,9 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 						day={card.day}
 						slots={byDay.get(card.day) ?? []}
 						routines={routines}
+						colorOf={colorOf}
 						botOf={botOf}
+						now={now}
 						onOpen={open}
 						onClosed={() => setCard(undefined)}
 					/>
@@ -305,6 +424,23 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 	);
 }
 
+/** What starts a routine that has no time: its event triggers in a few words. */
+function eventWords(triggers: readonly Trigger[]): string {
+	const words: Record<string, string> = {
+		github: "GitHub events",
+		slack: "Slack messages",
+		email: "email",
+		composio: "app events",
+		webhook: "a webhook",
+		watch: "a watch",
+	};
+	return [
+		...new Set(
+			triggers.flatMap((trigger) => (trigger.kind === "schedule" ? [] : [words[trigger.kind] ?? trigger.kind])),
+		),
+	].join(", ");
+}
+
 /** Where `cell` sits inside `root`, in `root`'s own coordinates. */
 function placeOf(root: HTMLElement, cell: HTMLElement) {
 	const outer = root.getBoundingClientRect();
@@ -312,14 +448,29 @@ function placeOf(root: HTMLElement, cell: HTMLElement) {
 	return { top: inner.top - outer.top, left: inner.left - outer.left, width: inner.width, height: inner.height };
 }
 
-const CARD_WIDTH = 360;
-const CARD_MAX_HEIGHT = 420;
-const OPEN_MS = 560;
+const CARD_WIDTH = 380;
+const CARD_MAX_HEIGHT = 480;
 const CLOSE_MS = 440;
 
+/** Where the card sits, centred on the part of the calendar on screen, for content `height` tall. */
+function cardPlace(root: HTMLElement, height: number) {
+	const bounds = root.getBoundingClientRect();
+	const visibleTop = Math.max(bounds.top, 0);
+	const visibleBottom = Math.min(bounds.bottom, window.innerHeight);
+	const width = Math.min(CARD_WIDTH, bounds.width - 32);
+	const shown = Math.min(CARD_MAX_HEIGHT, height) + 2;
+	return {
+		top: Math.max(8, (visibleTop + visibleBottom) / 2 - bounds.top - shown / 2),
+		left: (bounds.width - width) / 2,
+		width,
+		height: shown,
+	};
+}
+
 /**
- * A day's runs as a card that grows out of its cell (FLIP: placed on the cell, then moved to the middle of the visible
+ * A day as a card that grows out of its cell (FLIP: placed on the cell, then moved to the middle of the visible
  * calendar) over a blurred calendar, and shrinks back into it on close: the close button, Escape or a click outside.
+ * A day with one run opens on that run; otherwise it lists the runs, and a run opens to its details (Back returns).
  */
 function DayCard({
 	root,
@@ -327,7 +478,9 @@ function DayCard({
 	day,
 	slots,
 	routines,
+	colorOf,
 	botOf,
+	now,
 	onOpen,
 	onClosed,
 }: {
@@ -336,7 +489,9 @@ function DayCard({
 	day: number;
 	slots: readonly Slot[];
 	routines: ReadonlyMap<string, Routine>;
+	colorOf: (routineId: string) => RoutineColor;
 	botOf: (id: string) => Bot | undefined;
+	now: number;
 	onOpen: (routine: Pick<Routine, "id" | "botId">) => void;
 	onClosed: () => void;
 }) {
@@ -344,9 +499,11 @@ function DayCard({
 	const body = useRef<HTMLDivElement>(null);
 	const close = useRef<HTMLButtonElement>(null);
 	const [open, setOpen] = useState(false);
+	const [shownSlot, setShownSlot] = useState<Slot | undefined>(slots.length === 1 ? slots[0] : undefined);
 	const closing = useRef(false);
 	const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+	// Grows out of the cell (run again from the start if it runs twice, as in development).
 	useLayoutEffect(() => {
 		const outer = root.current;
 		const box = card.current;
@@ -360,25 +517,32 @@ function DayCard({
 			width: `${from.width}px`,
 			height: `${from.height}px`,
 		});
-		// The middle of the part of the calendar on screen, so a scrolled dialog still shows the whole card.
-		const bounds = outer.getBoundingClientRect();
-		const visibleTop = Math.max(bounds.top, 0);
-		const visibleBottom = Math.min(bounds.bottom, window.innerHeight);
-		const width = Math.min(CARD_WIDTH, bounds.width - 32);
-		// The content's own height, and the card's border.
-		const height = Math.min(CARD_MAX_HEIGHT, content.scrollHeight) + 2;
-		const top = Math.max(8, (visibleTop + visibleBottom) / 2 - bounds.top - height / 2);
-		const left = (bounds.width - width) / 2;
+		const to = cardPlace(outer, content.scrollHeight);
 		const frame = requestAnimationFrame(() =>
 			requestAnimationFrame(() => {
 				box.style.transition = still ? "none" : "";
-				Object.assign(box.style, { top: `${top}px`, left: `${left}px`, width: `${width}px`, height: `${height}px` });
+				Object.assign(box.style, {
+					top: `${to.top}px`,
+					left: `${to.left}px`,
+					width: `${to.width}px`,
+					height: `${to.height}px`,
+				});
 				setOpen(true);
 				close.current?.focus({ preventScroll: true });
 			}),
 		);
 		return () => cancelAnimationFrame(frame);
 	}, [root, cell, still]);
+
+	// Once open, a change of view (the day's list, one run) takes the new content's height where it stands.
+	useLayoutEffect(() => {
+		const outer = root.current;
+		const box = card.current;
+		const content = body.current;
+		if (!open || !outer || !box || !content) return;
+		const next = cardPlace(outer, content.scrollHeight);
+		Object.assign(box.style, { top: `${next.top}px`, height: `${next.height}px` });
+	}, [root, open, shownSlot]);
 
 	// Escape closes the card, not the whole calendar: the dialog listens on the document, so the window hears it first.
 	const shutRef = useRef<() => void>(() => undefined);
@@ -411,11 +575,16 @@ function DayCard({
 		cell.focus({ preventScroll: true });
 		window.setTimeout(onClosed, still ? 0 : CLOSE_MS);
 	};
-
 	shutRef.current = shut;
 
 	const date = new Date(day);
-	const failed = slots.filter((slot) => slot.done?.status === "failed").length;
+	const dayName = date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+	const failed = slots.filter((slot) => slotState(slot) === "failed").length;
+	const closeButton = (
+		<button ref={close} type="button" className="kb-calendar__close" aria-label="Close" onClick={shut}>
+			<X size={14} />
+		</button>
+	);
 	return (
 		<>
 			<div className="kb-calendar__scrim" data-open={open || undefined} onClick={shut} aria-hidden />
@@ -425,74 +594,204 @@ function DayCard({
 				data-open={open || undefined}
 				role="dialog"
 				aria-modal="false"
-				aria-label={date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
-				style={{ "--kb-cal-open-ms": `${OPEN_MS}ms`, "--kb-cal-close-ms": `${CLOSE_MS}ms` } as CSSProperties}
+				aria-label={shownSlot ? `${routines.get(shownSlot.routineId)?.name ?? "Routine"}, ${dayName}` : dayName}
 			>
-				<div className="kb-calendar__card-body" ref={body}>
-					<header className="kb-calendar__card-head">
-						<span className="kb-calendar__card-date">
-							<span className="kb-calendar__card-day">{date.getDate()}</span>
-							<span className="kb-calendar__card-title">
-								<span>{date.toLocaleDateString(undefined, { weekday: "long" })}</span>
-								<span className="kb-calendar__card-sub">
-									{slots.length} {slots.length === 1 ? "run" : "runs"}
-									{failed > 0 ? ` · ${failed} failed` : ""}
+				<div className="kb-calendar__card-body" ref={body} key={shownSlot?.key ?? "day"}>
+					{shownSlot ? (
+						<RunDetail
+							slot={shownSlot}
+							routine={routines.get(shownSlot.routineId)}
+							color={colorOf(shownSlot.routineId)}
+							bot={botOf(shownSlot.botId)}
+							now={now}
+							closeButton={closeButton}
+							onBack={slots.length > 1 ? () => setShownSlot(undefined) : undefined}
+							onOpen={onOpen}
+						/>
+					) : (
+						<>
+							<header className="kb-calendar__card-head">
+								<span className="kb-calendar__card-date">
+									<span className="kb-calendar__card-day">{date.getDate()}</span>
+									<span className="kb-calendar__card-title">
+										<span>{date.toLocaleDateString(undefined, { weekday: "long" })}</span>
+										<span className="kb-calendar__card-sub">
+											{slots.length} {slots.length === 1 ? "run" : "runs"}
+											{failed > 0 ? ` · ${failed} failed` : ""}
+										</span>
+									</span>
 								</span>
-							</span>
-						</span>
-						<button ref={close} type="button" className="kb-calendar__close" aria-label="Close" onClick={shut}>
-							<X size={14} />
-						</button>
-					</header>
-					<ul className="kb-calendar__runs">
-						{slots.map((slot) => {
-							const routine = routines.get(slot.routineId);
-							const bot = botOf(slot.botId);
-							const state = slot.done ? (slot.done.status === "failed" ? "failed" : "done") : "next";
-							return (
-								<li key={slot.key}>
-									<button
-										type="button"
-										className="kb-calendar__run"
-										data-state={state}
-										style={
-											bot ? ({ "--kb-cal-tint": `var(--kb-avatar-${bot.avatar.color})` } as CSSProperties) : undefined
-										}
-										onClick={() => onOpen({ id: slot.routineId, botId: slot.botId })}
-									>
-										<span className="kb-calendar__time">
-											{state === "failed" ? (
-												<CircleAlert size={12} aria-label="Failed" />
-											) : state === "done" ? (
-												<CircleCheck size={12} aria-label="Ran" />
-											) : (
-												<span className="kb-calendar__pending" aria-label="To come" />
-											)}
-											{time(slot.at)}
-										</span>
-										<span className="kb-calendar__what">
-											<span className="kb-calendar__name">{routine?.name ?? slot.done?.title ?? "Routine"}</span>
-											<span className="kb-calendar__bot">
-												{bot && (
-													<BotAvatar
-														bot={bot}
-														size={14}
-														isPlaying={false}
-														isFollowingPointer={false}
-														isInteractive={false}
-													/>
-												)}
-												{bot?.name ?? "A bot"}
-											</span>
-										</span>
-									</button>
-								</li>
-							);
-						})}
-					</ul>
+								{closeButton}
+							</header>
+							<ul className="kb-calendar__runs">
+								{slots.map((slot) => {
+									const routine = routines.get(slot.routineId);
+									const state = slotState(slot);
+									return (
+										<li key={slot.key}>
+											<button
+												type="button"
+												className="kb-calendar__run"
+												data-state={state}
+												style={paint(colorOf(slot.routineId))}
+												onClick={() => setShownSlot(slot)}
+											>
+												<span className="kb-calendar__time">
+													<Mark state={state} />
+													{time(slot.at)}
+												</span>
+												<span className="kb-calendar__what">
+													<span className="kb-calendar__name">{routine?.name ?? slot.done?.title ?? "Routine"}</span>
+													<span className="kb-calendar__bot">
+														{botOf(slot.botId)?.name ?? "A bot"}
+														{slot.done?.summary ? ` · ${slot.done.summary}` : ""}
+													</span>
+												</span>
+												<ChevronRight size={14} className="kb-calendar__chevron" aria-hidden />
+											</button>
+										</li>
+									);
+								})}
+							</ul>
+						</>
+					)}
 				</div>
 			</div>
 		</>
+	);
+}
+
+/** One run in the card: its routine, how it went and what it found, what the routine does and when it runs. */
+function RunDetail({
+	slot,
+	routine,
+	color,
+	bot,
+	now,
+	closeButton,
+	onBack,
+	onOpen,
+}: {
+	slot: Slot;
+	routine: Routine | undefined;
+	color: RoutineColor;
+	bot: Bot | undefined;
+	now: number;
+	closeButton: ReactNode;
+	onBack?: () => void;
+	onOpen: (routine: Pick<Routine, "id" | "botId">) => void;
+}) {
+	const state = slotState(slot);
+	const run = slot.done;
+	const status =
+		run?.status === "running"
+			? `Running since ${time(run.startedAt)}`
+			: run?.status === "queued"
+				? `Waiting to start, due ${time(slot.at)}`
+				: state === "failed"
+					? `Failed at ${time(slot.at)}${run ? ` after ${runDuration(run, now)}` : ""}`
+					: state === "done"
+						? `Ran at ${time(slot.at)}${run?.endedAt ? `, took ${runDuration(run, now)}` : ""}`
+						: `Runs at ${time(slot.at)}`;
+	const result = run?.summary
+		? run.summary
+		: state === "failed"
+			? "It stopped without an answer. Open the chat to see what went wrong."
+			: state === "done"
+				? "It ran. Its answer is in the bot's chat."
+				: run
+					? "Its answer shows here once the run ends."
+					: "Not run yet: its answer shows here after it runs.";
+	const flags = [
+		routine && !routine.active ? (routine.ended ? `Ended: ${routine.ended}` : "Paused") : undefined,
+		routine?.tellOnly ? "Only tells you what it finds" : undefined,
+		routine?.until ? `Runs until ${routine.until}` : undefined,
+		routine?.endsAt
+			? `Last day ${new Date(routine.endsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+			: undefined,
+		run?.late ? "Started late (catching up)" : undefined,
+	].filter((flag): flag is string => flag !== undefined);
+	return (
+		<div className="kb-calendar__detail" style={paint(color)}>
+			<header className="kb-calendar__card-head">
+				<span className="kb-calendar__card-date">
+					{onBack && (
+						<button type="button" className="kb-calendar__close" aria-label="Back to the day" onClick={onBack}>
+							<ChevronLeft size={14} />
+						</button>
+					)}
+					<span className="kb-calendar__badge" aria-hidden>
+						<Mark state={state} />
+					</span>
+					<span className="kb-calendar__card-title">
+						<span>{routine?.name ?? run?.title ?? "Routine"}</span>
+						<span className="kb-calendar__card-sub kb-calendar__bot">
+							{bot && (
+								<BotAvatar bot={bot} size={14} isPlaying={false} isFollowingPointer={false} isInteractive={false} />
+							)}
+							{bot?.name ?? "A bot"}
+						</span>
+					</span>
+				</span>
+				{closeButton}
+			</header>
+			<div className="kb-calendar__facts">
+				<p className="kb-calendar__status" data-state={state}>
+					{state === "failed" ? (
+						<CircleAlert size={14} />
+					) : state === "done" ? (
+						<CircleCheck size={14} />
+					) : (
+						<CalendarClock size={14} />
+					)}
+					<span>
+						{status} ·{" "}
+						{new Date(slot.at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+					</span>
+				</p>
+				<section className="kb-calendar__fact">
+					<h4>{state === "failed" ? "What happened" : "Result"}</h4>
+					<p className="kb-calendar__result" data-empty={!run?.summary || undefined}>
+						{result}
+					</p>
+				</section>
+				{routine?.prompt && (
+					<section className="kb-calendar__fact">
+						<h4>What it does</h4>
+						<p className="kb-calendar__prompt">{routine.prompt}</p>
+					</section>
+				)}
+				{routine && (
+					<section className="kb-calendar__fact">
+						<h4>When it runs</h4>
+						<ul className="kb-calendar__when">
+							{routine.triggers.map((trigger, index) => (
+								<li key={index}>{triggerWords(trigger)}</li>
+							))}
+							{routine.nextRunAt && routine.active && <li>Next: {moment(routine.nextRunAt)}</li>}
+							{routine.lastRunAt && <li>Last ran: {moment(routine.lastRunAt)}</li>}
+						</ul>
+					</section>
+				)}
+				{flags.length > 0 && (
+					<ul className="kb-calendar__flags">
+						{flags.map((flag) => (
+							<li key={flag}>{flag}</li>
+						))}
+					</ul>
+				)}
+			</div>
+			<footer className="kb-calendar__card-actions">
+				{run && (
+					<Button size="sm" variant="secondary" onClick={() => navigate(`/bots/${encodeURIComponent(slot.botId)}`)}>
+						<MessageCircle size={14} /> Open chat
+					</Button>
+				)}
+				<Button size="sm" variant="primary" onClick={() => onOpen({ id: slot.routineId, botId: slot.botId })}>
+					<SquarePen size={14} /> Open routine
+				</Button>
+			</footer>
+		</div>
 	);
 }
 
