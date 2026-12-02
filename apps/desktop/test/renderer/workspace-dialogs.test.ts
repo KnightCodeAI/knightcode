@@ -88,3 +88,28 @@ test("Create draft PR does not retry a saved ready PR request", async () => {
 	expect(state.run).not.toHaveBeenCalled();
 	expect(find(sheet, (element) => element.props.label === "Create draft PR")!.props.disabled).toBe(true);
 });
+
+test("a half-finished pull request does not block committing", async () => {
+	state.run.mockClear();
+	state.operation = {
+		id: "pr",
+		kind: "pullRequest",
+		target: { threadId: "t", cwd: "/repo", projectCwd: "/repo" },
+		status: "partial",
+		completed: ["push"],
+		outputs: {},
+		recovery: "retry",
+	};
+	const sheet = CommitSheet({ thread, onClose() {} });
+	const commit = find(sheet, (element) => element.props.label === "Commit")!;
+	expect(commit.props.disabled).toBe(false);
+	commit.props.onClick!();
+	await Promise.resolve();
+	expect(state.run).toHaveBeenCalledOnce();
+});
+
+test("a write whose outcome is unknown blocks every card until it is checked", () => {
+	state.operation = { ...state.operation!, status: "outcome-unknown", recovery: "reconcile" };
+	const sheet = CommitSheet({ thread, onClose() {} });
+	expect(find(sheet, (element) => element.props.label === "Commit")!.props.disabled).toBe(true);
+});

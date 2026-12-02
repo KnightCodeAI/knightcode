@@ -285,16 +285,17 @@ test("Git writes, failures and recovery", async ({ desktop }) => {
 	).toBeVisible();
 	await capture(desktop, "git-push-failed");
 	await releaseToasts(page);
-	// Recovery as it stands: the card stays open on its pre-commit status (still +1 -1, Push disabled because it
-	// last saw the branch level with its upstream). Reopened, it reads the status again and Push retries the push
-	// alone, never a second commit.
+	// The card stays open on its pre-commit status (still +1 -1). Reopened, it reads the status again, and Retry push
+	// retries the push alone, never a second commit.
 	await expect(dialog.getByRole("button", { name: "Push", exact: true })).toBeDisabled();
 	await page.keyboard.press("Escape");
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	dialog = await gitAction("Commit", "Commit or push");
 	const commits = git("rev-list", "--count", "HEAD").trim();
 	await capture(desktop, "git-push-retry");
-	await dialog.getByText("Push", { exact: true }).click();
+	// The commit landed and its push failed, so only continuing that action or dismissing it is offered.
+	await expect(dialog.getByRole("button", { name: "Push", exact: true })).toBeDisabled();
+	await dialog.getByRole("button", { name: "Retry push", exact: true }).click();
 	await expect(page.getByText(/^git push failed: /)).toBeVisible();
 	expect(git("rev-list", "--count", "HEAD").trim()).toBe(commits);
 	await capture(desktop, "git-push-retry-failed");

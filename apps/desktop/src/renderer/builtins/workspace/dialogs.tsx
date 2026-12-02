@@ -39,6 +39,19 @@ function showOperationProblem(operation?: experimental_Operation) {
 	);
 }
 
+/**
+ * What a card must settle before acting: a write whose outcome is unknown, whatever its kind, else its own kinds'
+ * half-finished action. Another card's half-finished action (a pull request without gh) does not block this one.
+ */
+function unfinished(
+	latest: experimental_Operation | undefined,
+	operations: readonly experimental_Operation[],
+	kinds: readonly experimental_Operation["kind"][],
+): experimental_Operation | undefined {
+	if (latest?.recovery === "reconcile") return latest;
+	return operations.find((op) => op.recovery === "retry" && kinds.includes(op.kind));
+}
+
 function Recovery({ target, operation }: { target: experimental_Checkout; operation?: experimental_Operation }) {
 	const git = experimental_workspaceServices().experimental_git(target);
 	const [busy, setBusy] = useState(false);
@@ -61,14 +74,23 @@ function Recovery({ target, operation }: { target: experimental_Checkout; operat
 			}
 		};
 		return (
-			<div role="alert" className="px-3 py-2 text-ink">
-				The previous action is incomplete. Retry uses its saved options, not the fields above.
-				<Button disabled={busy} onClick={() => void retry()}>
-					{label}
-				</Button>
-				<Button disabled={busy} onClick={() => void git.experimental_recover(operation.id, "acknowledge")}>
-					Dismiss previous action
-				</Button>
+			<div role="alert" className="mt-2 flex flex-col gap-2 border-t border-line px-2 pt-3 pb-1 text-sm">
+				<p className="text-secondary">
+					The last action stopped partway. Retry continues it with the options it started with.
+				</p>
+				<span className="flex gap-2">
+					<Button variant="soft" toolbar disabled={busy} onClick={() => void retry()}>
+						{label}
+					</Button>
+					<Button
+						color="secondary"
+						toolbar
+						disabled={busy}
+						onClick={() => void git.experimental_recover(operation.id, "acknowledge")}
+					>
+						Dismiss
+					</Button>
+				</span>
 			</div>
 		);
 	}
@@ -379,10 +401,11 @@ export function CommitSheet({ thread, onClose }: { thread: Thread; onClose: () =
 	const [sending, setSending] = useState(false);
 	const busy = sending || operation?.status === "running";
 	const recover = operations.find((op) => op.kind === "commitAndPush" || op.kind === "commit");
+	const pending = unfinished(operation, operations, ["commit", "commitAndPush", "push"]);
 	const onBranch = status?.branch ?? recover?.outputs.branch;
 	const detached = status !== undefined && !onBranch;
 	const run = async (push: boolean, commit: boolean) => {
-		if (busy || operation?.recovery === "reconcile" || operation?.recovery === "retry") return;
+		if (busy || pending) return;
 		setSending(true);
 		try {
 			const action: experimental_GitAction = commit
@@ -456,25 +479,23 @@ export function CommitSheet({ thread, onClose }: { thread: Thread; onClose: () =
 			<ActionRow
 				icon={<GitCommitHorizontal size={15} />}
 				label={busy ? "Committing…" : "Commit"}
-				disabled={busy || operation?.recovery === "retry"}
+				disabled={busy || !!pending}
 				hint={<Kbd>{mod}+⏎</Kbd>}
 				onClick={() => void run(false, true)}
 			/>
 			<ActionRow
 				icon={<CloudUpload size={15} />}
 				label="Commit and push"
-				disabled={busy || operation?.recovery === "retry"}
+				disabled={busy || !!pending}
 				onClick={() => void run(true, true)}
 			/>
 			<ActionRow
 				icon={<CloudUpload size={15} />}
 				label="Push"
-				disabled={
-					busy || operation?.recovery === "retry" || !onBranch || (status?.ahead === 0 && Boolean(status.upstream))
-				}
+				disabled={busy || !!pending || !onBranch || (status?.ahead === 0 && Boolean(status.upstream))}
 				onClick={() => void run(true, false)}
 			/>
-			<Recovery target={target} operation={operation} />
+			<Recovery target={target} operation={pending} />
 		</Dialog>
 	);
 }
@@ -527,7 +548,7 @@ export function CreateBranchDialog({ thread, onClose }: { thread: Thread; onClos
 				Create
 			</Button>
 			{error ? <p className="mt-3 text-center text-base text-danger-text">{error}</p> : null}
-			<Recovery target={target} operation={operation} />
+			<Recovery target={target} operation={unfinished(operation, [], [])} />
 		</Dialog>
 	);
 }
@@ -593,7 +614,7 @@ export function SwitchBranchSheet({
 				>
 					Create and checkout new branch…
 				</ListRow>
-				<Recovery target={target} operation={operation} />
+				<Recovery target={target} operation={unfinished(operation, [], [])} />
 			</div>
 		</Dialog>
 	);
@@ -625,11 +646,12 @@ export function PullRequestSheet({ thread, onClose }: { thread: Thread; onClose:
 	const [sending, setSending] = useState(false);
 	const busy = sending || operation?.status === "running";
 	const pr = operations.find((op) => op.kind === "pullRequest");
+	const pending = unfinished(operation, operations, ["pullRequest"]);
 	const url = pr?.outputs.url;
 	const onBranch = status?.branch ?? pr?.outputs.branch;
 	const detached = status !== undefined && !onBranch;
 	const create = async (draft: boolean) => {
-		if (busy || operation?.recovery === "reconcile" || operation?.recovery === "retry") return;
+		if (busy || pending) return;
 		setSending(true);
 		try {
 			const result = await git.experimental_run({
@@ -688,13 +710,13 @@ export function PullRequestSheet({ thread, onClose }: { thread: Thread; onClose:
 			<ActionRow
 				icon={<GitPullRequestDraft size={15} />}
 				label="Create draft PR"
-				disabled={busy || operation?.recovery === "retry"}
+				disabled={busy || !!pending}
 				onClick={() => void create(true)}
 			/>
 			<ActionRow
 				icon={<GitPullRequest size={15} />}
 				label={busy ? "Creating…" : "Create PR"}
-				disabled={busy || operation?.recovery === "retry"}
+				disabled={busy || !!pending}
 				hint={<Kbd>{mod}+⏎</Kbd>}
 				onClick={() => void create(false)}
 			/>
@@ -704,7 +726,7 @@ export function PullRequestSheet({ thread, onClose }: { thread: Thread; onClose:
 				disabled={!url}
 				onClick={() => url && pr && void git.experimental_openPullRequest(pr.id)}
 			/>
-			<Recovery target={target} operation={operation} />
+			<Recovery target={target} operation={pending} />
 		</Dialog>
 	);
 }
@@ -805,7 +827,7 @@ export function HandoffDialog({ thread, onClose }: { thread: Thread; onClose: ()
 					) : null}
 				</div>
 			) : null}
-			<Recovery target={target} operation={operation} />
+			<Recovery target={target} operation={unfinished(operation, [], [])} />
 		</Dialog>
 	);
 }
