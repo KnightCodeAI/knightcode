@@ -1,6 +1,8 @@
 /* Everything KnightCode Bots draws, for a host page with base styles of its own (the desktop app); styles.css adds
    the web page's. */
 @import "@fontsource-variable/libre-franklin/wght.css";
+/* Formulas in replies (its fonts load only when a formula needs them). */
+@import "katex/dist/katex.min.css";
 @import "./tokens/tokens.css";
 @import "./primitives/primitives.css";
 @import "./primitives/motion.css";

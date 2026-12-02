@@ -1,5 +1,5 @@
-// Markdown to React elements. Uses marked's lexer only: nothing is ever injected as HTML, and raw HTML in the
-// source is shown as text.
+// Markdown to React elements. Uses marked's lexer only: raw HTML in the source is shown as text, and the only HTML
+// injected is what KaTeX draws for a formula (see MathTex.tsx).
 import { type Token, type Tokens, lexer } from "marked";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { parseAnswerCard } from "@knightcode/bots-protocol";
@@ -7,6 +7,8 @@ import { Check, Copy } from "../../icons/index.ts";
 import { AnswerCard } from "./AnswerCard.tsx";
 import { Chart, parseChartSpec } from "./Chart.tsx";
 import { tableCsv, tableMarkdown } from "./copy-text.ts";
+import { lexMath, type MathToken, mayHoldMath } from "./math.ts";
+import { MathTex } from "./MathTex.tsx";
 import { Mermaid } from "./Mermaid.tsx";
 
 export interface MarkdownProps {
@@ -18,7 +20,10 @@ export interface MarkdownProps {
 
 /** Renders `text` as prose. */
 export function Markdown({ text, className, breaks = false }: MarkdownProps) {
-	const tokens = useMemo(() => lexer(text, { gfm: true, breaks }), [text, breaks]);
+	const tokens = useMemo(
+		() => (mayHoldMath(text) ? lexMath(text, { gfm: true, breaks }) : lexer(text, { gfm: true, breaks })),
+		[text, breaks],
+	);
 	return (
 		<div className={className} data-ref="message-prose">
 			{blocks(tokens)}
@@ -79,6 +84,8 @@ function block(token: Token, key: number): ReactNode {
 			return <TableBlock key={key} table={token as Tokens.Table} />;
 		case "hr":
 			return <hr key={key} />;
+		case "math":
+			return <MathTex key={key} tex={(token as MathToken).tex} display={(token as MathToken).display} />;
 		case "space":
 			return null;
 		case "text": {
@@ -203,6 +210,8 @@ function inline(tokens: Token[] | undefined): ReactNode[] {
 			}
 			case "escape":
 				return (token as Tokens.Escape).text;
+			case "math":
+				return <MathTex key={key} tex={(token as MathToken).tex} display={(token as MathToken).display} />;
 			default:
 				return "raw" in token ? token.raw : "";
 		}
