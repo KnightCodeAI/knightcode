@@ -337,7 +337,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--kb-space-12);
-	padding: 0 var(--kb-space-20) var(--kb-space-20);
+	padding: var(--kb-space-14) var(--kb-space-20) var(--kb-space-20);
 }
 .kb-calendar__bar {
 	display: flex;
@@ -359,53 +359,60 @@
 	gap: var(--kb-space-8);
 }
 /* Back, Today and forward as one control; Subscribe beside it at the same height. */
+/* Back, Today and forward as one outlined control with hairline dividers; Subscribe beside it, outlined at the same
+   height. Quiet next to the month's name: regular weight, secondary text, a tint on hover. */
 .kb-calendar__stepper {
 	display: inline-flex;
-	align-items: center;
-	padding: 2px;
+	align-items: stretch;
+	height: 30px;
+	overflow: hidden;
+	border: 1px solid var(--kb-color-border);
 	border-radius: var(--kb-radius-full);
-	background: var(--kb-color-fill);
 }
 .kb-calendar__tool {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: var(--kb-space-6);
-	min-width: 28px;
-	height: 28px;
-	padding: 0 var(--kb-space-6);
+	box-sizing: border-box;
+	min-width: 30px;
+	height: 100%;
+	padding: 0 var(--kb-space-8);
 	border: 0;
-	border-radius: var(--kb-radius-full);
 	background: transparent;
 	color: var(--kb-color-text-secondary);
 	font: inherit;
 	font-size: var(--kb-font-size-sm);
-	font-weight: 500;
+	font-weight: var(--kb-font-weight-regular, 400);
+	line-height: 1;
+	white-space: nowrap;
 	cursor: pointer;
 	transition:
 		background-color 150ms ease,
 		color 150ms ease,
-		opacity 150ms ease,
-		transform 120ms var(--kb-ease-out);
+		opacity 150ms ease;
 }
 .kb-calendar__today {
-	padding: 0 var(--kb-space-10);
+	padding: 0 var(--kb-space-12);
+	border-inline: 1px solid var(--kb-color-border-subtle);
+	color: var(--kb-color-text);
 }
 .kb-calendar__today:disabled {
-	opacity: 0.4;
+	color: var(--kb-color-text-tertiary);
 	cursor: default;
 }
 .kb-calendar__subscribe {
-	height: 32px;
-	padding: 0 var(--kb-space-12);
-	background: var(--kb-color-fill);
+	height: 30px;
+	padding: 0 var(--kb-space-12) 0 var(--kb-space-10);
+	border: 1px solid var(--kb-color-border);
+	border-radius: var(--kb-radius-full);
+	color: var(--kb-color-text);
+}
+.kb-calendar__subscribe svg {
+	color: var(--kb-color-text-secondary);
 }
 .kb-calendar__subscribe[data-state="open"] {
 	background: var(--kb-color-fill-hover);
-	color: var(--kb-color-text);
-}
-.kb-calendar__tool:not(:disabled):active {
-	transform: scale(0.95);
 }
 .kb-calendar__close {
 	display: inline-grid;
@@ -1076,7 +1083,7 @@ button.kb-calendar__cell:active {
 }
 @media (max-width: 760px) {
 	.kb-calendar {
-		padding: 0 var(--kb-space-16) var(--kb-space-16);
+		padding: var(--kb-space-12) var(--kb-space-16) var(--kb-space-16);
 	}
 	.kb-calendar__weekdays,
 	.kb-calendar__grid {
