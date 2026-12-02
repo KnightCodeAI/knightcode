@@ -1,6 +1,6 @@
 // A routine's schedule in plain words on its calendar card, and how the calendar colours and groups routines.
 import { describe, expect, it } from "vitest";
-import { byRoutine, routineColor, slotState } from "../src/routines/RoutineCalendar.tsx";
+import { byRoutine, routineColor, slotSource, slotState } from "../src/routines/RoutineCalendar.tsx";
 import { cronWords, triggerWords } from "../src/routines/schedule-words.ts";
 
 const at = (hour: number, minute = 0) =>
@@ -55,5 +55,23 @@ describe("calendar colours and groups", () => {
 		expect(slotState({ done: { status: "failed" } as never })).toBe("failed");
 		expect(slotState({ done: { status: "succeeded" } as never })).toBe("done");
 		expect(slotState({})).toBe("next");
+	});
+
+	it("marks each run with the logo of what starts it: the event it came from, else its schedule", () => {
+		const ran = (startedBy: "user" | "routine" | "email" | "webhook" | "channel") => ({
+			done: { id: "r", botId: "b", title: "t", startedBy, status: "succeeded" as const, startedAt: 1 },
+		});
+		const daily = { triggers: [{ kind: "schedule" as const, cron: "0 9 * * *", timeZone: "UTC" }] };
+		const reminder = { triggers: [{ kind: "schedule" as const, at: 5, timeZone: "UTC" }] };
+		const prs = { triggers: [{ kind: "github" as const, repo: "ada/site", events: ["pr.opened"] }] };
+		const app = { triggers: [{ kind: "composio" as const, appId: "composio:gmail", event: "new_mail" }] };
+		expect(slotSource({}, daily)).toEqual({ source: "schedule" });
+		expect(slotSource({}, reminder)).toEqual({ source: "reminder" });
+		expect(slotSource(ran("routine"), prs)).toEqual({ source: "github" });
+		expect(slotSource(ran("routine"), app)).toEqual({ source: "app", appId: "composio:gmail" });
+		expect(slotSource(ran("email"), daily)).toEqual({ source: "email" });
+		expect(slotSource(ran("webhook"), undefined)).toEqual({ source: "webhook" });
+		expect(slotSource(ran("channel"), undefined)).toEqual({ source: "slack" });
+		expect(slotSource(ran("user"), daily)).toEqual({ source: "test" });
 	});
 });

@@ -11,6 +11,7 @@ import {
 	ROUTINE_COLORS,
 	type Routine,
 	type RoutineColor,
+	type RoutineRunEntry,
 	type Run,
 	type Trigger,
 } from "@knightcode/bots-protocol";
@@ -25,6 +26,7 @@ import {
 	useState,
 } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
+import { RunSource } from "../chat/RoutineRun.tsx";
 import {
 	ChevronLeft,
 	ChevronRight,
@@ -144,12 +146,54 @@ function Dot({ state, color, picked }: { state: RunState; color?: RoutineColor; 
 	);
 }
 
-/** A run's mark in its routine's colour, in the day card: a ring to come, a filled dot ran, an alert failed. */
-function Mark({ state }: { state: RunState }) {
-	return state === "failed" ? (
-		<CircleAlert size={11} className="kb-calendar__mark" data-state="failed" aria-hidden />
-	) : (
-		<span className="kb-calendar__mark" data-state={state} aria-hidden />
+/**
+ * What starts a run, as the chat's routine lines mark it: the event it came from (mail, a webhook, Slack, GitHub, an
+ * app), else its schedule (a reminder's clock for a one-off). A run started by hand is a Test run.
+ */
+export function slotSource(
+	slot: Pick<Slot, "done">,
+	routine: Pick<Routine, "triggers"> | undefined,
+): Pick<RoutineRunEntry, "source" | "appId"> {
+	const by = slot.done?.startedBy;
+	if (by === "email") return { source: "email" };
+	if (by === "webhook") return { source: "webhook" };
+	if (by === "channel") return { source: "slack" };
+	if (by === "user") return { source: "test" };
+	const triggers = routine?.triggers ?? [];
+	const schedule = triggers.find((trigger) => trigger.kind === "schedule");
+	// A run to come is always its schedule's; one that ran on its own came from the schedule when there is one.
+	if (schedule) return { source: schedule.at ? "reminder" : "schedule" };
+	for (const trigger of triggers) {
+		if (trigger.kind === "github") return { source: "github" };
+		if (trigger.kind === "composio") return { source: "app", appId: trigger.appId };
+		if (trigger.kind === "slack") return { source: "slack" };
+		if (trigger.kind === "email") return { source: "email" };
+		if (trigger.kind === "webhook") return { source: "webhook" };
+	}
+	return { source: "schedule" };
+}
+
+/** A run's tile in its routine's colour, in the day card: the logo of what starts it, and a red alert when it failed. */
+function RunTile({
+	slot,
+	routine,
+	state,
+	size,
+}: {
+	slot: Slot;
+	routine: Routine | undefined;
+	state: RunState;
+	size: number;
+}) {
+	return (
+		<>
+			<RunSource run={slotSource(slot, routine)} size={size} />
+			{state === "failed" && (
+				<span className="kb-calendar__alert" aria-hidden>
+					<CircleAlert size={12} />
+				</span>
+			)}
+		</>
 	);
 }
 
@@ -660,7 +704,7 @@ function DayCard({
 												onClick={() => setShownSlot(slot)}
 											>
 												<span className="kb-calendar__run-icon" aria-hidden>
-													<Mark state={state} />
+													<RunTile slot={slot} routine={routine} state={state} size={16} />
 												</span>
 												<span className="kb-calendar__what">
 													<span className="kb-calendar__name">{routine?.name ?? slot.done?.title ?? "Routine"}</span>
@@ -750,8 +794,8 @@ function RunDetail({
 							<ChevronLeft size={14} />
 						</button>
 					)}
-					<span className="kb-calendar__badge" aria-hidden>
-						<Mark state={state} />
+					<span className="kb-calendar__badge" data-state={state} aria-hidden>
+						<RunTile slot={slot} routine={routine} state={state} size={18} />
 					</span>
 					<span className="kb-calendar__card-title">
 						<span>{routine?.name ?? run?.title ?? "Routine"}</span>

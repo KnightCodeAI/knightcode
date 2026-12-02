@@ -435,29 +435,6 @@
 	transform: scale(0.94);
 }
 
-/* A run's mark in its routine's colour: a ring to come, a filled dot ran, an alert failed. */
-.kb-calendar__mark {
-	display: inline-block;
-	flex: none;
-	width: 8px;
-	height: 8px;
-	box-sizing: border-box;
-	border-radius: 50%;
-	background: var(--kb-routine, var(--kb-color-text-secondary));
-}
-.kb-calendar__mark[data-state="next"] {
-	border: 1.5px solid var(--kb-routine, var(--kb-color-text-secondary));
-	background: transparent;
-}
-svg.kb-calendar__mark {
-	width: 11px;
-	height: 11px;
-	margin: -1.5px;
-	border-radius: 0;
-	background: none;
-	color: var(--kb-cal-failed);
-}
-
 /* The month's routines, each a chip in its colour; pointing picks one out, pressing shows only its days. */
 .kb-calendar__key {
 	display: flex;
@@ -853,8 +830,9 @@ button.kb-calendar__cell:active {
 .kb-calendar__card-failed {
 	color: var(--kb-cal-failed);
 }
-/* A run's badge: a tile in its routine's colour, with the run's mark on it. */
+/* A run's badge: a tile in its routine's colour, with the logo of what starts the run on it. */
 .kb-calendar__badge {
+	position: relative;
 	display: grid;
 	flex: none;
 	place-items: center;
@@ -864,14 +842,9 @@ button.kb-calendar__cell:active {
 	background: color-mix(in srgb, var(--kb-routine) 22%, var(--kb-color-surface));
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-routine) 45%, transparent);
 }
-.kb-calendar__badge .kb-calendar__mark {
-	width: 12px;
-	height: 12px;
-}
-.kb-calendar__badge svg.kb-calendar__mark {
-	width: 16px;
-	height: 16px;
-	margin: 0;
+.kb-calendar__badge[data-state="next"] {
+	background: color-mix(in srgb, var(--kb-routine) 10%, var(--kb-color-surface));
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-routine) 28%, transparent);
 }
 .kb-calendar__card-title {
 	display: flex;
@@ -933,6 +906,7 @@ button.kb-calendar__cell:active {
 		transform 120ms var(--kb-ease-out);
 }
 .kb-calendar__run-icon {
+	position: relative;
 	display: grid;
 	flex: none;
 	place-items: center;
@@ -942,23 +916,23 @@ button.kb-calendar__cell:active {
 	background: color-mix(in srgb, var(--kb-routine) 18%, transparent);
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-routine) 30%, transparent);
 }
-.kb-calendar__run-icon .kb-calendar__mark {
-	width: 10px;
-	height: 10px;
-}
-.kb-calendar__run-icon svg.kb-calendar__mark {
-	width: 15px;
-	height: 15px;
-	margin: 0;
+/* A failed run keeps its routine's tile and logo; a small red alert sits on the tile's top corner. */
+.kb-calendar__alert {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--kb-color-surface);
+	color: var(--kb-cal-failed);
 }
 /* To come: a lighter tile, so the day reads as done above and ahead below. */
 .kb-calendar__run[data-state="next"] .kb-calendar__run-icon {
 	background: color-mix(in srgb, var(--kb-routine) 8%, transparent);
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-routine) 24%, transparent);
-}
-.kb-calendar__run[data-state="failed"] .kb-calendar__run-icon {
-	background: color-mix(in srgb, var(--kb-cal-failed) 14%, transparent);
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-cal-failed) 32%, transparent);
 }
 .kb-calendar__chevron {
 	flex: none;
