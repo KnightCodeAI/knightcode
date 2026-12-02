@@ -2575,6 +2575,33 @@
 	border-radius: var(--kb-radius-card);
 	background: var(--kb-color-surface);
 }
+/* In the transcript a card is not boxed inside the reply's bubble: it stands on its own in the reply's order, in the
+   bubble's place when the reply opens with one (the bubble keeps its reactions and actions, without its fill), and
+   words after a card get a bubble of their own. */
+.kb-entry__pieces {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--kb-space-6);
+	margin-top: var(--kb-space-6);
+}
+.kb-entry__pieces > .kb-acard {
+	width: min(480px, 80%);
+}
+.kb-bubble.kb-bubble--bare {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-6);
+	width: min(480px, 100%);
+	padding: 0;
+	background: none;
+	box-shadow: none;
+}
+.kb-entry__pieces > .kb-acard,
+.kb-bubble--bare > .kb-acard {
+	margin: 0;
+	box-shadow: var(--kb-shadow-bubble);
+}
 .kb-acard__head {
 	display: flex;
 	flex-direction: column;
