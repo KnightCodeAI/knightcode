@@ -53,6 +53,7 @@ export const TRUSTED_TOOLS: ReadonlySet<string> = new Set([
 	"set_status",
 	"share_file",
 	"show_screen",
+	"site_note",
 	// Fences KnightCode's summary of the run itself.
 	"start_coding_task",
 	"suggest_work",

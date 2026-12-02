@@ -15,6 +15,7 @@ import {
 } from "@knightcode/bots-core/approvals";
 import { END_TURN, type WriteAdapter } from "@knightcode/bots-core/actions";
 import { SettingsStore } from "@knightcode/bots-core/bots";
+import { NotesStore } from "@knightcode/bots-core/memory";
 import {
 	botUserFor,
 	type BrowserResult,
@@ -150,6 +151,11 @@ export async function botComputer(
 	const access: ComputerAccess = {
 		// After outside text, an address on a site the owner did not name is checked before the browser opens it.
 		checkSite: siteChecker(gateContext(actions, accountId, botId)),
+		// What the bot noted about a site (site_note) comes back when it opens the site.
+		siteNotes: async (url) =>
+			(await database.account(accountId, (sql) => new NotesStore(sql, accountId, botId).forSite(url))).map((note) =>
+				note.name.startsWith("site-") ? note.body : `${note.description}: ${note.body}`,
+			),
 		browser: async (request) => {
 			await hold();
 			// A page the bot reads is outside text.

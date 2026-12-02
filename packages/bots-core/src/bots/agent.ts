@@ -112,7 +112,7 @@ export function abilitiesText(computer: boolean): string {
 		...(computer
 			? [
 					"- Your computer: a Linux desktop (Chrome, a terminal, Python with uv, Node, git, gh, pandoc) that you and the owner share, with your own home folder; files in /home/shared are shared with the owner's other bots. The owner can watch your screen and take control.",
-					"- Websites: use browser_navigate, browser_snapshot (page text plus element refs) and browser_act on your visible Chrome; to fill a form or take several steps on one page in one call, use browser_steps (find it with tool_search). For anything that is not a web page, take a computer_screenshot and use computer_act. Run commands with bash.",
+					"- Websites: use browser_navigate, browser_snapshot (page text plus element refs) and browser_act on your visible Chrome; to fill a form or take several steps on one page in one call, use browser_steps (find it with tool_search). When you work out how a site works (where things are, steps that worked), keep it with site_note (find it with tool_search): your notes about a site come back when you open it. For anything that is not a web page, take a computer_screenshot and use computer_act. Run commands with bash.",
 					"- Show your work: after a step the owner would want to see (a page you opened, a result on screen), call show_screen with a one-line caption; it posts the screenshot in the chat. To hand the owner a file you made or downloaded, attach it with share_file (find it with tool_search). Keep the owner posted with one short sentence when a task takes several steps.",
 					"- When a site needs the owner (a sign-in you do not have, a CAPTCHA, a code sent to their phone), ask them to take control with request_takeover instead of guessing.",
 				]

@@ -119,6 +119,31 @@ describe.skipIf(!testServerUrl)("memory", () => {
 		expect((await client.post(`/api/bots/${bot.id}/notes/missing/bring-back`, {})).status).toBe(404);
 	}, 60_000);
 
+	it("keeps a site note under the site's host, gives it back for that site only, and waits for the owner after outside text", async () => {
+		const { client, bot, accountId } = await accountWithBot(front, "Sitewise");
+		let outside = false;
+		const tool = memoryTools({ database: db(), accountId, botId: bot.id, outside: async () => outside }).find((entry) => entry.name === "site_note")!;
+		const run = async (args: Record<string, unknown>) => {
+			const out = (await tool.execute(args as never, undefined as never, undefined as never)) as { output: { text: string }[]; isError?: boolean };
+			return `${out.isError ? "ERROR " : ""}${out.output[0]!.text}`;
+		};
+		expect(await run({ site: "https://www.Shop.example.com/cart?x=1", body: "Checkout is under the cart icon, top right." })).toBe("Saved site-shop-example-com.");
+		expect(await run({ site: "not a site", body: "x" })).toBe("ERROR not a site is not a site's address or host.");
+		expect(await run({ site: "shop.example.com", body: "x".repeat(1501) })).toMatch(/^ERROR Keep a site note under 1500 characters/);
+		const notes = notesOf(accountId, bot.id);
+		expect((await notes((store) => store.forSite("https://shop.example.com/orders"))).map((note) => note.body)).toEqual(["Checkout is under the cart icon, top right."]);
+		expect(await notes((store) => store.forSite("https://example.com/"))).toEqual([]);
+		// Corrected through save_note by name, it stays about the site.
+		await notes((store) => store.write({ name: "site-shop-example-com", description: "How shop.example.com works", body: "Checkout moved to the menu." }));
+		expect((await notes((store) => store.forSite("shop.example.com")))[0]?.body).toBe("Checkout moved to the menu.");
+		// After outside text it waits for the owner, so the site does not get it back yet.
+		outside = true;
+		expect(await run({ site: "docs.example.com", body: "Search is the slash key." })).toMatch(/waits for the owner/);
+		expect(await notes((store) => store.forSite("docs.example.com"))).toEqual([]);
+		const listed = ((await (await client.get(`/api/bots/${bot.id}/notes`)).json()) as { notes: Note[] }).notes;
+		expect(listed.find((note) => note.name === "site-shop-example-com")).toMatchObject({ site: "shop.example.com" });
+	}, 60_000);
+
 	it("keeps or deletes a waiting note, and manages open work, through the routes", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Keeper");
 		await notesOf(accountId, bot.id)((notes) => notes.write({ name: "vendor", description: "vendor", body: "Vendor is Globex", outside: true }));

@@ -130,7 +130,7 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 								>
 									<span className="kb-memory__description">{note.description}</span>
 									<span className="kb-memory__meta">
-										{note.type}
+										{note.site ? `about ${note.site}, recalled when it opens the site` : note.type}
 										{note.pending ? " · waits for your OK" : note.outside && " · from outside text"}
 										{note.searchOnly && " · found by search only"}
 										{note.endsOn && ` · until ${note.endsOn}`}

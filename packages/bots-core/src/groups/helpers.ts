@@ -12,6 +12,7 @@ export const HELPER_EXCLUDED = new Set([
 	"message_bot",
 	"start_helper",
 	"save_note",
+	"site_note",
 	"forget_note",
 	"my_routines",
 	"update_bot",

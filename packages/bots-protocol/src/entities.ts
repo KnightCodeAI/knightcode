@@ -488,6 +488,8 @@ export const NoteSchema = Type.Object({
 	letGo: Opt(NoteLetGoSchema),
 	/** The owner's own words the note rests on, as they wrote them. */
 	quote: Opt(Type.String()),
+	/** The site it is about (a host): the bot gets it back when it opens that site. */
+	site: Opt(Type.String()),
 });
 export type Note = Static<typeof NoteSchema>;
 

@@ -50,6 +50,8 @@ export interface NoteInput {
 	endsOn?: string;
 	/** The owner's own words it rests on, already checked against what they wrote. */
 	quote?: string;
+	/** The site it is about (a host, see siteOf): the bot gets it back when it opens that site. */
+	site?: string;
 }
 
 export interface StoredNote extends Note {
@@ -76,12 +78,13 @@ type Row = {
 	archived_at: string | null;
 	archived_reason: LetGoReason | null;
 	quote: string | null;
+	site: string | null;
 	created_at: string;
 	updated_at: string;
 };
 
 const COLUMNS =
-	"name, description, type, body, version, evergreen, outside, pending, ends_on, archived_at, archived_reason, quote, created_at, updated_at";
+	"name, description, type, body, version, evergreen, outside, pending, ends_on, archived_at, archived_reason, quote, site, created_at, updated_at";
 
 const toNote = (row: Row): StoredNote => ({
 	name: row.name,
@@ -96,9 +99,25 @@ const toNote = (row: Row): StoredNote => ({
 	...(row.ends_on ? { endsOn: row.ends_on } : {}),
 	...(row.archived_at ? { letGo: { at: Number(row.archived_at), reason: row.archived_reason ?? "forgotten" } } : {}),
 	...(row.quote ? { quote: row.quote } : {}),
+	...(row.site ? { site: row.site } : {}),
 	createdAt: Number(row.created_at),
 	updatedAt: Number(row.updated_at),
 });
+
+/** The most notes about one site that come back when the bot opens it. */
+export const SITE_NOTES_SHOWN = 5;
+
+/** A site as notes keep it: the host of a URL or a bare host, lowercase, without "www.". */
+export function siteOf(value: string): string | undefined {
+	const trimmed = value.trim().toLowerCase();
+	if (!trimmed) return undefined;
+	try {
+		const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`).hostname;
+		return /^[a-z0-9.-]+\.[a-z0-9-]+$|^localhost$/.test(host) ? host.replace(/^www\./, "") : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /** One line, so a description can never smuggle extra index lines in. */
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -138,11 +157,12 @@ export class NotesStore {
 			[this.#botId, this.#accountId],
 		);
 		const stored = await this.#sql.query<Row>(
-			`INSERT INTO notes (account_id, bot_id, name, description, type, body, version, evergreen, outside, pending, ends_on, quote, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $12, $13, $11, $11)
+			`INSERT INTO notes (account_id, bot_id, name, description, type, body, version, evergreen, outside, pending, ends_on, quote, site, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $12, $13, $14, $11, $11)
 			 ON CONFLICT (bot_id, name) DO UPDATE SET description = excluded.description, type = excluded.type, body = excluded.body,
 			   version = excluded.version, evergreen = excluded.evergreen, outside = excluded.outside, pending = excluded.pending,
-			   ends_on = excluded.ends_on, quote = excluded.quote, archived_at = NULL, archived_reason = NULL, updated_at = excluded.updated_at
+			   ends_on = excluded.ends_on, quote = excluded.quote, site = COALESCE(excluded.site, notes.site),
+			   archived_at = NULL, archived_reason = NULL, updated_at = excluded.updated_at
 			 RETURNING ${COLUMNS}`,
 			[
 				this.#accountId,
@@ -158,6 +178,7 @@ export class NotesStore {
 				at,
 				noteEndDate(note.endsOn) ?? null,
 				note.quote ? redactSecrets(note.quote).slice(0, 400) : null,
+				(note.site && siteOf(note.site)) ?? null,
 			],
 		);
 		if (pending) await this.#waiting(name, oneLine(redactSecrets(note.description)));
@@ -189,6 +210,18 @@ export class NotesStore {
 		// Kept, the note no longer waits: its inbox item is done.
 		await new Inbox(this.#sql, this.#accountId).resolveEntry(pendingNoteEntry(this.#botId, name));
 		return rows[0] && toNote(rows[0]);
+	}
+
+	/** The notes the bot sees about `site` (a URL or host, its own and the host under www.), newest first. */
+	async forSite(site: string, now = Date.now()): Promise<StoredNote[]> {
+		const host = siteOf(site);
+		if (!host) return [];
+		const { rows } = await this.#sql.query<Row>(
+			`SELECT ${COLUMNS} FROM notes WHERE bot_id = $1 AND site = $3 AND ${VISIBLE.replace("$today", "$2")}
+			 ORDER BY updated_at DESC LIMIT ${SITE_NOTES_SHOWN}`,
+			[this.#botId, lastDayEverywhere(now), host],
+		);
+		return rows.map(toNote);
 	}
 
 	/** The notes the bot sees (not waiting for the owner, let go or ended), newest first. */

@@ -5,6 +5,7 @@
 // Copied from the Worker's computer/browser-tools.ts unchanged.
 import { defineTool } from "@knightcode/durable";
 import { arr, lit, num, obj, opt, str, union } from "@knightcode/schema";
+import { siteOf } from "../memory/notes.ts";
 
 /** What the bridge's /browser endpoint takes (computer/bridge/page.ts implements it). */
 export type BrowserRequest =
@@ -52,7 +53,12 @@ export interface ComputerAccess {
 	showScreen(caption: string): Promise<string>;
 	/** Whether an address may be opened now (the site check after outside text): undefined, or why not. */
 	checkSite?(url: string): Promise<string | undefined>;
+	/** The bot's notes about the site at `url` (site_note), as lines to read; empty when it has none. */
+	siteNotes?(url: string): Promise<string[]>;
 }
+
+/** How long a site's notes stay said: opening the site again after this says them again. */
+export const SITE_NOTES_AGAIN_MS = 30 * 60_000;
 
 const text = (value: unknown, isError = false) => ({
 	output: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }],
@@ -175,7 +181,31 @@ export async function browserSteps(computer: ComputerAccess, steps: readonly Bro
 	return text(`Did all ${steps.length} steps.\n\n${shown}`);
 }
 
+/**
+ * Adds the bot's notes about the site a page landed on, the first time it lands there (and again after a while), so
+ * what it learned about a site comes back when it opens it.
+ */
+function siteNoteTeller(computer: ComputerAccess) {
+	const told = new Map<string, number>();
+	return async <T extends { output: { type: "text"; text: string }[]; isError?: boolean }>(
+		result: T,
+		url: string | undefined,
+	): Promise<T> => {
+		const site = url && siteOf(url);
+		if (!site || !computer.siteNotes || result.isError) return result;
+		const last = told.get(site);
+		if (last !== undefined && Date.now() - last < SITE_NOTES_AGAIN_MS) return result;
+		const lines = await computer.siteNotes(url).catch(() => []);
+		told.set(site, Date.now());
+		if (lines.length === 0) return result;
+		const said = `Your notes about ${site} (site_note corrects them):\n${lines.map((line) => `- ${line}`).join("\n")}`;
+		const [first, ...rest] = result.output;
+		return { ...result, output: [{ type: "text" as const, text: `${said}\n\n${first?.text ?? ""}` }, ...rest] };
+	};
+}
+
 export function computerTools(computer: ComputerAccess) {
+	const withSiteNotes = siteNoteTeller(computer);
 	return [
 		defineTool({
 			name: "browser_snapshot",
@@ -190,7 +220,8 @@ export function computerTools(computer: ComputerAccess) {
 			execute: async ({ url }) => {
 				const refused = url === "back" ? undefined : await computer.checkSite?.(url);
 				if (refused) return text(refused, true);
-				return browserOutput(await computer.browser({ action: "navigate", url }));
+				const page = await computer.browser({ action: "navigate", url });
+				return withSiteNotes(browserOutput(page), page.url);
 			},
 		}),
 		defineTool({
@@ -198,7 +229,10 @@ export function computerTools(computer: ComputerAccess) {
 			description:
 				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). A page dialog (ref "dialog"): accept (text answers a prompt) or dismiss. Sign-ins: vaultItem + field fills from the vault, unseen.',
 			parameters: obj(STEP_FIELDS),
-			execute: async (args) => browserOutput(await actOnce(computer, args)),
+			execute: async (args) => {
+				const page = await actOnce(computer, args);
+				return withSiteNotes(browserOutput(page), page.url);
+			},
 		}),
 		defineTool({
 			name: "browser_steps",
@@ -206,7 +240,10 @@ export function computerTools(computer: ComputerAccess) {
 			// Loaded through tool_search: the always-sent tools have no room, and the system prompt names it.
 			deferred: true,
 			parameters: obj({ steps: arr(obj(STEP_FIELDS)) }),
-			execute: async ({ steps }) => browserSteps(computer, steps),
+			execute: async ({ steps }) => {
+				const done = await browserSteps(computer, steps);
+				return withSiteNotes(done, /^URL: (\S+)/m.exec(done.output[0]?.text ?? "")?.[1]);
+			},
 		}),
 		defineTool({
 			name: "computer_screenshot",

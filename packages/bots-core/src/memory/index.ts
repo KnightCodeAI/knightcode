@@ -17,6 +17,8 @@ export {
 	type NoteInput,
 	NotesStore,
 	type NoteType,
+	SITE_NOTES_SHOWN,
+	siteOf,
 	type StoredNote,
 } from "./notes.ts";
 export { foldQuote, NOTE_REVIEW_INSTRUCTIONS, noteReviewInput, quoteFound } from "./note-review.ts";
