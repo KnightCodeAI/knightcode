@@ -18,6 +18,7 @@
       "@knightcode/codemode/cloudflare": ["./packages/codemode/src/cloudflare.ts"],
       "@knightcode/codemode/worker": ["./packages/codemode/src/runtime/worker.ts"],
       "@knightcode/mcp": ["./packages/mcp/src/index.ts"],
+      "@knightcode/mcp/config-schema": ["./packages/mcp/src/config-schema.ts"],
       "@knightcode/mcp/oauth": ["./packages/mcp/src/oauth/index.ts"],
       "@knightcode/mcp/testing": ["./packages/mcp/src/testing/index.ts"],
       "@knightcode/durable": ["./packages/durable/src/index.ts"],

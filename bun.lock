@@ -199,7 +199,7 @@
     },
     "packages/cli": {
       "name": "@knightcodeai/cli",
-      "version": "0.23.6",
+      "version": "0.26.0",
       "bin": {
         "knightcode": "./dist/bundle/cli.js",
       },
@@ -215,6 +215,7 @@
         "@knightcode/codemode": "workspace:*",
         "@knightcode/mcp": "workspace:*",
         "@knightcode/remote": "workspace:*",
+        "@knightcode/schema": "workspace:*",
         "@knightcode/tools": "workspace:*",
         "@knightcode/tui": "workspace:*",
         "@types/cross-spawn": "6.0.6",
@@ -283,6 +284,7 @@
       "name": "@knightcode/mcp",
       "version": "0.1.0",
       "dependencies": {
+        "@knightcode/schema": "workspace:*",
         "cross-spawn": "7.0.6",
       },
       "devDependencies": {

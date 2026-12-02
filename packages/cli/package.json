@@ -53,6 +53,7 @@
     "@knightcode/codemode": "workspace:*",
     "@knightcode/mcp": "workspace:*",
     "@knightcode/remote": "workspace:*",
+    "@knightcode/schema": "workspace:*",
     "@knightcode/tools": "workspace:*",
     "@knightcode/tui": "workspace:*",
     "@types/cross-spawn": "6.0.6",
