@@ -221,6 +221,20 @@
 	background-color: var(--kb-color-text);
 	transition: width var(--kb-duration-enter) var(--kb-ease-out);
 }
+/* Where an even pace would be by now: a short tick across the bar, standing out above and below it. */
+.kb-usage-meter__track:has(.kb-usage-meter__pace) {
+	overflow: visible;
+}
+.kb-usage-meter__pace {
+	position: absolute;
+	top: -3px;
+	bottom: -3px;
+	width: 2px;
+	margin-inline-start: -1px;
+	border-radius: 1px;
+	background-color: var(--kb-color-text-tertiary);
+	box-shadow: 0 0 0 1px var(--kb-color-surface);
+}
 .kb-usage-meter__caption {
 	color: var(--kb-color-text-secondary);
 	font-size: 11px;

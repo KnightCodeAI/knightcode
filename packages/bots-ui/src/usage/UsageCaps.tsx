@@ -6,6 +6,8 @@ import { Input } from "../primitives/Input.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { BOTS, type BotList, useResource, useStore } from "../state/store.ts";
+import { around, capPeriod, paceOf } from "./pace.ts";
+import { PaceMark } from "./PaceMark.tsx";
 
 const FIELDS = [
 	{ field: "dailyUsd", label: "Per day", unit: "usd" },
@@ -103,6 +105,7 @@ const resets = (cap: CapState) =>
 function CapUse({ cap, name }: { cap: CapState; name: string }) {
 	const tone = cap.reached ? "reached" : cap.warn ? "close" : undefined;
 	const width = Math.min(100, cap.percent);
+	const pace = paceOf({ ...capPeriod(cap.period, cap.resetsAt), now: Date.now(), used: cap.used, total: cap.limit });
 	return (
 		<li className="kb-caps__use" data-tone={tone} data-ref="usage-cap">
 			<div className="kb-caps__use-top">
@@ -122,9 +125,11 @@ function CapUse({ cap, name }: { cap: CapState; name: string }) {
 				aria-valuenow={width}
 			>
 				<span className="kb-usage-meter__fill kb-caps__fill" style={{ width: `${width}%` }} />
+				{!cap.reached && <PaceMark percent={pace.percent} period={cap.period} />}
 			</div>
 			<span className="kb-caps__caption">
 				{cap.reached ? "Reached. " : cap.warn ? `${cap.percent}% used. ` : ""}
+				{!cap.reached && pace.runsOutAt ? `Reaches the cap ${around(pace.runsOutAt, cap.period)} at this pace. ` : ""}
 				{resets(cap)}
 			</span>
 		</li>

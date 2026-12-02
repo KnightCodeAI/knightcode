@@ -10,6 +10,8 @@ import { navigate } from "../shell/routes.ts";
 import { useBots, useResource, useStore } from "../state/store.ts";
 import { formatDay } from "../chat/layout.ts";
 import { UsageCaps } from "./UsageCaps.tsx";
+import { around, paceOf, utcMonth } from "./pace.ts";
+import { PaceMark } from "./PaceMark.tsx";
 
 const LIMITS = [
 	{ value: "none", label: "None" },
@@ -202,6 +204,8 @@ export function Usage() {
 		1,
 		Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now.getTime()) / DAY),
 	);
+	const month = utcMonth(now.getTime());
+	const pace = paceOf({ ...month, now: now.getTime(), used, total: included });
 	const plan = billing?.plan ?? "none";
 	const subscribed = plan === "active" || plan === "trial";
 	const planHint = billing.endsAt
@@ -245,9 +249,15 @@ export function Usage() {
 										data-ref="usage-meter-track"
 									>
 										<span className="kb-usage-meter__fill" style={{ width: `${percent}%` }} />
+										<PaceMark percent={pace.percent} period="month" />
 									</div>
 								)}
-								<span className="kb-usage-meter__caption">Resets in {resets === 1 ? "1 day" : `${resets} days`}</span>
+								<span className="kb-usage-meter__caption">
+									{included > 0 && pace.runsOutAt
+										? `Included hours run out ${around(pace.runsOutAt, "month")} at this pace. `
+										: ""}
+									Resets in {resets === 1 ? "1 day" : `${resets} days`}
+								</span>
 							</div>
 						</div>
 					</div>
