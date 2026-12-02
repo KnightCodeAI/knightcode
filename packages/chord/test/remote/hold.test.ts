@@ -4,7 +4,6 @@ import {
 	arr,
 	bool,
 	evolve,
-	grantable,
 	hostKind,
 	int,
 	keyed,
@@ -20,7 +19,7 @@ import {
 import { broken, ChordError } from "../../src/data/index.ts";
 import type * as Delta from "../../src/delta/index.ts";
 import { decoder } from "../../src/delta/index.ts";
-import { defineState } from "../../src/documents/index.ts";
+import { defineDocument } from "../../src/documents/index.ts";
 import {
 	allow,
 	type Ctx,
@@ -87,7 +86,7 @@ vi.mock("../../src/delta/index.ts", async (importOriginal) => {
 /** Every hold started while this file runs, weakly. */
 const holds = instancesOf(Hold, "start");
 
-const N = defineState("n", { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) });
+const N = defineDocument("n", { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) });
 
 /** `half` throws once `n` is 2: a member failing after the object is live (W1). */
 const Halves = remote("app.halves", {
@@ -105,7 +104,7 @@ const HALVES = wireNames(Halves);
 async function halves() {
 	const linked = await rawLinked((h) =>
 		h.serve(Halves, (_, _principal, self) => {
-			const n = self.state(N);
+			const n = self.document(N);
 			return {
 				n,
 				half: self.derive([n], ([{ n }]) => {
@@ -213,7 +212,7 @@ forEachCodec(() => {
 		it("reach a client's watch over the link as one failure call, then the healed value: the watch stays open", async () => {
 			const { server, client } = await linked((h) =>
 				h.serve(Halves, (_, _principal, self) => {
-					const n = self.state(N);
+					const n = self.document(N);
 					return {
 						n,
 						half: self.derive([n], ([{ n }]) => {
@@ -527,7 +526,7 @@ forEachCodec(() => {
 				});
 				h.serve(Halves, (_, _principal, self) => {
 					const core = self.get(Core, {});
-					const n = self.state(N);
+					const n = self.document(N);
 					return {
 						n,
 						half: self.derive([core.n], ([c]) => c),
@@ -573,7 +572,7 @@ forEachCodec(() => {
 		/** A server serving `Tally` (lingering a minute) and `Fresh` (not lingering, its native's close waits for `closing`). */
 		async function served(closing: Promise<void>) {
 			const serve = (self: Self) => {
-				const doc = self.state(N);
+				const doc = self.document(N);
 				return {
 					n: doc,
 					bump: async (ctx: Context) => {
@@ -661,7 +660,7 @@ async function retiring() {
 				name: "@test/app",
 				facet: defineFacet<TestPrincipal>((h) =>
 					h.serve(Retiring, (_, _principal, self) => {
-						const doc = self.state(N);
+						const doc = self.document(N);
 						return {
 							doc,
 							big: self.derive([doc], ([{ n }]) => n > 10),
@@ -938,7 +937,7 @@ const ShownV2 = evolve(Shown, (e) => e.state("label", obj({ text: str() })));
 /** Serves `Shown` labelled `label` (with a native when `native`); `bump` adds 1 to its in-memory counter. */
 function serveShown(h: FacetHost<TestPrincipal>, label: string, native = false): void {
 	h.serve(Shown, (_, _principal, self) => {
-		const doc = self.state(N);
+		const doc = self.document(N);
 		if (native)
 			self.open(
 				async () => label,
@@ -962,7 +961,7 @@ function serveShownV2(h: FacetHost<TestPrincipal>, text: string, accept: boolean
 	h.serve(
 		ShownV2,
 		(_, _principal, self) => {
-			const doc = self.state(N);
+			const doc = self.document(N);
 			return {
 				label: constant({ text }),
 				n: self.derive([doc], ([d]) => d.n),
@@ -1103,15 +1102,16 @@ describe("holds across a reload (slice 7b §6)", () => {
 			params: {},
 			hostAddress: () => Server(),
 			state: { label: str() },
-			methods: { bump: grantable(method(undefined, int())), ping: method(undefined, int()) },
+			methods: { bump: method(undefined, int()), ping: method(undefined, int()) },
+			ticks: { bumper: { gives: ["bump"] } },
 		});
-		/** `Two` whose admission grants `bump` (`a`) or nothing (`b`). */
+		/** `Two` whose admission grants `bumper`, which gives `bump` (`a`), or nothing (`b`). */
 		const serveTwo = (grant: "a" | "b", label: string) =>
 			defineFacet<TestPrincipal>((h) =>
 				h.serve(
 					Two,
 					(_, _principal, _admitted, self) => {
-						const doc = self.state(N);
+						const doc = self.document(N);
 						const ping = async () => 7;
 						const bump = async (ctx: Context) => {
 							await doc.change((draft) => {
@@ -1121,7 +1121,7 @@ describe("holds across a reload (slice 7b §6)", () => {
 						};
 						return { label: constant(label), bump, ping };
 					},
-					{ admit: () => constant(grant === "a" ? allow({ granted: ["bump"] }) : allow({})) },
+					{ admit: () => constant(grant === "a" ? allow({ granted: ["bumper"] }) : allow({})) },
 				),
 			);
 		const server = createHost<TestPrincipal>({ address: Server(), principal: { kind: "server" }, onError: () => {} });
@@ -1129,7 +1129,7 @@ describe("holds across a reload (slice 7b §6)", () => {
 		const [a, b] = memoryLinkPair();
 		server.accept(a, { principal: { kind: "owner" }, codec: testCodec() }, context);
 		const peer = new RawPeer(b, { ack: false });
-		const A = wireNames(Two, ["bump"]);
+		const A = wireNames(Two, ["bumper"]);
 		await peer.next("hello");
 		hold(peer, 0, Two);
 		await peer.next("bound");
@@ -1138,11 +1138,11 @@ describe("holds across a reload (slice 7b §6)", () => {
 			h.serve(
 				Two,
 				(_, _principal, _admitted, self) => ({
-					label: self.derive([self.state(N)], ([d]) => `n ${d.n}`),
+					label: self.derive([self.document(N)], ([d]) => `n ${d.n}`),
 					bump: async () => 0,
 					ping: async () => 7,
 				}),
-				{ admit: () => constant(allow({ granted: ["bump"] })) },
+				{ admit: () => constant(allow({ granted: ["bumper"] })) },
 			),
 		);
 		await server.reload([{ name: "@test/app", facet: changed }], context);
@@ -1225,7 +1225,7 @@ describe("holds across a reload (slice 7b §6)", () => {
 						async () => code,
 						() => {},
 					);
-					const doc = self.state(N);
+					const doc = self.document(N);
 					const job = self.job(Wait, {
 						run: (_args, ctx) =>
 							new Promise<string>((resolve) =>
@@ -1402,11 +1402,11 @@ describe("holds across more than one reload (fix round 1)", () => {
 			state: { x: int() },
 			methods: { set: method(int()) },
 		});
-		const Doc = defineState("wire", { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) });
+		const Doc = defineDocument("wire", { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) });
 		const facet = (choice: { kind: "constant"; n: number } | { kind: "dynamic" }) =>
 			defineFacet<P>((h) =>
 				h.serve(Type, (_, _principal, self) => {
-					const doc = self.state(Doc);
+					const doc = self.document(Doc);
 					return {
 						x: choice.kind === "constant" ? constant(choice.n) : self.derive([doc], ([value]) => value.n),
 						set: async (n: number, ctx: Context) => {
@@ -1610,8 +1610,8 @@ describe('calls over a link while a restart waits (decision "Reload restarts eve
 		members: { name: str(), entries: keyed(obj({ n: int() })), set: method(int()) },
 	});
 	const ENTRIES = { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }), keyed: true } as const;
-	const Entries = defineState("entries", ENTRIES);
-	const PersistedEntries = defineState("entries", { ...ENTRIES, persist: true, checkpointWhen: () => false });
+	const Entries = defineDocument("entries", ENTRIES);
+	const PersistedEntries = defineDocument("entries", { ...ENTRIES, persist: true, checkpointWhen: () => false });
 	/** A local type whose native opens once `opened` resolves. */
 	const Slow = local("app.gate-slow", { version: 1, params: {}, members: { name: str() } });
 	/** A remote object over the provider: `bump` answers its code's number. */
@@ -1641,7 +1641,7 @@ describe('calls over a link while a restart waits (decision "Reload restarts eve
 	function serveProvider(h: FacetHost<TestPrincipal>, name: string, options: { slow?: boolean; persisted?: boolean }) {
 		h.serve(Provider, (_, self) => {
 			if (options.slow === true) self.get(Slow, {});
-			const entries = self.state(options.persisted === true ? PersistedEntries : Entries);
+			const entries = self.document(options.persisted === true ? PersistedEntries : Entries);
 			return {
 				name: constant(name),
 				entries,
@@ -1740,11 +1740,12 @@ describe('calls in flight across a `loading` unbind (decision "Calls in flight s
 		params: {},
 		hostAddress: () => Server(),
 		state: { label: str() },
-		methods: { bump: grantable(method(undefined, int())), ping: method(undefined, int()) },
+		methods: { bump: method(undefined, int()), ping: method(undefined, int()) },
+		ticks: { bumper: { gives: ["bump"] } },
 	});
-	const KEPT = wireNames(Kept, ["bump"]);
+	const KEPT = wireNames(Kept, ["bumper"]);
 	/** The admission of a `Kept` that grants `bump`. */
-	const KEPT_ADMIT = { admit: () => constant(allow({ granted: ["bump"] })) } as const;
+	const KEPT_ADMIT = { admit: () => constant(allow({ granted: ["bumper"] })) } as const;
 	/** `Kept` v2: its label became an object, which v1 consumers are not mapped to (their version is dropped). */
 	const KeptV2 = evolve(Kept, (e) => e.state("label", obj({ text: str() })));
 	/** A local type whose factory throws (with params: no host-lifetime object): one needing it parks on its failure. */
@@ -1796,7 +1797,7 @@ describe('calls in flight across a `loading` unbind (decision "Calls in flight s
 					const label = constant(`v${code.n}`);
 					return { label, bump, ping };
 				},
-				{ admit: () => constant(code.grant === "b" ? allow({}) : allow({ granted: ["bump"] })) },
+				{ admit: () => constant(code.grant === "b" ? allow({}) : allow({ granted: ["bumper"] })) },
 			);
 		});
 	}
@@ -2097,7 +2098,8 @@ describe('calls in flight across a `loading` unbind (decision "Calls in flight s
 		await reload({ n: 2, grant: "b", ran });
 		expect((await peer.next("bound")).holds[0]!.granted).toEqual([]);
 		await reload({ n: 3, grant: "a", ran });
-		expect((await peer.next("bound")).holds[0]!.granted).toEqual([0]);
+		// `bump` and its tick `bumper`.
+		expect((await peer.next("bound")).holds[0]!.granted).toEqual([0, 1]);
 		// Sent before B was applied: index 0 is A's `bump`.
 		peer.send({ kind: "call", call: 0, hold: 0, method: 0 });
 		expect(partValue((await peer.next("result")).value!)).toBe(3);

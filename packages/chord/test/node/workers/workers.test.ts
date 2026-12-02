@@ -18,7 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 import { withAbortSignal } from "../../../src/context/index.ts";
 import { arr, local, method, obj, remote, str } from "../../../src/contracts/index.ts";
 import { isChordError } from "../../../src/data/index.ts";
-import { defineState } from "../../../src/documents/index.ts";
+import { defineDocument } from "../../../src/documents/index.ts";
 import { allow, createHost, defineFacet, deny } from "../../../src/host/index.ts";
 import { memoryLinkPair } from "../../../src/link/index.ts";
 import type { RolloutHost } from "../../../src/node/plugins/index.ts";
@@ -100,9 +100,9 @@ const Journal = local("test.journal", {
 
 const LINES = { schema: obj({ lines: arr(str()) }), version: 1, initial: () => ({ lines: [] }) } as const;
 
-const Lines = defineState("lines", LINES);
+const Lines = defineDocument("lines", LINES);
 
-const StoredLines = defineState("lines", { ...LINES, persist: true, checkpointWhen: () => false });
+const StoredLines = defineDocument("lines", { ...LINES, persist: true, checkpointWhen: () => false });
 
 /**
  * A server facet serving `Reports` into `Journal` (persisted when `persist`): a report is `received` (with what
@@ -119,7 +119,7 @@ function reporting(
 ) {
 	return defineFacet<TestPrincipal>((facet) => {
 		facet.serve(Journal, (_, self) => {
-			const lines = self.state(options.persist === true ? StoredLines : Lines);
+			const lines = self.document(options.persist === true ? StoredLines : Lines);
 			return {
 				lines: self.derive([lines], ([value]) => value.lines),
 				append: async (text, ctx) => {
@@ -287,6 +287,25 @@ describe('the worker base (decision "Workers start from the base code the server
 		expect(starts).toEqual([]);
 		expect(errors).toMatchObject([{ kind: "worker_failed", address: "session|S1" }]);
 		expect(stateOf(workers.state.value, "S1")?.status).toBe("failed");
+		await rm(dir, { recursive: true, force: true });
+	});
+});
+
+describe("the close and baseDir (the restart-needed work round 1, must 7: a guard)", () => {
+	it("a route closing after its workers closed never touches a later fleet's baseDir (Astra 2)", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "chord-workers-fleets-"));
+		const baseDir = join(dir, "bases");
+		const a = await fleet({ baseDir });
+		(await a.server.get(Notes, { id: "S1" }, context)).release();
+		await a.workers.close(context);
+		const b = await fleet({ baseDir });
+		const held = await b.server.get(Notes, { id: "S1" }, context);
+		const file = join(baseDir, "worker.mjs");
+		expect(existsSync(file)).toBe(true);
+		await a.server.close(context);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(existsSync(file)).toBe(true);
+		held.release();
 		await rm(dir, { recursive: true, force: true });
 	});
 });

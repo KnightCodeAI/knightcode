@@ -15,8 +15,12 @@ import type { LiveShape } from "../store/shared-read.ts";
 import type { ChordStore } from "../store/store.ts";
 import { type Blocked, type Parking, waitingOn } from "./dependencies.ts";
 import type { AnyHost } from "./host.ts";
-import { List, type ListMemory } from "./list.ts";
+import { List } from "./list.ts";
+import type { ListMemory } from "./list-lifecycle.ts";
 import { NamedQueryHandle } from "./named-query.ts";
+import { OrderedList } from "./ordered-list.ts";
+import { GivenOrdered, ReferenceOrdered } from "./ordered-member.ts";
+import { OrderedSource } from "./ordered-source.ts";
 import { type GivenArguments, GivenQuery, Reader } from "./query-reader.ts";
 import { LOADING } from "./ref-state.ts";
 import { resolveWatchable } from "./reference.ts";
@@ -105,13 +109,37 @@ export function listName(label: string, name: unknown, listed: Set<string>): str
 }
 
 /**
+ * What a list reads (declaration policy): a reference's ordered member, or its one source
+ * `[[namedQuery, args]]` (lists over several sources are not built yet: `slices.md`, "Carry-over", slice 14). The
+ * object's own `self.ordered` source is refused (D232 6c): a list reads an ordered member through a reference.
+ */
+export function listSource(
+	label: string,
+	sources: unknown,
+):
+	| { readonly kind: "query"; readonly source: readonly [unknown, unknown] }
+	| {
+			readonly kind: "ordered";
+			readonly member: ReferenceOrdered;
+	  } {
+	if (sources instanceof ReferenceOrdered) return { kind: "ordered", member: sources };
+	if (sources instanceof OrderedSource) throw ownOrderedRefused(label);
+	return { kind: "query", source: oneSource(label, sources) };
+}
+
+/** The refusal of a list over its object's own ordered source (D232 6c). */
+export function ownOrderedRefused(label: string): Error {
+	return new Error(`${label}: self.list reads a reference's ordered member, not this object's own self.ordered source`);
+}
+
+/**
  * The one source `[namedQuery, args]` of a list (lists over several sources are not built yet: `slices.md`,
  * "Carry-over", slice 14).
  */
 export function oneSource(label: string, sources: unknown): readonly [unknown, unknown] {
 	const source: unknown = Array.isArray(sources) && sources.length === 1 ? sources[0] : undefined;
 	if (!Array.isArray(source) || source.length !== 2) {
-		throw new Error(`${label}: self.list: one source, [[namedQuery, args]]`);
+		throw new Error(`${label}: self.list: a reference's ordered member, or one source, [[namedQuery, args]]`);
 	}
 	return [source[0], source[1]];
 }
@@ -141,6 +169,22 @@ export type ReaderSite = {
 	/** Tells the attempt, waiting on a reader, to open it again. */
 	wake(): void;
 };
+
+/**
+ * Where a list over an ordered member lives: its host's batch, its object's label, its failure reports
+ * and its attempt's wake; no store (its rows are its source's).
+ */
+export type OrderedSite = Pick<ReaderSite, "label" | "report" | "wake"> & { readonly batch: Batch };
+
+/** Where the lists over ordered members `label` declares on `host` live. */
+export function orderedSite(host: AnyHost, label: string, wake: () => void): OrderedSite {
+	return {
+		batch: host.batch,
+		label,
+		report: (member, error) => host.report({ kind: "query_failed", object: label, query: member, error }),
+		wake,
+	};
+}
 
 /**
  * Where the readers `label` declares on `host` live (an attempt's, an admission's): a reader needs the host's store.
@@ -228,6 +272,23 @@ export function listReader(
 }
 
 /**
+ * The reader of `self.list(name, ref.rows, { first })` over a reference's ordered member; `memory` and
+ * `serving` as for `listReader`.
+ */
+export function orderedListReader(
+	at: OrderedSite,
+	name: string,
+	member: ReferenceOrdered,
+	first: number,
+	memory: { memory: ListMemory },
+	serving: () => boolean,
+): { readonly reader: Reader<OrderedSource>; readonly list: OrderedList } {
+	const kept = { name, first, memory, serving };
+	const list = new OrderedList(at.batch, new OrderedListOwner(at, member), member, kept);
+	return { reader: new Reader(new GivenOrdered(member), list, at.wake), list };
+}
+
+/**
  * The named query a reader was given with its arguments, checked: a named query (a table of the object is the old
  * form's argument), and arguments that are JSON (their schema checks them when the read opens) or a watchable of them.
  */
@@ -237,6 +298,33 @@ function givenQuery(at: ReaderSite, declaration: string, query: unknown, args: u
 	const given: GivenArguments =
 		source === undefined ? { kind: "fixed", value: args as JsonValue } : { kind: "following", source };
 	return new GivenQuery(query, given, at.site.batch);
+}
+
+/**
+ * Who an ordered list belongs to: its object, reporting a failure of its path or a `project` that threw under the
+ * member's name, on a microtask once the failing call is applied.
+ */
+class OrderedListOwner implements FramedOwner {
+	readonly label: string;
+	readonly #at: OrderedSite;
+	readonly #member: ReferenceOrdered;
+
+	constructor(at: OrderedSite, member: ReferenceOrdered) {
+		this.label = at.label;
+		this.#at = at;
+		this.#member = member;
+	}
+
+	/**
+	 * Reports a failure of the list on a microtask, once the call that failed it is applied: a report's handler that
+	 * corrects the ordered source (the record a projection could not read dropped) makes a call of its own, applied
+	 * against what the failing one left, never in the middle of it.
+	 */
+	report(error: unknown): void {
+		// The member's label now: its binding names its target only while bound, and the report names the failing call's.
+		const query = this.#member.label;
+		queueMicrotask(() => this.#at.report(query, error));
+	}
 }
 
 /**

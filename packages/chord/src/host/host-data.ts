@@ -10,6 +10,7 @@ import type { ChordError } from "../data/index.ts";
 import { invalid } from "../data/internal.ts";
 import type { ChangedDocument, Documents, KeyedSlot } from "../documents/internal.ts";
 import type { Batch } from "../state/internal.ts";
+import { CacheRefresh } from "../store/cache-step.ts";
 import {
 	deleteHostData,
 	type HostCommit,
@@ -261,6 +262,8 @@ async function coordinated<T>(
 				return [];
 			},
 		};
+		// The caches of the tables it changes read back the keys its writes named.
+		const caches = new CacheRefresh(undefined, quiet);
 		const commit: HostCommit = {
 			fence: {
 				admit: () => context.abortSignal?.aborted !== true,
@@ -271,6 +274,7 @@ async function coordinated<T>(
 							slot.adoptChanged(key, changed);
 							if (changed.kind === "failed") failed.push([slot, changed.error]);
 						}
+						caches.adopt();
 						// Each read ran in the step before `COMMIT`.
 						for (const { read, run } of queries) read.adopt(run!);
 					}, quiet);
@@ -278,7 +282,7 @@ async function coordinated<T>(
 					for (const [slot, error] of failed) slot.owner.fail(error);
 				},
 			},
-			after: [reads],
+			after: [caches.write, reads],
 		};
 		try {
 			return await change(commit);
@@ -286,6 +290,7 @@ async function coordinated<T>(
 			// Refused or rolled back: its runs go, and the keys the index filed by them (as a commit's refresh lets go of
 			// its runs, `ReadRefresh.discarded`); a run adopted already is no read's tentative run any more.
 			for (const { read, run } of queries) if (run !== undefined) read.discard(run);
+			caches.discarded();
 			throw error;
 		}
 	} finally {

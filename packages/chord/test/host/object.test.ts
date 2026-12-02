@@ -3,8 +3,8 @@ import { type Context, BACKGROUND_CONTEXT as context, withoutAbortSignal } from 
 import {
 	arr,
 	bool,
+	type Contract,
 	evolve,
-	grantable,
 	int,
 	local,
 	method,
@@ -15,7 +15,7 @@ import {
 	str,
 } from "../../src/contracts/index.ts";
 import { broken, ChordError } from "../../src/data/index.ts";
-import { defineState, type SingletonHandle } from "../../src/documents/index.ts";
+import { defineDocument, type SingletonHandle } from "../../src/documents/index.ts";
 import { Attempt } from "../../src/host/attempt.ts";
 import {
 	type Admit,
@@ -51,7 +51,6 @@ import {
 	failLive,
 	failures,
 	fakeTimers,
-	flagLabel,
 	flushed,
 	holdNextCommit,
 	instancesOf,
@@ -73,11 +72,12 @@ import {
 	storeRestartable,
 	type TestPrincipal,
 	testCodec,
+	tickLabel,
 	transported,
 	valuesOf,
 } from "../support.ts";
 
-const List = defineState("list", { schema: obj({ items: arr(str()) }), version: 1, initial: () => ({ items: [] }) });
+const List = defineDocument("list", { schema: obj({ items: arr(str()) }), version: 1, initial: () => ({ items: [] }) });
 const COUNTER = { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) } as const;
 const Store = local("app.store", {
 	version: 1,
@@ -88,7 +88,7 @@ const Page = local("app.page", { version: 1, params: { id: int() }, members: { l
 
 /** The store: a list document, its count, and methods to add and clear. */
 function serveStore(self: Self) {
-	const list = self.state(List);
+	const list = self.document(List);
 	return {
 		count: self.derive([list], ([l]) => l.items.length),
 		add: async ({ text }: { text: string }, ctx: Context) => {
@@ -519,7 +519,7 @@ describe("GC", () => {
 		const { host } = await loaded((h) => {
 			h.serve(Store, (_, self) => serveStore(self));
 			h.serve(Page, (_, self) => {
-				const list = self.state(List);
+				const list = self.document(List);
 				const label = self.derive([list, self.get(Store, {}).count], ([l, c]) => `${l.items.length}/${c}`);
 				refs.push(new WeakRef(self), new WeakRef(list), new WeakRef(label));
 				return { label, slow: async () => null };
@@ -586,7 +586,7 @@ describe("GC of failed objects", () => {
 		const { host, errors } = await loaded((h) => {
 			h.serve(Store, (_, self) => serveStore(self));
 			h.serve(Page, (_, self) => {
-				const list = self.state(List);
+				const list = self.document(List);
 				const label = self.derive([list, self.get(Store, {}).count], ([l, c]) => `${l.items.length}/${c}`);
 				const native = self.open(
 					async () => ({ buffer: new Uint8Array(16) }),
@@ -612,6 +612,39 @@ describe("GC of failed objects", () => {
 		await expectCollected(...refs);
 		await vi.advanceTimersByTimeAsync(900);
 		expect(vi.getTimerCount()).toBe(0);
+	});
+});
+
+// Found by the review of round 1 (Astra 3): a denied object kept its retired provider's contract (`#grantedBy`).
+describe("GC of a retired contract", () => {
+	const declarePicture = () =>
+		remote("test.picture", { version: 1, params: {}, hostAddress: () => Server(), ticks: { show: {} } });
+	const picture = (Type: Contract, allowed: boolean) => [
+		{
+			name: "@test/picture",
+			facet: defineFacet<TestPrincipal>((h) =>
+				h.serve(Type as ReturnType<typeof declarePicture>, () => ({}), {
+					admit: () => constant(allowed ? allow({ granted: ["show"] }) : deny("paused")),
+				}),
+			),
+		},
+	];
+
+	it("is collected while its successor denies the held object: no contract is kept beside its attempt", async () => {
+		const h = createHost<TestPrincipal>({ principal: { kind: "server" }, address: Server(), onError: () => {} });
+		const retired = (() => {
+			const Type = declarePicture();
+			return { Type: new WeakRef(Type), loaded: h.load(picture(Type, true), context) };
+		})();
+		await retired.loaded;
+		const ref = await h.get(declarePicture(), {}, context);
+		expect(ref.granted.has("show")).toBe(true);
+		await h.reload(picture(declarePicture(), false), context);
+		await delivered();
+		expect([ref.state.value, ref.granted.size]).toMatchObject([{ kind: "failed", cause: { kind: "denied" } }, 0]);
+		await expectCollected(retired.Type);
+		ref.release();
+		await h.close(context);
 	});
 });
 
@@ -723,13 +756,13 @@ describe("ref.retry()", () => {
 describe("linger", () => {
 	fakeTimers();
 	const Tally = local("app.tally", { version: 1, params: { id: int() }, members: { n: int(), bump: method() } });
-	const N = defineState("n", { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) });
+	const N = defineDocument("n", { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) });
 
 	/** Serves `Tally` with `linger`: a document, a derive that fails at 2, a native whose closes `closes` records. */
 	async function tallies(linger: number, open: () => Promise<void> = async () => {}) {
 		const closes: string[] = [];
 		const factory = vi.fn(({ id }: { id: number }, self: Self) => {
-			const doc = self.state(N);
+			const doc = self.document(N);
 			self.open(open, (_, reason) => void closes.push(`${id} ${reason.kind}`));
 			return {
 				n: self.derive([doc], ([{ n }]) => {
@@ -1088,7 +1121,7 @@ describe("a live object failing (slice 6a §1.4)", () => {
 		const { reference, fail, errors } = await restartable(
 			attempted,
 			(_, self) => {
-				list = self.state(List);
+				list = self.document(List);
 				const core = self.get(Core, {});
 				self.open(
 					async () => null,
@@ -1149,7 +1182,7 @@ describe("a live object failing (slice 6a §1.4)", () => {
 	});
 
 	it("lets a commit admitted before the failure adopt and publish once, derives and dependents included", async () => {
-		const Counter = defineState("counter", { ...COUNTER, persist: true, checkpointWhen: () => false });
+		const Counter = defineDocument("counter", { ...COUNTER, persist: true, checkpointWhen: () => false });
 		const Doubled = local("app.doubled", { version: 1, params: {}, members: { double: int() } });
 		const Viewer = local("app.double-viewer", { version: 1, params: {}, members: { tens: int() } });
 		const store = await memoryStore();
@@ -1159,7 +1192,7 @@ describe("a live object failing (slice 6a §1.4)", () => {
 			(h) => {
 				h.serve(Doubled, (_, s) => {
 					self = s;
-					counter = s.state(Counter);
+					counter = s.document(Counter);
 					return { double: s.derive([counter], ([c]) => c.n * 2) };
 				});
 				h.serve(Viewer, (_, s) => ({ tens: s.derive([s.get(Doubled, {}).double], ([n]) => n * 10) }));
@@ -1190,8 +1223,8 @@ describe("a live object failing (slice 6a §1.4)", () => {
 	});
 
 	it("starts a retry's factory only once a commit admitted before the failure adopted", async () => {
-		const V1 = defineState("counter", { ...COUNTER, persist: true, checkpointWhen: () => false });
-		const V2 = defineState("counter", {
+		const V1 = defineDocument("counter", { ...COUNTER, persist: true, checkpointWhen: () => false });
+		const V2 = defineDocument("counter", {
 			schema: obj({ m: int() }),
 			version: 2,
 			initial: () => ({ m: 0 }),
@@ -1203,7 +1236,7 @@ describe("a live object failing (slice 6a §1.4)", () => {
 		const counters: SingletonHandle<{ n: number } | { m: number }>[] = [];
 		const { host, reference, attempts } = await storeRestartable(
 			attempted,
-			(attempt, self) => void counters.push(self.state(attempt === 1 ? V1 : V2)),
+			(attempt, self) => void counters.push(self.document(attempt === 1 ? V1 : V2)),
 			{ store, closeTimeout: 5 },
 		);
 		const v1 = counters[0] as SingletonHandle<{ n: number }>;
@@ -1232,7 +1265,7 @@ describe("a live object failing (slice 6a §1.4)", () => {
 	it("is recovered by ref.retry(): a new attempt, the documents as they were", async () => {
 		const lists: SingletonHandle<{ items: string[] }>[] = [];
 		const { restart } = await restartable(attempted, (_, self) => {
-			lists.push(self.state(List));
+			lists.push(self.document(List));
 		});
 		await lists[0]!.change((draft) => void draft.items.push("a"), context);
 		await restart();
@@ -1255,7 +1288,7 @@ const Pure = local("app.pure", {
 /** Serves `Pure` labelled `label`; `bump` adds `by`, first awaiting `gates.shift()` when one is queued. */
 function servePure(h: FacetHost, label: string, by: number, gates: Promise<void>[] = []): void {
 	h.serve(Pure, (_, self) => {
-		const doc = self.state(defineState("pure", COUNTER));
+		const doc = self.document(defineDocument("pure", COUNTER));
 		return {
 			n: self.derive([doc], ([d]) => d.n),
 			label: constant(label),
@@ -1290,7 +1323,7 @@ describe('reload: fates (decision "Reload restarts every affected object")', () 
 		const closes: string[] = [];
 		const serve = (h: FacetHost, label: string, gates: Promise<void>[] = []) =>
 			h.serve(Pure, (_, self) => {
-				const doc = self.state(defineState("pure", COUNTER));
+				const doc = self.document(defineDocument("pure", COUNTER));
 				self.open(
 					async () => label,
 					(value, reason) => void closes.push(`${value} ${reason.kind}`),
@@ -1525,8 +1558,8 @@ describe("reload: a restart's old attempt (rules 1-4)", () => {
 	});
 
 	it("old work writes a document whose version the reload raises; the new code migrates what it wrote", async () => {
-		const V1 = defineState("doc", COUNTER);
-		const V2 = defineState("doc", {
+		const V1 = defineDocument("doc", COUNTER);
+		const V2 = defineDocument("doc", {
 			schema: obj({ n: int(), unit: str() }),
 			version: 2,
 			initial: () => ({ n: 0, unit: "" }),
@@ -1535,7 +1568,7 @@ describe("reload: a restart's old attempt (rules 1-4)", () => {
 		const gate = Promise.withResolvers<void>();
 		const serve = (h: FacetHost, definition: typeof V1 | typeof V2, gates: Promise<void>[]) =>
 			h.serve(Pure, (_, self) => {
-				const doc = self.state(definition as typeof V1);
+				const doc = self.document(definition as typeof V1);
 				return {
 					n: self.derive([doc], ([d]) => d.n),
 					label: self.derive([doc], ([d]) => JSON.stringify(d)),
@@ -1573,7 +1606,7 @@ describe("reload: a restart's old attempt (rules 1-4)", () => {
 		});
 		const dep = defineFacet((h) =>
 			h.serve(Dep, (_, self) => {
-				const doc = self.state(defineState("dep", COUNTER));
+				const doc = self.document(defineDocument("dep", COUNTER));
 				return {
 					n: self.derive([doc], ([d]) => d.n),
 					set: async ({ n }: { n: number }, ctx: Context) => {
@@ -1717,7 +1750,7 @@ describe("reload: a stuck routine call past the drain", () => {
 		const errors: HostError[] = [];
 		const serve = (h: FacetHost, label: string) =>
 			h.serve(Pure, (_, self) => {
-				const doc = self.state(defineState("pure", COUNTER));
+				const doc = self.document(defineDocument("pure", COUNTER));
 				self.onLive(async (ctx) => {
 					if (label !== "v1") return;
 					await stuck.promise;
@@ -2011,14 +2044,14 @@ describe('reload: old work finishes on old code (decision "Reload restarts every
 		const store = await memoryStore();
 		const opened: string[] = [];
 		const latch = Promise.withResolvers<void>();
-		const Notes1 = defineState("notes", {
+		const Notes1 = defineDocument("notes", {
 			schema: obj({ list: arr(str()) }),
 			version: 1,
 			initial: () => ({ list: [] }),
 			persist: true,
 			checkpointWhen: () => true,
 		});
-		const Notes2 = defineState("notes", {
+		const Notes2 = defineDocument("notes", {
 			schema: obj({ list: arr(str()), count: int() }),
 			version: 2,
 			initial: () => ({ list: [], count: 0 }),
@@ -2049,7 +2082,7 @@ describe('reload: old work finishes on old code (decision "Reload restarts every
 					async () => void opened.push("v1"),
 					() => {},
 				);
-				const notes = self.state(Notes1);
+				const notes = self.document(Notes1);
 				const job = self.job(Job1, { run: async ({ text }) => `v1 ran ${text}` });
 				const items = self.table(Items);
 				const rows = self.query(
@@ -2077,7 +2110,7 @@ describe('reload: old work finishes on old code (decision "Reload restarts every
 					async () => void opened.push("v2"),
 					() => {},
 				);
-				const notes = self.state(Notes2);
+				const notes = self.document(Notes2);
 				self.job(Job2, { run: async ({ text, priority }) => `v2 ran ${text} ${priority}` });
 				const items = self.table(Items);
 				return {
@@ -2338,7 +2371,7 @@ describe("a live failure: an older version's mapping follows the admitted commit
 	it("stops an older reference after its instance's admitted final commit published (Astra, G1)", async () => {
 		const V1 = local("app.admitted", { version: 1, params: {}, members: { n: int() } });
 		const V2 = evolve(V1, (e) => e.state("n", obj({ n: int() })));
-		const State = defineState("state", {
+		const State = defineDocument("state", {
 			version: 1,
 			schema: obj({ n: int() }),
 			initial: () => ({ n: 0 }),
@@ -2353,7 +2386,7 @@ describe("a live failure: an older version's mapping follows the admitted commit
 				V2,
 				(_, declared) => {
 					self = declared;
-					own = declared.state(State);
+					own = declared.document(State);
 					return { n: own };
 				},
 				{ accepts: { 1: { state: { n: (value) => value.n } } } },
@@ -2389,7 +2422,7 @@ describe("a live failure: an older version's mapping follows the admitted commit
 describe("a native restart: references take their last values after the admitted commits (final review)", () => {
 	it("keeps the value of a commit admitted before the restart's seal while the new instance opens (Sol, G1)", async () => {
 		const Type = local("app.restart-admitted", { version: 1, params: {}, members: { x: obj({ n: int() }) } });
-		const Doc = defineState("doc", {
+		const Doc = defineDocument("doc", {
 			version: 1,
 			schema: obj({ n: int() }),
 			initial: () => ({ n: 0 }),
@@ -2399,7 +2432,7 @@ describe("a native restart: references take their last values after the admitted
 		const facet = (open: () => Promise<number>) =>
 			defineFacet((h) =>
 				h.serve(Type, (_, self) => {
-					counter = self.state(Doc);
+					counter = self.document(Doc);
 					self.open(open, () => {});
 					return { x: counter };
 				}),
@@ -2437,13 +2470,14 @@ describe("versions and grants together (review round 2, granttest F3 and F5)", (
 		members: { mode: str(), set: method(str()) },
 	});
 	const Tick = obj({ y: int() });
-	/** v1: a plain `s`, a grantable event `e0`; v2 adds `t` and changes `e0`, which v1's consumers are refused. */
+	/** v1: a plain `s`, an event `e0` its tick `ticker` gives; v2 adds `t` and changes `e0`, refused to v1's consumers. */
 	const V1 = remote("test.versioned", {
 		version: 1,
 		params: {},
 		hostAddress: () => Server(),
 		state: { s: str() },
-		events: { e0: grantable(Tick) },
+		events: { e0: Tick },
+		ticks: { ticker: { gives: ["e0"] } },
 	});
 	const V2 = evolve(V1, (e) => e.addState("t", str()).event("e0", obj({ y: str() })));
 
@@ -2462,7 +2496,7 @@ describe("versions and grants together (review round 2, granttest F3 and F5)", (
 	);
 	const admit: Admit<typeof V1, TestPrincipal> = (_params, _principal, self) =>
 		self.derive([self.get(Gate, {}).mode], ([mode]) =>
-			mode === "deny" ? deny("no access") : allow({ granted: mode === "e0" ? (["e0"] as const) : [] }),
+			mode === "deny" ? deny("no access") : allow({ granted: mode === "e0" ? (["ticker"] as const) : [] }),
 		);
 	/** How v2 serves v1's `e0`: refused, mapped; `slow`: its objects open a native that takes a few milliseconds. */
 	type Serving = { readonly e0: "refuse" | "map"; readonly slow: boolean };
@@ -2636,7 +2670,7 @@ describe("a version refused while its object lives (review round 3, Astra 1, 3 a
 			version: 1,
 			params: {},
 			hostAddress: () => Server(),
-			flags: { x: flagLabel("x") },
+			ticks: { x: { label: tickLabel("x") } },
 		});
 		const V2 = evolve(V1, (e) => e.addState("v", str()));
 		const host = createHost({ address: Server(), principal: { kind: "server" }, onError: () => {} });
@@ -2660,8 +2694,9 @@ const IdentityV1 = remote("test.ticks", {
 	version: 1,
 	params: {},
 	hostAddress: Server,
-	state: { s1: grantable(str()) },
+	state: { s1: str() },
 	events: { e0: obj({ y: int() }) },
+	ticks: { reader: { gives: ["s1"] } },
 });
 const IdentityV2 = evolve(IdentityV1, (e) => e.event("e0", obj({ y: str() })));
 const IDENTITY_REFUSED = 'failed: test.ticks v1: member "e0" is refused by its provider';
@@ -2672,7 +2707,7 @@ const identityPlugins = (text: string) => [
 		name: "test",
 		facet: defineFacet<TestPrincipal>((h) =>
 			h.serve(IdentityV2, (_p, _principal, _admitted, self) => ({ s1: () => constant(text), e0: self.events() }), {
-				admit: () => constant(allow({ granted: ["s1"] })),
+				admit: () => constant(allow({ granted: ["reader"] })),
 				accepts: { 1: { events: { e0: "refuse" } } },
 			}),
 		),
@@ -2710,7 +2745,8 @@ describe("a holder refused a member (review round 2, Sol)", () => {
 			version: 1,
 			params: {},
 			hostAddress: Server,
-			events: { e: grantable(str()) },
+			events: { e: str() },
+			ticks: { listener: { gives: ["e"] } },
 		});
 		const V2 = evolve(V1, (edit) => edit.event("e", obj({ text: str() })));
 		const host = createHost({ address: Server(), principal: { kind: "server" }, onError: () => {} });
@@ -2721,7 +2757,7 @@ describe("a holder refused a member (review round 2, Sol)", () => {
 						name: "test",
 						facet: defineFacet((h) => {
 							h.serve(V2, (_, _principal, _admitted, self) => ({ e: () => self.events() }), {
-								admit: () => constant(allow({ granted: ["e"] })),
+								admit: () => constant(allow({ granted: ["listener"] })),
 								accepts: { 1: { events: { e: "refuse" } } },
 							});
 						}),
@@ -2903,7 +2939,7 @@ describe("a holder refused a member (review round 2, Sol)", () => {
 			version: 1,
 			params: {},
 			hostAddress: Server,
-			flags: { write: flagLabel("write") },
+			ticks: { write: { label: tickLabel("write") } },
 		});
 		const V2 = evolve(V1, (edit) => edit.addState("extra", str()));
 		const host = createHost({ address: Server(), principal: { kind: "server" }, onError: () => {} });
@@ -2999,7 +3035,8 @@ describe("refusals are static per provider and version (final review, Astra and 
 			version: 1,
 			params: { id: str() },
 			hostAddress: () => Server(),
-			events: { e: grantable(str()) },
+			events: { e: str() },
+			ticks: { listener: { gives: ["e"] } },
 		}),
 		V2 = evolve(V1, (e) => e.event("e", obj({ v: str() }))),
 		V3 = evolve(V2, (e) => e.addState("n", int()));
@@ -3019,7 +3056,7 @@ describe("refusals are static per provider and version (final review, Astra and 
 			linger: 60_000,
 			admit: (params, _who, self) =>
 				self.derive([self.get(FinalGate, { id: params.id }).mode], ([v]) =>
-					allow({ granted: v === "none" ? [] : (["e"] as const) }),
+					allow({ granted: v === "none" ? [] : (["listener"] as const) }),
 				),
 		});
 	};
@@ -3225,7 +3262,7 @@ describe("refusals are static per provider and version (final review, Astra and 
 			params: { id: str() },
 			hostAddress: () => Server(),
 			events: { e: str() },
-			flags: { select: flagLabel("select") },
+			ticks: { select: { label: tickLabel("select") } },
 		});
 		const V2 = evolve(V1, (e) => e.event("e", obj({ x: str() })));
 		const V3 = evolve(V2, (e) => e.addState("title", str()));

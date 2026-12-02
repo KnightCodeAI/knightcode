@@ -19,7 +19,8 @@ import {
 	instancesOf,
 	Match,
 	type MatchProbe,
-	NOTES_EDITOR,
+	NOTES_EDITS,
+	NOTES_GRANTED,
 	Notes,
 	PlacedNotes,
 	partValue,
@@ -632,7 +633,7 @@ forEachCodec(() => {
 			const held = await first.next("hold");
 			bindPlaced(first, held, 1);
 			const notes = await got;
-			expect(grantOf(notes)).toEqual(NOTES_EDITOR);
+			expect(grantOf(notes)).toEqual(NOTES_GRANTED);
 			const call = notes.wait(context);
 			await first.next("call");
 			first.close();
@@ -877,7 +878,7 @@ describe("mixed codecs", () => {
 		await addNote(workers.get("session|S1")!, "S1", "é");
 		await transported();
 		expect(notes.notes.value).toEqual([{ text: "é" }]);
-		assertGranted(notes, NOTES_EDITOR);
+		assertGranted(notes, NOTES_EDITS);
 		expect(await notes.add({ text: "b" }, context)).toBe(2);
 		const { context: cancellable, cancel } = withCancel(context);
 		const waiting = notes.wait(cancellable);
@@ -977,7 +978,7 @@ forEachCodec(() => {
 		it("enforce the stamped limit where the part is decoded: the worker refuses the tab's large argument", async () => {
 			const relay = await relayed({ trusted: true, limits: { decoded: 1000 } });
 			const notes = await relay.tab.get(PlacedNotes, { session: "S1" }, context);
-			assertGranted(notes, NOTES_EDITOR);
+			assertGranted(notes, NOTES_EDITS);
 			// Within the tab link's wire limit, past its decoded limit, which the trusted worker link does not have.
 			expect(await rejection(notes.add({ text: "x".repeat(2000) }, context))).toMatchObject({
 				code: "too_large",
@@ -990,7 +991,7 @@ forEachCodec(() => {
 			const [server, tab] = [countingInflates(), countingInflates()];
 			const relay = await relayed({ compression: { server, worker: nodeCompression, tab } });
 			const notes = await relay.tab.get(PlacedNotes, { session: "S1" }, context);
-			assertGranted(notes, NOTES_EDITOR);
+			assertGranted(notes, NOTES_EDITS);
 			const text = "lorem ipsum ".repeat(3000);
 			await notes.add({ text }, context);
 			await transported();
@@ -1005,7 +1006,7 @@ forEachCodec(() => {
 				const tab = countingInflates();
 				const relay = await relayed({ compression: { worker: nodeCompression, tab } });
 				const notes = await relay.tab.get(PlacedNotes, { session: "S1" }, context);
-				assertGranted(notes, NOTES_EDITOR);
+				assertGranted(notes, NOTES_EDITS);
 				await notes.add({ text: "lorem ipsum ".repeat(3000) }, context);
 				await transported();
 				expect(tab.inflates).toBe(1);
@@ -1023,7 +1024,7 @@ forEachCodec(() => {
 			const held = await worker.next("hold");
 			bindPlaced(worker, held);
 			const notes = await getting;
-			assertGranted(notes, NOTES_EDITOR);
+			assertGranted(notes, NOTES_EDITS);
 			// A state part and a result past the route link's wire limit reach the tab, whose link has none that small.
 			const ops = jsonPart([["r", 1234567890], ...Array(10).fill(["r", 7])]);
 			worker.send({
@@ -1077,7 +1078,7 @@ forEachCodec(() => {
 		it("let a tab without a compressor inflate the worker's deflated parts asynchronously, in order", async () => {
 			const relay = await relayed({ compression: { worker: nodeCompression, server: nodeCompression } });
 			const notes = await relay.tab.get(PlacedNotes, { session: "S1" }, context);
-			assertGranted(notes, NOTES_EDITOR);
+			assertGranted(notes, NOTES_EDITS);
 			const text = "lorem ipsum ".repeat(3000);
 			for (let i = 0; i < 3; i++) await notes.add({ text }, context);
 			for (let i = 0; i < 100 && notes.count.value < 3; i++) await new Promise((resolve) => setTimeout(resolve, 5));

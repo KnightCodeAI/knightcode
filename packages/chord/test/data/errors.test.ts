@@ -89,10 +89,10 @@ describe("ChordError", () => {
 
 describe("protocol table", () => {
 	it("is pinned together with PROTOCOL_VERSION", () => {
-		// PROTOCOL_VERSION 3 since the followed-members work (design §22: the `follow` message, `hold.follows`, `state` entries' `fresh`);
-		// every change of the table bumps it.
+		// PROTOCOL_VERSION 4 since D149 (design §22, D181: what `bound.granted` indexes), 3 since the followed-members work (the `follow`
+		// message, `hold.follows`, `state` entries' `fresh`): every change of the table bumps it.
 		const pinned = {
-			version: 3,
+			version: 4,
 			reasons: {
 				invalid: ["args", "params", "member", "host_address", "reentrant", "read_after_bulk", "cycle"],
 				contract_mismatch: ["updating"],
