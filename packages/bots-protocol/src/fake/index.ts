@@ -1254,9 +1254,16 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		mintWebhook: ({ id }) => {
 			const routine = find(state.routines, id, "routine");
 			const hookId = newId("wh");
-			const trigger = { kind: "webhook" as const, id: hookId };
-			routine.triggers.push(trigger);
+			const kept = routine.triggers.find((existing) => existing.kind === "webhook");
+			const trigger = { ...kept, kind: "webhook" as const, id: hookId };
+			routine.triggers = [...routine.triggers.filter((existing) => existing.kind !== "webhook"), trigger];
 			return { trigger, url: `https://bots.knightcode.dev/hooks/${hookId}/${newId("secret")}` };
+		},
+		testWebhook: ({ id }) => {
+			const routine = find(state.routines, id, "routine");
+			if (!routine.active) return { fired: 0, ignored: "The routine is paused or has ended." };
+			startRun(routine.botId, routine.name, routine.id);
+			return { fired: 1 };
 		},
 		estimateWatch: ({ trigger }) => {
 			if (trigger.kind !== "watch" || trigger.target === "connector") return { computerHoursPerMonth: 0 };

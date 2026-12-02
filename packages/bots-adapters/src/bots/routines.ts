@@ -31,6 +31,7 @@ import {
 	takeEvent,
 	takeRunVerdict,
 	type TriggerEvent,
+	withoutBodyValues,
 	TRIGGERS_PER_MINUTE,
 } from "@knightcode/bots-core/routines";
 import { Inbox } from "@knightcode/bots-core/inbox";
@@ -66,19 +67,22 @@ export interface BotRoutinesConfig {
 /** The routine a bot's newest routine input belongs to, with its submission once admitted. */
 type PendingRoutine = { requestId: string; submission?: string; routineId: string; run: RoutineRunSpec };
 
-/** Starts a routine's run: its prompt, the event as outside text, its grant for the run. */
+/**
+ * Starts a routine's run: its prompt, the event as outside text, its grant for the run. False when nothing started (the
+ * plan, a paused bot, the end date, the rate, or a delivery that already ran).
+ */
 export async function fireRoutine(
 	config: BotRoutinesConfig,
 	accountId: string,
 	routine: Routine,
 	run: RoutineRunSpec,
 	attempt = 0,
-): Promise<void> {
-	if (await config.database.account(accountId, (sql) => fireIn(sql, accountId, routine, run, attempt))) {
-		await wakeBot(config.pool, config.runner(), accountId, routine.botId);
-		// A routine queued behind work under way has a handover due: the alarm covers it.
-		await rearmBot(config, accountId, routine.botId);
-	}
+): Promise<boolean> {
+	if (!(await config.database.account(accountId, (sql) => fireIn(sql, accountId, routine, run, attempt)))) return false;
+	await wakeBot(config.pool, config.runner(), accountId, routine.botId);
+	// A routine queued behind work under way has a handover due: the alarm covers it.
+	await rearmBot(config, accountId, routine.botId);
+	return true;
 }
 
 /**
@@ -125,6 +129,9 @@ async function fireIn(
 		}
 		return false;
 	}
+	// A delivery its sender named once already (a webhook's retry): it ran, so nothing runs or is recorded again.
+	const delivery = run.event?.fields.delivery;
+	if (delivery && attempt === 0 && (await store.ranDelivery(routine.id, delivery))) return false;
 	if (!(await store.underRate(routine.id, routineNow(), TRIGGERS_PER_MINUTE))) return false;
 	const input = await routineInput(routine, run, attempt);
 	// A run that starts while the bot is idle starts clean; an event's run carries the outside mark. A routine running
@@ -141,7 +148,7 @@ async function fireIn(
 			prompt: input.content,
 			grant: routine.tellOnly ? ({ ...routine.grant, tellOnly: true } as Grant) : routine.grant,
 		});
-		await store.recordRun(routine, run);
+		await store.recordRun(routine, { ...run, delivery: attempt === 0 ? delivery : undefined });
 		return true;
 	}
 	// Queued behind the run under way: if that run is still going in HANDOVER_MS, this routine is handed to it.
@@ -166,7 +173,7 @@ async function fireIn(
 		// A routine that only reports carries that with its grant: every action in its run asks.
 		grant: routine.tellOnly ? ({ ...routine.grant, tellOnly: true } as Grant) : routine.grant,
 	});
-	await store.recordRun(routine, run);
+	await store.recordRun(routine, { ...run, delivery: attempt === 0 ? delivery : undefined });
 	return true;
 }
 
@@ -223,19 +230,19 @@ export async function routineEvent(
 		const { rows } = await sql.query<{ bot_id: string }>("SELECT bot_id FROM routines WHERE id = $1", [routineId]);
 		const routine = rows[0] ? await new RoutineStore(sql, accountId, rows[0].bot_id).get(routineId) : undefined;
 		if (!routine?.active || !routineMatches(routine, event)) return undefined;
-		const next = await takeEvent(sql, accountId, routine, event);
+		const next = await takeEvent(sql, accountId, routine, withoutBodyValues(event));
 		return { routine, event: next };
 	});
 	if (!taken) return false;
-	if (taken.event !== "held")
-		await fireRoutine(config, accountId, taken.routine, {
-			firedAt: routineNow(),
-			title: taken.event.title,
-			startedBy: startedByOf(taken.event),
-			lateMs: 0,
-			event: taken.event,
-		});
-	return true;
+	// Held for the next person's message: taken, though nothing runs yet.
+	if (taken.event === "held") return true;
+	return fireRoutine(config, accountId, taken.routine, {
+		firedAt: routineNow(),
+		title: taken.event.title,
+		startedBy: startedByOf(taken.event),
+		lateMs: 0,
+		event: taken.event,
+	});
 }
 
 /**

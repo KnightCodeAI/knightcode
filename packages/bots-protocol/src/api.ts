@@ -908,13 +908,24 @@ export const ROUTES = [
 	),
 	route("deleteRoutine", "DELETE", "/api/routines/:id", Obj({ id: Id }), Ok),
 	route("testRoutine", "POST", "/api/routines/:id/test", Obj({ id: Id }), RunSchema),
-	/** The only response that carries the webhook's secret URL. */
+	/** The only response that carries the webhook's secret URL; `updatedAt` is the routine's after the change. */
 	route(
 		"mintWebhook",
 		"POST",
 		"/api/routines/:id/webhook",
 		Obj({ id: Id }),
-		Obj({ trigger: TriggerSchema, url: Type.String() }),
+		Obj({ trigger: TriggerSchema, url: Type.String(), updatedAt: Opt(Type.Number()) }),
+	),
+	/**
+	 * A made-up event through the saved routine's webhook, as a sender's would come (no sender signs it): it runs the
+	 * routine when the routine's type and filters take it. `ignored` says why it did not.
+	 */
+	route(
+		"testWebhook",
+		"POST",
+		"/api/routines/:id/webhook/test",
+		Obj({ id: Id }),
+		Obj({ fired: Type.Number(), ignored: Opt(Type.String()) }),
 	),
 	route(
 		"estimateWatch",

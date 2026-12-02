@@ -525,8 +525,28 @@ export const TriggerSchema = Type.Union([
 	}),
 	Type.Object({ kind: Type.Literal("email"), from: Opt(Type.String()), allowUnauthenticated: Opt(Type.Boolean()) }),
 	Type.Object({ kind: Type.Literal("composio"), appId: Id, event: Type.String() }),
-	/** The secret URL exists only in `mintWebhook`'s response, never in a stored routine. */
-	Type.Object({ kind: Type.Literal("webhook"), id: Opt(Id) }, { additionalProperties: false }),
+	/**
+	 * The secret URL exists only in `mintWebhook`'s response, never in a stored routine. `eventType`: only requests of
+	 * that type fire it (the body's `type`, or the sender's event header); `filters`: only requests whose body has each
+	 * value at its path (`data.environment`, or a JSON pointer such as `/data/environment`).
+	 */
+	Type.Object(
+		{
+			kind: Type.Literal("webhook"),
+			id: Opt(Id),
+			eventType: Opt(Type.String({ minLength: 1, maxLength: 256 })),
+			filters: Opt(
+				Type.Array(
+					Type.Object(
+						{ path: Type.String({ minLength: 1, maxLength: 200 }), equals: Type.String({ maxLength: 500 }) },
+						{ additionalProperties: false },
+					),
+					{ maxItems: 20 },
+				),
+			),
+		},
+		{ additionalProperties: false },
+	),
 	Type.Object({
 		kind: Type.Literal("watch"),
 		target: Lit(["connector", "file", "command"] as const),

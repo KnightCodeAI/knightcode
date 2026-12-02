@@ -2,12 +2,24 @@
 // and the cost of a watch. Copied from the Worker's api/work.ts (listRoutines to stopRun) and the BotObject methods
 // behind them; their edges changed from the bot object to bots-core's routines in the account's scope and the
 // routines' firing on Node. Each change re-indexes the routine's events and re-arms its bot's alarm.
-import { type BotRoutinesConfig, fireRoutine, rearmBot, stopCodingRun, wakeRun } from "@knightcode/bots-adapters";
+import { type BotRoutinesConfig, dispatchEvent, fireRoutine, rearmBot, stopCodingRun, wakeRun } from "@knightcode/bots-adapters";
 import { codingClientRuns, codingRun } from "@knightcode/bots-core/runs";
 import { accountAllows } from "@knightcode/bots-core/billing";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { accountBotIds, BotError, meta, ownedBot } from "@knightcode/bots-core/bots";
-import { CALENDAR_SPAN_MS, clientRuns, indexRoutine, mintWebhook, RoutineConflict, routineCalendar, routineNow, RoutineStore } from "@knightcode/bots-core/routines";
+import {
+	CALENDAR_SPAN_MS,
+	clientRuns,
+	filterPath,
+	indexRoutine,
+	mintWebhook,
+	RoutineConflict,
+	routineCalendar,
+	routineNow,
+	RoutineStore,
+	webhookEventOf,
+	webhookSkip,
+} from "@knightcode/bots-core/routines";
 import type { Sql } from "@knightcode/bots-ports";
 import type { Run } from "@knightcode/bots-protocol";
 import type { Handlers, RouteDependencies } from "./routes.ts";
@@ -131,11 +143,38 @@ export const ROUTINE_HANDLERS: Handlers = {
 			const store = new RoutineStore(sql, principal.accountId, botId);
 			const routine = (await store.get(id))!;
 			const minted = await mintWebhook(sql, { routineId: id, botId, accountId: principal.accountId, origin: deps.routineRoutes.appOrigin });
-			const trigger = { kind: "webhook" as const, id: minted.id };
-			// The new URL takes the place of the editor's "webhook" placeholder and of any earlier URL, which no longer works.
-			await store.update(id, { triggers: [...routine.triggers.filter((existing) => existing.kind !== "webhook"), trigger] });
-			return { trigger, url: minted.url };
+			// The new URL takes the place of the editor's "webhook" placeholder and of any earlier URL, which no longer works;
+			// the event type and filters set on it stay.
+			const kept = routine.triggers.find((existing) => existing.kind === "webhook");
+			const trigger = { ...kept, kind: "webhook" as const, id: minted.id };
+			const saved = await store.update(id, { triggers: [...routine.triggers.filter((existing) => existing.kind !== "webhook"), trigger] });
+			return { trigger, url: minted.url, updatedAt: saved.updatedAt };
 		}),
+	testWebhook: async (deps, principal, { id }) => {
+		const routine = await inAccount(deps, principal, async (sql) => new RoutineStore(sql, principal.accountId, await routineBot(sql, id)).get(id));
+		if (!routine) throw notFound(`routine ${id}`);
+		const trigger = routine.triggers.find((existing): existing is Extract<typeof existing, { kind: "webhook" }> => existing.kind === "webhook" && Boolean(existing.id));
+		if (!trigger?.id) throw new HttpError(400, "bad_request", "Get the webhook URL first, then save the routine.");
+		if (!routine.active) return { fired: 0, ignored: "The routine is paused or has ended." };
+		// A body the routine's type and filters take, so the test shows the routine runs.
+		const body: Record<string, unknown> = { type: trigger.eventType ?? "test", test: true };
+		for (const filter of trigger.filters ?? []) {
+			const parts = filterPath(filter.path).split(".");
+			let at = body;
+			for (const part of parts.slice(0, -1)) at = (at[part] = typeof at[part] === "object" && at[part] !== null ? at[part] : {}) as Record<string, unknown>;
+			at[parts.at(-1)!] = filter.equals;
+		}
+		const event = webhookEventOf({
+			id: trigger.id,
+			body: JSON.stringify(body, null, 2),
+			headers: { "webhook-id": `test-${crypto.randomUUID()}` },
+			sender: "the owner's test event",
+		});
+		const fired = await dispatchEvent(deps.routineRoutes.config, event);
+		if (fired > 0) return { fired };
+		const reason = webhookSkip(trigger, event);
+		return { fired, ignored: reason ? `Not run: ${reason}.` : "This routine ran too often in the last minute." };
+	},
 	estimateWatch: async (_deps, _principal, { trigger }) => ({
 		computerHoursPerMonth: trigger.kind === "watch" && trigger.target !== "connector" ? Math.round(computerHoursPerDay(trigger.everyMinutes) * 30 * 10) / 10 : 0,
 	}),

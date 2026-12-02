@@ -117,11 +117,20 @@ export async function routineInput(
 ): Promise<{ requestId: string; content: string; ownerRequest: string }> {
 	// A test run is named by when it was asked for: named by the deadline, a second test (or the scheduled firing
 	// after a test) would be the same input and admit nothing.
-	const digest = run.event
-		? await digestOf({ tool: "event", title: run.event.title, target: "", args: { text: run.event.text } })
-		: run.test
-			? `test-${run.firedAt}`
-			: String(routine.nextRunAt ?? run.firedAt);
+	// An event its sender names (a webhook's delivery id) is that delivery: a retry admits nothing, and two deliveries
+	// with the same body are two runs.
+	const digest = run.event?.fields.delivery
+		? await digestOf({
+				tool: "event",
+				title: run.event.routeKey,
+				target: "delivery",
+				args: { delivery: run.event.fields.delivery },
+			})
+		: run.event
+			? await digestOf({ tool: "event", title: run.event.title, target: "", args: { text: run.event.text } })
+			: run.test
+				? `test-${run.firedAt}`
+				: String(routine.nextRunAt ?? run.firedAt);
 	const late =
 		run.lateMs > LATE_MS
 			? `\n(This scheduled run is ${Math.round(run.lateMs / 60_000)} minutes late; earlier firings were missed and are covered by this one run.)`

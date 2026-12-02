@@ -27,7 +27,7 @@ import { applyBilling, billingChanges, type StripeEvent, verifyStripeSignature }
 import { BotError } from "@knightcode/bots-core/bots";
 import { isDeleted } from "@knightcode/bots-core/auth";
 import { isSandboxRequest, panelKey, panelResponse, readPanelToken } from "@knightcode/bots-core/connectors";
-import type { IntegrationProvider, ObjectStorage } from "@knightcode/bots-ports";
+import type { Database, IntegrationProvider, ObjectStorage } from "@knightcode/bots-ports";
 import { guardedFetch } from "@knightcode/bots-core/connectors";
 import { deleteAccountObjects, getFile } from "@knightcode/bots-core/files";
 import { pageMarkdown, sharedPage } from "@knightcode/bots-core/pages";
@@ -78,8 +78,11 @@ import {
 	readableEvent,
 	recordInstallation,
 	slackEvent,
+	RoutineStore,
+	routesFor,
 	type TriggerEvent,
 	webhookEvent,
+	webhookSkip,
 } from "@knightcode/bots-core/routines";
 import type { AccountConnectors } from "@knightcode/bots-core/connectors";
 import { migrationsAtHead } from "@knightcode/bots-db";
@@ -461,10 +464,19 @@ function mountHooks(app: Hono, routes: Routes): void {
 		const { id, secret } = c.req.param();
 		if (!/^[a-z0-9_]+$/.test(id) || !/^[A-Za-z0-9_-]+$/.test(secret)) return c.json({ error: "unauthorized" }, 401);
 		const event = await routes.database.system("webhook: check", async (sql) =>
-			webhookEvent(sql, { id, secret, body: await c.req.text(), ...(c.req.header("user-agent") ? { userAgent: c.req.header("user-agent")! } : {}) }),
+			webhookEvent(sql, {
+				id,
+				secret,
+				body: await c.req.text(),
+				headers: c.req.header(),
+				...(c.req.header("user-agent") ? { userAgent: c.req.header("user-agent")! } : {}),
+			}),
 		);
 		if (!event) return c.json({ error: "unauthorized" }, 401);
-		return c.json({ ok: true, fired: await routes.routines.dispatch(event) });
+		const fired = await routes.routines.dispatch(event);
+		// The sender's log says why nothing ran: the routine is off, or its type or a filter left the event out.
+		const ignored = fired === 0 ? await webhookIgnored(routes.database, event) : undefined;
+		return c.json({ ok: true, fired, ...(ignored ? { ignored } : {}) });
 	});
 	// Stripe's events: the signature first; each event becomes the account's idempotent billing changes.
 	app.post("/hooks/stripe", async (c) => {
@@ -794,3 +806,23 @@ function mountCodingRuns(app: Hono, deps: Routes, sessionSecret: string): void {
 	});
 }
 
+/** Why a webhook's routine took nothing from an authenticated delivery, in words for the sender's log. */
+async function webhookIgnored(database: Database, event: TriggerEvent): Promise<string | undefined> {
+	const [route] = await database.system("webhook: why ignored", (sql) => routesFor(sql, "webhook", event.routeKey));
+	if (!route) return undefined;
+	return database.account(route.accountId, async (sql) => {
+		const routine = await new RoutineStore(sql, route.accountId, route.botId).get(route.routineId);
+		if (!routine) return undefined;
+		if (!routine.active) return "The routine is paused or has ended.";
+		if (
+			event.fields.delivery &&
+			(await new RoutineStore(sql, route.accountId, route.botId).ranDelivery(routine.id, event.fields.delivery))
+		)
+			return "This delivery already ran (a retry of it runs nothing).";
+		const triggers = routine.triggers.filter(
+			(trigger): trigger is Extract<typeof trigger, { kind: "webhook" }> => trigger.kind === "webhook",
+		);
+		const reasons = triggers.map((trigger) => webhookSkip(trigger, event)).filter(Boolean);
+		return reasons.length > 0 && reasons.length === triggers.length ? `Not run: ${reasons[0]}.` : undefined;
+	});
+}

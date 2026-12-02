@@ -3,11 +3,12 @@ import { GITHUB_EVENTS, type Trigger } from "@knightcode/bots-protocol";
 import { AtSign, CalendarClock, Eye, GitBranch, Hash, Mail, Plus, Webhook, X, Zap } from "../icons/index.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
-import { Input } from "../primitives/Input.tsx";
+import { Input, Textarea } from "../primitives/Input.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { Select } from "../primitives/Select.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { Checkbox } from "../primitives/Checkbox.tsx";
+import { useToast } from "../primitives/Toast.tsx";
 
 type Kind = Trigger["kind"];
 
@@ -67,17 +68,22 @@ export function AddTrigger({ onAdd }: { onAdd: (trigger: Trigger) => void }) {
 	);
 }
 
-/** One trigger's card: its kind, its fields, and remove. `routineId` is set once the routine is saved. */
+/**
+ * One trigger's card: its kind, its fields, and remove. `routineId` is set once the routine is saved; `onSaved` hears
+ * the routine's new version when a field saves it on the spot (a webhook URL).
+ */
 export function TriggerCard({
 	trigger,
 	onChange,
 	onRemove,
 	routineId,
+	onSaved,
 }: {
 	trigger: Trigger;
 	onChange: (t: Trigger) => void;
 	onRemove: () => void;
 	routineId?: string;
+	onSaved?: (updatedAt: number) => void;
 }) {
 	return (
 		<div className="kb-trigger" role="group" aria-label={`${label(trigger.kind)} trigger`}>
@@ -92,7 +98,7 @@ export function TriggerCard({
 					<X size={12} />
 				</button>
 			</div>
-			<TriggerFields trigger={trigger} onChange={onChange} routineId={routineId} />
+			<TriggerFields trigger={trigger} onChange={onChange} routineId={routineId} {...(onSaved ? { onSaved } : {})} />
 		</div>
 	);
 }
@@ -109,10 +115,12 @@ function TriggerFields({
 	trigger,
 	onChange,
 	routineId,
+	onSaved,
 }: {
 	trigger: Trigger;
 	onChange: (t: Trigger) => void;
 	routineId?: string;
+	onSaved?: (updatedAt: number) => void;
 }) {
 	switch (trigger.kind) {
 		case "schedule": {
@@ -261,7 +269,9 @@ function TriggerFields({
 		case "composio":
 			return <AppEventFields trigger={trigger} onChange={onChange} />;
 		case "webhook":
-			return <WebhookFields routineId={routineId} />;
+			return (
+				<WebhookFields trigger={trigger} onChange={onChange} routineId={routineId} {...(onSaved ? { onSaved } : {})} />
+			);
 		case "watch":
 			return <WatchFields trigger={trigger} onChange={onChange} />;
 	}
@@ -308,14 +318,78 @@ function AppEventFields({
 	);
 }
 
-/** The URL exists only in the mint response: shown once, never stored in the routine. */
-function WebhookFields({ routineId }: { routineId?: string }) {
+type WebhookTrigger = Extract<Trigger, { kind: "webhook" }>;
+
+/** A trigger's filters as the owner writes them: one "path = value" per line. */
+const filterLines = (trigger: WebhookTrigger) =>
+	(trigger.filters ?? []).map((f) => `${f.path} = ${f.equals}`).join("\n");
+
+/** The lines back as filters; a line without "=" or without a path is left out. */
+function parseFilters(text: string): NonNullable<WebhookTrigger["filters"]> {
+	return text
+		.split("\n")
+		.flatMap((line) => {
+			const at = line.indexOf("=");
+			const path = at > 0 ? line.slice(0, at).trim() : "";
+			return path
+				? [
+						{
+							path: path.slice(0, 200),
+							equals: line
+								.slice(at + 1)
+								.trim()
+								.slice(0, 500),
+						},
+					]
+				: [];
+		})
+		.slice(0, 20);
+}
+
+/**
+ * The URL exists only in the mint response: shown once, never stored in the routine. The event type and the lines
+ * under it narrow which requests start the routine; Send test event puts a made-up one through the saved routine.
+ */
+function WebhookFields({
+	trigger,
+	onChange,
+	routineId,
+	onSaved,
+}: {
+	trigger: WebhookTrigger;
+	onChange: (t: Trigger) => void;
+	routineId?: string;
+	onSaved?: (updatedAt: number) => void;
+}) {
 	const store = useStore();
+	const toast = useToast();
 	const [url, setUrl] = useState<string>();
-	if (!routineId) return <p className="kb-settings__hint">Save the routine to get its webhook URL.</p>;
+	const [lines, setLines] = useState(() => filterLines(trigger));
+	const [testing, setTesting] = useState(false);
+	const without = <K extends "eventType" | "filters">(key: K): WebhookTrigger => {
+		const { [key]: _dropped, ...rest } = trigger;
+		return rest as WebhookTrigger;
+	};
+	const test = async () => {
+		if (!routineId) return;
+		setTesting(true);
+		try {
+			const result = await store.api.testWebhook({ id: routineId });
+			toast({
+				text: result.fired > 0 ? "Test event sent: the routine is running." : (result.ignored ?? "Nothing ran."),
+			});
+			store.reload(`runs:routine:${routineId}`);
+		} catch (error) {
+			toast({ text: error instanceof Error ? error.message : String(error) });
+		} finally {
+			setTesting(false);
+		}
+	};
 	return (
 		<div className="kb-trigger__fields">
-			{url ? (
+			{!routineId ? (
+				<p className="kb-settings__hint">Save the routine to get its webhook URL.</p>
+			) : url ? (
 				<>
 					<Input aria-label="Webhook URL" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
 					<span className="kb-settings__hint">Copy it now: it is shown only once. It works like a password.</span>
@@ -324,9 +398,48 @@ function WebhookFields({ routineId }: { routineId?: string }) {
 				<Button
 					variant="secondary"
 					size="sm"
-					onClick={() => void store.api.mintWebhook({ id: routineId }).then((r) => setUrl(r.url))}
+					onClick={() =>
+						void store.api.mintWebhook({ id: routineId }).then((r) => {
+							setUrl(r.url);
+							// The routine was saved with the new URL: the editor keeps its id and saves on top of that copy.
+							if (r.trigger.kind === "webhook" && r.trigger.id) onChange({ ...trigger, id: r.trigger.id });
+							if (r.updatedAt !== undefined) onSaved?.(r.updatedAt);
+						})
+					}
 				>
-					<AtSign size={14} /> Get webhook URL
+					<AtSign size={14} /> {trigger.id ? "Get a new webhook URL" : "Get webhook URL"}
+				</Button>
+			)}
+			<Input
+				aria-label="Event type"
+				placeholder="Only events of this type (optional), such as deployment.completed"
+				value={trigger.eventType ?? ""}
+				onChange={(e) =>
+					onChange(e.target.value.trim() ? { ...trigger, eventType: e.target.value } : without("eventType"))
+				}
+				onBlur={(e) =>
+					onChange(e.target.value.trim() ? { ...trigger, eventType: e.target.value.trim() } : without("eventType"))
+				}
+			/>
+			<Textarea
+				aria-label="Only when"
+				placeholder={"Only when (optional), one per line:\nenvironment = production"}
+				rows={2}
+				value={lines}
+				onChange={(e) => setLines(e.target.value)}
+				onBlur={() => {
+					const filters = parseFilters(lines);
+					onChange(filters.length ? { ...trigger, filters } : without("filters"));
+					setLines(filterLines({ ...trigger, filters }));
+				}}
+			/>
+			<span className="kb-settings__hint">
+				The type is the body's &quot;type&quot; or the sender's event header. A path reads the JSON body, such as
+				data.environment.
+			</span>
+			{routineId && trigger.id && (
+				<Button variant="secondary" size="sm" disabled={testing} onClick={() => void test()}>
+					<Webhook size={14} /> Send test event
 				</Button>
 			)}
 		</div>

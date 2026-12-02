@@ -438,6 +438,55 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect((await runsOf(client, routine.id))[0]).toMatchObject({ startedBy: "webhook" });
 	}, 60_000);
 
+	it("fires a webhook routine only on its event type and filters, says why it skipped one, and runs one delivery once", async () => {
+		const { client, bot } = await owner("Filtered");
+		const routine = await create(client, bot.id, { name: "Deploys", prompt: "Look at the deploy.", triggers: [{ kind: "webhook", eventType: "deployment.completed", filters: [{ path: "data.environment", equals: "production" }] }], grant: noGrant });
+		const minted = (await (await client.post(`/api/routines/${routine.id}/webhook`, {})).json()) as { trigger: { id: string; eventType?: string }; url: string; updatedAt?: number };
+		// The URL keeps the type and filters, and the editor hears the routine's new version.
+		expect(minted.trigger).toMatchObject({ eventType: "deployment.completed" });
+		expect(minted.updatedAt).toBe(((await (await client.get(`/api/routines/${routine.id}`)).json()) as Routine).updatedAt);
+		const post = (body: unknown, headers: Record<string, string> = {}) =>
+			fetch(minted.url.replace(/^https?:\/\/[^/]+/, other), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+		expect(await (await post({ type: "deployment.started", data: { environment: "production" } })).json()).toEqual({
+			ok: true,
+			fired: 0,
+			ignored: 'Not run: its type is "deployment.started", and the routine takes only "deployment.completed".',
+		});
+		expect(await (await post({ type: "deployment.completed", data: { environment: "staging" } })).json()).toMatchObject({
+			fired: 0,
+			ignored: 'Not run: its data.environment is "staging", and the routine takes only data.environment = production.',
+		});
+		expect(await runsOf(client, routine.id)).toHaveLength(0);
+		const good = { type: "deployment.completed", data: { environment: "production", revision: "abc123" } };
+		expect(await (await post(good, { "webhook-id": "msg_1" })).json()).toEqual({ ok: true, fired: 1 });
+		await expect.poll(async () => (await runsOf(client, routine.id)).length, { timeout: 10_000 }).toBe(1);
+		// The sender retries the same delivery: no second run, and it hears why. A new delivery with the same body runs.
+		expect(await (await post(good, { "webhook-id": "msg_1" })).json()).toEqual({ ok: true, fired: 0, ignored: "This delivery already ran (a retry of it runs nothing)." });
+		expect(await (await post(good, { "webhook-id": "msg_2" })).json()).toEqual({ ok: true, fired: 1 });
+		expect(await runsOf(client, routine.id)).toHaveLength(2);
+		const started = async () =>
+			((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string }[] }).requests.filter(
+				(request) => request.bot === "Filtered" && request.user.startsWith('Routine "Deploys" is running now'),
+			).length;
+		await expect.poll(started, { timeout: 20_000 }).toBe(2);
+		// Paused: the sender hears so.
+		await client.patch(`/api/routines/${routine.id}`, { active: false });
+		expect(await (await post(good, { "webhook-id": "msg_3" })).json()).toMatchObject({ fired: 0, ignored: "The routine is paused or has ended." });
+		expect(await started()).toBe(2);
+	}, 90_000);
+
+	it("sends a test event through the saved routine's webhook, matching its type and filters", async () => {
+		const { client, bot } = await owner("Tested");
+		const routine = await create(client, bot.id, { name: "Orders", prompt: "Look at the order.", triggers: [{ kind: "webhook", eventType: "order.paid", filters: [{ path: "/order/region", equals: "eu" }] }], grant: noGrant });
+		expect((await client.post(`/api/routines/${routine.id}/webhook/test`, {})).status).toBe(400);
+		await client.post(`/api/routines/${routine.id}/webhook`, {});
+		expect(await (await client.post(`/api/routines/${routine.id}/webhook/test`, {})).json()).toEqual({ fired: 1 });
+		await expect.poll(async () => (await runsOf(client, routine.id))[0]?.startedBy, { timeout: 10_000 }).toBe("webhook");
+		await expect
+			.poll(async () => ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string }[] }).requests.some((request) => request.bot === "Tested" && /the owner's test event[\s\S]*"type": "order.paid"[\s\S]*"region": "eu"/.test(request.user)), { timeout: 20_000 })
+			.toBe(true);
+	}, 60_000);
+
 	it("records when a routine run ended, so its length stops growing once it is done", async () => {
 		const { client, bot } = await owner("Ender");
 		const routine = await create(client, bot.id, { name: "Ends", prompt: "Say ok.", triggers: [], grant: noGrant });

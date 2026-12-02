@@ -146,6 +146,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 						key={i}
 						trigger={trigger}
 						routineId={routine?.id}
+						onSaved={setVersion}
 						onChange={(next) => setTriggers((list) => list.map((t, j) => (j === i ? next : t)))}
 						onRemove={() => setTriggers((list) => list.filter((_, j) => j !== i))}
 					/>

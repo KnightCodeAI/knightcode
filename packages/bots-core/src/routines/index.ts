@@ -37,7 +37,17 @@ export {
 export { myRoutinesTool, type RoutineRunHere, type RoutineToolContext } from "./tool.ts";
 export { FAIL_REASON_MAX, runVerdict, type RunVerdict, setRunVerdict, takeRunVerdict } from "./verdict.ts";
 export { asOutsideText, indexRoutine, routeKeys, routesFor, type TriggerEvent, type TriggerMatch } from "./triggers.ts";
-export { mintWebhook, webhookEvent, webhookMatches } from "./webhook.ts";
+export {
+	DELIVERY_HEADERS,
+	EVENT_HEADERS,
+	filterPath,
+	mintWebhook,
+	webhookEvent,
+	webhookEventOf,
+	webhookMatches,
+	webhookSkip,
+	withoutBodyValues,
+} from "./webhook.ts";
 export { type AppDelivery, appDelivery, appEventMatches, connectionOwner, readableEvent } from "./app-events.ts";
 export { eventName, type GithubDelivery, githubDelivery, githubMatches, recordInstallation } from "./github.ts";
 export { slackDescribe, slackEvent, slackMatches } from "./slack-trigger.ts";

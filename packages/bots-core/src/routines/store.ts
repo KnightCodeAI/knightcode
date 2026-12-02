@@ -287,11 +287,24 @@ export class RoutineStore {
 	 * Records a firing and moves the schedule past `now`: every missed firing is covered by this one run. A reminder
 	 * turns itself off after its run.
 	 */
-	async recordRun(routine: Routine, run: Omit<RoutineRun, "id" | "routineId">): Promise<RoutineRun> {
+	async recordRun(
+		routine: Routine,
+		run: Omit<RoutineRun, "id" | "routineId"> & { delivery?: string | undefined },
+	): Promise<RoutineRun> {
 		const id = `run_${crypto.randomUUID()}`;
 		await this.#sql.query(
-			"INSERT INTO routine_runs (id, account_id, bot_id, routine_id, fired_at, title, started_by, late_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-			[id, this.#accountId, this.#botId, routine.id, run.firedAt, run.title.slice(0, 200), run.startedBy, run.lateMs],
+			"INSERT INTO routine_runs (id, account_id, bot_id, routine_id, fired_at, title, started_by, late_ms, delivery) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+			[
+				id,
+				this.#accountId,
+				this.#botId,
+				routine.id,
+				run.firedAt,
+				run.title.slice(0, 200),
+				run.startedBy,
+				run.lateMs,
+				run.delivery ?? null,
+			],
 		);
 		const next = nextRunBefore(routine.triggers, routineNow(), routine.endsAt);
 		// A schedule with no firing left before its end date ends with this run; a routine with other triggers stays on,
@@ -307,7 +320,17 @@ export class RoutineStore {
 			lastBeforeEnd ? endedOn(routine.endsAt!) : (routine.ended ?? null),
 			routine.id,
 		]);
-		return { id, routineId: routine.id, ...run };
+		const { delivery: _named, ...recorded } = run;
+		return { id, routineId: routine.id, ...recorded };
+	}
+
+	/** Whether this routine already ran for the delivery its sender named (a retry of it runs nothing). */
+	async ranDelivery(routineId: string, delivery: string): Promise<boolean> {
+		const { rows } = await this.#sql.query("SELECT 1 FROM routine_runs WHERE routine_id = $1 AND delivery = $2", [
+			routineId,
+			delivery,
+		]);
+		return rows.length > 0;
 	}
 
 	/** Marks the routine's newest run as failed, with the reason the bot gave when it said its task failed. */
