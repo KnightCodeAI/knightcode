@@ -1705,6 +1705,23 @@ knightcode.on("session_start", async (_event, ctx) => {
 });
 ```
 
+### knightcode.appendUsage(record)
+
+Record model usage that the session's own messages do not carry, such as a subagent that runs in its own session. Usage entries do not participate in LLM context and are not shown in the transcript, but the footer's cost, session stats and the per-model breakdown in `/session` count them. `kind` names the source and `note` optionally qualifies it.
+
+```typescript
+// After a subagent run, with `message` the child session's final assistant message
+knightcode.appendUsage({
+  kind: "subagent",
+  provider: message.provider,
+  model: message.model,
+  usage: message.usage,
+  note: "explorer",
+});
+```
+
+See [UsageEntry](session-format.md#usageentry) for the stored format.
+
 ### knightcode.setSessionName(name)
 
 Set the session display name (shown in session selector instead of first message).
