@@ -31,7 +31,8 @@ jobs:
           - runner: macos-15
             platform: darwin
             arch: arm64
-          - runner: ubuntu-22.04
+          # 24.04, as ubuntu-22.04 packages an fd without --no-require-git, which @ suggestions pass.
+          - runner: ubuntu-24.04
             platform: linux
             arch: x64
     runs-on: ${{ matrix.runner }}
@@ -62,7 +63,15 @@ jobs:
 
       - name: Install system dependencies (macOS)
         if: runner.os == 'macOS'
-        run: brew install fd
+        run: brew install fd displayplacer
+
+      # The runner's 1024x768 screen cannot hold the tests' 1280x820 window.
+      - name: Enlarge the screen (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          displayplacer list
+          id=$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -n 1)
+          displayplacer "id:$id res:1920x1080 scaling:off" || displayplacer "id:$id res:1920x1080"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
