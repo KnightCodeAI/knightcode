@@ -179,7 +179,7 @@ export const CODE_KEYS = new Set([
 	"digit9",
 ]);
 
-function matchesKeys(event: KeyLike, keys: string, mac: boolean): boolean {
+export function matchesKeys(event: KeyLike, keys: string, mac: boolean): boolean {
 	const parts = keys.toLowerCase().split("+");
 	const key = parts.pop()!;
 	const wants = new Set(parts);
@@ -215,6 +215,22 @@ export function comboFromEvent(event: KeyLike, mac: boolean): string | undefined
 		CODE_KEYS.has(code) ? code : event.altKey && /^key[a-z]$/.test(code) ? code.slice(3) : keyName(event.key),
 	];
 	return parts.filter(Boolean).join("+");
+}
+
+/**
+ * Whether an extension command may have this combination: a modifier other than Shift and one key, or a function key.
+ * Anything else is something people type, and a command holding it would take it from every field.
+ */
+export function isCommandShortcut(keys: string): boolean {
+	const modifiers = keys.split("+");
+	const key = modifiers.pop()!;
+	const names = ["mod", "ctrl", "alt", "meta", "shift"];
+	return (
+		/^[a-z0-9]+$/.test(key) &&
+		!names.includes(key) &&
+		modifiers.every((name) => names.includes(name)) &&
+		(modifiers.some((name) => name !== "shift") || /^f\d{1,2}$/.test(key))
+	);
 }
 
 export function matchesBinding(

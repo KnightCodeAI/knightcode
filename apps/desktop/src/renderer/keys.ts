@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { DESKTOP_KEYBINDINGS, type KeybindingId, matchesBinding } from "../shared/keybindings.ts";
+import { DESKTOP_KEYBINDINGS, type KeybindingId, matchesBinding, matchesKeys } from "../shared/keybindings.ts";
 
 export const isMac = () => window.knightcode.platform === "darwin";
 
@@ -49,6 +49,10 @@ export function setBindingOverrides(next: Record<string, string[]> | undefined):
 	overrides = (next ?? {}) as Overrides;
 }
 
+/** The user's keys for any binding id, an extension command's included; undefined when they left its defaults. */
+export const keyOverride = (id: string): readonly string[] | undefined =>
+	(overrides as Record<string, string[] | undefined>)[id];
+
 /** A binding's keys as the user has them: their rebinding, else the defaults; empty when unassigned. */
 export const bindingKeys = (id: KeybindingId): readonly string[] =>
 	overrides[id] ?? DESKTOP_KEYBINDINGS[id].defaultKeys;
@@ -95,16 +99,23 @@ export const isControl = (target: EventTarget | null) =>
 	(target instanceof Element &&
 		target.closest("button, a[href], [role^='menuitem'], [role='option'], [role='tab']") !== null);
 
-export const matches = (event: KeyboardEvent | React.KeyboardEvent, id: KeybindingId) => {
+/** Whether a key press may be a shortcut at all, rather than text being typed. */
+const isShortcut = (event: KeyboardEvent | React.KeyboardEvent) => {
 	// Enter that commits an IME candidate (Chinese, Japanese, Korean input) is not a shortcut, in any field.
 	const native = "nativeEvent" in event ? event.nativeEvent : event;
 	if (native.isComposing || native.keyCode === 229) return false;
 	// AltGr (Ctrl+Alt on Windows) types characters such as "ą" or "[" on many layouts: never a shortcut.
 	if (event.getModifierState("AltGraph")) return false;
-	if (!matchesBinding(event, id, isMac(), overrides)) return false;
 	// Option (with or without Shift) types characters on macOS: in a field it is text.
 	return !(isMac() && event.altKey && !event.metaKey && !event.ctrlKey && isEditable(event.target));
 };
+
+export const matches = (event: KeyboardEvent | React.KeyboardEvent, id: KeybindingId) =>
+	isShortcut(event) && matchesBinding(event, id, isMac(), overrides);
+
+/** Whether a key press is one combination, such as `mod+shift+y`, with the same typing rules as a binding. */
+export const matchesCombo = (event: KeyboardEvent, keys: string) =>
+	isShortcut(event) && matchesKeys(event, keys, isMac());
 
 type Handler = { current: (event: KeyboardEvent) => void | false };
 /** The enabled handlers by binding id, so a key main caught in a focused preview page runs the same one. */
