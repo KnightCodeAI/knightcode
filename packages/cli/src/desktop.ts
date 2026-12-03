@@ -793,7 +793,7 @@ export interface experimental_DesktopHost {
 	experimental_ItemRenderer(props: { threadId?: string; item: experimental_ViewItem; children: ReactNode }): ReactNode;
 	experimental_MessageActions(props: { threadId: string; item: experimental_ViewItem }): ReactNode;
 	experimental_useNavigation(): experimental_NavigationState;
-	experimental_useThreadList(): experimental_ThreadListState;
+	experimental_useThreadList<T = experimental_ThreadListState>(select?: (list: experimental_ThreadListState) => T): T;
 	experimental_useUpdate(): experimental_Update;
 	experimental_controls: experimental_Controls;
 	experimental_shellServices: experimental_ShellServices;
@@ -966,7 +966,7 @@ export function experimental_Button(this: unknown, props: experimental_ButtonPro
 	return host(this).experimental_Button(props);
 }
 
-/** Render an owned portal with the contribution\'s revision, theme and disposal lifetime. */
+/** Render an owned portal with the contribution's revision, theme and disposal lifetime. */
 export function experimental_Portal(this: unknown, props: { children: ReactNode }): ReactNode {
 	return host(this).experimental_Portal(props);
 }
@@ -1254,9 +1254,15 @@ export function experimental_useNavigation(this: unknown): experimental_Navigati
 	return host(this).experimental_useNavigation();
 }
 
-/** Read projects, threads, unread and sidebar presentation preferences. */
-export function experimental_useThreadList(this: unknown): experimental_ThreadListState {
-	return host(this).experimental_useThreadList();
+/**
+ * Read projects, threads, unread and sidebar presentation preferences. `select` redraws only when its result changes;
+ * return a part of the list or a plain value, never a new array or object.
+ */
+export function experimental_useThreadList<T = experimental_ThreadListState>(
+	this: unknown,
+	select?: (list: experimental_ThreadListState) => T,
+): T {
+	return host(this).experimental_useThreadList(select);
 }
 
 /** Read the update indicator state; update installation remains host-mediated. */
@@ -1432,7 +1438,10 @@ export interface experimental_SettingsServices {
 		key: K,
 		value: experimental_DesktopPreferences[K],
 	): boolean;
-	experimental_keybindings(): readonly { id: string; description: string; defaultKeys: readonly string[] }[];
+	experimental_keybindings(): readonly experimental_KeybindingInfo[];
+	/** The same list, redrawn when an extension's commands come or go. */
+	experimental_useKeybindings(): readonly experimental_KeybindingInfo[];
+	/** False when refused; an extension command's keys need a modifier other than Shift, or a function key. */
 	experimental_setKeybinding(id: string, keys: string[] | undefined): boolean;
 	experimental_comboFromEvent(event: KeyboardEvent | globalThis.KeyboardEvent): string | undefined;
 	experimental_keyLabel(keys: string): string;
@@ -1463,6 +1472,12 @@ export interface experimental_SettingsServices {
 	experimental_noProject: string;
 	/** Host-owned native desktop extension management and its recovery controls. */
 	experimental_NativeExtensions: ComponentType<{ cwd?: string }>;
+}
+
+export interface experimental_KeybindingInfo {
+	id: string;
+	description: string;
+	defaultKeys: readonly string[];
 }
 
 export interface experimental_ArchiveFilter {

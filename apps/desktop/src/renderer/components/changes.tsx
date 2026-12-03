@@ -750,7 +750,6 @@ function Empty({ title, detail, action }: { title: string; detail: string; actio
 }
 
 export function ChangesPane({ threadId }: { threadId: string }) {
-	const thread = useStore((s) => s.held[threadId]?.thread);
 	const version = useStore((s) => s.diffVersion[threadId] ?? 0);
 	// Another surface can ask for a scope (the edited-files card opens Last Turn); take it once. A pane opened that way
 	// starts on it, so it never reads Uncommitted first.

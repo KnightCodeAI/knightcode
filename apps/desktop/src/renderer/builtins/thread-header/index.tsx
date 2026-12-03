@@ -10,7 +10,7 @@ import {
 	experimental_Slots as Slots,
 	type experimental_CommandContext,
 } from "@knightcodeai/cli/desktop";
-/** Codex's "Chat actions" menu: an icon on every row, the copies gathered under one Copy submenu (thread-actions.tsx). */
+/** The "Chat actions" menu: an icon on every row, the copies gathered under one Copy submenu (thread-actions.tsx). */
 function ThreadMenu({ thread }: { thread: { id: string; cwd: string; name: string; sessionFile?: string } }) {
 	const { id } = thread;
 	const { experimental_useHeader: useHeader } = experimental_conversationServices();
@@ -40,7 +40,7 @@ function ThreadMenu({ thread }: { thread: { id: string; cwd: string; name: strin
 		onRename: () => setDialog("rename"),
 		onDelete: () => setDialog("delete"),
 	});
-	// The open thread's shortcuts run the same actions as its menu, and Codex's "Copy last code block", which no menu
+	// The open thread's shortcuts run the same actions as its menu, and "Copy last code block", which no menu
 	// lists.
 	useBindings([
 		...items

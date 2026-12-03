@@ -1,5 +1,5 @@
 /** Install the public renderer bindings, then synchronously register built-ins before first paint. */
-import type { experimental_CommandContext, experimental_DesktopHost } from "@knightcodeai/cli/desktop";
+import type { experimental_DesktopHost } from "@knightcodeai/cli/desktop";
 import { createElement } from "react";
 import commands from "../builtins/commands/index.ts";
 import feedback from "../builtins/feedback/index.tsx";

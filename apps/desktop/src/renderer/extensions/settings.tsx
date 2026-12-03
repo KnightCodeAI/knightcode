@@ -284,9 +284,8 @@ export function NativeExtensionRecovery({ context }: { context: experimental_Com
 	})[0];
 	if (failures.size === 0 && !chosen) return null;
 	// Dismissal covers exactly what was showing; a new failure or provider fallback shows the notice again.
-	const shown = noticeKey(failures, chosen?.surface);
-	lastShown = shown;
-	if (dismissed === shown) return null;
+	lastShown = { failures, surface: chosen?.surface };
+	if (dismissed && sameNotice(dismissed, lastShown)) return null;
 	const failed = [...failures.keys()];
 	// The one extension at fault, when there is one; the host's own connection failures are not an extension.
 	const owner = chosen
@@ -353,8 +352,9 @@ export function NativeExtensionRecovery({ context }: { context: experimental_Com
 }
 
 // What the notice last drew and what the user dismissed; both window-local, never persisted.
-let lastShown: string | undefined;
-let dismissedKey: string | undefined;
+type Notice = { failures: ReadonlyMap<string, string>; surface: string | undefined };
+let lastShown: Notice | undefined;
+let dismissedNotice: Notice | undefined;
 const dismissalListeners = new Set<() => void>();
 const dismissal = {
 	subscribe: (listener: () => void) => {
@@ -363,15 +363,19 @@ const dismissal = {
 			dismissalListeners.delete(listener);
 		};
 	},
-	get: () => dismissedKey,
+	get: () => dismissedNotice,
 };
 
 /** Hide the recovery notice until the set of failures or the unavailable provider changes. */
 export function dismissRecovery(): void {
-	dismissedKey = lastShown;
+	dismissedNotice = lastShown;
 	for (const listener of dismissalListeners) listener();
 }
 
-function noticeKey(failures: ReadonlyMap<string, string>, surface: string | undefined): string {
-	return JSON.stringify([surface ?? null, [...failures].toSorted(([a], [b]) => a.localeCompare(b))]);
+function sameNotice(a: Notice, b: Notice): boolean {
+	return (
+		a.surface === b.surface &&
+		a.failures.size === b.failures.size &&
+		[...a.failures].every(([owner, message]) => b.failures.get(owner) === message)
+	);
 }

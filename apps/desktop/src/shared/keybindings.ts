@@ -217,6 +217,22 @@ export function comboFromEvent(event: KeyLike, mac: boolean): string | undefined
 	return parts.filter(Boolean).join("+");
 }
 
+/**
+ * Whether an extension command may have this combination: a modifier other than Shift and one key, or a function key.
+ * Anything else is something people type, and a command holding it would take it from every field.
+ */
+export function isCommandShortcut(keys: string): boolean {
+	const modifiers = keys.split("+");
+	const key = modifiers.pop()!;
+	const names = ["mod", "ctrl", "alt", "meta", "shift"];
+	return (
+		/^[a-z0-9]+$/.test(key) &&
+		!names.includes(key) &&
+		modifiers.every((name) => names.includes(name)) &&
+		(modifiers.some((name) => name !== "shift") || /^f\d{1,2}$/.test(key))
+	);
+}
+
 export function matchesBinding(
 	event: KeyLike,
 	id: KeybindingId,

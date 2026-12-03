@@ -184,7 +184,7 @@ export function useComposerBehavior(
 			if (signal.aborted || controller.experimental_getSnapshot().revision !== revision) return;
 			commands.current = available;
 			const q = token.query.toLowerCase();
-			// Commands A to Z, then skills, as Codex orders its list.
+			// Commands A to Z, then skills.
 			const items = commands.current
 				.filter((c) => c.name.toLowerCase().includes(q))
 				.sort(
@@ -288,7 +288,7 @@ export function useComposerBehavior(
 				})
 				.finally(() => {
 					startingNow.current = false;
-					if (!signal.aborted) setStarting({ key: draftKey, pending: false });
+					if (!signal.aborted) setStarting((now) => (now.key === draftKey ? { key: draftKey, pending: false } : now));
 				});
 		} else {
 			setComposerDraft(draftKey, (d) => ({
@@ -313,7 +313,7 @@ export function useComposerBehavior(
 		else setImages((list) => [...list, ...paths]);
 	};
 
-	/** The + menu: Codex's "Add" panel above the composer, sharing the suggestion panel and its keys. */
+	/** The + menu: the "Add" panel above the composer, sharing the suggestion panel and its keys. */
 	const toggleAddMenu = async () => {
 		if (signal.aborted) return;
 		if (controller.experimental_getSnapshot().composing || controller.experimental_getSnapshot().locked) return;
@@ -573,6 +573,8 @@ export function useComposerBehavior(
 				});
 			} else if (matches(event, "desktop.composer.newline")) {
 				event.preventDefault();
+				// Typed into the textarea, a line break joins its undo history, which setting its value would clear.
+				if (event.target instanceof HTMLTextAreaElement && document.execCommand("insertText", false, "\n")) return;
 				controller.experimental_insert("\n", controller.experimental_getSnapshot().revision);
 			}
 		},

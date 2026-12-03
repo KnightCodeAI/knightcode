@@ -1,6 +1,6 @@
 /**
  * Built-in Settings: the page shell, its sidebar column and every built-in section, on the public SDK only. Pages
- * are laid out as Codex's (measured 2026-10-19): a 768px column with a 28px title and sections of cards. Desktop
+ * are laid out as a 768px column with a 28px title and sections of cards. Desktop
  * preferences live in desktop-state.json; agent settings go through the app server, so the terminal sees the same.
  */
 import type { ReactNode } from "react";

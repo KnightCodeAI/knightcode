@@ -137,6 +137,34 @@ describe("router", () => {
 		expect(inbox.get(1)).toContainEqual({ id: 4, result: { accepted: true } });
 	});
 
+	test("acknowledging an unknown write keeps the thread's other unfinished actions in view", () => {
+		const { router, open, inbox } = setup();
+		open(1);
+		const target = { threadId: "t", cwd: "/repo", projectCwd: "/repo" };
+		const operation = (id: string, kind: string, status: string) => ({
+			id,
+			kind,
+			target,
+			status,
+			completed: [],
+			outputs: {},
+			recovery: status === "partial" ? "retry" : "none",
+		});
+		const changed = (...operations: object[]) =>
+			router.fromServer({ method: "desktopOperation/changed", params: { threadId: "t", operations } } as Message);
+		changed(operation("push", "push", "running"));
+		router.serverRestarted();
+		changed(operation("pr", "pullRequest", "partial"));
+		router.fromWindow(1, {
+			id: 1,
+			method: "desktopOperation/recover",
+			params: { target, id: "push", action: "acknowledge" },
+		} as Message);
+		const last = inbox.get(1)!.findLast((m) => (m as { method?: string }).method === "desktopOperation/changed");
+		expect(last).toMatchObject({ params: { operations: [{ id: "pr" }] } });
+	});
+
+	// Only Windows folds the case of checkout paths.
 	test.skipIf(process.platform !== "win32")(
 		"native recovery matches the canonical Windows project key without duplicating the pending write",
 		() => {
@@ -179,6 +207,7 @@ describe("router", () => {
 		},
 	);
 
+	// Only Windows folds the case of checkout paths.
 	test.skipIf(process.platform !== "win32")(
 		"a lost request finds its journaled write when the checkout path differs only in case",
 		() => {

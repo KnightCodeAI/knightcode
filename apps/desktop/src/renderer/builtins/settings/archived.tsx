@@ -1,80 +1,39 @@
 /** Settings › Archived threads: search, filters and the archive grouped by project. */
 import {
 	type experimental_ArchiveFilter as ArchiveFilter,
-	experimental_appearance,
 	experimental_Button as Button,
 	experimental_controllers,
-	experimental_controls,
-	experimental_icons,
 	experimental_pickerServices,
-	experimental_settingsControls,
 	experimental_settingsServices as services,
 	experimental_shellServices,
-	experimental_useThreadList,
-	experimental_useUpdate,
 	type experimental_SettingsRequests as Requests,
 } from "@knightcodeai/cli/desktop";
 type Thread = Requests["thread/list"]["result"]["threads"][number];
-import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
 import {
-	Archive,
-	Box,
 	Card,
-	Check,
 	ChevronDown,
-	ChevronRight,
-	ConfigFields,
 	ConfirmDialog,
-	Copy,
 	DeleteThreadDialog,
-	Dialog,
-	DialogActions,
-	Download,
-	ExternalLink,
 	Folder,
 	IconButton,
-	Import,
-	KeyRound,
-	levelName,
 	ListFilter,
-	LogIn,
-	LogOut,
 	Menu,
 	MenuContent,
-	MenuItem,
 	MenuRadioGroup,
 	MenuRadioItem,
 	MenuSeparator,
 	MenuTrigger,
 	MessageSquare,
-	ModelList,
-	MoreHorizontal,
-	NavRow,
-	openFile,
 	PageBar,
 	PageBody,
 	PageHeader,
-	Pencil,
-	Plus,
-	Popover,
-	RefreshCw,
 	Row,
-	ScopeCard,
 	SearchField,
-	Section,
-	Segmented,
-	SelectMenu,
-	SizeField,
-	Spinner,
-	SquarePen,
-	Switch,
-	Tabs,
-	Tooltip,
 	Trash2,
-	useProjectTrust,
 } from "./ui.tsx";
 
-/** A filter in a page's bar (Codex's): a select-style button with an icon and the current choice, opening its groups. */
+/** A filter in a page's bar: a select-style button with an icon and the current choice, opening its groups. */
 function FilterMenu({
 	label,
 	icon,
@@ -133,7 +92,7 @@ const SORTS: { value: ArchiveFilter["sort"]; label: string }[] = [
 ];
 
 /**
- * Archived threads, as Codex's Archived chats: Delete all beside the title; search, a kind-and-order filter and a
+ * Archived threads: Delete all beside the title; search, a kind-and-order filter and a
  * project filter in the bar; the threads grouped by project, each with Delete and Unarchive.
  */
 export function Archived({ title, children }: { title: string; children?: ReactNode }) {

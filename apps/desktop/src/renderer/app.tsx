@@ -141,7 +141,6 @@ function useMouseHistory(): void {
 }
 
 export function App() {
-	const view = useStore((s) => s.view);
 	const sidebarOpen = useStore((s) => s.sidebarOpen);
 	const paletteOpen = useStore((s) => s.paletteOpen);
 	// Before anything below reads a binding (keys.ts): the user's rebound shortcuts.

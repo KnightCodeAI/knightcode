@@ -18,7 +18,7 @@ import { Compile } from "typebox/compile";
 import { client } from "../client.ts";
 import { DesktopProviderPreferences } from "../../shared/desktop-extensions.ts";
 import { startupLayout } from "./startup.ts";
-import { FrontendExtensions } from "./loader.ts";
+import { FrontendExtensions, PreparationEnded } from "./loader.ts";
 import { FrontendActivation } from "./activation.ts";
 import type { ExtensionRegistry } from "./registry.ts";
 import { artifactUrl, loadRevisionStyles } from "./styles.ts";
@@ -40,7 +40,14 @@ const listeners = new Set<() => void>();
 let failures: ReadonlyMap<string, string> = new Map();
 let names: ReadonlyMap<string, string> = new Map();
 let settled = false;
-const lastDiagnostic = new Map<string, string>();
+type Reported = {
+	revision: string;
+	phase: DesktopExtensionDiagnostic["phase"];
+	message: string;
+	epoch?: string;
+	mount?: string;
+};
+const lastDiagnostic = new Map<string, Reported>();
 const windowKey = `knightcode.desktop.providers.window.${window.knightcode?.windowId ?? 0}`;
 const providerCheck = Compile(DesktopProviderPreferences);
 let providers: DesktopProviderPreferences = { app: startupLayout.getSnapshot().providers, window: {} };
@@ -86,9 +93,16 @@ export function reportExternal(
 	message: string,
 	binding?: DesktopActivationBinding,
 ): void {
-	const diagnostic = JSON.stringify([revision, phase, message, binding?.epoch, binding?.mount]);
-	if (lastDiagnostic.get(owner) === diagnostic) return;
-	lastDiagnostic.set(owner, diagnostic);
+	const last = lastDiagnostic.get(owner);
+	if (
+		last?.revision === revision &&
+		last.phase === phase &&
+		last.message === message &&
+		last.epoch === binding?.epoch &&
+		last.mount === binding?.mount
+	)
+		return;
+	lastDiagnostic.set(owner, { revision, phase, message, epoch: binding?.epoch, mount: binding?.mount });
 	if (binding && phase === "render")
 		queueMicrotask(() => {
 			activeLoader?.revoke(owner, binding);
@@ -236,7 +250,7 @@ export function startExternalExtensions(registry: ExtensionRegistry): () => void
 		} catch (error) {
 			if (closed || session !== generation) return;
 			const message = (error instanceof Error ? error.message : String(error)) || "Frontend activation failed.";
-			reportExternal(binding.owner, binding.revision, "load", message);
+			if (!(error instanceof PreparationEnded)) reportExternal(binding.owner, binding.revision, "load", message);
 			if (event.phase === "ready") {
 				loader.revoke(binding.owner, binding);
 				await client.host("host/desktopExtension/fail", { binding, message: message.slice(0, 4096) }).catch(() => {});

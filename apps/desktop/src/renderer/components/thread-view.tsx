@@ -11,28 +11,22 @@ import {
 	CircleAlert,
 	File,
 	FileDiff,
-	Folder,
-	GitBranchPlus,
 	Globe,
 	Maximize,
 	Minimize,
-	MoreHorizontal,
 	PanelRight,
 	Plus,
-	SquarePlus,
 	SquareTerminal,
-	X,
 } from "./icons.tsx";
 import { BackgroundShellTab, commandLabel } from "./background-terminals.tsx";
 import type React from "react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { basename, clockTime, dayLabel, SEPARATOR_GAP_MS } from "../format.ts";
-import { bindingLabel, matches, useBinding, useBindings } from "../keys.ts";
+import { useBinding } from "../keys.ts";
 import {
 	activateTab,
 	getState,
 	closeTab,
-	copyLastCodeBlock,
 	discardFileTab,
 	dismissPending,
 	fork,
@@ -45,8 +39,6 @@ import {
 	NO_TABS,
 	openThread,
 	type PanelTab,
-	rename,
-	selectUnread,
 	send,
 	sendViewEvent,
 	setFinding,
@@ -76,18 +68,13 @@ import { controllers } from "../extensions/controllers.ts";
 import { Button, IconButton } from "./button.tsx";
 import { ChangesPane } from "./changes.tsx";
 import { FindBar } from "./find-bar.tsx";
-import { ThreadSummary } from "./git.tsx";
 import { Composer } from "./composer.tsx";
 import { TurnView, UserBubble } from "../builtins/conversation/items.tsx";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuTrigger } from "./menu.tsx";
-import { boundActions, DeleteThreadDialog, RenameThreadDialog, threadActions } from "./thread-actions.tsx";
 import { Tooltip } from "./tooltip.tsx";
 import { WidgetPanel } from "./view.tsx";
 import { followDrag } from "../drag.ts";
 import { desktopExtensions } from "../extensions/runtime.ts";
 import { SurfaceEntry } from "../extensions/surface.tsx";
-
-const NO_PINS: string[] = [];
 
 /** Codex's separator between turns far apart: "Yesterday 11:53 AM", 13px, the day in medium weight. */
 function DateSeparator({ at }: { at: number }) {
@@ -444,7 +431,6 @@ export function ThreadView({ id }: { id: string }) {
 	// A find belongs to the thread it searched.
 	useEffect(() => () => setFinding(false), [id]);
 
-	const name = view?.thread.name || summary?.name || "Untitled";
 	const cwd = view?.thread.cwd ?? summary?.cwd ?? "";
 	useBinding("desktop.terminal.toggle", () => toggleTerminal(id, cwd), Boolean(view));
 	useBinding("desktop.terminal.new", () => void newTerminal(id, cwd), Boolean(view));
@@ -462,7 +448,6 @@ export function ThreadView({ id }: { id: string }) {
 	// The approval or dialog the server waits on longest takes the composer's place.
 	const asking = view?.requests[0];
 	const workspace = view?.thread.workspace;
-	const project = basename(view?.thread.projectCwd ?? summary?.projectCwd ?? cwd);
 	const deleted = (failure?.data as { reason?: string } | undefined)?.reason === "worktreeDeleted";
 	return (
 		// The bottom region (terminals) spans the chat and the side panel, under both.

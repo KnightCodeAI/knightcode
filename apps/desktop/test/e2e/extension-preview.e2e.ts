@@ -58,8 +58,10 @@ test("with the preview off no approved frontend or backend runs; turning it on a
 	await expect(page.getByRole("button", { name: "Backend counter", exact: true })).toHaveCount(0);
 	await expect(page.locator('script[src^="app://ext/"]')).toHaveCount(0);
 	expect(existsSync(started)).toBe(false);
-	await management.getByRole("button", { name: "Reload extensions", exact: true }).click();
-	await page.waitForTimeout(1_000);
+	const reload = management.getByRole("button", { name: "Reload extensions", exact: true });
+	await reload.click();
+	// Enabled again once the server has answered, which is after it would have started anything.
+	await expect(reload).toBeEnabled();
 	await expect(page.locator('script[src^="app://ext/"]')).toHaveCount(0);
 	expect(existsSync(started)).toBe(false);
 

@@ -1,12 +1,12 @@
 /**
- * Transcript rendering (desktop-shell.md section 9.3), laid out as Codex's (measured 2026-10-19). A turn is the
+ * Transcript rendering (desktop-shell.md section 9.3). A turn is the
  * user's message (a blue 22px bubble, its time and Copy/Edit on hover), then "Worked for …" over a hairline, which
  * opens to the work, then the final reply, an "Edited N files" card when the turn changed files, and the reply's
  * Copy and time. While a turn runs its work shows as it happens under "Working for …".
  *
  * Work is a column 16px apart: the agent's commentary, reasoning, and tool calls (components/activity.tsx), two or
  * more in a row folded under one summary ("Edited files, ran commands"). While the turn runs, finished calls are
- * hidden and the running one shows in the present tense, as in Codex; a turn with no final reply shows its work open.
+ * hidden and the running one shows in the present tense; a turn with no final reply shows its work open.
  */
 
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -114,7 +114,7 @@ const PLAN_COLLAPSED = 320;
 const isPlan = (item: ViewItem): item is ToolItem =>
 	item.type === "toolCall" && item.tool === "submit_plan" && !item.parentItemId && item.status !== "failed";
 
-/** A row of actions under a message, with its time (Codex's 26px buttons); hidden until hovered unless `shown`. */
+/** A row of actions under a message, with its time (26px buttons); hidden until hovered unless `shown`. */
 function MessageActions({
 	time,
 	shown,
@@ -169,7 +169,7 @@ function CopyMessage({ text, label = "Copy" }: { text: string; label?: string })
 	);
 }
 
-/** Codex's "More actions" on a reply: "Branch in new chat", a fork of the thread up to the end of this turn. */
+/** The "More actions" on a reply: "Branch in new chat", a fork of the thread up to the end of this turn. */
 function ReplyMenu({ threadId, atItemId }: { threadId: string; atItemId: string }) {
 	const {
 		experimental_Menu: Menu,
@@ -215,7 +215,7 @@ export function UserBubble({
 	failed?: string;
 	onRetry?: () => void;
 	onDismiss?: () => void;
-	/** Offered on the last message of an idle thread (Codex's Edit message). */
+	/** Offered on the last message of an idle thread. */
 	onEdit?: (text: string) => void;
 }) {
 	const { experimental_IconButton: IconButton } = experimental_controls();
@@ -470,7 +470,7 @@ function useElapsed(since: number, running: boolean): number {
 	return Math.max(0, now - since);
 }
 
-/** Codex's turn header: "Working for …" or "Worked for … ›" over a hairline. */
+/** The turn header: "Working for …" or "Worked for … ›" over a hairline. */
 function WorkedFor({ turn, open, onToggle }: { turn: ViewTurn; open: boolean; onToggle?: () => void }) {
 	const { experimental_duration: duration } = experimental_shellServices();
 	const { ChevronRight } = experimental_icons();
@@ -531,7 +531,7 @@ export function editedFiles(turn: ViewTurn): TurnFile[] {
 }
 
 /**
- * Codex's "Edited N files" card: totals, Undo or Reapply and View changes, then a row per file. `undoable` only for
+ * The "Edited N files" card: totals, Undo or Reapply and View changes, then a row per file. `undoable` only for
  * the latest turn once its change record arrived: until then the server's Last Turn is still the turn before.
  */
 function EditedFilesCard({
@@ -555,7 +555,7 @@ function EditedFilesCard({
 	const added = files.reduce((n, f) => n + f.additions, 0);
 	const removed = files.reduce((n, f) => n + f.deletions, 0);
 	const view = () => showChanges(threadId, "lastTurn");
-	// As Codex's: Undo turns into Reapply and back, held while a request runs, with a spinner in place of its icon.
+	// Undo turns into Reapply and back, held while a request runs, with a spinner in place of its icon.
 	// In the store, so leaving the thread and coming back still offers Reapply.
 	const undone = useUndone(turnId);
 	const [pending, setPending] = useState(false);

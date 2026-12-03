@@ -1,11 +1,11 @@
 /**
- * A turn's tool calls, drawn as Codex draws them (measured 2026-10-20; the model is ../activity.ts). A row is a 16px
+ * A turn's tool calls (the model is ../activity.ts). A row is a 16px
  * icon and 14px text at 60% that brightens on hover, with a 14px chevron shown on hover or while open; the whole row
- * toggles it. A command opens to Codex's Shell card, an edit to its diff card (@pierre/diffs, unified), questions to
+ * toggles it. A command opens to the Shell card, an edit to its diff card (@pierre/diffs, unified), questions to
  * their answers. Two or more calls in a row fold under one summary row whose list scrolls past 224px.
  */
 
-import { createContext, useContext, type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { createContext, useContext, type ReactNode, useId, useState } from "react";
 import {
 	experimental_controls,
 	experimental_icons,
@@ -19,7 +19,6 @@ import {
 	backgroundEnd,
 	backgroundNoticeText,
 	type BackgroundState,
-	backgroundStateOf,
 	baseName,
 	commandResult,
 	type CommandEnd,
@@ -77,7 +76,7 @@ function FileLink({ path, cwd, line, children }: { path: string; cwd: string; li
 }
 
 /**
- * Codex's activity header: the icon and words at 60% (all of them, white on hover), the chevron shown on hover, on
+ * The activity header: the icon and words at 60% (all of them, white on hover), the chevron shown on hover, on
  * focus or while open. Without `onToggle` the row only reads; `active` shimmers it while the call runs.
  */
 export function ActivityRow({
@@ -134,7 +133,7 @@ function useBackgroundState(id: string | undefined): BackgroundState | undefined
 	return experimental_conversationServices().experimental_useBackgroundState(threadId, id);
 }
 
-/** A row's words: the text, a file link, and an edit's totals, coloured on hover as Codex's. */
+/** A row's words: the text, a file link, and an edit's totals, coloured on hover. */
 function Label({ item, cwd, open }: { item: ToolItem; cwd: string; open: boolean }) {
 	const background = useBackgroundState(item.backgroundShellId);
 	const label = rowLabel(item, cwd, open, background?.status);
@@ -159,7 +158,7 @@ function Label({ item, cwd, open }: { item: ToolItem; cwd: string; open: boolean
 	);
 }
 
-/** Codex's 24px copy button; `className` places it and shows it while its block is hovered. */
+/** The 24px copy button; `className` places it and shows it while its block is hovered. */
 function CopyButton({ text, label, className = "" }: { text: string; label: string; className?: string }) {
 	const { experimental_IconButton: IconButton } = experimental_controls();
 	const { Check, Copy } = experimental_icons();
@@ -190,7 +189,7 @@ const END_TEXT: Record<CommandEnd["kind"], string> = {
 };
 
 /**
- * Codex's Shell card: a #fff/8% card with a 15.7% hairline; "Shell"; the command after a `$`, two lines until
+ * The shell card: a #fff/8% card with a 15.7% hairline; "Shell"; the command after a `$`, two lines until
  * pressed; its output anchored to its end in a 144px scroll that fades at the edges, "No output" when there is none;
  * and how it ended at the bottom right.
  */
@@ -270,7 +269,7 @@ export function TerminalCard({
 }
 
 /**
- * Codex's diff card under an opened edit: a hairline card, a header with the file (opening it), its totals and Copy,
+ * The diff card under an opened edit: a hairline card, a header with the file (opening it), its totals and Copy,
  * then the unified diff on the tertiary surface in a 240px scroll.
  */
 function DiffCard({ item, cwd }: { item: ToolItem; cwd: string }) {
@@ -332,7 +331,7 @@ function OutputCard({ item }: { item: ToolItem }) {
 	return <TerminalCard title={title} command={command} prompt="" output={outputText(item.output)} end={end} />;
 }
 
-/** Codex's answered questions: each question at 60%, its answer under it at 30%. */
+/** The answered questions: each question at 60%, its answer under it at 30%. */
 function QuestionsBody({ item }: { item: ToolItem }) {
 	return (
 		<div className="mt-1.5 flex flex-col gap-3 pt-1 pb-0.5">
@@ -441,7 +440,7 @@ export function ToolRow({ item, cwd, nested }: { item: ToolItem; cwd: string; ne
 	);
 }
 
-/** Codex's summary row over two or more calls; open, the calls 4px apart in a list that scrolls past 224px. */
+/** The summary row over two or more calls; open, the calls 4px apart in a list that scrolls past 224px. */
 export function ActivityGroup({
 	items,
 	cwd,
@@ -472,7 +471,7 @@ export function ActivityGroup({
 	);
 }
 
-/** While a turn runs, Codex shows only the call in progress: its row in the present tense, shimmering. */
+/** While a turn runs, show only the call in progress: its row in the present tense, shimmering. */
 export function ActiveRow({ item, cwd }: { item: ToolItem; cwd: string }) {
 	const threadId = useContext(ActivityThread);
 	const label = rowLabel(item, cwd);

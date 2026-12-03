@@ -55,6 +55,9 @@ const problemOf = (error: unknown) => {
 const matches = (target: experimental_Checkout, thread: { cwd: string; projectCwd: string }) =>
 	samePath(target.cwd, thread.cwd) && samePath(target.projectCwd, thread.projectCwd);
 
+const sameTarget = (a: experimental_Checkout, b: experimental_Checkout) =>
+	a.threadId === b.threadId && a.cwd === b.cwd && a.projectCwd === b.projectCwd;
+
 export function startWorkspaceOperations(signal: AbortSignal): void {
 	const dispose = client.onNotification((event) => {
 		if (event.method === "desktopOperation/changed") update(event.params.threadId, event.params.operations);
@@ -127,7 +130,12 @@ export function workspaceServices(
 					try {
 						const { operation } = await client.request("desktopOperation/start", { target, action });
 						if (operation.status === "outcome-unknown") rememberUnknown(threadId, operation);
-						if (operation.kind === action.kind && operation.status !== "running") {
+						// An unknown outcome is the recovery notice's to show; it may be an older action answering for this one.
+						if (
+							operation.kind === action.kind &&
+							operation.status !== "running" &&
+							operation.status !== "outcome-unknown"
+						) {
 							const { outputs } = operation;
 							if (operation.status === "completed" && action.kind === "restore") await openThread(threadId);
 							if (operation.id !== old?.id) {
@@ -173,7 +181,9 @@ export function workspaceServices(
 					try {
 						const { operation, accepted } = await client.request("desktopOperation/recover", { target, id, action });
 						if (accepted && action === "retry" && operation?.status === "completed") {
-							const { remote, branch, url } = operation.outputs;
+							const { commit, message, remote, branch, url } = operation.outputs;
+							if (operation.kind !== "pullRequest" && commit && !old?.outputs.commit)
+								toast(`Committed ${commit.slice(0, 7)}: ${message?.split("\n")[0]}`, "success");
 							if (operation.kind !== "pullRequest" && remote && !old?.outputs.remote)
 								toast(`Pushed ${branch} to ${remote}`, "success");
 							if (url) toast(`Created ${url}`, "success");
@@ -207,8 +217,7 @@ export function workspaceServices(
 			const version = useStore((s) => (reads.once ? undefined : (s.diffVersion[threadId] ?? 0)));
 			const op = useSyncExternalStore(subscribe, () => operations.get(threadId) ?? empty);
 			const ready = useSyncExternalStore(subscribeAdmission, admitted, admitted);
-			const key = JSON.stringify([threadId, cwd, projectCwd]);
-			const [data, setData] = useState<{ key: string; values: Partial<experimental_GitRead> }>();
+			const [data, setData] = useState<{ target: experimental_Checkout; values: Partial<experimental_GitRead> }>();
 			useEffect(() => {
 				const before = operations.get(threadId);
 				let mounted = true;
@@ -221,7 +230,7 @@ export function workspaceServices(
 				return () => {
 					mounted = false;
 				};
-			}, [key, threadId, server]);
+			}, [threadId, cwd, projectCwd, server]);
 			useEffect(() => {
 				let mounted = true;
 				const apply = (read: Partial<experimental_GitRead>) => {
@@ -233,7 +242,10 @@ export function workspaceServices(
 							return !!thread && matches(target, thread);
 						})()
 					)
-						setData((previous) => ({ key, values: { ...(previous?.key === key ? previous.values : {}), ...read } }));
+						setData((previous) => ({
+							target,
+							values: { ...(previous && sameTarget(previous.target, target) ? previous.values : {}), ...read },
+						}));
 				};
 				if (status)
 					void client
@@ -263,10 +275,10 @@ export function workspaceServices(
 				return () => {
 					mounted = false;
 				};
-			}, [key, threadId, version, status, totals, branches, server, ready]);
+			}, [threadId, cwd, projectCwd, version, status, totals, branches, server, ready]);
 			const matching = op.filter((entry) => matches(target, entry.target));
 			return {
-				...(data?.key === key ? data.values : {}),
+				...(data && sameTarget(data.target, target) ? data.values : {}),
 				operations: matching,
 				operation: matching.find((op) => op.status === "running" || op.status === "outcome-unknown") ?? matching.at(-1),
 			};

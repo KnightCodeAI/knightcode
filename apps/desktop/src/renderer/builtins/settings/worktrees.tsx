@@ -1,83 +1,22 @@
 /** Settings › Worktrees: worktree settings, managed worktrees and local environments. */
 import {
-	experimental_appearance,
 	experimental_Button as Button,
 	experimental_controllers,
-	experimental_controls,
-	experimental_icons,
 	experimental_pickerServices,
-	experimental_settingsControls,
 	experimental_settingsServices as services,
 	experimental_shellServices,
 	experimental_useThreadList,
-	experimental_useUpdate,
 	type experimental_SettingsRequests as Requests,
 } from "@knightcodeai/cli/desktop";
 type Environment = Requests["environment/list"]["result"]["environments"][number];
-import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import {
-	Archive,
-	Box,
-	Card,
-	Check,
-	ChevronDown,
-	ChevronRight,
-	ConfigFields,
-	ConfirmDialog,
-	Copy,
-	DeleteThreadDialog,
-	Dialog,
-	DialogActions,
-	Download,
-	ExternalLink,
-	Folder,
-	IconButton,
-	Import,
-	KeyRound,
-	levelName,
-	ListFilter,
-	LogIn,
-	LogOut,
-	Menu,
-	MenuContent,
-	MenuItem,
-	MenuRadioGroup,
-	MenuRadioItem,
-	MenuSeparator,
-	MenuTrigger,
-	MessageSquare,
-	ModelList,
-	MoreHorizontal,
-	NavRow,
-	openFile,
-	PageBar,
-	PageBody,
-	PageHeader,
-	Pencil,
-	Plus,
-	Popover,
-	RefreshCw,
-	Row,
-	ScopeCard,
-	SearchField,
-	Section,
-	Segmented,
-	SelectMenu,
-	SizeField,
-	Spinner,
-	SquarePen,
-	Switch,
-	Tabs,
-	Tooltip,
-	Trash2,
-	useProjectTrust,
-} from "./ui.tsx";
+import { useEffect, useRef, useState } from "react";
+import { Card, IconButton, NavRow, PageBar, Plus, RefreshCw, Row, SelectMenu, SquarePen, Switch, Tabs } from "./ui.tsx";
 
 type WorktreeSettings = { autoDelete?: boolean; keep?: number; fetchBeforeCreate?: boolean; branchPrefix?: string };
 type WorktreeRow = Requests["worktree/list"]["result"]["worktrees"][number];
 
 /**
- * Worktrees, as Codex's page: General (settings.json, shared with the terminal, then the managed worktrees by project,
+ * Worktrees: General (settings.json, shared with the terminal, then the managed worktrees by project,
  * each with the threads that used it) and Environments (each project's setup scripts).
  */
 export function Worktrees() {
@@ -101,7 +40,7 @@ export function Worktrees() {
 }
 
 function WorktreeGeneral() {
-	const threads = experimental_useThreadList().threads;
+	const threads = experimental_useThreadList((list) => list.threads);
 	const [settings, setSettings] = useState<WorktreeSettings>({});
 	const [worktrees, setWorktrees] = useState<WorktreeRow[]>([]);
 	const reload = () => {

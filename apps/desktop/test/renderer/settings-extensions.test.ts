@@ -372,6 +372,46 @@ test("keybinding writes need a known binding id and string keys", () => {
 	}
 });
 
+test("listing shortcuts never fails an extension, and its keys must not be something people type", async () => {
+	const dispose = initializeDesktopExtensions();
+	const activation = new FrontendActivation(
+		{ owner: "external-keys", revision: "r1", epoch: "e1", window: "w", mount: "m" },
+		globalThis.__knightcodeDesktop!,
+		() => {},
+	);
+	const entry = desktopExtensions
+		.prepare(
+			"external-keys",
+			defineDesktopExtension((app) => {
+				app.experimental_registerCommand({
+					id: "archive",
+					label: (context) => `Archive ${context.thread!.id}`,
+					experimental_available: (context) => !!context.thread,
+					experimental_run() {},
+				});
+			}),
+			"r1",
+			activation,
+		)
+		.commit();
+	try {
+		activation.publish();
+		activation.ready();
+		const services = experimental_settingsServices();
+		const listed = services.experimental_keybindings().find((binding) => binding.id === "external-keys/archive");
+		expect(listed?.description).toBe("archive");
+		await Promise.resolve();
+		expect(activation.admitted()).toBe(true);
+		expect(services.experimental_setKeybinding("external-keys/archive", ["e"])).toBe(false);
+		expect(services.experimental_setKeybinding("external-keys/archive", ["mod+alt+e"])).toBe(true);
+		services.experimental_setKeybinding("external-keys/archive", undefined);
+	} finally {
+		entry.dispose();
+		activation.dispose();
+		dispose();
+	}
+});
+
 test("an external activation cannot grant project or plugin trust or full access through settings services", async () => {
 	const dispose = initializeDesktopExtensions();
 	try {

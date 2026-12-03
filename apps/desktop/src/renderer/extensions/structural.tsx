@@ -78,17 +78,24 @@ export function StructuralSurface({ surface, builtinOnly }: { surface: ProviderS
 }
 
 /** Ordered slots always retain their own contribution root, even inside another owner's layout. */
-export function Slots({
-	surface,
-	thread,
-	cwd,
-	context: explicitContext,
-}: {
+export function Slots(props: SlotsProps) {
+	// Every sidebar row holds three of these, nearly always empty.
+	const filled = useSyncExternalStore(
+		desktopExtensions.subscribe,
+		() => desktopExtensions.hasSlots(props.surface),
+		() => desktopExtensions.hasSlots(props.surface),
+	);
+	return filled ? <FilledSlots {...props} /> : null;
+}
+
+type SlotsProps = {
 	surface: experimental_Surface;
 	thread?: experimental_Thread;
 	cwd?: string;
 	context?: experimental_CommandContext;
-}) {
+};
+
+function FilledSlots({ surface, thread, cwd, context: explicitContext }: SlotsProps) {
 	const captured = useCommandContext();
 	useSyncExternalStore(desktopExtensions.subscribe, desktopExtensions.getSnapshot);
 	const context = explicitContext ?? {

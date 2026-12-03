@@ -62,7 +62,7 @@ export class StartupLayout {
 
 	/** Persist only successful declarative presentation and explicit provider choices. */
 	update(providers: Record<string, string>, hidden: Hidden): void {
-		if (JSON.stringify([providers, hidden]) === JSON.stringify([this.snapshot.providers, this.snapshot.hidden])) return;
+		if (sameProviders(providers, this.snapshot.providers) && sameHidden(hidden, this.snapshot.hidden)) return;
 		this.snapshot = { ...this.snapshot, providers, hidden };
 		try {
 			this.storage?.setItem(KEY, JSON.stringify({ version: 1, providers, hidden }));
@@ -104,4 +104,18 @@ export class StartupLayout {
 	private emit(): void {
 		for (const listener of this.listeners) listener();
 	}
+}
+
+function sameProviders(a: Record<string, string>, b: Record<string, string>): boolean {
+	const surfaces = Object.keys(a);
+	return surfaces.length === Object.keys(b).length && surfaces.every((surface) => a[surface] === b[surface]);
+}
+
+function sameHidden(a: Hidden, b: Hidden): boolean {
+	return (
+		a.length === b.length &&
+		a.every(
+			(entry, i) => entry.owner === b[i]!.owner && entry.revision === b[i]!.revision && entry.target === b[i]!.target,
+		)
+	);
 }

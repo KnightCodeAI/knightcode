@@ -46,7 +46,7 @@ mode and server shutdown stop watches.
 `reload` requests activation; it does not wait for rendering or prove success.
 Read `status` afterward. It contacts the already-running desktop app server(s)
 for this agent directory, never a fresh server with empty diagnostics. JSON is
-`{ servers: [{ pid, safeMode, extensions }], unavailable: [] }`. Each extension
+`{ servers: [{ pid, safeMode, preview, extensions }], unavailable: [] }`. Each extension
 includes source, approval/enabled/dev flags, candidate revision/error and bounded
 per-window diagnostics. Compare diagnostic revisions with the candidate; a load
 error may mean the old working UI remains active. No running desktop or an
@@ -141,7 +141,7 @@ preparation retains the old matching frontend/CSS/backend pair everywhere. Disab
 trust take effect without ending threads or terminals. Development-approved
 sources are watched; other sources require an explicit reload and new consent
 when their pinned revision changes. If the system cannot watch a folder, the app
-server logs it once and that source needs **Reload extensions**.
+server logs it once; **Reload extensions** reloads that source and watches it again.
 
 An extension folder may be a link to a folder kept elsewhere, such as a checkout.
 Consent names the real folder, so moving the link does not carry trust along.
@@ -210,7 +210,8 @@ A stale callback cannot invoke a disposed command or publish late registrations.
 availability receive a captured window/thread context, and its action receives
 an abort signal. `defaultKeys` gives it shortcuts, for example
 `["mod+shift+y"]` (`mod` is Ctrl, or Cmd on macOS). Each needs a modifier other
-than Shift, or a function key. People change them in Settings → Keyboard
+than Shift, or a function key, also when a person records another. A held key
+and a key pressed over an open dialog or menu run nothing. People change them in Settings → Keyboard
 shortcuts, and keys the app already uses stay the app's; draw the current ones
 with `experimental_KeybindingKeys` and the command's ID. `binding` only shows a
 host shortcut that does the same thing. A label or availability callback that
@@ -584,6 +585,7 @@ recovery notices stay host-owned. See example `10-settings`.
 
 Declare authored CSS explicitly. Local quoted `@import` rules are flattened;
 local PNG/JPEG/GIF/WebP and WOFF/WOFF2 assets are staged with the revision.
+A file imported more than once is included once, where it first appears.
 Every stylesheet must load before registrations are published.
 
 ```css
@@ -599,8 +601,9 @@ under `document.body` are unsupported.
 
 The supported CSS grammar is intentionally limited. It rejects document-wide
 `html`, `body`, `:root` and unscoped universal selectors; sibling escapes,
-functional/relational selectors, CSS escapes, nesting, remote imports and
-non-staged resource URLs. Use complete owned selectors instead. Conditional
+functional/relational selectors, CSS escapes, nesting, remote imports,
+strings that span lines, braces or quotes in conditions, and non-staged
+resource URLs. Use complete owned selectors instead. Conditional
 `@media`, `@supports` and `@container` rules are supported. Keyframe, font,
 layer, property-registration and custom-property names are revision-namespaced.
 Use distinct, non-keyword names for local animations and fonts. Direct names
@@ -616,7 +619,7 @@ compiler ships; use authored classes absent from the host bundle.
 ## Examples and diagnostics
 
 The shipped `examples/desktop-extensions/06-failure/` demonstrates a failed
-provider and a failed activation. `08-owned-css/` demonstrates authored CSS,
+provider. For a failed activation, point `desktop.frontend` at its `activation.ts`. `08-owned-css/` demonstrates authored CSS,
 shared React state and an owned portal. Copy a whole example directory to the
 local package directory above, review it, then approve it through Settings.
 

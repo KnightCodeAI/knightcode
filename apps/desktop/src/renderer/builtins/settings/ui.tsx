@@ -110,7 +110,7 @@ export const Spinner = icon("Spinner");
 export const SquarePen = icon("SquarePen");
 export const Trash2 = icon("Trash2");
 
-/** Reasoning levels as Codex names them. */
+/** Reasoning levels. */
 const LEVEL_NAMES: Record<string, string> = {
 	off: "None",
 	minimal: "Minimal",
@@ -122,10 +122,10 @@ const LEVEL_NAMES: Record<string, string> = {
 };
 export const levelName = (level: string) => LEVEL_NAMES[level] ?? level;
 
-/** Opens a config file in the system's editor, as Codex's "Open config.toml". */
+/** Opens a config file in the system's editor. */
 export const openFile = (path: string) => void services().experimental_openPath(path);
 
-/** A page's tabs, as Codex's Worktrees page: 13px medium labels, the current one on the surface's darker fill. */
+/** A page's tabs: 13px medium labels, the current one on the surface's darker fill. */
 export function Tabs<T extends string>({
 	label,
 	value,
@@ -178,7 +178,7 @@ export function useProjectTrust(cwd: string | undefined): [boolean | undefined, 
 }
 
 /**
- * Codex's config scope, the first card of a page that edits either the user's files or a project's: the scope (the
+ * The config scope, the first card of a page that edits either the user's files or a project's: the scope (the
  * sidebar's projects), and for a project, whether it is trusted, which its own files need.
  */
 export function ScopeCard({

@@ -372,7 +372,7 @@ function Checkbox({
 	);
 }
 
-/** Codex's "Commit or push" card: a new branch for a detached worktree, the message, then Commit, Commit and push, Push. */
+/** The "Commit or push" card: a new branch for a detached worktree, the message, then Commit, Commit and push, Push. */
 export function CommitSheet({ thread, onClose }: { thread: Thread; onClose: () => void }) {
 	const {
 		experimental_Dialog: Dialog,
@@ -500,7 +500,7 @@ export function CommitSheet({ thread, onClose }: { thread: Thread; onClose: () =
 	);
 }
 
-/** "Work here": Codex's dialog that turns a detached worktree into a branch. */
+/** "Work here": the dialog that turns a detached worktree into a branch. */
 export function CreateBranchDialog({ thread, onClose }: { thread: Thread; onClose: () => void }) {
 	const { experimental_Dialog: Dialog } = experimental_controls();
 	const { GitBranch } = experimental_icons();
@@ -543,7 +543,7 @@ export function CreateBranchDialog({ thread, onClose }: { thread: Thread; onClos
 				aria-label="Branch name"
 				className="kc-input mt-2 h-10 bg-transparent px-3 text-base"
 			/>
-			{/* Codex's 34px full-width confirm. */}
+			{/* The 34px full-width confirm. */}
 			<Button variant="solid" pill block onClick={() => void create()} className="mt-4 h-[34px] text-base font-medium">
 				Create
 			</Button>
@@ -553,7 +553,7 @@ export function CreateBranchDialog({ thread, onClose }: { thread: Thread; onClos
 	);
 }
 
-/** Codex's branch switcher: search, the local branches, and "Create and checkout new branch…". */
+/** The branch switcher: search, the local branches, and "Create and checkout new branch…". */
 export function SwitchBranchSheet({
 	thread,
 	onClose,
@@ -620,7 +620,7 @@ export function SwitchBranchSheet({
 	);
 }
 
-/** Codex's pull request card: branch → base, title, description, then draft or ready. */
+/** The pull request card: branch → base, title, description, then draft or ready. */
 export function PullRequestSheet({ thread, onClose }: { thread: Thread; onClose: () => void }) {
 	const {
 		experimental_Dialog: Dialog,
@@ -732,7 +732,7 @@ export function PullRequestSheet({ thread, onClose }: { thread: Thread; onClose:
 }
 
 /**
- * Codex's "Bring changes back to local checkout" (and its reverse): the branch the main checkout gets, where the
+ * The "Bring changes back to local checkout" (and its reverse): the branch the main checkout gets, where the
  * changes go, and the server's refusal ("Stash or commit your local changes to hand off") verbatim. It
  * checks before the user confirms: a dry run on open and 250 ms after each branch edit keeps "Bring changes back"
  * off while it runs or refuses. The confirm still sends the real handoff, whose own refusal shows the same way.

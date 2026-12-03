@@ -1,6 +1,6 @@
 /** The parity fixture: real production Electron against the faux app server, isolated per test, and the capture rules. */
-import { existsSync, rmSync } from "node:fs";
-import { resolve, join } from "node:path";
+import { existsSync, rmSync, rmdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { _electron as electron, type ElectronApplication, expect, type Page, test as base } from "@playwright/test";
 import { createDesktopFixture, type DesktopFixture, type DesktopFixtureOptions } from "../fixtures/desktop.ts";
 
@@ -125,6 +125,12 @@ export const test = base.extend<DesktopTestOptions & { desktop: RunningDesktop }
 				}
 			} finally {
 				rmSync(fixture.root, { recursive: true, force: true, maxRetries: 5 });
+				try {
+					// The fixture's own parent goes with its last child; the system temp folder is never empty.
+					rmdirSync(dirname(fixture.root));
+				} catch {
+					// Another fixture is still in it.
+				}
 			}
 		}
 	},

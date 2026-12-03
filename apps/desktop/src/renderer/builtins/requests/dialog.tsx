@@ -1,11 +1,11 @@
 /**
  * What the server waits on besides approvals (approval.tsx), in the composer's place. ask_user's questions
- * (`item/toolCall/requestUserInput`) and a select (`ui/dialog`, such as plan review) are Codex's question panel
+ * (`item/toolCall/requestUserInput`) and a select (`ui/dialog`, such as plan review) are the question panel
  * (measured 2026-10-20 on a request_user_input): the question in 14px medium, "1 of 2" between ‹ and › and Dismiss
  * on the right, numbered 13px options 4px apart whose label carries a Recommended badge and whose description sits
  * under it, and for ask_user a text row whose button reads Skip, Next or Submit. Choosing an option moves to the next
  * question, or sends every answer on the last; the arrows move freely and earlier answers stay chosen. A confirm,
- * such as the classifier gate's, is Codex's approval card with No and Yes. An input or editor asks for text.
+ * such as the classifier gate's, is the approval card with No and Yes. An input or editor asks for text.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -32,7 +32,7 @@ const CARD = "flex flex-col overflow-hidden rounded-3xl border border-line bg-pa
 
 type Option = { label: string; description?: string; recommended: boolean };
 
-/** Codex's question panel; `step` adds "1 of 2" and its arrows, `own` the text row. */
+/** The question panel; `step` adds "1 of 2" and its arrows, `own` the text row. */
 function QuestionPanel({
 	question,
 	body,
@@ -191,7 +191,7 @@ function QuestionPanel({
 type Answer = { label?: string; text: string };
 
 /**
- * ask_user's questions, one at a time with Codex's arrows. Each keeps its answer while the user moves about: a chosen
+ * ask_user's questions, one at a time with arrows. Each keeps its answer while the user moves about: a chosen
  * option, text of their own, or both (the text then rides along as a note). Answering the last sends them all.
  */
 export function QuestionsCard({ threadId, request }: { threadId: string; request: UserInput }) {
@@ -200,7 +200,7 @@ export function QuestionsCard({ threadId, request }: { threadId: string; request
 	const { questions } = request.params;
 	const [index, setIndex] = useState(0);
 	const [answers, setAnswers] = useState<Answer[]>(() => questions.map(() => ({ text: "" })));
-	// Codex shows a chosen option for a moment before it moves on.
+	// Show a chosen option for a moment before it moves on.
 	const advance = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(advance.current), []);
 	const question = questions[index]!;

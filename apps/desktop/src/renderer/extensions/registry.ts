@@ -15,6 +15,7 @@ import type {
 	experimental_SurfaceContribution,
 	experimental_ThemePreset,
 } from "@knightcodeai/cli/desktop";
+import { isCommandShortcut } from "../../shared/keybindings.ts";
 import { STRUCTURAL_BUILTINS } from "./providers.ts";
 import type { DesktopActivationBinding } from "@knightcode/app-server-protocol";
 import type { FrontendActivation } from "./activation.ts";
@@ -44,21 +45,10 @@ export type SurfaceRegistration = Extract<Registration, { kind: "slot" | "provid
 export type SettingsSectionRegistration = Extract<Registration, { kind: "settingsSection" }>;
 export type ThemePresetRegistration = Extract<Registration, { kind: "themePreset" }>;
 
-/** A modifier other than Shift and one key, or a function key: never something people type into a field. */
-function validShortcut(keys: string): boolean {
-	const modifiers = keys.split("+");
-	const key = modifiers.pop()!;
-	const names = ["mod", "ctrl", "alt", "meta", "shift"];
-	return (
-		/^[a-z0-9]+$/.test(key) &&
-		!names.includes(key) &&
-		modifiers.every((name) => names.includes(name)) &&
-		(modifiers.some((name) => name !== "shift") || /^f\d{1,2}$/.test(key))
-	);
-}
-
 export class ExtensionRegistry {
 	private entries: readonly Registration[] = [];
+	/** Surfaces some slot fills, so the many empty slot hosts need not look for entries or a context. */
+	private slotSurfaces: ReadonlySet<experimental_Surface> = new Set();
 	private quarantined = new WeakSet<Registration>();
 	private owners = new Map<string, () => void>();
 	private ownership = new Map<string, { token: object; references: number }>();
@@ -250,7 +240,7 @@ export class ExtensionRegistry {
 					throw new Error(`Unsupported provider surface: ${entry.contribution.surface}`);
 				// Declaration-policy boundary: a string type cannot say that a shortcut may not be a key people type.
 				const invalid =
-					entry.kind === "command" && entry.contribution.defaultKeys?.find((keys) => !validShortcut(keys));
+					entry.kind === "command" && entry.contribution.defaultKeys?.find((keys) => !isCommandShortcut(keys));
 				if (invalid !== undefined && invalid !== false)
 					throw new Error(
 						`Invalid shortcut ${JSON.stringify(invalid)}: ${entry.id}. Use a modifier and a key, such as "mod+shift+y".`,
@@ -288,6 +278,10 @@ export class ExtensionRegistry {
 		} finally {
 			this.preparing.delete(owner);
 		}
+	}
+
+	hasSlots(surface: experimental_Surface): boolean {
+		return this.slotSurfaces.has(surface);
 	}
 
 	pages(context: experimental_CommandContext): Extract<Registration, { kind: "page" }>[] {
@@ -453,6 +447,9 @@ export class ExtensionRegistry {
 				(a.contribution.order ?? 0) - (b.contribution.order ?? 0) ||
 				(a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0) ||
 				a.sequence - b.sequence,
+		);
+		this.slotSurfaces = new Set(
+			this.entries.flatMap((entry) => (entry.kind === "slot" ? [entry.contribution.surface] : [])),
 		);
 		for (const listener of this.listeners) listener();
 	}

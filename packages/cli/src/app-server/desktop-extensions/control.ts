@@ -35,7 +35,7 @@ const Reply = Compile(
 		Type.Object({ error: Type.String() }, { additionalProperties: false }),
 	]),
 );
-export interface DesktopControlStatus {
+interface DesktopControlStatus {
 	servers: (ResultOf<"desktopExtension/list"> & { pid: number })[];
 	unavailable: string[];
 }

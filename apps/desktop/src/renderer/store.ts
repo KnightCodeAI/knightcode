@@ -38,7 +38,6 @@ import {
 	type TerminalInfo,
 	type UpdateState,
 } from "../shared/host-protocol.ts";
-import { DESKTOP_KEYBINDINGS, type KeybindingId } from "../shared/keybindings.ts";
 import { type AnyNotification, type AnyServerRequest, client, RequestError } from "./client.ts";
 
 export { RequestError };
@@ -316,6 +315,15 @@ export function setComposerDraft(key: string, update: (draft: ComposerDraft) => 
 			},
 		};
 	});
+}
+
+/** Trade two drafts' content, so text follows a person from one to the other and nothing waiting there is lost. */
+export function swapComposerDrafts(from: string, to: string): void {
+	const a = composerDraftOf(state, from);
+	const b = composerDraftOf(state, to);
+	if ((!a.text && !a.images.length) || a.locked || b.locked || a.composing || b.composing) return;
+	setComposerDraft(to, (d) => ({ ...d, text: a.text, images: a.images, selection: a.selection }));
+	setComposerDraft(from, (d) => ({ ...d, text: b.text, images: b.images, selection: b.selection }));
 }
 
 /** A failed start can arrive during newer typing; keep its draft until the current composition ends. */

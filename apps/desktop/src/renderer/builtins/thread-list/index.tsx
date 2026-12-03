@@ -144,7 +144,7 @@ function ThreadRow({
 	onDialog: (dialog: SidebarDialog) => void;
 	onClearSelection: () => void;
 }) {
-	const unread = experimental_useThreadList().unread.includes(thread.id);
+	const unread = experimental_useThreadList((list) => list.unread.includes(thread.id));
 	const {
 		experimental_HoverCard: HoverCard,
 		experimental_NavRow: NavRow,
@@ -223,7 +223,7 @@ function Section({
 	actions?: ReactNode;
 	children: ReactNode;
 }) {
-	const folded = experimental_useThreadList().folded.includes(id);
+	const folded = experimental_useThreadList((list) => list.folded.includes(id));
 	const { ChevronRight } = experimental_icons();
 	const { experimental_toggleSection: toggleSection } = experimental_shellServices();
 	return (
@@ -253,7 +253,8 @@ function Section({
 }
 
 function SidebarOptionsMenu({ label }: { label: string }) {
-	const { organize, sort } = experimental_useThreadList();
+	const organize = experimental_useThreadList((list) => list.organize);
+	const sort = experimental_useThreadList((list) => list.sort);
 	const {
 		experimental_Menu: Menu,
 		experimental_MenuTrigger: MenuTrigger,
@@ -483,7 +484,7 @@ function ResizeHandle({ width }: { width: number }) {
 }
 
 export function SidebarFrame({ label, children }: { label: string; children: ReactNode }) {
-	const { width } = experimental_useThreadList();
+	const width = experimental_useThreadList((list) => list.width);
 	return (
 		<aside
 			aria-label={label}
@@ -497,7 +498,12 @@ export function SidebarFrame({ label, children }: { label: string; children: Rea
 }
 
 export function Sidebar() {
-	const { threads, projects, pins, folded, organize, sort } = experimental_useThreadList();
+	const threads = experimental_useThreadList((list) => list.threads);
+	const projects = experimental_useThreadList((list) => list.projects);
+	const pins = experimental_useThreadList((list) => list.pins);
+	const folded = experimental_useThreadList((list) => list.folded);
+	const organize = experimental_useThreadList((list) => list.organize);
+	const sort = experimental_useThreadList((list) => list.sort);
 	const { view } = experimental_useNavigation();
 	const {
 		experimental_IconButton: IconButton,
@@ -693,7 +699,8 @@ export function Sidebar() {
 
 /** Shared single-row presenter for alternate lists, with the same menu and confirmation dialogs. */
 export function SharedThreadRow({ threadId, inset }: { threadId: string; inset?: boolean }) {
-	const { threads, pins } = experimental_useThreadList();
+	const threads = experimental_useThreadList((list) => list.threads);
+	const pins = experimental_useThreadList((list) => list.pins);
 	const { view } = experimental_useNavigation();
 	const [dialog, setDialog] = useState<SidebarDialog>();
 	const { experimental_RenameThreadDialog: RenameThreadDialog, experimental_DeleteThreadDialog: DeleteThreadDialog } =

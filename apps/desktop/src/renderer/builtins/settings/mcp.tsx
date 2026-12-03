@@ -1,73 +1,26 @@
 /** Settings › MCP servers: mcp.json servers per scope. */
 import {
-	experimental_appearance,
 	experimental_Button as Button,
 	experimental_controllers,
-	experimental_controls,
-	experimental_icons,
-	experimental_pickerServices,
-	experimental_settingsControls,
 	experimental_settingsServices as services,
 	experimental_shellServices,
-	experimental_useThreadList,
-	experimental_useUpdate,
 	type experimental_SettingsRequests as Requests,
 } from "@knightcodeai/cli/desktop";
-import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-	Archive,
-	Box,
 	Card,
-	Check,
-	ChevronDown,
-	ChevronRight,
-	ConfigFields,
 	ConfirmDialog,
-	Copy,
-	DeleteThreadDialog,
 	Dialog,
 	DialogActions,
-	Download,
 	ExternalLink,
-	Folder,
 	IconButton,
-	Import,
-	KeyRound,
-	levelName,
-	ListFilter,
-	LogIn,
-	LogOut,
-	Menu,
-	MenuContent,
-	MenuItem,
-	MenuRadioGroup,
-	MenuRadioItem,
-	MenuSeparator,
-	MenuTrigger,
-	MessageSquare,
-	ModelList,
-	MoreHorizontal,
-	NavRow,
 	openFile,
-	PageBar,
-	PageBody,
-	PageHeader,
-	Pencil,
 	Plus,
-	Popover,
-	RefreshCw,
 	Row,
 	ScopeCard,
-	SearchField,
-	Section,
 	Segmented,
 	SelectMenu,
-	SizeField,
-	Spinner,
-	SquarePen,
 	Switch,
-	Tabs,
-	Tooltip,
 	Trash2,
 	useProjectTrust,
 } from "./ui.tsx";
@@ -168,7 +121,7 @@ function AddMcpServerDialog({
 }
 
 /**
- * MCP servers, as Codex's page: the servers of the user's mcp.json and, for a trusted project, its own, each turned on
+ * MCP servers: the servers of the user's mcp.json and, for a trusted project, its own, each turned on
  * or off and given an exposure where `/mcp` would save it. Sign-in and live status stay with `/mcp` in a thread.
  */
 export function McpServers() {

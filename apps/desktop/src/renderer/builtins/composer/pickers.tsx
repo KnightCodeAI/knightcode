@@ -1,10 +1,10 @@
 /**
- * The composer's pickers, after Codex's (measured 2026-10-15 to 2026-10-19):
+ * The composer's pickers:
  *
  * - ApprovalPicker: "Change permissions", a 390px menu headed "How should KnightCode actions be approved?", each mode
  *   with an 18px icon, a description and a check; Full access in the caution colour and confirmed once per thread.
  * - ModelPicker: the model and its reasoning effort, a draft until the panel closes; the effort slider first, the model
- *   list one step away in the same panel (measured 2026-10-21 against Codex 26.1013).
+ *   list one step away in the same panel.
  * - ProjectPicker: a 260px panel with a search field, the projects with a check on the current one, and adding one.
  */
 
@@ -42,7 +42,7 @@ export const MODES: { mode: ApprovalMode; name: string; detail: string; icon: ty
 	{ mode: "fullAccess", name: "Full access", detail: "Run commands and edit files without asking", icon: ShieldAlert },
 ];
 
-/** Reasoning levels as Codex names them. */
+/** Reasoning levels. */
 const LEVEL_NAMES: Record<string, string> = {
 	off: "None",
 	minimal: "Minimal",
@@ -168,7 +168,7 @@ const carryLevel = (level: ThinkingLevel, levels: readonly ThinkingLevel[]) =>
 type ModelChoice = { model: ModelInfo | undefined; thinking: ThinkingLevel | undefined };
 
 /**
- * Codex's model picker (26.1013, `_Menu_tovi5` in app-primary): the choice is a draft until the panel closes, then
+ * The model picker: the choice is a draft until the panel closes, then
  * committed in one change. The panel opens on the effort slider under a "model Effort ›" header; the header turns to
  * the model list, and picking a model returns to the slider. While the slider shows, the trigger reads "Select
  * model" at its closed width, since the header names the model.
@@ -210,7 +210,7 @@ export function ModelPicker({
 			onChange({ model: modelChanged ? d.model : undefined, thinking: thinkingChanged ? d.thinking : undefined });
 	};
 	return (
-		// Centred on the trigger 8px above it, as Codex's (its alignOffset is half the width difference).
+		// Centred on the trigger 8px above it (its alignOffset is half the width difference).
 		<Popover
 			align="center"
 			sideOffset={8}
@@ -234,7 +234,7 @@ export function ModelPicker({
 						) : (
 							<>
 								<span className="truncate text-ink">{shown.model ? shown.model.name : "Choose a model"}</span>
-								{/* Kept at any width, as Codex's (it drops the permissions label first). */}
+								{/* Kept at any width (it drops the permissions label first). */}
 								{shown.thinking && levels.length > 1 ? <EffortLabel levels={levels} level={shown.thinking} /> : null}
 							</>
 						)}
@@ -263,7 +263,7 @@ export function ModelPicker({
 }
 
 /**
- * The trigger's effort word, Codex's (_ModelPickerTriggerEffort*): every level stacked in one cell, the current one
+ * The trigger's effort word: every level stacked in one cell, the current one
  * faded in from a 4px blur and the others out, the cell's width easing to the current word on the 0.3 s spring.
  */
 function EffortLabel({ levels, level }: { levels: readonly ThinkingLevel[]; level: ThinkingLevel }) {
@@ -288,7 +288,7 @@ function EffortLabel({ levels, level }: { levels: readonly ThinkingLevel[]; leve
 }
 
 /**
- * The panel's two views, stacked as Codex's: the panel's height eases to the shown view's (0.32 s), the views'
+ * The panel's two views, stacked: the panel's height eases to the shown view's (0.32 s), the views'
  * parts fade (0.2 s) and slide 10px, staggered (styles.css, .kc-mp). The hidden view stays mounted and inert.
  */
 function ModelMenu({
@@ -373,7 +373,7 @@ function ModelMenu({
 	);
 }
 
-/** The knob's centre at `percent` along the track: 13px in at either end (Codex's 28px knob less 1px). */
+/** The knob's centre at `percent` along the track: 13px in at either end (the 28px knob less 1px). */
 const knobAt = (percent: number) => `calc(${percent}% + ${13 - (percent / 50) * 13}px)`;
 /** The fill, a full-width span slid left to end under the knob's centre; empty at the first level, full at the last. */
 const fillAt = (percent: number, last: number) => {
@@ -381,11 +381,11 @@ const fillAt = (percent: number, last: number) => {
 	const shift = (13 - (percent / 50) * 13) * Math.min(percent / step, (100 - percent) / step, 1);
 	return `translateX(calc(${percent - 100}% + ${shift}px))`;
 };
-/** Wheel travel per level, as Codex's; a pause over 160ms or a turn back starts the count again. */
+/** Wheel travel per level; a pause over 160ms or a turn back starts the count again. */
 const WHEEL_STEP = 30;
 
 /**
- * Reasoning effort as Codex draws it (ModelPickerPowerSliderImpl and _xwb5v, 26.1013), on the same Radix slider: a
+ * Reasoning effort, on the same Radix slider: a
  * 24px pill track at 10% text, a 4px dot per level, a 28px white knob. Knob and fill move on one 0.3 s tween (0.15 s
  * while dragging, under the closed hand); the knob springs to 32px while hovered or pressed; a dot doubles under the
  * pointer and a press jumps to it; the wheel steps a level per 30px; Enter closes the panel. Styles: .kc-power.
@@ -436,7 +436,7 @@ function EffortSlider({
 		element.addEventListener("wheel", onWheel, { passive: false });
 		return () => element.removeEventListener("wheel", onWheel);
 	}, []);
-	// Codex drops the hover with the press too: the knob settles until the pointer enters it again.
+	// The hover ends with the press too: the knob settles until the pointer enters it again.
 	const release = () => {
 		setPressed(false);
 		setDragging(false);
@@ -493,7 +493,7 @@ function EffortSlider({
 	);
 }
 
-/** A panel's search field, Codex's: a 14px glass, 13px text, then a rule under it. */
+/** A panel's search field: a 14px glass, 13px text, then a rule under it. */
 export function PanelSearch({
 	value,
 	onChange,
@@ -533,7 +533,7 @@ export function PanelSearch({
 	);
 }
 
-/** The models under Codex's "Select model" caption, grouped by provider, with a search field for long lists. */
+/** The models under the "Select model" caption, grouped by provider, with a search field for long lists. */
 export function ModelList({
 	model,
 	onModel,
@@ -599,7 +599,7 @@ export function ModelList({
 }
 
 /**
- * Codex's project picker: a search field over the projects (a check on the current one), then adding a folder. The
+ * The project picker: a search field over the projects (a check on the current one), then adding a folder. The
  * trigger is the caller's (the composer's project chip, the home title's project name).
  */
 export function ProjectPicker({
@@ -676,7 +676,7 @@ export function ProjectPicker({
 	);
 }
 
-/** The project chip in the composer's utility bar: the folder icon and the project's name (Codex's). */
+/** The project chip in the composer's utility bar: the folder icon and the project's name. */
 export function ProjectChip({ cwd, onChange }: { cwd: string | undefined; onChange: (cwd: string) => void }) {
 	const { Folder } = experimental_icons();
 	const { experimental_basename: basename } = experimental_shellServices();

@@ -331,7 +331,6 @@ test("owned @scope styles have bounded style-recalculation cost on 500 rows", as
 		};
 	});
 	await info.attach("scope-performance", { body: JSON.stringify(measurements), contentType: "application/json" });
-	console.log("Scope profile:", measurements);
 	expect(measurements.rowRatio).toBeLessThan(1.5);
 	expect(measurements.wholeListRatio).toBeLessThan(3);
 	expect(measurements.scopedWholeList).toBeLessThan(10);

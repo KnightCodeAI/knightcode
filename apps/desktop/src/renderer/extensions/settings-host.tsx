@@ -4,6 +4,7 @@ import type {
 	experimental_AppearanceState,
 	experimental_CommandContext,
 	experimental_ConfigFile,
+	experimental_KeybindingInfo,
 	experimental_SettingsControls,
 	experimental_SettingsField,
 	experimental_SettingsPage,
@@ -28,7 +29,7 @@ import {
 } from "react";
 import { Value } from "typebox/value";
 import { Preferences } from "../../shared/host-protocol.ts";
-import { comboFromEvent, DESKTOP_KEYBINDINGS, type KeybindingId } from "../../shared/keybindings.ts";
+import { comboFromEvent, DESKTOP_KEYBINDINGS, isCommandShortcut, type KeybindingId } from "../../shared/keybindings.ts";
 import { ACCENTS, BASE, customTokens, DEFAULT_CONTRAST, isHex, parseThemeString, themeString } from "../appearance.ts";
 import { filterArchived, NO_PROJECT } from "../archive-filter.ts";
 import { client } from "../client.ts";
@@ -66,7 +67,7 @@ import { extensionCommands } from "./command-shortcuts.ts";
 import { desktopExtensions } from "./runtime.ts";
 import { NativeExtensionsSettings } from "./settings.tsx";
 import { ContributionRoot, ThemeProvider, useContributionOwner } from "./surface.tsx";
-import type { SettingsSectionRegistration } from "./registry.ts";
+import type { CommandRegistration, SettingsSectionRegistration } from "./registry.ts";
 
 declare global {
 	interface Window {
@@ -111,7 +112,7 @@ export const SETTINGS_METHODS: ReadonlySet<string> = new Set<keyof experimental_
 ]);
 
 /** Every shortcut a person can change: the app's own, then each live extension command. */
-function keybindings(): { id: string; description: string; defaultKeys: readonly string[] }[] {
+function keybindings(): experimental_KeybindingInfo[] {
 	const context = readCommandContext();
 	return [
 		...(Object.keys(DESKTOP_KEYBINDINGS) as KeybindingId[]).map((id) => ({
@@ -119,13 +120,21 @@ function keybindings(): { id: string; description: string; defaultKeys: readonly
 			description: DESKTOP_KEYBINDINGS[id].description,
 			defaultKeys: DESKTOP_KEYBINDINGS[id].defaultKeys,
 		})),
-		...extensionCommands().flatMap((entry) => {
-			const description = desktopExtensions.commandLabel(entry, context);
-			return description === undefined
-				? []
-				: [{ id: entry.id, description, defaultKeys: entry.contribution.defaultKeys ?? [] }];
-		}),
+		...extensionCommands().map((entry) => ({
+			id: entry.id,
+			description: commandName(entry, context),
+			defaultKeys: entry.contribution.defaultKeys ?? [],
+		})),
 	];
+}
+
+/** A label may need a thread or row this page does not have; that is no failure of the extension. */
+function commandName(entry: CommandRegistration, context: experimental_CommandContext): string {
+	try {
+		return entry.contribution.label(context);
+	} catch {
+		return entry.contribution.id;
+	}
 }
 
 const refused = () => Promise.reject(new Error("This extension is no longer active."));
@@ -158,13 +167,22 @@ export function settingsServices(admitted: Gate = always): experimental_Settings
 			return true;
 		},
 		experimental_keybindings: keybindings,
+		experimental_useKeybindings: () => {
+			const live = useSyncExternalStore(
+				desktopExtensions.subscribe,
+				desktopExtensions.getSnapshot,
+				desktopExtensions.getSnapshot,
+			);
+			return useMemo(keybindings, [live]);
+		},
 		experimental_setKeybinding: (id, keys) => {
 			// Declaration boundary: ids come from extension code as plain strings.
 			const binding = keybindings().find((entry) => entry.id === id);
 			if (
 				!admitted() ||
 				!binding ||
-				(keys !== undefined && !(Array.isArray(keys) && keys.every((k) => typeof k === "string")))
+				(keys !== undefined && !(Array.isArray(keys) && keys.every((k) => typeof k === "string"))) ||
+				(!Object.hasOwn(DESKTOP_KEYBINDINGS, id) && keys?.some((k) => !isCommandShortcut(k)))
 			)
 				return false;
 			setKeybinding(id, keys, binding.defaultKeys);
@@ -697,7 +715,7 @@ function Row({
 }: {
 	title: ReactNode;
 	detail?: ReactNode;
-	/** Codex's Appearance rows: 8px above and below instead of 12. */
+	/** The appearance rows: 8px above and below instead of 12. */
 	compact?: boolean;
 	below?: ReactNode;
 	children?: ReactNode;
@@ -717,7 +735,7 @@ function Row({
 }
 
 /**
- * A page's search field or tabs, kept in view while the page scrolls (Codex's: 20px over it, 8px under it, then 20px
+ * A page's search field or tabs, kept in view while the page scrolls (20px over it, 8px under it, then 20px
  * to the content, where sections are 40px apart).
  */
 const PageBar = ({ children }: { children: ReactNode }) => (
@@ -734,13 +752,13 @@ function Section({ title, aside, children }: { title?: ReactNode; aside?: ReactN
 					{aside}
 				</div>
 			) : null}
-			{/* A section's cards stack 16px apart (Codex's Visual style: Mode, then the theme). */}
+			{/* A section's cards stack 16px apart. */}
 			<div className="flex flex-col gap-4">{children}</div>
 		</section>
 	);
 }
 
-/** A card of rows: Codex's settings panel, 20px corners under a hairline. */
+/** A card of rows: a settings panel, 20px corners under a hairline. */
 const Box = ({ children }: { children: ReactNode }) => (
 	<div className="rounded-2xl border border-line bg-section">{children}</div>
 );
@@ -752,7 +770,7 @@ const Card = ({ title, aside, children }: { title?: ReactNode; aside?: ReactNode
 	</Section>
 );
 
-/** Codex's page title: a 46px band and 16px over it, 28px medium in the 768px column, any actions at its end. */
+/** The page title: a 46px band and 16px over it, 28px medium in the 768px column, any actions at its end. */
 function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
 	return (
 		<div className="mx-auto flex w-full max-w-[768px] items-center justify-between gap-4 px-5 pt-[62px]">
@@ -796,7 +814,7 @@ function SearchField({
 }
 
 /**
- * A number, as Codex's Advanced font sizes: a 64px field (96px for large ones) with its unit after it, applied on
+ * A number Advanced font sizes: a 64px field (96px for large ones) with its unit after it, applied on
  * Enter or leaving it; one out of range reverts.
  */
 function SizeField({

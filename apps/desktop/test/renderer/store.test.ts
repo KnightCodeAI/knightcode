@@ -55,12 +55,15 @@ vi.mock("../../src/renderer/client.ts", () => ({ client: fake.client, RequestErr
 import type { UiSnapshot } from "@knightcode/app-server-protocol";
 import {
 	answerDialog,
+	composerDraftOf,
 	deleteThread,
 	getState,
+	navigate,
 	openThread,
 	refreshThreads,
+	setComposerDraft,
 	startThread,
-	navigate,
+	swapComposerDrafts,
 } from "../../src/renderer/store.ts";
 
 const resumed = () => fake.requests.filter((r) => r.method === "thread/resume").map((r) => r.params);
@@ -371,4 +374,16 @@ test("a delayed new-thread result sends its admitted prompt without replacing a 
 		if (savedSend) fake.results["turn/start"] = savedSend;
 		else delete fake.results["turn/start"];
 	}
+});
+
+test("choosing another project takes the draft along and keeps one waiting there", async () => {
+	setComposerDraft("new:/a", (d) => ({ ...d, text: "typed in A", images: ["/shot.png"] }));
+	setComposerDraft("new:/b", (d) => ({ ...d, text: "waiting in B" }));
+	swapComposerDrafts("new:/a", "new:/b");
+	expect(composerDraftOf(getState(), "new:/b")).toMatchObject({ text: "typed in A", images: ["/shot.png"] });
+	expect(composerDraftOf(getState(), "new:/a")).toMatchObject({ text: "waiting in B", images: [] });
+	// Nothing typed: the draft waiting in the chosen project shows.
+	setComposerDraft("new:/c", (d) => ({ ...d, text: "", images: [] }));
+	swapComposerDrafts("new:/c", "new:/a");
+	expect(composerDraftOf(getState(), "new:/a").text).toBe("waiting in B");
 });

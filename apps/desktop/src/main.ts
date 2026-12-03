@@ -287,6 +287,7 @@ function createWindow(route?: string): BrowserWindow {
 	});
 	window.webContents.on("render-process-gone", () => {
 		extensionRuntime.detach(id);
+		extensionArtifacts.releaseWindow(id);
 		const now = Date.now();
 		if (now - lastCrash > 60_000) window.webContents.reload();
 		lastCrash = now;
@@ -541,7 +542,13 @@ if (squirrelEvent()) {
 		void server.stop().finally(async () => {
 			terminals.killAll();
 			if (restartSafe)
-				app.relaunch({ args: [...process.argv.slice(1).filter((arg) => arg !== "--safe-mode"), "--safe-mode"] });
+				// A link that opened this run is not opened again.
+				app.relaunch({
+					args: [
+						...process.argv.slice(1).filter((arg) => arg !== "--safe-mode" && !arg.startsWith(LINK_PREFIX)),
+						"--safe-mode",
+					],
+				});
 			// A wedged renderer never answers the graceful close that app.quit() starts.
 			await closeAllWithin(BrowserWindow.getAllWindows(), QUIT_CLOSE_DEADLINE_MS);
 			app.quit();

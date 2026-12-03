@@ -17,7 +17,7 @@ import { retainRevisionStyles } from "./styles.ts";
 import type { ActivationState } from "./activation.ts";
 import { type ExtensionRegistry, type Registration, type SurfaceRegistration } from "./registry.ts";
 
-export class ContributionBoundary extends Component<
+class ContributionBoundary extends Component<
 	{ owner: string; children: ReactNode; fallback?: ReactNode; onError?(error: Error): void },
 	{ failed: boolean }
 > {
@@ -43,7 +43,7 @@ const Ownership = createContext<Registration | undefined>(undefined);
 export const useContributionOwner = () => useContext(Ownership);
 
 /** The nearest theme preview; undefined follows the window theme. */
-export type ThemeOverride = { theme: "light" | "dark"; tokens: Record<string, string> };
+type ThemeOverride = { theme: "light" | "dark"; tokens: Record<string, string> };
 const ThemeContext = createContext<ThemeOverride | undefined>(undefined);
 
 /** Provide a previewed theme to a subtree and to every owned portal or overlay opened inside it. */
@@ -63,6 +63,7 @@ const OWNED_BASE: CSSProperties = {
 	color: "var(--kc-text)",
 	font: "400 var(--kc-size-ui)/1.5 var(--kc-font-ui)",
 	colorScheme: "inherit",
+	WebkitFontSmoothing: "inherit",
 };
 
 /** An out-of-tree portal keeps the contribution's original ownership, theme and mount lifetime. */

@@ -4,78 +4,35 @@ import {
 	experimental_appearance,
 	experimental_Button as Button,
 	experimental_controllers,
-	experimental_controls,
-	experimental_icons,
-	experimental_pickerServices,
-	experimental_settingsControls,
 	experimental_settingsServices as services,
 	experimental_shellServices,
-	experimental_useThreadList,
-	experimental_useUpdate,
-	type experimental_SettingsRequests as Requests,
 } from "@knightcodeai/cli/desktop";
-import { Fragment, type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import {
-	Archive,
 	Box,
-	Card,
-	Check,
 	ChevronDown,
 	ChevronRight,
-	ConfigFields,
-	ConfirmDialog,
 	Copy,
-	DeleteThreadDialog,
 	Dialog,
 	DialogActions,
-	Download,
-	ExternalLink,
-	Folder,
 	IconButton,
 	Import,
-	KeyRound,
-	levelName,
-	ListFilter,
-	LogIn,
-	LogOut,
 	Menu,
 	MenuContent,
-	MenuItem,
 	MenuRadioGroup,
 	MenuRadioItem,
-	MenuSeparator,
 	MenuTrigger,
-	MessageSquare,
-	ModelList,
-	MoreHorizontal,
-	NavRow,
-	openFile,
-	PageBar,
-	PageBody,
-	PageHeader,
-	Pencil,
-	Plus,
-	Popover,
-	RefreshCw,
 	Row,
-	ScopeCard,
-	SearchField,
 	Section,
 	Segmented,
-	SelectMenu,
 	SizeField,
-	Spinner,
-	SquarePen,
 	Switch,
-	Tabs,
 	Tooltip,
-	Trash2,
-	useProjectTrust,
 } from "./ui.tsx";
 
-/** A miniature window in one theme (its tokens scoped to it), as Codex draws its Mode choices: 80 by 60. */
+/** A miniature window in one theme (its tokens scoped to it), for the Mode choices: 80 by 60. */
 function ThemePreview({ theme, className = "" }: { theme: "light" | "dark"; className?: string }) {
-	// Lines of text at [left, top, width], the first and last in the accent (Codex's blue), after Codex's art.
+	// Lines of text at [left, top, width], the first and last in the accent.
 	const lines: [number, number, number, boolean][] = [
 		[38, 12, 30, true],
 		[24, 18, 30, false],
@@ -107,7 +64,7 @@ const MODES = [
 ] as const;
 
 /**
- * A select on a pill, as Codex's Appearance rows draw theirs (Theme, Accent, Font): 28px, the surface's fill under
+ * A select on a pill, for the Appearance rows (Theme, Accent, Font): 28px, the surface's fill under
  * a hairline, 12px text, a mark before the label and a chevron after it, opening its choices with a check.
  */
 function PillMenu({
@@ -155,7 +112,7 @@ function PillMenu({
 	);
 }
 
-/** A colour's dot, as Codex marks its accents and colour fields: the colour under a hairline. */
+/** A colour's dot, for accents and colour fields: the colour under a hairline. */
 const Swatch = ({ color, size = 12 }: { color: string; size?: number }) => (
 	<span
 		style={{ backgroundColor: color, width: size, height: size }}
@@ -164,7 +121,7 @@ const Swatch = ({ color, size = 12 }: { color: string; size?: number }) => (
 );
 
 /**
- * A colour, as Codex's Background and Foreground: a 96px pill with the swatch, which opens the system colour picker,
+ * A colour: a 96px pill with the swatch, which opens the system colour picker,
  * and the hex value, applied on Enter or leaving the field (an invalid one reverts).
  */
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (hex: string) => void }) {
@@ -196,7 +153,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
 	);
 }
 
-/** Codex's "Import theme": paste a theme string; Import is enabled once it parses. */
+/** The "Import theme": paste a theme string; Import is enabled once it parses. */
 function ImportThemeDialog({
 	onImport,
 	onClose,
@@ -247,8 +204,8 @@ const accentOptions = () => [
 ];
 
 /**
- * Appearance, as Codex's: the Mode tiles, then the theme's own customization (Codex keeps one per light and dark;
- * these rows edit the one showing): the theme with Import and Copy, Accent (Codex's choices or a custom colour),
+ * Appearance: the Mode tiles, then the theme's own customization (one is kept per light and dark;
+ * these rows edit the one showing): the theme with Import and Copy, Accent,
  * Background, Foreground and Font.
  */
 export function Appearance() {
@@ -260,7 +217,7 @@ export function Appearance() {
 	const [importing, setImporting] = useState(false);
 	const [fonts, setFonts] = useState<LocalFont[]>([]);
 	useEffect(() => {
-		// The installed fonts, as Codex lists them (Chromium's Local Font Access); the system font alone if refused.
+		// The installed fonts (Chromium's Local Font Access); the system font alone if refused.
 		// The query can need a user gesture, so a refused one is tried again on the next press (opening a picker).
 		let cancelled = false;
 		const load = () =>
@@ -441,7 +398,7 @@ export function Appearance() {
 type LocalFont = { family: string; style: string; postscriptName: string };
 
 /**
- * Appearance › Advanced, as Codex's (measured 2026-10-19): the UI and code sizes (window-wide); the showing theme's
+ * Appearance › Advanced: the UI and code sizes (window-wide); the showing theme's
  * UI font style, content and code fonts with their styles, translucent sidebar and contrast; then diff markers and
  * pointer cursors. A style picks one of the chosen family's faces, so it waits for a family.
  */

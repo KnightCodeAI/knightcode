@@ -6,7 +6,7 @@ import { getDocsPath, getExamplesPath } from "../config.ts";
 import { desktopExtensionOwner, stageDesktopExtension } from "../app-server/desktop-extensions/artifacts.ts";
 import { desktopControls } from "../app-server/desktop-extensions/control.ts";
 
-export const DESKTOP_EXT_HELP = `Usage: knightcode desktop-ext <command> [--json]
+const DESKTOP_EXT_HELP = `Usage: knightcode desktop-ext <command> [--json]
   new <name>       Create <agent dir>/desktop-extensions/<name> (default ~/.knightcode/agent)
   validate <dir>   Validate local TSX/ESM and CSS without executing setup
   reload           Request reload in every running desktop window

@@ -48,11 +48,11 @@ export const isRunning = (item: ToolItem) => item.status === "pending" || item.s
 
 // --- shell commands that explore -------------------------------------------------------------------------------
 
-/** What a single shell command reads, searches or lists, as Codex's parse_command makes of it. */
+/** What a single shell command reads, searches or lists. */
 export type Exploration =
 	{ type: "read"; path: string } | { type: "search"; query?: string; path?: string } | { type: "list"; path?: string };
 
-/** Codex's short_display_path: the last part of a path that is not build, dist, node_modules or src. */
+/** A short name for a path: the last part of a path that is not build, dist, node_modules or src. */
 export function shortPath(path: string): string {
 	const trimmed = path.replaceAll("\\", "/").replace(/\/+$/, "");
 	const part = trimmed
@@ -108,7 +108,7 @@ function operands(args: string[], valued: string[] = []): string[] {
 	return out;
 }
 
-/** Commands that only reshape another's output (Codex's small formatting commands). */
+/** Commands that only reshape another's output. */
 const FORMATTERS = new Set(["head", "tail", "wc", "sort", "uniq", "cut", "tr", "column", "nl", "select-object"]);
 
 /** A single shell command that reads, searches or lists; anything chained or unrecognized is a plain command. */
@@ -247,7 +247,7 @@ function exploration(words: string[]): Exploration | undefined {
 		}
 		case "get-content":
 		case "gc": {
-			// As Codex: only the plain forms; anything richer stays a command.
+			// Only the plain forms; anything richer stays a command.
 			if (args.some((a) => a.startsWith("-") && !/^-(Raw|Path|LiteralPath|TotalCount|Head|Tail)$/i.test(a)))
 				return undefined;
 			const found = operands(args, ["-TotalCount", "-Head", "-Tail"]).filter((a) => !/^\d+$/.test(a));
@@ -320,7 +320,7 @@ const editPath = (item: ToolItem) =>
 
 // --- group summaries --------------------------------------------------------------------------------------------
 
-/** Codex's part order: loaded tools, called tools, file changes, exploration, commands, web searches. */
+/** The part order: loaded tools, called tools, file changes, exploration, commands, web searches. */
 const PARTS: [Kind, (n: number) => string][] = [
 	["loaded", (n) => (n === 1 ? "loaded a tool" : "loaded tools")],
 	["tools", (n) => (n === 1 ? "called a tool" : "called tools")],
@@ -330,7 +330,7 @@ const PARTS: [Kind, (n: number) => string][] = [
 	["web", () => "searched the web"],
 ];
 
-/** "Edited files, ran commands": a group's parts in Codex's order, the first capitalised. Files count once each. */
+/** "Edited files, ran commands": a group's parts in that order, the first capitalised. Files count once each. */
 export function activitySummary(items: ToolItem[]): string {
 	const text = PARTS.flatMap(([kind, phrase]) => {
 		const mine = items.filter((i) => kindOfItem(i) === kind);
@@ -368,7 +368,7 @@ export function firstChangedLine(patch: string | undefined): number | undefined 
 	return line === undefined ? undefined : Math.max(1, line);
 }
 
-/** Codex's exploration rows: "Read name", "Searched for query in path", "Listed files in path". */
+/** The exploration rows: "Read name", "Searched for query in path", "Listed files in path". */
 function explorationLabel(found: Exploration, running: boolean): RowLabel {
 	const verb = (done: string, doing: string) => (running ? doing : done);
 	switch (found.type) {
@@ -491,7 +491,7 @@ export function toolBody(item: ToolItem): "view" | "command" | "edit" | "questio
 
 export type Entry = { kind: "item"; item: ViewItem } | { kind: "group"; items: ToolItem[] };
 
-/** Questions and plans stand alone, as Codex's request_user_input and proposed plan do; other calls fold together. */
+/** Questions and plans stand alone; other calls fold together. */
 const groupable = (item: ViewItem): item is ToolItem =>
 	item.type === "toolCall" && !item.parentItemId && kindOf(item.tool) !== "question" && kindOf(item.tool) !== "plan";
 
@@ -700,7 +700,7 @@ export function dialogTitle(title: string): { question: string; body?: string } 
 
 /**
  * An option's label and description, from "label — description" as a select writes them, the recommended one marked
- * as Codex marks it (a label ending in " (Recommended)").
+ * (a label ending in " (Recommended)").
  */
 export function dialogOption(option: string): { label: string; description?: string; recommended: boolean } {
 	const cut = option.indexOf(" — ");

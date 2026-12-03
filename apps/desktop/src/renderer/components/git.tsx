@@ -7,17 +7,16 @@
 import type { Thread } from "@knightcode/app-server-protocol";
 import { experimental_workspaceServices, type experimental_Checkout } from "@knightcodeai/cli/desktop";
 import { AppWindow, FileDiff, GitBranch, Globe, ListTodo, MoreHorizontal, Plus, SquareTerminal } from "./icons.tsx";
-import { type ReactNode, type RefObject, useMemo, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import { threadSources } from "../activity.ts";
 import { client } from "../client.ts";
 import { basename } from "../format.ts";
-import { matches } from "../keys.ts";
-import { navigate, openBackgroundShellTab, refreshDiff, showChanges, toast, useStore } from "../store.ts";
+import { navigate, openBackgroundShellTab, refreshDiff, showChanges, useStore } from "../store.ts";
 import { BackgroundProcessesSection, useBackgroundStart } from "./background-terminals.tsx";
-import { Button, IconButton } from "./button.tsx";
+import { IconButton } from "./button.tsx";
 import { Dialog } from "./dialog.tsx";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "./menu.tsx";
-import { ListCaption, Popover } from "./popover.tsx";
+import { Popover } from "./popover.tsx";
 
 import {
 	CommitSheet,

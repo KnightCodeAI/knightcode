@@ -48,9 +48,9 @@ const zoomCommand = (command: "zoomIn" | "zoomOut" | "resetZoom") =>
 	void experimental_controllers().experimental_windowCommand(command);
 
 /**
- * Codex's zoom banner: the level after a zoom, top right beside the caption buttons (8px down, 16px in), with
+ * The zoom banner: the level after a zoom, top right beside the caption buttons (8px down, 16px in), with
  * steppers and Reset. It leaves 2s after the last change unless the pointer is on it. Electron zooms the page itself,
- * so the pill undoes the zoom to stay Codex's size.
+ * so the pill undoes the zoom to keep its size.
  */
 function ZoomBanner() {
 	const { factor, changes } = experimental_useZoom();

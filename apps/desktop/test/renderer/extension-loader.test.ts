@@ -16,7 +16,7 @@ vi.mock("../../src/renderer/client.ts", () => ({
 }));
 import { initializeDesktopExtensions } from "../../src/renderer/extensions/host.tsx";
 import { ExtensionRegistry } from "../../src/renderer/extensions/registry.ts";
-import { FrontendExtensions } from "../../src/renderer/extensions/loader.ts";
+import { FrontendExtensions, PreparationEnded } from "../../src/renderer/extensions/loader.ts";
 let disposeHost: () => void;
 beforeEach(() => {
 	disposeHost = initializeDesktopExtensions();
@@ -211,5 +211,28 @@ test("a failed post-decision publication uses fallback, never the disposed old r
 	expect(() => loader.publish(next.binding)).toThrow("mount failed");
 	expect(old.signal.aborted).toBe(true);
 	expect(registry.getSnapshot()).toEqual([]);
+	loader.dispose();
+});
+
+test("a preparation that a newer one replaces is ended, not reported as a failure", async () => {
+	const errors: string[] = [];
+	const loader = new FrontendExtensions(
+		new ExtensionRegistry(),
+		async (artifact, signal) => {
+			if (artifact.revision === "slow") {
+				await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+				throw new Error("Extension activation cancelled.");
+			}
+			return { extension: extension(artifact.revision), dispose() {} };
+		},
+		(_owner, _revision, phase, message) => {
+			if (phase !== "active") errors.push(message);
+		},
+	);
+	const slow = loader.prepare(preparation("slow"));
+	const next = loader.prepare(preparation("next"));
+	await expect(slow).rejects.toBeInstanceOf(PreparationEnded);
+	await next;
+	expect(errors).toEqual([]);
 	loader.dispose();
 });

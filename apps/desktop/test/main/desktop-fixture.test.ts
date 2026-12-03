@@ -42,6 +42,7 @@ describe("desktop parity fixture", () => {
 	});
 
 	// PR #598: on Linux, Git and gh can share /usr/bin.
+	// Windows finds gh by extension, so its fixture never drops a whole directory.
 	it.skipIf(process.platform === "win32")("keeps tools on PATH when they share a directory with gh", () => {
 		const tools = createDesktopFixture({ theme: "light" });
 		roots.push(tools.root);

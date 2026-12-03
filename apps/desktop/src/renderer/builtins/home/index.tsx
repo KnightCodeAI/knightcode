@@ -10,7 +10,7 @@ import {
 	experimental_Slots as Slots,
 } from "@knightcodeai/cli/desktop";
 export function Home({ cwd: requested }: { cwd?: string }) {
-	const { projects } = experimental_useThreadList();
+	const projects = experimental_useThreadList((list) => list.projects);
 	const {
 		experimental_HomeSetup: HomeSetup,
 		experimental_ProjectPicker: ProjectPicker,

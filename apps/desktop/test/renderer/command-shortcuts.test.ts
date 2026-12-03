@@ -36,10 +36,16 @@ import { setBindingOverrides } from "../../src/renderer/keys.ts";
 
 const run = vi.fn();
 let available = true;
+let dialogOpen = false;
 let handle: { dispose(): void } | undefined;
 beforeEach(() => {
 	// Only now: the diff library registers custom elements at import when these exist.
-	Object.assign(globalThis, { HTMLElement: class {}, Element: class {} });
+	Object.assign(globalThis, {
+		HTMLElement: class {},
+		Element: class {},
+		document: { querySelector: () => (dialogOpen ? {} : null) },
+	});
+	dialogOpen = false;
 	run.mockClear();
 	available = true;
 	handle = desktopExtensions
@@ -71,7 +77,11 @@ afterEach(() => {
 	setBindingOverrides(undefined);
 });
 
-function press(key: string, modifiers: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean }, prevented = false) {
+function press(
+	key: string,
+	modifiers: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; repeat?: boolean },
+	prevented = false,
+) {
 	const event = {
 		key,
 		code: `Key${key.toUpperCase()}`,
@@ -114,6 +124,20 @@ test("a rebinding replaces the default, and clearing it leaves none", () => {
 	expect(shortcutLabel("external-a/go")).toBe("Ctrl+Alt+U");
 	setBindingOverrides({ "external-a/go": [] });
 	expect(shortcutLabel("external-a/go")).toBe("");
+	press("u", { ctrlKey: true, altKey: true });
+	expect(run).toHaveBeenCalledTimes(1);
+});
+
+test("a held key, or one pressed over an open dialog, runs nothing", () => {
+	press("y", { ctrlKey: true, altKey: true, repeat: true });
+	dialogOpen = true;
+	press("y", { ctrlKey: true, altKey: true });
+	expect(run).not.toHaveBeenCalled();
+});
+
+test("a saved key people type is ignored, so it can still be typed", () => {
+	setBindingOverrides({ "external-a/go": ["e", "mod+alt+u"] });
+	expect(press("e", {}).preventDefault).not.toHaveBeenCalled();
 	press("u", { ctrlKey: true, altKey: true });
 	expect(run).toHaveBeenCalledTimes(1);
 });

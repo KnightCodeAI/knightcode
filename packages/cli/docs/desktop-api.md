@@ -604,6 +604,7 @@ Do not edit by hand. See [the guide](desktop-extensions.md) and
 - `experimental_SettingsServices.experimental_usePreferences`
 - `experimental_SettingsServices.experimental_setPreference`
 - `experimental_SettingsServices.experimental_keybindings`
+- `experimental_SettingsServices.experimental_useKeybindings`
 - `experimental_SettingsServices.experimental_setKeybinding`
 - `experimental_SettingsServices.experimental_comboFromEvent`
 - `experimental_SettingsServices.experimental_keyLabel`
@@ -628,6 +629,10 @@ Do not edit by hand. See [the guide](desktop-extensions.md) and
 - `experimental_SettingsServices.experimental_filterArchived`
 - `experimental_SettingsServices.experimental_noProject`
 - `experimental_SettingsServices.experimental_NativeExtensions`
+- `experimental_KeybindingInfo`
+- `experimental_KeybindingInfo.id`
+- `experimental_KeybindingInfo.description`
+- `experimental_KeybindingInfo.defaultKeys`
 - `experimental_ArchiveFilter`
 - `experimental_ArchiveFilter.query`
 - `experimental_ArchiveFilter.kind`

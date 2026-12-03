@@ -23,6 +23,9 @@ type Candidate = {
 	wasLive: boolean;
 };
 
+/** A preparation that a newer one or a revocation ended; the extension did nothing wrong. */
+export class PreparationEnded extends Error {}
+
 export class FrontendExtensions {
 	private readonly registry: ExtensionRegistry;
 	private readonly loadResources: (
@@ -159,10 +162,11 @@ export class FrontendExtensions {
 			);
 		} catch (error) {
 			if (this.candidates.get(artifact.owner) === candidate) this.candidates.delete(artifact.owner);
-			if (!candidate.activation.signal.aborted)
+			const ended = candidate.activation.signal.aborted;
+			if (!ended)
 				this.report(artifact.owner, artifact.revision, "load", error instanceof Error ? error.message : String(error));
 			this.close(candidate);
-			throw error;
+			throw ended ? new PreparationEnded("Frontend preparation revoked.", { cause: error }) : error;
 		}
 	}
 

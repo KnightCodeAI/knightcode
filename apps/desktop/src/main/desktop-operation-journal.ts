@@ -66,6 +66,11 @@ export class DesktopOperationJournal {
 		return [...operations, ...[...this.uncertain.values()].filter((op) => op.target.threadId === threadId)];
 	}
 
+	/** Everything known of a thread without asking the server: its last reported operations and the retained unknown ones. */
+	known(threadId: string): Operation[] {
+		return this.read(threadId, this.latest.get(threadId) ?? []);
+	}
+
 	/** The retained unknown write on this checkout, with the same path identity as admission uses. */
 	unknownAt(target: Target): Operation | undefined {
 		return [...this.uncertain.values()].find((operation) => sameTarget(operation.target, target));

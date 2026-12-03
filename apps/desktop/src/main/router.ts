@@ -141,7 +141,7 @@ export class Router {
 					for (const other of this.windows.keys())
 						this.toWindow(other, {
 							method: "desktopOperation/changed",
-							params: { threadId, operations: this.operations.read(threadId, []) },
+							params: { threadId, operations: this.operations.known(threadId) },
 						});
 				}
 				return;

@@ -31,7 +31,7 @@ export interface DesktopArtifact {
 	styles: string[];
 	files: string[];
 }
-export interface DesktopManifest {
+interface DesktopManifest {
 	frontend?: string;
 	backend?: string;
 	styles: string[];
@@ -42,7 +42,7 @@ export interface DesktopManifest {
 }
 
 /** The desktop extension API this build serves. */
-export const DESKTOP_EXTENSION_API_VERSION = 1;
+const DESKTOP_EXTENSION_API_VERSION = 1;
 
 /**
  * Why a declared manifest cannot run on this app, or undefined when it can. Checked before staging, so an
@@ -97,7 +97,7 @@ export function desktopExtensionOwner(source: string): string {
 }
 
 /** Every path is both lexically and physically inside its source root; symlink escapes never become artifacts. */
-export function containedDesktopFile(root: string, name: string): string {
+function containedDesktopFile(root: string, name: string): string {
 	if (!name || name.includes("\\") || name.includes("\0") || isAbsolute(name) || /^[a-z]+:/i.test(name))
 		throw new Error(`Invalid local artifact path: ${name}`);
 	const file = resolve(root, name);
@@ -175,7 +175,7 @@ export async function stageDesktopRevision(sourceRoot: string, cache: string, ow
 				return `app://ext/runtime/${encodeURIComponent(specifier)}.js${specifier === "@knightcodeai/cli/desktop" ? `?activation=${DESKTOP_ACTIVATION_MARKER}` : ""}`;
 			if (!specifier.startsWith("./") && !specifier.startsWith("../"))
 				throw new Error(
-					`Unsupported import ${JSON.stringify(specifier)}; use the desktop SDK or a local module (desktop-extensions §Imports).`,
+					`Unsupported import ${JSON.stringify(specifier)}; use the desktop SDK or a local module (desktop-extensions §Imports and lifecycle).`,
 				);
 			const imported = moduleFile(
 				relative(source, resolve(dirname(file), specifier))
@@ -399,7 +399,7 @@ function validateLoading(code: string, filename: string, root: string): void {
 			if (DESKTOP_RUNTIME_IMPORTS.some((name) => name === specifier)) return;
 			if (!specifier.startsWith("./") && !specifier.startsWith("../"))
 				throw new Error(
-					`Unsupported import ${JSON.stringify(specifier)}; use the desktop SDK or a local module (desktop-extensions §Imports).`,
+					`Unsupported import ${JSON.stringify(specifier)}; use the desktop SDK or a local module (desktop-extensions §Imports and lifecycle).`,
 				);
 			containedDesktopFile(
 				root,

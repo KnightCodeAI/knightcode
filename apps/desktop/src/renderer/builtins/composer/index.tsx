@@ -44,7 +44,7 @@ function ImageChip({ path, onRemove }: { path: string; onRemove: () => void }) {
 }
 
 /**
- * Codex's queued message row: its text on one line, then Steer (send it into the running turn now), Delete, and a …
+ * The queued message row: its text on one line, then Steer (send it into the running turn now), Delete, and a …
  * menu with Edit message (take it back into the field). A message already steering only shows its text.
  */
 function QueuedRow({
@@ -159,7 +159,7 @@ export function ComposerFrame({ editor }: { editor?: ReactNode }) {
 		<div data-composer className="@container mx-auto w-full max-w-3xl px-4 pt-1.5 pb-4" onKeyDown={onKeyDown}>
 			<div ref={boxRef} className="relative">
 				<Contributions host="banners" />
-				{/* A new thread's utility bar, tucked under the composer's top edge (Codex's): the project and the
+				{/* A new thread's utility bar, tucked under the composer's top edge: the project and the
 				    environment. The suggestion panel takes its place while open. */}
 				{project ? (
 					<div
@@ -177,7 +177,7 @@ export function ComposerFrame({ editor }: { editor?: ReactNode }) {
 					{...dropProps}
 					className="relative rounded-composer bg-composer shadow-[var(--kc-composer-ring)]"
 				>
-					{/* The "/", "@" and "+" panel: as wide as the composer, 8px above it, as Codex's. */}
+					{/* The "/", "@" and "+" panel: as wide as the composer, 8px above it. */}
 					<div
 						hidden={!suggestions}
 						className="kc-menu kc-menu-solid absolute inset-x-0 bottom-full mb-2 flex max-h-80 flex-col overflow-hidden"

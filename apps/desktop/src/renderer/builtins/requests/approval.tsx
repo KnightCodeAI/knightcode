@@ -1,9 +1,9 @@
 /**
- * `item/toolCall/requestApproval` as Codex shows a request (desktop-shell.md section 9.5), built as Codex builds its
+ * `item/toolCall/requestApproval` (desktop-shell.md section 9.5), built like its
  * approval card (measured 2026-10-18): in the composer's place, a #2d2d2d card with 25px corners and a hairline;
  * on top, 16px in, the kind of request (13px, 65%) over the question (14px medium) and its reason; then what would
  * run; then the answers, Deny (Esc) and a split Allow once (Enter) whose menu holds the longer-lived allowances and
- * a decline with instructions. The buttons are Codex's composer pills: 28px, 8px in, 13px.
+ * a decline with instructions. The buttons are composer pills: 28px, 8px in, 13px.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -70,7 +70,7 @@ export function ApprovalCard({ threadId, approval, cwd }: { threadId: string; ap
 		: edit
 			? `Allow KnightCode to ${params.tool === "write" ? "write" : "edit"} ${path.split(/[\\/]/).pop() || "this file"}?`
 			: `Allow KnightCode to use ${params.tool}?`;
-	// Enter and Escape answer the request wherever the focus is, as Codex binds Approve and Decline, except in a field
+	// Enter and Escape answer the request wherever the focus is, except in a field
 	// (the instructions box handles its own keys). Enter on a focused control (Deny, the chevron) is that control's.
 	useBinding(
 		"desktop.approval.accept",
@@ -178,7 +178,7 @@ export function ApprovalCard({ threadId, approval, cwd }: { threadId: string; ap
 												<ChevronDown size={14} />
 											</Button>
 										</MenuTrigger>
-										{/* Under the button, end-aligned, as Codex's (Radix lifts it above when there's no room);
+										{/* Under the button, end-aligned (Radix lifts it above when there's no room);
 										    capped, so a long command prefix truncates rather than widening it. */}
 										<MenuContent align="end" className="max-w-72">
 											<MenuItem onSelect={() => answer("accept")}>Allow once</MenuItem>
