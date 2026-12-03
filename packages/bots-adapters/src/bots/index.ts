@@ -42,6 +42,7 @@ export {
 export { type BotMemoryConfig, emptyShared, SHARED_MEMORY, type SharedMemory } from "./memory.ts";
 export {
 	armNudges,
+	armPreparedBots,
 	type BotNudgesConfig,
 	botNudges,
 	controlPrepared,

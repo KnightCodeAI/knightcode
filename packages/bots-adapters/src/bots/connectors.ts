@@ -204,8 +204,13 @@ async function giveBotApp(
 		const store = new SettingsStore(sql, accountId, botId);
 		await sql.query("SELECT 1 FROM bot_settings WHERE bot_id = $1 FOR UPDATE", [botId]);
 		const before = await store.read();
-		if (!(before.appIds ?? []).includes(appId))
-			await store.write({ ...before, appIds: [...(before.appIds ?? []), appId] });
+		// Given back by the owner's approval: no longer switched off.
+		if (!(before.appIds ?? []).includes(appId) || (before.appsOff ?? []).includes(appId))
+			await store.write({
+				...before,
+				appIds: [...new Set([...(before.appIds ?? []), appId])],
+				appsOff: (before.appsOff ?? []).filter((id) => id !== appId),
+			});
 	});
 }
 

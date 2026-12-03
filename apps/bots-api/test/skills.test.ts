@@ -234,7 +234,7 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(computer.files.size).toBe(0);
 	}, 60_000);
 
-	it("proposes a skill from a bot's recent work only when the owner turned that on, and saves it when they do", async () => {
+	it("proposes a skill from a bot's recent work only while the owner leaves that on, and saves it when they do", async () => {
 		const { client, bot, accountId } = await accountWithBot(front, "Learner");
 		const models = harness.models.url.replace(/\/v1$/, "");
 		const script = (body: unknown) => fetch(`${models}/__script`, { method: "POST", body: JSON.stringify(body) });
@@ -250,7 +250,9 @@ describe.skipIf(!testServerUrl)("skills", () => {
 			await expect.poll(() => socket.view(bot.id)?.entries.some((entry) => entry.kind === "message" && entry.text === `Done: ${text}`), { timeout: 30_000 }).toBe(true);
 			await expect.poll(() => socket.view(bot.id)?.running, { timeout: 30_000 }).toBe(false);
 		};
-		// Off: ten steps, nothing proposed.
+		// On by default; turned off: ten steps, nothing proposed.
+		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { suggestSkills?: boolean }).suggestSkills).toBe(true);
+		await client.patch(`/api/bots/${bot.id}`, { suggestSkills: false });
 		await script({ forBot: { Learner: [...steps, "Done: book a train"], "the skill reviewer for Learner": [JSON.stringify(proposal)] } });
 		await work("book a train");
 		await new Promise((resolve) => setTimeout(resolve, 1_500));

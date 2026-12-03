@@ -153,7 +153,7 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 				</Field>
 				<Field
 					label="Connected apps"
-					hint="Choose which connected apps this bot may use. App permissions and approvals still apply."
+					hint="Every bot uses your connected apps. Switch one off to keep it from this bot. App permissions and approvals still apply."
 				>
 					<ul className="kb-knowledge__list">
 						{connectedApps.map((entry) => (
@@ -201,7 +201,7 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 				>
 					<Toggle
 						label="Suggest skills from its work"
-						checked={bot.suggestSkills ?? false}
+						checked={bot.suggestSkills ?? true}
 						onCheckedChange={(suggestSkills) => void update({ suggestSkills })}
 					/>
 				</Field>

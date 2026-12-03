@@ -15,12 +15,15 @@ export interface BotSettings {
 	/** How the bot looks, whether chat shows the tools it used, and the apps it may use. */
 	avatar?: { shape: string; color: string };
 	showTools?: boolean;
+	/** The apps it may use: every app the account connects is added (connectedApps), except one in `appsOff`. */
 	appIds?: string[];
+	/** Connected apps the owner switched off for this bot: an app connected again is not given back to it. */
+	appsOff?: string[];
 	/** Tools the owner turned off for this bot, by name. */
 	disabledTools?: string[];
 	/** The bot has a computer of its own (billed like another computer) instead of a user on the shared one. */
 	privateComputer?: boolean;
-	/** Automatic preparation (nudges): off until the owner turns it on. */
+	/** Automatic preparation (nudges): on unless the owner turns it off. */
 	preparation?: boolean;
 	/** A Chief of Staff, made from that template: its avatar wears a star. Every bot has the management tools. */
 	manager?: boolean;
@@ -47,6 +50,9 @@ const DEFAULTS: BotSettings = {
 	// Every bot has its computer unless the owner turns it off.
 	computerAccess: true,
 	approvals: "default",
+	// It prepares what the owner will need, and proposes skills from its recent work, unless the owner turns them off.
+	preparation: true,
+	suggestSkills: true,
 };
 
 /** One bot's settings, in the transaction `sql` belongs to. */

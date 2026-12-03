@@ -113,14 +113,14 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		approvals: settings.approvals,
 		computerAccess: settings.computerAccess,
 		notify: settings.notify ?? "input",
-		preparation: settings.preparation ?? false,
+		preparation: settings.preparation ?? true,
 		showTools: settings.showTools ?? false,
 		appIds: settings.appIds ?? [],
 		...(settings.disabledTools?.length ? { disabledTools: settings.disabledTools } : {}),
 		...(settings.privateComputer ? { privateComputer: true } : {}),
 		...(settings.sites && (settings.sites.only || settings.sites.never?.length) ? { sites: settings.sites } : {}),
 		...(settings.caps && Object.keys(settings.caps).length ? { caps: settings.caps } : {}),
-		...(settings.suggestSkills ? { suggestSkills: true } : {}),
+		...(settings.suggestSkills !== false ? { suggestSkills: true } : {}),
 		...(settings.starters?.length ? { starters: settings.starters } : {}),
 		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
 		...(settings.manager ? { manager: true } : {}),
@@ -137,6 +137,47 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		...(flags.main ? { main: true } : {}),
 		...(email ? { email } : {}),
 	};
+}
+
+/** The apps the account has connected now, by id. */
+export async function connectedApps(sql: Sql, accountId: string): Promise<string[]> {
+	const { rows } = await sql.query<{ value: Record<string, { status?: string }> }>(
+		"SELECT value FROM account_docs WHERE account_id = $1 AND key = 'connections'",
+		[accountId],
+	);
+	return Object.entries(rows[0]?.value ?? {})
+		.filter(([, connection]) => connection.status === "connected")
+		.map(([id]) => id);
+}
+
+/**
+ * The apps switched off for a bot after its app list becomes `appIds`: a connected app taken out is off, one put back
+ * is on again. An app taken out because it is gone (a removed server) is not connected, so it is not recorded.
+ */
+export function appsOffAfter(
+	before: Pick<BotSettings, "appIds" | "appsOff">,
+	appIds: readonly string[],
+	connected: readonly string[],
+): string[] {
+	const had = new Set(before.appIds ?? []);
+	const now = new Set(appIds);
+	const off = new Set((before.appsOff ?? []).filter((id) => !now.has(id)));
+	for (const id of had) if (!now.has(id) && connected.includes(id)) off.add(id);
+	return [...off];
+}
+
+/** An app the account just connected goes to every bot, except one the owner switched it off for. */
+export async function giveAppToBots(sql: Sql, accountId: string, appId: string): Promise<string[]> {
+	const given: string[] = [];
+	for (const botId of await accountBotIds(sql)) {
+		await sql.query("SELECT 1 FROM bot_settings WHERE bot_id = $1 FOR UPDATE", [botId]);
+		const store = new SettingsStore(sql, accountId, botId);
+		const settings = await store.read();
+		if ((settings.appIds ?? []).includes(appId) || (settings.appsOff ?? []).includes(appId)) continue;
+		await store.write({ ...settings, appIds: [...(settings.appIds ?? []), appId] });
+		given.push(botId);
+	}
+	return given;
 }
 
 /** The account's bot ids in sidebar order. */
@@ -240,9 +281,12 @@ export async function createBot(
 	await setMeta(sql, accountId, botId, "model", JSON.stringify({ provider: model.provider, modelId: model.modelId }));
 	await setMeta(sql, accountId, botId, "created_at", String(Date.now()));
 	const store = new SettingsStore(sql, accountId, botId);
+	const given_ = fromClient({ ...fields, model });
 	await store.write({
 		...(await store.read()),
-		...fromClient({ ...fields, model }),
+		...given_,
+		// Every app the account has connected, besides any its template names.
+		appIds: [...new Set([...(given_.appIds ?? []), ...(await connectedApps(sql, accountId))])],
 		...(managedBy ? { updatedBy: managedBy } : {}),
 	});
 	await register(sql, accountId, botId);
@@ -274,6 +318,8 @@ export async function updateBot(sql: Sql, accountId: string, botId: string, patc
 		const store = new SettingsStore(sql, accountId, botId);
 		const before = await store.read();
 		const next: BotSettings = { ...before, ...changes };
+		if (changes.appIds !== undefined)
+			next.appsOff = appsOffAfter(before, changes.appIds, await connectedApps(sql, accountId));
 		// The owner's own change: no longer the manager's.
 		delete next.updatedBy;
 		// A change of instructions is a new version of them.

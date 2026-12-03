@@ -43,7 +43,7 @@ import { mailEvent } from "@knightcode/bots-core/routines";
 import { sessionLive, verifyTicket } from "@knightcode/bots-core/auth";
 import type { FakeSeed } from "@knightcode/bots-protocol";
 import { importSeed } from "./dev-seed.ts";
-import { accountModels, BotError } from "@knightcode/bots-core/bots";
+import { accountBotIds, accountModels, BotError } from "@knightcode/bots-core/bots";
 import { accountCredentials, signedInToProvider } from "@knightcode/bots-core/vault";
 import { type AccountConnectors, type ConnectorsConfig, REVOKE_RETRY_MS } from "@knightcode/bots-core/connectors";
 import { jobKeys } from "@knightcode/bots-ports";
@@ -124,6 +124,11 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 		// Gmail connected: the owner's writing style is learned from their sent email, in the background.
 		onConnected: (accountId: string, appId: string) => {
 			if (appId === "gmail") void learnStyleFromGmail(connectors, { database, models: composition.models, kek: composition.kek }, accountId);
+			// Every bot was given the app: each builds its tools again.
+			void database
+				.account(accountId, (sql) => accountBotIds(sql))
+				.then((ids) => Promise.all(ids.map((botId) => toolsChanged(pool, botId))))
+				.catch((error: unknown) => console.error("app connected: bots not told", error));
 		},
 	};
 	const connectors: ConnectorsConfig = { ...connectorConfig, database, storage: composition.storage };

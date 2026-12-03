@@ -243,6 +243,8 @@ export async function newBot(deps: RouteDependencies, principal: Principal, { te
 			return botEntity(sql, principal.accountId, created.id);
 		}),
 	);
+	// Preparation is on unless turned off: its heartbeat starts now.
+	if (bot.preparation) await preparationChanged(deps.nudges, principal.accountId, bot.id, true);
 	return changed(deps, principal, bot);
 }
 

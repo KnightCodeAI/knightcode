@@ -1,6 +1,9 @@
 // Bots: their settings, the client's view of them, and the sidebar's flags for them.
 export {
 	accountBotIds,
+	appsOffAfter,
+	connectedApps,
+	giveAppToBots,
 	BotError,
 	botEntity,
 	botModel,

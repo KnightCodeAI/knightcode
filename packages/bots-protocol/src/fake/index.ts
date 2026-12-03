@@ -235,9 +235,11 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			approvals: "default",
 			computerAccess: true,
 			notify: "input",
-			preparation: false,
+			// Preparation and skill suggestions are on, and every connected app is the bot's, as on the server.
+			preparation: true,
+			suggestSkills: true,
 			showTools: false,
-			appIds: [],
+			appIds: state.catalog.filter((entry) => entry.connection?.status === "connected").map((entry) => entry.id),
 			status: "idle",
 			pinned: false,
 			archived: false,
@@ -1086,6 +1088,9 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		listAppEvents: ({ appId }) => ({ events: APP_EVENTS[find(state.catalog, appId, "app").id] ?? [] }),
 		connectApp: ({ appId, skills }) => {
 			const entry = find(state.catalog, appId, "app");
+			// Connected for the first time: every bot gets it, as on the server.
+			if (entry.connection?.status !== "connected")
+				for (const one of state.bots) if (!one.appIds.includes(appId)) one.appIds = [...one.appIds, appId];
 			entry.connection = { status: "connected", connectedAt: now() };
 			if (skills)
 				for (const skill of entry.skills)

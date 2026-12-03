@@ -49,6 +49,7 @@ import { addCard, patchCard, preparedTaskNote } from "@knightcode/bots-core/thre
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import type { PreparedWork } from "@knightcode/bots-protocol";
 import type { Database, IntegrationProvider } from "@knightcode/bots-ports";
+import { asSystem } from "@knightcode/bots-db";
 import { jobKeys } from "@knightcode/bots-ports";
 import { compile } from "@knightcode/schema";
 import {
@@ -918,6 +919,26 @@ export async function armNudges(
 	at = new Date(),
 ): Promise<void> {
 	await config.jobs.add("nudges", { botId, accountId }, { jobKey: jobKeys.nudges(botId), runAt: at });
+}
+
+/**
+ * Preparation is on unless the owner turns it off, so a bot made before that, or by a path that does not arm it (a
+ * manager bot's create_bot), gets its heartbeat here: at worker start, every bot with preparation on is armed, and a
+ * heartbeat already pending keeps its time.
+ */
+export async function armPreparedBots(config: Pick<BotNudgesConfig, "pool" | "jobs">): Promise<number> {
+	const { rows } = await asSystem(config.pool, "preparation sweep", (db) =>
+		db.query<{ bot_id: string; account_id: string }>(
+			"SELECT bot_id, account_id FROM bot_settings WHERE COALESCE(value ->> 'preparation', 'true') <> 'false'",
+		),
+	);
+	for (const row of rows)
+		await config.jobs.add(
+			"nudges",
+			{ botId: row.bot_id, accountId: row.account_id },
+			{ jobKey: jobKeys.nudges(row.bot_id), keepRunAt: true },
+		);
+	return rows.length;
 }
 
 /**

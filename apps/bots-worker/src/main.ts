@@ -2,7 +2,7 @@
 // SIGTERM or SIGINT it stops claiming jobs and bots, lets running jobs and the current step of each bot finish, closes
 // the bots (releasing their leases) and exits.
 import { serve } from "@hono/node-server";
-import { createBotRunner, registerSignInFlows, startRecovery } from "@knightcode/bots-adapters";
+import { armPreparedBots, createBotRunner, registerSignInFlows, startRecovery } from "@knightcode/bots-adapters";
 import { startWorker } from "@knightcode/bots-adapters/providers/jobs/graphile";
 import { loginIsBound, UNBOUND_LOGIN_WARNING } from "@knightcode/bots-db";
 import { composeWorker } from "./composition.ts";
@@ -33,6 +33,8 @@ const bots = createBotRunner({
 });
 composition.useRunner(bots);
 const stopRecovery = startRecovery(composition.pool, bots);
+// Every bot with preparation on has its heartbeat (one already pending keeps its time).
+void armPreparedBots(composition.nudges).catch((error: unknown) => console.error("preparation sweep failed", error));
 
 const runner = await startWorker({
 	connectionString: composition.connectionString,

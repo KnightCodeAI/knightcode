@@ -372,11 +372,14 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as { appIds?: string[] }).appIds).toContain("team-hub");
 	}, 60_000);
 
-	it("turns on an app the owner approves on a use_app card, and the bot goes on with the request", async () => {
+	it("turns on an app the owner switched off for the bot when they approve a use_app card, and the bot goes on with the request", async () => {
 		const { client, bot } = await accountWithBot(front, "Borrower");
 		const started = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
 		await allow(started.authorizeUrl);
 		await catalog(client);
+		// Connected: every bot has it. Switched off for this one, it stays off.
+		await expect.poll(async () => ((await (await client.get(`/api/bots/${bot.id}`)).json()) as { appIds?: string[] }).appIds, { timeout: 10_000 }).toContain("gmail");
+		await client.patch(`/api/bots/${bot.id}`, { appIds: [] });
 		const { card } = await turn(client, bot.id, "Use my Gmail", "use_app", { app: "gmail" }, { waits: true });
 		expect(card).toMatchObject({ card: { approval: { state: "pending", action: { tool: "bot.use_app", target: "gmail" } } } });
 		const since = Date.now();

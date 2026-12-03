@@ -21,6 +21,8 @@ export interface AddJobOptions {
 	runAt?: Date;
 	/** Jobs in one queue run one at a time, in order. */
 	queue?: string;
+	/** A pending job with the same key keeps its time (only its payload is replaced); without one, this one is added. */
+	keepRunAt?: boolean;
 }
 
 /** Adds and removes jobs from any process. */
@@ -102,7 +104,9 @@ async function addJob<N extends JobName>(
 ): Promise<void> {
 	// The name is passed as a plain string: JobPayloads types the payload, not graphile-worker's global task registry.
 	await add<string>(name, payload, {
-		...(options.jobKey ? { jobKey: options.jobKey, jobKeyMode: "replace" as const } : {}),
+		...(options.jobKey
+			? { jobKey: options.jobKey, jobKeyMode: options.keepRunAt ? ("preserve_run_at" as const) : ("replace" as const) }
+			: {}),
 		...(options.runAt ? { runAt: options.runAt } : {}),
 		...(options.queue ? { queueName: options.queue } : {}),
 	});

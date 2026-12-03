@@ -32,6 +32,7 @@ import { McpServers, type ServerKind, type ServerTool } from "./mcp-servers.ts";
 import { DEFAULT_PERMISSIONS, permissionFor } from "./permissions.ts";
 import { fetchPluginPart, fetchPluginSkillFiles, pluginEntries, pluginParts } from "./plugin-index.ts";
 import { SkillLibrary } from "../skills/library.ts";
+import { giveAppToBots } from "../bots/bots.ts";
 
 /** One app's connection as the account keeps it. */
 export interface Connection {
@@ -199,6 +200,8 @@ export class AccountConnectors {
 						},
 					);
 					await markOnboarding(sql, this.#accountId, "app");
+					// Every bot uses the account's apps, except one the owner switched it off for.
+					await giveAppToBots(sql, this.#accountId, row.app_id);
 				});
 				// The sign-in completed: events routines already listen for on this app are registered on it.
 				void this.syncAppTriggers();
@@ -351,8 +354,8 @@ export class AccountConnectors {
 	}
 
 	async #setConnection(appId: string, status: "connected" | "reconnect"): Promise<void> {
-		if (status === "connected" && (await this.connections())[appId]?.status !== "connected")
-			await this.#log("app", `Connected ${await this.#appName(appId)}`);
+		const first = status === "connected" && (await this.connections())[appId]?.status !== "connected";
+		if (first) await this.#log("app", `Connected ${await this.#appName(appId)}`);
 		await this.#scope(async (sql) => {
 			await updateDoc(
 				sql,
@@ -368,7 +371,10 @@ export class AccountConnectors {
 				},
 			);
 			if (status === "connected") await markOnboarding(sql, this.#accountId, "app");
+			// Every bot uses the account's apps, except one the owner switched it off for.
+			if (first) await giveAppToBots(sql, this.#accountId, appId);
 		});
+		if (first) this.#config.onConnected?.(this.#accountId, appId);
 	}
 
 	/** An app's name for the security log, without a network call: a shipped server's, the owner's own, else its id. */
