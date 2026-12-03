@@ -11,6 +11,7 @@ export {
 	messageBotTool,
 	nextHop,
 	type SendResult,
+	teamText,
 } from "./message-bot.ts";
 export { ROUTE_CONTEXT, type RouteMember, routedMember, routePrompt } from "./auto-answer.ts";
 export {

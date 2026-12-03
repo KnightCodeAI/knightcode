@@ -61,6 +61,18 @@ const text = (value: string, isError = false) => ({
 	...(isError ? { isError } : {}),
 });
 
+/**
+ * The team section of a bot's prompt: the owner's other bots by name, with what each is for, so a bot can hand work
+ * to the right one with message_bot without guessing names. None: no section.
+ */
+export function teamText(bots: readonly { name: string; purpose: string }[]): string | undefined {
+	if (bots.length === 0) return undefined;
+	return [
+		"The owner's other bots, which you can reach with message_bot by name (to ask, hand over work, or report back):",
+		...bots.map((bot) => `- ${bot.name}${bot.purpose ? `: ${bot.purpose}` : ""}`),
+	].join("\n");
+}
+
 export function messageBotTool(deps: MessageDeps) {
 	return defineTool({
 		name: "message_bot",

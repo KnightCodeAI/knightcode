@@ -53,6 +53,8 @@ export interface BotAgent {
 	tools?: readonly ToolRegistration[];
 	/** The skills section: the skills the bot may use. */
 	skills?(): Promise<string | undefined>;
+	/** The team section: the owner's other bots by name and what each is for, for message_bot. */
+	team?(): Promise<string | undefined>;
 	/** The bot's memory as the prompt shows it: the owner's shared notes, then its own notes index and open work. */
 	memory?: { shared(): Promise<string | undefined>; own(): Promise<string | undefined> };
 	/** Whether the bot has its computer (the abilities section says what it can do with it). */
@@ -177,6 +179,8 @@ function botExtension(agent: BotAgent): Extension {
 			section("abilities", () => abilitiesText(agent.computer ?? false)),
 			section("apps", () => agent.apps?.text() ?? Promise.resolve(undefined)),
 			section("skills", () => agent.skills?.() ?? Promise.resolve(undefined)),
+			// The owner's other bots: it changes only when a bot is added, renamed or given a new purpose.
+			section("team", () => agent.team?.() ?? Promise.resolve(undefined)),
 			// Before the bot's own memory: it changes only when the owner shares or removes a note.
 			section("shared", () => agent.memory?.shared() ?? Promise.resolve(undefined)),
 			// Last: it changes the most, and the provider's cached prefix ends before it.

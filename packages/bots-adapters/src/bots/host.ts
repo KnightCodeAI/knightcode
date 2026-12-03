@@ -48,7 +48,7 @@ import {
 	rulesTool,
 	siteChecker,
 } from "@knightcode/bots-core/approvals";
-import { fleetTools, messageBotTool, startHelperTool } from "@knightcode/bots-core/groups";
+import { fleetTools, messageBotTool, startHelperTool, teamText } from "@knightcode/bots-core/groups";
 import { billingState, planCovered, recordUsage, usageByModel } from "@knightcode/bots-core/billing";
 import {
 	bankAccounts,
@@ -408,6 +408,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
 			memory: memory.memory,
 			skills: skills.section,
+			// The owner's other bots by name, so it can message the right one.
+			team: async () => teamText(await otherBots(database, accountId, botId)),
 			tools: [
 				// What the bot did outside its chat and how each went, from the record of its actions.
 				actionsTool((since) => database.account(accountId, (sql) => recentActions(sql, botId, since))),
