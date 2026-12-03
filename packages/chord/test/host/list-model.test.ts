@@ -692,7 +692,7 @@ describe("the bugs found so far", () => {
 		return [now.rows.map((row) => row.id).join(" "), now.moreAfter];
 	};
 
-	// Round 2 (M3, Opus): a step that fails in a group; the next step of the same transaction heals the window through
+	// A step that fails in a group; the next step of the same transaction heals the window through
 	// its end (the failed step's run is no place to start from, and no reason for a first page).
 	it("a failed step in a commit group: the next step of the group heals through the end", async () => {
 		const w = await world(2, 6, {});
@@ -817,7 +817,7 @@ describe("the bugs found so far", () => {
 		await w.close();
 	});
 
-	// Round 2 (Astra 2): a `more` while the joined table is held loaded nothing (its load returned at once) and the
+	// A `more` while the joined table is held loaded nothing (its load returned at once) and the
 	// request went with the registration the table's readiness replaced.
 	it("Astra M2: a more while a joined table is held waits, and its page arrives once the table is ready", async () => {
 		const w = await world(2, 6, {});
@@ -862,7 +862,7 @@ describe("the bugs found so far", () => {
 		await w.close();
 	});
 
-	// Round 9 (Astra M1): a commit queued before a `more` ran the window and took its request, reading the page before a
+	// A commit queued before a `more` ran the window and took its request, reading the page before a
 	// later commit (the membership removal), which then left the page a row short (D77: the page is read after both).
 	for (const split of [false, true]) {
 		it(`a page asked after two queued commits (${split ? "two groups" : "one group"}) is read after both`, async () => {

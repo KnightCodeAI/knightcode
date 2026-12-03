@@ -1,20 +1,24 @@
 // A list's window (`window.ts`; decisions "A list is its query's rows through one end", D61): how a step's writes are
 // followed. Only the written rows and the rows they pair with are read and visited: the rows they change are found by
-// key, their places by a binary search, and the run's row array is one copy that reads no row.
+// key, their places by a binary search, and the run's row array is one copy that reads no row. A whole list's window
+// reads every row in its first run and has no end.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { int, str } from "../../src/contracts/index.ts";
+import { eq } from "../../src/store/expression.ts";
 import { query } from "../../src/store/query.ts";
+import { BETWEEN } from "../../src/store/read.ts";
 import { ReadPlan, type StoredRead } from "../../src/store/read-plan.ts";
 import type { Change } from "../../src/store/skip.ts";
-import type { Step } from "../../src/store/step.ts";
+import type { StagedWrite, Step } from "../../src/store/step.ts";
 import type { ChordStore } from "../../src/store/store.ts";
 import { defineTable } from "../../src/store/table.ts";
+import { TableChanges } from "../../src/store/table-changes.ts";
 import { Window, type WindowState } from "../../src/store/window.ts";
 import { WindowRows } from "../../src/store/window-rows.ts";
 import { chordMetrics } from "../../src/telemetry.ts";
-import { memoryStore } from "../support.ts";
+import { memoryStore, tableIn, visitCountingStore } from "../support.ts";
 
 const Rows = defineTable("rows", {
 	version: 1,
@@ -60,7 +64,11 @@ function counted(count: number, visits: { n: number }): StoredRead[] {
 /** A window that adopted `rows`, standing at `state`. */
 function adopted(plan: ReadPlan, rows: readonly StoredRead[], state: WindowState): Window {
 	const filing = { refile() {}, keysEntered() {}, keysLeft() {} };
-	const window = new Window(plan, { kind: "window", first: 50, from: { kind: "first", asked: 0 } }, filing);
+	const window = new Window(
+		plan,
+		{ kind: "window", pages: { kind: "pages", first: 50 }, from: { kind: "first", asked: 0 } },
+		filing,
+	);
 	const change = { kind: "whole", held: new WindowRows(plan, rows, undefined), ids: undefined } as const;
 	window.adopt({ kind: "window", rows, state, change });
 	return window;
@@ -93,7 +101,7 @@ describe("following a step's writes", () => {
 		expect(visits.n).toBeLessThanOrEqual(2 * 2 * 15);
 	});
 
-	// Round 2 (Astra 6): each deleted row filtered every row of the window: 8.4 million row visits for 4,096 deletes.
+	// Each deleted row filtered every row of the window: 8.4 million row visits for 4,096 deletes.
 	it("a transaction deleting every row of a long window visits each row a logarithmic number of times", async () => {
 		const plan = await newestFirst();
 		const count = 4096;
@@ -111,7 +119,7 @@ describe("following a step's writes", () => {
 		expect(visits.n).toBeLessThanOrEqual(2 * 2 * 13 * count);
 	});
 
-	// Round 3 (Fable): the one pass ran also for a written row the window does not hold and that does not enter it,
+	// The one pass ran also for a written row the window does not hold and that does not enter it,
 	// building every row's key: a write beside a window of 2,000 rows cost 1.2 ms where it had cost 0.4.
 	it("a write the window does not hold and that does not enter it visits no row", async () => {
 		const plan = await newestFirst();
@@ -148,7 +156,7 @@ describe("following a step's writes", () => {
 });
 
 describe("the requests a commit's step takes", () => {
-	// Round 10 (keeper, Fable): a read registered again (a binding changed while a load was queued behind commits) makes
+	// A read registered again (a binding changed while a load was queued behind commits) makes
 	// its window from the previous one; it must carry the first request its queued load takes, or a commit's whole run of
 	// the new registration takes the load's requests and reads their pages before the commits queued ahead of the load.
 	it("carries the first request a queued load takes into the window of a new registration", async () => {
@@ -160,10 +168,104 @@ describe("the requests a commit's step takes", () => {
 		previous.more();
 		previous.loadQueuedFrom(1);
 		const filing = { refile() {}, keysEntered() {}, keysLeft() {} };
-		const next = new Window(plan, { kind: "window", first: 2, from: { kind: "first", asked: 0 } }, filing, previous);
+		const next = new Window(
+			plan,
+			{ kind: "window", pages: { kind: "pages", first: 2 }, from: { kind: "first", asked: 0 } },
+			filing,
+			previous,
+		);
 		const metrics = chordMetrics(context.telemetry.metrics);
 		const run = await next.fetch(stepReading(all), metrics, { kind: "step", transaction: {} as never });
 		// The step reads through the end only; the queued load takes the two pages at its place.
 		expect(run.state.mores).toBe(0);
+	});
+});
+
+const Links = defineTable("links", {
+	version: 1,
+	columns: { workspace: str(), thing: str() },
+	key: ["workspace", "thing"],
+});
+
+describe("a run within one key", () => {
+	// Before, the run through the end tested `(workspace, thing) <= (?, ?)` row by row: the key's every row (3,000).
+	it("reads through its end within the key the condition fixes, and no row past it", async () => {
+		const counting = await visitCountingStore();
+		store = counting.store;
+		const handle = await tableIn(store, Links);
+		const staged: StagedWrite[] = [];
+		const changes = new TableChanges(handle, staged);
+		for (let i = 0; i < 3_000; i++) changes.put({ workspace: "big", thing: `t${String(i).padStart(5, "0")}` });
+		await store.commit(staged, { admit: () => true, adopt: () => {} }, context);
+		const plan = new ReadPlan(
+			query(Links).where((l) => eq(l.workspace, "big")),
+			handle.sql.table,
+			{},
+			"rows",
+			store.reads,
+		);
+		const reading = store;
+		const reader = {
+			all: <T extends object>(sql: string, ...params: never[]) =>
+				reading.read((executor) => executor.all<T>(sql, ...params), context),
+			get: <T extends object>(sql: string, ...params: never[]) =>
+				reading.read((executor) => executor.get<T>(sql, ...params), context),
+		};
+		const metrics = chordMetrics(context.telemetry.metrics);
+		const filing = { refile() {}, keysEntered() {}, keysLeft() {} };
+		const window = new Window(
+			plan,
+			{ kind: "window", pages: { kind: "pages", first: 50 }, from: { kind: "first", asked: 0 } },
+			filing,
+		);
+		window.adopt(await window.fetch(reader, metrics, BETWEEN));
+		const before = counting.visits();
+		const run = await window.fetch(reader, metrics, BETWEEN);
+		expect([run.rows.length, counting.visits() - before]).toEqual([50, 50]);
+	});
+});
+
+describe("a whole list's window", () => {
+	it("reads every row in its first run, with no limit, and stands with no end", async () => {
+		store = await memoryStore();
+		const handle = await tableIn(store, Rows);
+		const staged: StagedWrite[] = [];
+		const changes = new TableChanges(handle, staged);
+		for (let id = 1; id <= 120; id++) changes.put({ id, group: "a", touched: id });
+		await store.commit(staged, { admit: () => true, adopt: () => {} }, context);
+		const plan = new ReadPlan(
+			query(Rows).orderBy((r) => r.touched, "desc"),
+			handle.sql.table,
+			{},
+			"rows",
+			store.reads,
+		);
+		const limits: number[] = [];
+		const select = plan.select.bind(plan);
+		plan.select = (range) => {
+			limits.push(range.limit);
+			return select(range);
+		};
+		const reading = store;
+		const reader = {
+			all: <T extends object>(sql: string, ...params: never[]) =>
+				reading.read((executor) => executor.all<T>(sql, ...params), context),
+			get: <T extends object>(sql: string, ...params: never[]) =>
+				reading.read((executor) => executor.get<T>(sql, ...params), context),
+		};
+		const filing = { refile() {}, keysEntered() {}, keysLeft() {} };
+		const window = new Window(
+			plan,
+			{ kind: "window", pages: { kind: "whole" }, from: { kind: "first", asked: 0 } },
+			filing,
+		);
+		const run = await window.fetch(reader, chordMetrics(context.telemetry.metrics), BETWEEN);
+		expect([run.rows.length, run.rows[0]!.id, run.rows.at(-1)!.id, run.state.end, limits]).toEqual([
+			120,
+			120,
+			1,
+			undefined,
+			[-1],
+		]);
 	});
 });

@@ -1220,7 +1220,7 @@ describe("group commit", () => {
 });
 
 describe("a turn in line", () => {
-	// Round 4 (Astra 2): a commit queued after a turn joined the group queued before it and ran first.
+	// A commit queued after a turn joined the group queued before it and ran first.
 	it("runs after every commit queued before it and before every commit queued after it", async () => {
 		const store = await memoryStore();
 		const events: string[] = [];

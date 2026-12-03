@@ -201,7 +201,8 @@ describe("builtin providers", () => {
 			// Copilot serves it outside OpenAI's verified list; it ignored a developer message folded into the leading prompt.
 			["github-copilot", "gpt-5.3-codex"],
 			["github-copilot", "mai-code-2-flash"],
-			["deepseek", "deepseek-v4-pro"],
+			// Flash keeps a later system message in place with its cached prefix.
+			["deepseek", "deepseek-flash"],
 			["openrouter", "openai/gpt-5.6-terra"],
 		] as const;
 		const unsupported = [
@@ -214,7 +215,8 @@ describe("builtin providers", () => {
 			["opencode", "claude-sonnet-4-5"],
 			["github-copilot", "claude-sonnet-4.6"],
 			["github-copilot", "grok-4.7"],
-			["deepseek", "deepseek-flash"],
+			// V4 Pro moves a later system message into the leading prompt.
+			["deepseek", "deepseek-v4-pro"],
 			["openrouter", "anthropic/claude-opus-5"],
 			["openrouter", "moonshotai/kimi-k3"],
 			["openrouter", "openai/gpt-5.6-terra:batch"],
