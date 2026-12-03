@@ -658,6 +658,34 @@ it("a removed source whose backend never stops is announced once, not on every l
 	expect(changes).toBeGreaterThan(0);
 });
 
+it("stops a running backend when consent can no longer be read", async () => {
+	const { client, agentDir, bindings } = await fixture();
+	writeFileSync(join(agentDir, "desktop-extension-consent.json"), "{");
+	await expect(client.request("desktopExtension/list", {})).rejects.toThrow("desktop-extension-consent.json");
+	await vi.waitFor(() => expect(bindings.size).toBe(0));
+});
+
+it("contains backend errors until every backend has stopped", async () => {
+	vi.stubEnv("KNIGHTCODE_CLIENT", "desktop");
+	const before = process.listenerCount("unhandledRejection");
+	const { ctx } = await fixture();
+	const started = Promise.withResolvers<void>();
+	const cleanup = Promise.withResolvers<void>();
+	const original = DesktopBackend.prototype.dispose;
+	vi.spyOn(DesktopBackend.prototype, "dispose").mockImplementationOnce(async function (this: DesktopBackend) {
+		started.resolve();
+		await cleanup.promise;
+		await original.call(this);
+	});
+	const disposing = ctx.dispose();
+	await started.promise;
+	expect(process.listenerCount("unhandledRejection")).toBe(before + 1);
+	cleanup.resolve();
+	await disposing;
+	expect(process.listenerCount("unhandledRejection")).toBe(before);
+	vi.unstubAllEnvs();
+});
+
 it("turning the preview off retires the live backend in every window; on activates a fresh epoch", async () => {
 	const { client, bindings, starts } = await fixture();
 	const old = bindings.get(1)!;

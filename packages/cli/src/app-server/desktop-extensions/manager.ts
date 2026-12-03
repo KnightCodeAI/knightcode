@@ -1,6 +1,5 @@
 /** Native-kind consent and candidate artifact discovery, held outside repository-writable settings. */
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
 	DesktopEntryKinds,
@@ -21,6 +20,7 @@ import {
 	readDesktopManifest,
 	type DesktopArtifact,
 } from "./artifacts.ts";
+import { replaceFile } from "./persistence.ts";
 import { DesktopArtifactCache, retainDesktopArtifact, type ArtifactLease } from "./artifact-cache.ts";
 
 const Consent = Type.Object(
@@ -89,10 +89,7 @@ export class DesktopExtensionManager {
 
 	setPreview(enabled: boolean): void {
 		mkdirSync(this.agent, { recursive: true });
-		const target = join(this.agent, "desktop-extension-preview.json");
-		const temporary = `${target}.${randomUUID()}.tmp`;
-		writeFileSync(temporary, JSON.stringify({ enabled }), { mode: 0o600 });
-		renameSync(temporary, target);
+		replaceFile(join(this.agent, "desktop-extension-preview.json"), JSON.stringify({ enabled }));
 	}
 
 	private async inventory(cwd?: string, reviewOwner?: string) {
@@ -243,10 +240,7 @@ export class DesktopExtensionManager {
 				...(entry.project ? { project: entry.project } : {}),
 			};
 		mkdirSync(this.agent, { recursive: true });
-		const target = join(this.agent, "desktop-extension-consent.json");
-		const temporary = `${target}.${randomUUID()}.tmp`;
-		writeFileSync(temporary, JSON.stringify(records, null, 2), { mode: 0o600 });
-		renameSync(temporary, target);
+		replaceFile(join(this.agent, "desktop-extension-consent.json"), JSON.stringify(records, null, 2));
 	}
 
 	report(owner: string, diagnostic: DesktopExtensionDiagnostic): void {
@@ -314,7 +308,10 @@ export class DesktopExtensionManager {
 			const manager = new DefaultPackageManager({ cwd: directory, agentDir: this.agent, settingsManager: settings });
 			const packages = (scope === "user" ? settings.getGlobalSettings() : settings.getProjectSettings()).packages ?? [];
 			for (const declaration of packages) {
-				const source = typeof declaration === "string" ? declaration : declaration.source;
+				// settings.json is a filesystem boundary: one hand-edited entry must not hide every other extension.
+				const source: unknown =
+					typeof declaration === "string" ? declaration : (declaration as { source?: unknown } | null)?.source;
+				if (typeof source !== "string") continue;
 				const path = manager.getInstalledPath(source, scope);
 				if (path) add(path, scope, scope === "project" ? directory : undefined);
 			}

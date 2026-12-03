@@ -45,7 +45,7 @@ export class ExtensionArtifacts {
 			if (/^__backend[. ]*$/i.test(path.split("/")[0]!))
 				throw new Error("Private backend source cannot be served to a renderer.");
 			if (
-				!MIME[extname(path)] ||
+				!MIME[extname(path).toLowerCase()] ||
 				path.includes("\\") ||
 				path.split("/").some((part) => !part || part === "." || part === "..") ||
 				isAbsolute(path)
@@ -184,7 +184,7 @@ export class ExtensionArtifacts {
 				body = bytes.toString("utf8").replaceAll(DESKTOP_ACTIVATION_MARKER, activation);
 			}
 			return new Response(body, {
-				headers: { ...headers, "Content-Type": MIME[extname(name)]! },
+				headers: { ...headers, "Content-Type": MIME[extname(name).toLowerCase()]! },
 			});
 		} catch {
 			return new Response(null, { status: 404, headers });

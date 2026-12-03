@@ -352,6 +352,12 @@ describe("local sources and records on disk", () => {
 		expect(sources.sort()).toEqual([realpathSync(source), realpathSync(elsewhere)].sort());
 	});
 
+	it.each([null, {}, 42])("skips a packages entry that names nothing: %j", async (entry) => {
+		const { agent } = fixture();
+		writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages: [entry] }));
+		expect((await new DesktopExtensionManager(agent).list()).extensions).toHaveLength(1);
+	});
+
 	it.each(["{", "[]"])("names the trust file it cannot read and runs nothing: %s", async (content) => {
 		const { agent } = fixture();
 		writeFileSync(join(agent, "desktop-extension-consent.json"), content);

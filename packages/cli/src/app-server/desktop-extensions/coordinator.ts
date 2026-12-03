@@ -390,15 +390,20 @@ export class DesktopRevisionCoordinator {
 				);
 				if (quiescing) {
 					if (old) await this.deadline(old.backend.resume(), this.readinessMs, "resume-timeout");
-					await this.deadline(
-						Promise.all(
-							windows
-								.filter((window) => window.binding)
-								.map((window) => window.participant.resume(window.binding!, new AbortController().signal)),
-						),
-						this.readinessMs,
-						"resume-timeout",
-					);
+					const resuming = new AbortController();
+					try {
+						await this.deadline(
+							Promise.all(
+								windows
+									.filter((window) => window.binding)
+									.map((window) => window.participant.resume(window.binding!, resuming.signal)),
+							),
+							this.readinessMs,
+							"resume-timeout",
+						);
+					} finally {
+						resuming.abort();
+					}
 				}
 				return { status: "retained", reason: message(error) };
 			} catch (recoveryError) {

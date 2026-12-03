@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { cleanupServers, tempDir } from "./harness.ts";
@@ -28,6 +28,20 @@ test("a PR retry refuses a newer HEAD even when its own commit was skipped", asy
 		action: "retry",
 	});
 	expect(retry.operation).toMatchObject({ status: "partial", problem: { code: "gitConflict" } });
+});
+
+test("a project opened through a linked folder commits like the folder itself", async () => {
+	const s = await repoServer();
+	const link = join(tempDir("s7-link-"), "link");
+	symlinkSync(s.cwd, link, "junction");
+	const { thread } = await s.a.client.request("thread/start", { cwd: link });
+	write(s.cwd, "a.txt", "through the link\n");
+	const { operation } = await s.a.client.request("desktopOperation/start", {
+		target: { threadId: thread.id, cwd: thread.cwd, projectCwd: thread.projectCwd },
+		action: { kind: "commit", message: "linked", includeUnstaged: true },
+	});
+	expect(operation).toMatchObject({ status: "completed" });
+	expect(sh(s.cwd, "log", "-1", "--format=%s")).toBe("linked");
 });
 
 test("two clients retain branch and commit outputs and resume only push after partial success", async () => {

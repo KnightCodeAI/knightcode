@@ -195,10 +195,13 @@ export async function stageDesktopRevision(sourceRoot: string, cache: string, ow
 		frontend,
 		`${entry ? `import extension from ${JSON.stringify(`./${entry}?activation=${DESKTOP_ACTIVATION_MARKER}`)};` : "const extension = {apiVersion:1,experimental_setup(){}};"}\nglobalThis.__knightcodeDesktopLoaded(new URL(import.meta.url).searchParams.get("activation"), extension);\n`,
 	);
-	const readCss = (name: string, ancestors: ReadonlySet<string>): string => {
+	const readCss = (name: string, ancestors: ReadonlySet<string>, included: Set<string>): string => {
 		const file = containedDesktopFile(source, name);
 		if (extname(file) !== ".css") throw new Error(`Styles must be CSS: ${name}`);
 		if (ancestors.has(file)) throw new Error(`Cyclic CSS import: ${name}`);
+		// Two files importing one shared file would double the output at every level; its first place is kept.
+		if (included.has(file)) return "";
+		included.add(file);
 		const next = new Set([...ancestors, file]);
 		const css = postcss.parse(readFileSync(file, "utf8"));
 		css.walkDecls((decl) => {
@@ -222,12 +225,14 @@ export async function stageDesktopRevision(sourceRoot: string, cache: string, ow
 					.split(sep)
 					.join("/"),
 				next,
+				included,
 			);
 			rule.replaceWith(postcss.parse(imported).nodes);
 		});
 		return css.toString();
 	};
-	const cssSource = manifest.styles.map((name) => readCss(name, new Set())).join("\n");
+	const included = new Set<string>();
+	const cssSource = manifest.styles.map((name) => readCss(name, new Set(), included)).join("\n");
 	const compileCss = (revision: string) =>
 		scopeDesktopCss(cssSource, {
 			owner,

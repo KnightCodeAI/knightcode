@@ -24,6 +24,13 @@ export function scopeDesktopCss(source: string, options: CssOptions): string {
 	// CSS is a source trust boundary. Escape syntax complicates identifier/URL policy; unsupported forms fail closed.
 	if (source.includes("\\"))
 		throw new Error("CSS escapes are unsupported; use plain selectors and local assets (desktop-extensions §Styles).");
+	// A browser ends a string at a newline; postcss does not. What follows would escape the scope below.
+	if (
+		/"[^"\n\r\f]*[\n\r\f]|'[^'\n\r\f]*[\n\r\f]/.test(
+			withoutComments(source).replace(/"[^"\n\r\f]*"|'[^'\n\r\f]*'/g, ""),
+		)
+	)
+		throw new Error("CSS strings must end on the line they start (desktop-extensions §Styles).");
 	root.walkComments((comment) => {
 		comment.remove();
 	});
@@ -33,6 +40,8 @@ export function scopeDesktopCss(source: string, options: CssOptions): string {
 		}
 	});
 	root.walkAtRules((rule) => {
+		if (/["'{}\[\];]|url\s*\(/i.test(rule.params))
+			throw new Error(`Unsupported CSS @${rule.name} condition: ${rule.params}`);
 		const names = ruleNames.get(rule.name);
 		if (names) {
 			const name = rule.params.trim();
@@ -45,6 +54,8 @@ export function scopeDesktopCss(source: string, options: CssOptions): string {
 		if (!declaration.prop.startsWith("--")) declaration.prop = declaration.prop.toLowerCase();
 		if (declaration.prop.startsWith("--kc-"))
 			throw new Error("Host --kc-* theme tokens are read-only; use an extension custom property.");
+		if (/[{}]/.test(declaration.value.replace(/"[^"]*"|'[^']*'/g, "")))
+			throw new Error("CSS values cannot contain braces (desktop-extensions §Styles).");
 		if (declaration.prop.startsWith("--")) properties.set(declaration.prop, `--${prefix}${declaration.prop.slice(2)}`);
 		if (
 			declaration.parent?.type === "atrule" &&
@@ -131,6 +142,13 @@ export function scopeDesktopCss(source: string, options: CssOptions): string {
 		declaration.value = value;
 	});
 	return wrapDesktopCss(root.toString(), options.owner, options.revision);
+}
+
+/** Comment bodies may hold lone quotes; strings may hold comment marks, so both are read in one pass. */
+function withoutComments(source: string): string {
+	return source.replace(/"[^"\n\r\f]*"|'[^'\n\r\f]*'|\/\*[\s\S]*?\*\//g, (token) =>
+		token.startsWith("/*") ? " " : token,
+	);
 }
 
 /** Scope includes the owned root and stops before every foreign owner or revision, including a nested root. */

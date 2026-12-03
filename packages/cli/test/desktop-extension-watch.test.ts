@@ -82,6 +82,14 @@ describe("desktop development directory watch", () => {
 		watcher.update(status);
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(reloads).toBeLessThanOrEqual(1);
+		// The folder is back: an explicit reload watches it again.
+		mkdirSync(join(root, "missing"));
+		watcher.update(status);
+		watcher.retry();
+		watcher.update(status);
+		const before = reloads;
+		writeFileSync(join(root, "missing", "app.js"), "");
+		await expect.poll(() => reloads).toBeGreaterThan(before);
 	});
 	it("safe mode never installs directory watches", async () => {
 		let reloads = 0;

@@ -16,6 +16,17 @@ type Stored = Static<typeof Stored>;
 type Kind = "settings" | "storage";
 const checkStored = Compile(Stored);
 
+/** Replace a private file whole, or leave the old one and no temporary file behind. */
+export function replaceFile(target: string, content: string): void {
+	const temporary = `${target}.${randomUUID()}.tmp`;
+	try {
+		writeFileSync(temporary, content, { mode: 0o600 });
+		renameSync(temporary, target);
+	} finally {
+		rmSync(temporary, { force: true });
+	}
+}
+
 export class DesktopBackendPersistence {
 	private readonly directory: string;
 	private readonly owner: string;
@@ -69,14 +80,8 @@ export class DesktopBackendPersistence {
 		for (const validate of this.validations) validate(record);
 		const target = this.path(key);
 		mkdirSync(dirname(target), { recursive: true });
-		const temporary = `${target}.${randomUUID()}.tmp`;
-		try {
-			writeFileSync(temporary, JSON.stringify(record), { mode: 0o600 });
-			renameSync(temporary, target);
-			this.records.set(key, record);
-		} finally {
-			rmSync(temporary, { force: true });
-		}
+		replaceFile(target, JSON.stringify(record));
+		this.records.set(key, record);
 	}
 
 	private read(key: string): void {

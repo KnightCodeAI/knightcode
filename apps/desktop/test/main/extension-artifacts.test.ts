@@ -119,6 +119,24 @@ test("a physical backend file cannot be served through a public directory juncti
 	expect(response.status).toBe(403);
 });
 
+test("an asset whose extension is in capitals is served like any other", async () => {
+	const root = mkdtempSync(join(tmpdir(), "kc-ext-serving-"));
+	roots.push(root);
+	writeFileSync(join(root, "app.js"), "export default {};");
+	writeFileSync(join(root, "logo.PNG"), "png");
+	const server = new ExtensionArtifacts("app://desktop");
+	const revision = "a".repeat(64);
+	server.register(
+		{ owner: "example", revision, root, frontend: "app.js", styles: [], files: ["app.js", "logo.PNG"] },
+		0,
+		"initial",
+	);
+	const response = await server.serve(new Request(`app://ext/example/${revision}/logo.PNG`));
+	expect(response.status).toBe(200);
+	expect(response.headers.get("Content-Type")).toBe("image/png");
+	server.clear();
+});
+
 test("runtime shims name only validated host modules and exports", async () => {
 	const server = new ExtensionArtifacts("app://desktop");
 	server.runtime({ react: ["useState", "default"] });

@@ -18,9 +18,12 @@ export function desktopExtensionHandlers(ctx: AppServerContext): Handlers {
 		...(process.env.KNIGHTCODE_DESKTOP_VERSION ? { appVersion: process.env.KNIGHTCODE_DESKTOP_VERSION } : {}),
 	});
 	const runtime = new DesktopBackendRuntime(manager, ctx);
-	ctx.onDispose(() => runtime.dispose());
+	let stopContaining = () => {};
+	// A backend's cleanup may leave a stray rejection too, so containment ends only after every backend stopped.
+	ctx.onDispose(() => runtime.dispose().finally(() => stopContaining()));
 	ctx.onDispose(() => manager.dispose());
 	const reload = (cause: "source" | "explicit") => {
+		if (cause === "explicit") watcher.retry();
 		ctx.broadcast("desktopExtension/changed", { reload: true });
 		void runtime
 			.reconcile(undefined, cause === "explicit")
@@ -29,7 +32,7 @@ export function desktopExtensionHandlers(ctx: AppServerContext): Handlers {
 	const watcher = new DesktopDevelopmentWatcher(() => reload("source"));
 	ctx.onDispose(() => watcher.dispose());
 	if (process.env.KNIGHTCODE_CLIENT === "desktop") {
-		ctx.onDispose(containBackendErrors((owner, message) => runtime.reportBackend(owner, message)));
+		stopContaining = containBackendErrors((owner, message) => runtime.reportBackend(owner, message));
 		void startDesktopControl(ctx.agentDir, manager, () => reload("explicit"))
 			.then((close) => ctx.onDispose(close))
 			.catch((error: unknown) => process.stderr.write(`Desktop authoring controls: ${String(error)}\n`));
@@ -66,7 +69,11 @@ export function desktopExtensionHandlers(ctx: AppServerContext): Handlers {
 			return {};
 		},
 		"desktopExtension/list": async ({ cwd, review }) => {
-			const status = await manager.list(cwd, review);
+			const status = await manager.list(cwd, review).catch(async (error: unknown) => {
+				// Stops what can no longer be shown or turned off; it fails with the same reason.
+				await runtime.reconcile(cwd).catch(() => {});
+				throw error;
+			});
 			if (review !== undefined) return status;
 			watcher.update(status);
 			// A removed package folder emits no watch event on Windows; retire what the inventory no longer finds.
@@ -92,12 +99,13 @@ export function desktopExtensionHandlers(ctx: AppServerContext): Handlers {
 		// Off retires every live owner in every window through the coordinator; on activates approved ones again.
 		"desktopExtension/preview/set": async ({ enabled }) => {
 			manager.setPreview(enabled);
-			watcher.update(await manager.list());
 			ctx.broadcast("desktopExtension/changed", {});
 			await runtime.reconcile(undefined, enabled);
+			watcher.update(await manager.list());
 			return {};
 		},
 		"desktopExtension/reload": async () => {
+			watcher.retry();
 			ctx.broadcast("desktopExtension/changed", { reload: true });
 			await runtime.reconcile(undefined, true);
 			return {};

@@ -96,7 +96,7 @@ export class DesktopBackendRuntime {
 		);
 		try {
 			// Install the lifetime before awaiting inventory, so overlapping connects can revoke this handshake.
-			const inventory = await this.manager.candidates();
+			const inventory = await this.inventory();
 			try {
 				await Promise.all(
 					[...this.owners]
@@ -136,7 +136,7 @@ export class DesktopBackendRuntime {
 	async reconcile(cwd?: string, force = false): Promise<void> {
 		const generation = ++this.reconciliation;
 		if (force) this.explicitReload++;
-		const inventory = await this.manager.candidates(cwd);
+		const inventory = await this.inventory(cwd);
 		try {
 			const { artifacts: candidates, enabled: desired } = inventory;
 			if (this.disposed || generation !== this.reconciliation) return;
@@ -284,6 +284,16 @@ export class DesktopBackendRuntime {
 		return peer && peer.connection === connection && peer.lifetime === identity.lifetime && !peer.signal.aborted
 			? peer
 			: undefined;
+	}
+
+	/** Without a readable inventory there is no consent to run on, so every live owner stops and the failure is reported. */
+	private async inventory(cwd?: string): Promise<Awaited<ReturnType<DesktopExtensionManager["candidates"]>>> {
+		try {
+			return await this.manager.candidates(cwd);
+		} catch (error) {
+			await Promise.all([...this.owners].map(([id, owner]) => (owner.retiring ??= this.retire(id, owner))));
+			throw error;
+		}
 	}
 
 	private async retire(id: string, owner: Owner): Promise<void> {

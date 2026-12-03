@@ -153,4 +153,34 @@ describe("desktop operations", () => {
 			}),
 		).resolves.toEqual({ accepted: false });
 	});
+
+	it("does not answer for a checkout the thread has left", async () => {
+		const operations = new DesktopOperations();
+		const partial = await operations.start(target, commit, async (op) => {
+			await op.step("commit", async () => ({ commit: "1" }));
+			await op.step("push", () => Promise.reject(new AppServerError("gitConflict", "push refused")));
+		});
+		expect(partial.status).toBe("partial");
+		const moved = { ...target, cwd: "/elsewhere" };
+		const next = await operations.start(moved, commit, async (op) => {
+			await op.step("commit", async () => ({ commit: "2" }));
+		});
+		expect(next).toMatchObject({ status: "completed", outputs: { commit: "2" } });
+		expect(operations.list(target.threadId)).toEqual([next]);
+	});
+
+	it("lets another worktree of the project work, but nothing beside a handoff", async () => {
+		const operations = new DesktopOperations();
+		const held = Promise.withResolvers<undefined>();
+		const hold = (op: Parameters<Parameters<typeof operations.start>[2]>[0]) => op.step("commit", () => held.promise);
+		const first = operations.start(target, commit, hold);
+		const sibling = { threadId: "sibling", cwd: "/worktree", projectCwd: "/project" };
+		const run = (op: Parameters<Parameters<typeof operations.start>[2]>[0]) => op.step("commit", async () => undefined);
+		expect(await operations.start(sibling, commit, run)).toMatchObject({ status: "completed" });
+		expect(
+			await operations.start({ ...sibling, threadId: "mover" }, { kind: "handoff", to: "local" }, run),
+		).toMatchObject({ status: "refused" });
+		held.resolve(undefined);
+		expect(await first).toMatchObject({ status: "completed" });
+	});
 });

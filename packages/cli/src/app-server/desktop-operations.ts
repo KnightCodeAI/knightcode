@@ -19,11 +19,15 @@ export interface DesktopOperationRun {
 
 type Runner = (operation: DesktopOperationRun) => Promise<void>;
 type Record = { snapshot: Snapshot; action: Action; cancelled: boolean };
+/** Moving a chat between checkouts touches the project's own checkout too, so nothing else in it may run meanwhile. */
+const movesCheckout = (kind: Action["kind"]) => kind === "handoff" || kind === "restore";
 const family = (kind: Action["kind"]) => (["commit", "commitAndPush", "push"].includes(kind) ? "commit" : kind);
+
+const sameCheckout = (a: Target, b: Target) => a.cwd === b.cwd && a.projectCwd === b.projectCwd;
 
 export class DesktopOperations {
 	private readonly records = new Map<string, Map<string, Record>>();
-	private readonly active = new Map<string, Record>();
+	private readonly active = new Set<Record>();
 	private readonly changed: (threadId: string, snapshots: Snapshot[]) => void;
 
 	constructor(changed: (threadId: string, snapshots: Snapshot[]) => void = () => {}) {
@@ -41,9 +45,11 @@ export class DesktopOperations {
 	async start(target: Target, action: Action, run: Runner, attemptId?: string): Promise<Snapshot> {
 		const thread = this.records.get(target.threadId) ?? new Map<string, Record>();
 		const group = family(action.kind);
+		const last = this.read(target.threadId, action.kind);
 		const prior =
 			this.list(target.threadId).find((op) => op.status === "running" || op.status === "outcome-unknown") ??
-			this.read(target.threadId, action.kind);
+			// Windows show only their own checkout's actions: after a move, nobody could retry or dismiss an older one.
+			(last && sameCheckout(last.target, target) ? last : undefined);
 		if (prior && ["running", "partial", "outcome-unknown"].includes(prior.status)) return prior;
 		const snapshot: Snapshot = {
 			id: randomUUID(),
@@ -55,7 +61,7 @@ export class DesktopOperations {
 			completed: [],
 			outputs: {},
 		};
-		if (this.active.has(target.projectCwd)) {
+		if (this.busy(target, action.kind)) {
 			return {
 				...snapshot,
 				status: "refused",
@@ -79,7 +85,7 @@ export class DesktopOperations {
 	): Promise<{ accepted: boolean; operation?: Snapshot }> {
 		const record = this.match(target, id);
 		if (!record) return { accepted: false };
-		if (record.snapshot.recovery !== "retry" || this.active.has(target.projectCwd))
+		if (record.snapshot.recovery !== "retry" || this.busy(target, record.action.kind))
 			return { accepted: false, operation: record.snapshot };
 		record.snapshot = { ...record.snapshot, attemptId };
 		return { accepted: true, operation: await this.run(record, run) };
@@ -104,16 +110,20 @@ export class DesktopOperations {
 
 	private match(target: Target, id: string): Record | undefined {
 		return [...(this.records.get(target.threadId)?.values() ?? [])].find(
-			(record) =>
-				record.snapshot.id === id &&
-				record.snapshot.target.cwd === target.cwd &&
-				record.snapshot.target.projectCwd === target.projectCwd,
+			(record) => record.snapshot.id === id && sameCheckout(record.snapshot.target, target),
+		);
+	}
+
+	private busy(target: Target, kind: Action["kind"]): boolean {
+		return [...this.active].some(
+			({ snapshot, action }) =>
+				snapshot.target.projectCwd === target.projectCwd &&
+				(snapshot.target.cwd === target.cwd || movesCheckout(kind) || movesCheckout(action.kind)),
 		);
 	}
 
 	private async run(record: Record, runner: Runner): Promise<Snapshot> {
-		const project = record.snapshot.target.projectCwd;
-		this.active.set(project, record);
+		this.active.add(record);
 		const update = (changes: Partial<Snapshot>) => {
 			record.snapshot = { ...record.snapshot, ...changes };
 			this.changed(record.snapshot.target.threadId, this.list(record.snapshot.target.threadId));
@@ -179,7 +189,7 @@ export class DesktopOperations {
 				},
 			});
 		} finally {
-			this.active.delete(project);
+			this.active.delete(record);
 		}
 		return record.snapshot;
 	}

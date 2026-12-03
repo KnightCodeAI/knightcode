@@ -125,4 +125,15 @@ describe("desktop extension artifacts", () => {
 		expect(artifact.kinds).toEqual(["backend"]);
 		expect(readFileSync(join(artifact.root, artifact.frontend), "utf8")).not.toContain("app.js");
 	});
+	it("includes a stylesheet two others import once, however deep the sharing goes", async () => {
+		const { source, cache } = fixture();
+		const depth = 24;
+		writeFileSync(join(source, "app.css"), '@import "./c0.css";');
+		for (let i = 0; i < depth; i++)
+			writeFileSync(join(source, `c${i}.css`), `@import "./c${i + 1}.css"; @import "./c${i + 1}.css";`);
+		writeFileSync(join(source, `c${depth}.css`), ".shared {color:red}");
+		const artifact = await stageDesktopExtension(source, cache, "example");
+		const css = readFileSync(join(artifact.root, artifact.styles[0]!), "utf8");
+		expect(css.match(/\.shared/g)).toHaveLength(1);
+	});
 });

@@ -492,7 +492,10 @@ export class ThreadManager {
 			const headerCwd = readSessionHeaderForDiscovery(file)?.cwd ?? "";
 			const manifest = placeThread(this.worktrees(), threadId, headerCwd).manifest;
 			if (!manifest?.deleted) throw new AppServerError("invalidParams", "the worktree of this chat is not deleted");
-			if (expected && (!samePath(expected.cwd, manifest.path) || !samePath(expected.projectCwd, manifest.projectCwd)))
+			if (
+				expected &&
+				(!samePath(expected.cwd, manifest.path) || !sameProject(expected.projectCwd, manifest.projectCwd))
+			)
 				throw new AppServerError("invalidParams", "The workspace has changed. Reopen the thread and try again.");
 			await this.restoreManaged(manifest, threadId);
 			try {
@@ -760,7 +763,7 @@ export class ThreadManager {
 	private assertDesktopCheckout(thread: LoadedThread, expected: ParamsOf<"desktopOperation/start">["target"]): void {
 		if (
 			!samePath(expected.cwd, thread.session.sessionManager.getCwd()) ||
-			!samePath(expected.projectCwd, thread.projectCwd)
+			!sameProject(expected.projectCwd, thread.projectCwd)
 		)
 			throw new AppServerError("invalidParams", "The workspace has changed. Reopen the thread and try again.");
 	}

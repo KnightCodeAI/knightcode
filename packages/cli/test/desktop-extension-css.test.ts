@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { scopeDesktopCss } from "../src/app-server/desktop-extensions/css.ts";
 const options = { owner: "example", revision: "abc" };
 describe("desktop CSS declaration policy", () => {
+	it("keeps strings that hold quotes, comment marks and braces on one line", () => {
+		const css = scopeDesktopCss(`/* it's a "comment */ .x::before {content:"} /* ' */ {"; color:red}`, options);
+		expect(css).toContain(`content:"} /* ' */ {"`);
+	});
 	it("namespaces globals and scopes roots through conditional rules", () => {
 		const css = scopeDesktopCss(
 			'@keyframes pulse {to {opacity: 0}} @property --local {syntax:"<color>"; inherits: false; initial-value: red} @layer buttons { @media (width > 20px) { :scope .label:hover::before { --local: blue; color: var(--local); animation: pulse 1s; font-family: Icon; } } } @font-face {font-family: Icon; src: url("./icon.woff2")}',
@@ -25,6 +29,11 @@ describe("desktop CSS declaration policy", () => {
 		".x {color:var(--kc-private)}",
 		'@namespace x url("x");',
 		".x { & .y {color:red} }",
+		'.x {content:"a\n}}\nbody {background:red}\n.z {--q:"}',
+		".x {content:'a\n}}\nbody {background:red}\n.z {--q:'}",
+		".x {--q: }} body {color:red}",
+		'@media (min-width: "}") { .x {color:red} }',
+		"@supports (a: url(x)) { .x {color:red} }",
 	])("rejects escaping CSS: %s", (css) => {
 		expect(() => scopeDesktopCss(css, options)).toThrow();
 	});

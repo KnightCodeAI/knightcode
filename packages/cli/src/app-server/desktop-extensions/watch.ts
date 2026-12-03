@@ -47,6 +47,11 @@ export class DesktopDevelopmentWatcher {
 		}
 	}
 
+	/** Let the next update watch again what failed before, as after an explicit reload. */
+	retry(): void {
+		this.failed.clear();
+	}
+
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
@@ -57,7 +62,7 @@ export class DesktopDevelopmentWatcher {
 
 	private fail(source: string, error: unknown): void {
 		this.failed.add(source);
-		process.stderr.write(`Desktop extension watch ${source} stopped; use Reload extensions: ${String(error)}\n`);
+		process.stderr.write(`Desktop extension watch ${source} stopped until Reload extensions: ${String(error)}\n`);
 	}
 
 	private schedule(): void {
