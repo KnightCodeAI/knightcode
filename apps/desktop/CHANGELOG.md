@@ -1,5 +1,19 @@
 # @knightcode/desktop
 
+## 0.2.0
+
+### Added
+
+- Added desktop extensions (preview), which can add pages, commands with shortcuts, panel tabs, settings and themes, or replace parts of the app such as the sidebar, composer and home screen. They are off until you turn them on and trust each one; View > Restart without extensions starts the app without them.
+
+### Changed
+
+- Changed commit, push, pull request and handoff actions to keep finished steps after a window reload or a failed step, so a retry continues instead of repeating them.
+
+### Fixed
+
+- Fixed quitting waiting forever on a window that stopped responding.
+
 ## 0.1.2
 
 ### Added
