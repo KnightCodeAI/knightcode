@@ -1766,18 +1766,114 @@
 	font-family: var(--kb-font-mono);
 }
 
-/* Ask before opening links: the site, then the whole address. */
-.kb-link-guard__host {
-	margin: 0;
-	font-weight: var(--kb-font-weight-medium);
+/* Ask before opening links: the site's icon and name, the whole address with its site picked out, then any warnings. */
+.kb-link-guard .kb-dialog__footer {
+	align-items: center;
+	border-top: 0;
+	padding: 0 var(--kb-space-16) var(--kb-space-16);
 }
-.kb-link-guard__url {
+.kb-link-guard__stop {
+	margin-right: auto;
+	color: var(--kb-color-text-secondary);
+}
+.kb-link-guard__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-16);
+	padding: var(--kb-space-20) var(--kb-space-16) var(--kb-space-20);
+}
+.kb-link-guard__head {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-12);
+	/* Clear of the close button. */
+	padding-right: var(--kb-space-32);
+}
+.kb-link-guard__tile {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-lg);
+	background-color: var(--kb-color-fill);
+	color: var(--kb-color-text-icon);
+}
+.kb-link-guard__tile img {
+	border-radius: var(--kb-radius-xs);
+}
+.kb-link-guard__heading {
+	min-width: 0;
+}
+.kb-link-guard__title {
+	margin: 0;
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-lg);
+	font-weight: var(--kb-font-weight-semibold);
+	letter-spacing: var(--kb-tracking-title);
+	overflow-wrap: anywhere;
+}
+.kb-link-guard__lede {
 	margin: 0;
 	color: var(--kb-color-text-secondary);
+}
+.kb-link-guard__address {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--kb-space-4);
+	padding: var(--kb-space-6) var(--kb-space-4) var(--kb-space-6) var(--kb-space-12);
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-md);
+	background-color: var(--kb-color-fill-code);
+}
+.kb-link-guard__url {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	padding: var(--kb-space-4) 0;
+	color: var(--kb-color-text-tertiary);
 	font-family: var(--kb-font-mono);
 	font-size: var(--kb-font-size-xs);
-	line-height: var(--kb-line-height-xs);
+	line-height: var(--kb-line-height-sm);
 	overflow-wrap: anywhere;
+	/* Long tracking queries stay readable without pushing the dialog off screen. */
+	max-height: calc(4 * var(--kb-line-height-sm) + 2 * var(--kb-space-4));
+	overflow-y: auto;
+}
+.kb-link-guard__host {
+	color: var(--kb-color-text-strong);
+	font-weight: var(--kb-font-weight-medium);
+}
+.kb-link-guard__rest {
+	color: var(--kb-color-text-secondary);
+}
+.kb-link-guard__userinfo,
+.kb-link-guard__address[data-insecure] .kb-link-guard__scheme {
+	color: var(--kb-color-danger);
+	text-decoration: line-through;
+}
+.kb-link-guard__copy {
+	flex: none;
+	color: var(--kb-color-text-icon);
+}
+.kb-link-guard__warnings {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-6);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--kb-color-text-secondary);
+}
+.kb-link-guard__warnings li {
+	display: flex;
+	gap: var(--kb-space-8);
+}
+.kb-link-guard__warnings svg {
+	flex: none;
+	margin-top: 3px;
+	color: var(--kb-color-danger);
 }
 
 /* Send to a bot (something shared from another app): the shared text, then the bots to pick from. */
