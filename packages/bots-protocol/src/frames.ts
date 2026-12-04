@@ -79,6 +79,11 @@ export const ServerEventSchema = Type.Union([
 	Type.Object({ kind: Type.Literal("computer"), state: ComputerStateSchema, botId: Type.Optional(Type.String()) }),
 	/** A bot moved or clicked its pointer on its computer, in its 1280x800 screen's pixels: the preview draws it. */
 	Type.Object({ kind: Type.Literal("cursor"), botId: Id, x: Type.Number(), y: Type.Number(), click: Type.Boolean() }),
+	/**
+	 * A bot took a step on its computer (opened a page, clicked, typed, read the page): a few words saying what, which the
+	 * screen shows by the bot's pointer while it works.
+	 */
+	Type.Object({ kind: Type.Literal("screen-step"), botId: Id, label: Type.String({ maxLength: 80 }) }),
 	/** A page changed: clients showing it load the new version. */
 	Type.Object({ kind: Type.Literal("page"), pageId: Id, version: Type.Number() }),
 ]);

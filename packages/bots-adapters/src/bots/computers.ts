@@ -12,6 +12,8 @@ import {
 	BLOCK_MS,
 	botUserFor,
 	type BrowserRequest,
+	browserStepLabel,
+	desktopStepLabel,
 	type BrowserResult,
 	type ComputerProvider,
 	type ComputerState,
@@ -284,6 +286,7 @@ export async function computerBrowser(
 			? await homeFetch(config.home, parseComputerName(computer).accountId, request.url)
 			: undefined;
 	if (routed && !routed.ok) return { error: routed.error };
+	stepped(config, computer, botId, browserStepLabel(request));
 	const { pointer, ...result } = await provider.browser(computer, await botUserFor(botId), request, routed);
 	if (pointer && request.action === "act")
 		await pointed(config, computer, botId, pointer.x, pointer.y, /click$/.test(request.do));
@@ -383,6 +386,7 @@ export async function computerDesktop(
 		const busy = await screenBusy(config, computer, botId);
 		if (busy) return { error: busy };
 	}
+	stepped(config, computer, botId, desktopStepLabel(request));
 	const result = await provider.desktop(computer, await botUserFor(botId), request);
 	if ("x" in request && !result.error)
 		await pointed(
@@ -748,6 +752,19 @@ async function pointed(
 		x,
 		y,
 		click,
+	}).catch(() => undefined);
+}
+
+/**
+ * Tells the owner's open apps what the bot is doing on its screen, so the screen can say it by the bot's pointer. Not
+ * waited for: the bot's step never waits on the owner's apps.
+ */
+function stepped(config: BotComputersConfig, computer: string, botId: string, label: string | undefined): void {
+	if (!label) return;
+	void appendAccountEvent(config.pool, parseComputerName(computer).accountId, {
+		kind: "screen-step",
+		botId,
+		label,
 	}).catch(() => undefined);
 }
 
