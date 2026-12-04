@@ -221,6 +221,8 @@
 	margin: 0 calc(-1 * (var(--kb-space-16) + var(--kb-space-12)));
 	padding: var(--kb-space-16) calc(var(--kb-space-16) + var(--kb-space-12)) var(--kb-space-12);
 	background-image: linear-gradient(transparent, var(--kb-color-page) var(--kb-space-12));
+	/* A note about a change made elsewhere takes the bar's first line, above the buttons. */
+	flex-wrap: wrap;
 }
 
 /* A run that opens: its title's button stretches over the whole row; the row's own buttons stay above it. */
@@ -1266,6 +1268,7 @@ button.kb-calendar__cell:active {
 /* Changed elsewhere while being edited: the owner picks the latest copy or saves theirs over it. */
 .kb-routine__newer {
 	display: flex;
+	flex-basis: 100%;
 	flex-direction: column;
 	gap: var(--kb-space-8);
 	padding: var(--kb-space-12);

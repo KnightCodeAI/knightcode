@@ -109,11 +109,6 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	// A newer copy saved elsewhere (another tab, the bot, a run) while the owner has unsaved changes here: theirs stay,
 	// and the owner picks.
 	const [newer, setNewer] = useState<Routine>();
-	const newerNote = useRef<HTMLDivElement>(null);
-	// The choice shows where the owner is looking: by the Save button they just pressed, or wherever the form is.
-	useEffect(() => {
-		if (newer) newerNote.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-	}, [newer]);
 	const runsKey = `runs:routine:${routine?.id}`;
 	const { data: runs } = useResource(runsKey, (api) =>
 		routine ? api.listRuns({ routineId: routine.id }) : Promise.resolve({ runs: [] }),
@@ -307,34 +302,35 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 				</p>
 			</section>
 			{routine?.ended && !active && <p className="kb-settings__hint">{endedText(routine)}</p>}
-			{newer && (
-				<div ref={newerNote} className="kb-routine__newer" role="status">
-					<p>This routine was changed elsewhere (in another tab, or by {bot.name}) while you were editing it.</p>
-					<div className="kb-routine__newer-actions">
-						<Button variant="secondary" size="sm" onClick={() => take(newer)}>
-							Use the latest
-						</Button>
-						<Button
-							variant="secondary"
-							size="sm"
-							disabled={busy || !fields.name}
-							onClick={() => {
-								// The owner's changes replace it: saved now, over the newer copy.
-								setVersion(newer.updatedAt);
-								void save(newer.updatedAt);
-							}}
-						>
-							Save my changes
-						</Button>
-					</div>
-				</div>
-			)}
 			<div className="kb-routine__head">
 				<span>Active</span>
 				<Toggle label="Active" checked={active} onCheckedChange={setActive} />
 			</div>
-			{/* Pinned to the pane's bottom edge, so saving never needs a scroll past the form. */}
+			{/* Pinned to the pane's bottom edge, so saving never needs a scroll past the form; a change made elsewhere is
+			    told here too, by the Save button, wherever the form is scrolled. */}
 			<div className="kb-settings__row kb-routine__actions">
+				{newer && (
+					<div className="kb-routine__newer" role="status">
+						<p>This routine was changed elsewhere (in another tab, or by {bot.name}) while you were editing it.</p>
+						<div className="kb-routine__newer-actions">
+							<Button variant="secondary" size="sm" onClick={() => take(newer)}>
+								Use the latest
+							</Button>
+							<Button
+								variant="secondary"
+								size="sm"
+								disabled={busy || !fields.name}
+								onClick={() => {
+									// The owner's changes replace it: saved now, over the newer copy.
+									setVersion(newer.updatedAt);
+									void save(newer.updatedAt);
+								}}
+							>
+								Save my changes
+							</Button>
+						</div>
+					</div>
+				)}
 				{routine ? (
 					<Button variant="secondary" size="sm" onClick={() => setDeleting(true)}>
 						Delete
