@@ -107,8 +107,27 @@ const isHostNote = (text: string) =>
 	/^<card-answer>[\s\S]*<\/card-answer>$/.test(text) ||
 	/^<coding-result>[\s\S]*<\/coding-result>$/.test(text) ||
 	/^<prepared-task>[\s\S]*<\/prepared-task>$/.test(text) ||
+	/^<finish-check>[\s\S]*<\/finish-check>$/.test(text) ||
 	// An approved app tool's result, handed to the bot: the owner sees the card and the bot's answer, not the raw data.
 	/^The approved tool \S+ completed\. [\s\S]*~~~\s*$/.test(text);
+
+/**
+ * Who a user message in the transcript is from: a note the host wrote for the model, the owner's own words (typed in
+ * the app or a chat), or something else (a message in a room the bot listens in, a routine's run, another bot).
+ */
+export function messageSource(text: string): "note" | "owner" | "other" {
+	const own = splitReplyContext(text).text;
+	if (isHostNote(own)) return "note";
+	if (
+		own.includes(`\n\n${LISTEN_NOTE_START}`) ||
+		own.includes(`\n\n${ROOM_RULES_NOTE}`) ||
+		own.includes(`\n\n${ROUTINE_NOTE}`) ||
+		own.startsWith(ROUTINE_NOTE) ||
+		botMessageIntent(own) !== undefined
+	)
+		return "other";
+	return "owner";
+}
 
 /**
  * The protocol's view: the transcript's user and assistant messages (with their reactions) and the host's entries, in

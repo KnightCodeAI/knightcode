@@ -100,6 +100,7 @@ import { ownerCards } from "./owner-cards.ts";
 import { botVaultTools } from "./vault.ts";
 import { botCodingTool, type CodingStartConfig } from "./coding.ts";
 import { type BotMemoryConfig, helperOf, learnFromRun, memoryAgent, recallBeforeInput } from "./memory.ts";
+import { checkFinished } from "./finish-check.ts";
 import { reviewSkills } from "./skill-review.ts";
 import { accountConnectors, botApps, checkBotTool } from "./connectors.ts";
 import { fleetDeps, offerFleet } from "./fleet.ts";
@@ -893,6 +894,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			const deltas = usageByModel(responses);
 			// Its tool steps, for skills proposed from its work.
 			const steps = stepLines(responses);
+			const stopReason = (responses.at(-1) as { stopReason?: string } | undefined)?.stopReason;
 			if (deltas.length > 0)
 				await (async () => {
 					const plans = new Set(
@@ -918,6 +920,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			// Work done: the chats it answered hear the answer, and a routine's run is settled. One pass at a time, so an
 			// answer is sent once.
 			const channels = config.channels;
+			// The finish check sent the bot on: the owner is pinged, and the board hands it work, when that run ends.
+			let goingOn = false;
 			const next = (delivering.get(botId) ?? Promise.resolve())
 				.then(() => (channels ? deliverReplies(database, channels, bot) : undefined))
 				.catch((error: unknown) => console.error(`bot ${botId}: chat replies`, error))
@@ -927,9 +931,25 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					console.error(`bot ${botId}: backup model`, error);
 					return false;
 				})
-				.then((continued) => (continued ? undefined : routineOutcome(routines, bot)))
+				.then(async (continued) => {
+					if (continued) return { continued };
+					const routineId = await routineOutcome(routines, bot);
+					// A task the owner gave that ended with work left goes on, once the check says so (not a routine's run,
+					// nor bots talking).
+					if (routineId || bySomeBot) return { routineId };
+					const more = await checkFinished({ ...memoryConfig, pool, runner: config.runner }, bot, {
+						reply,
+						steps,
+						stopReason,
+					}).catch((error: unknown) => {
+						console.error(`bot ${botId}: finish check`, error);
+						return false;
+					});
+					goingOn = more;
+					return { continued: more };
+				})
 				// A routine's answer is its latest output, which the owner's page widgets read (no model call).
-				.then(async (routineId) => {
+				.then(async ({ routineId }: { routineId?: string; continued?: boolean } = {}) => {
 					if (!routineId || !reply) return;
 					const pages = await database.account(accountId, (sql) =>
 						refreshRoutineWidgets(sql, accountId, `${botId}/${routineId}`, reply),
@@ -939,7 +959,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				})
 				.catch((error: unknown) => console.error(`bot ${botId}: routine outcome`, error))
 				// The run answered: the owner's devices hear it (held while they are active).
-				.then(() => (reply && !bySomeBot ? notifyOwner(actions, accountId, botId, "finish", reply) : undefined))
+				.then(() =>
+					reply && !bySomeBot && !goingOn ? notifyOwner(actions, accountId, botId, "finish", reply) : undefined,
+				)
 				.catch((error: unknown) => console.error(`bot ${botId}: notify`, error))
 				// Requests from other bots that this run answered: their results go back.
 				.then(() => returnResults(messages, bot))
@@ -959,6 +981,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				.catch((error: unknown) => console.error(`bot ${botId}: skill review`, error))
 				// Free again: a ready ticket on the board with nobody on it may come to this bot (or another free one).
 				.then(async () => {
+					if (goingOn) return;
 					const handed = await database.account(accountId, (sql) =>
 						dispatchReady(sql, accountId, { justFinished: botId }),
 					);

@@ -12,6 +12,7 @@ export {
 	type Delivery,
 	isQuiet,
 	LiveView,
+	messageSource,
 	project,
 	runningActivity,
 	type ViewExtras,
@@ -22,6 +23,17 @@ export { APPROVAL_WAITING, ASKED_OWNER, askedOwner, guardModelReply, reasoningGu
 export { splitReplyContext, statusOf, withReplyContext, type ReplyContext } from "./reply-context.ts";
 export { type Reactions, toggleReaction } from "./reactions.ts";
 export { decodeEntities } from "./entities.ts";
+export {
+	continueNote,
+	FINISH_CHECK_MAX,
+	FINISH_CHECK_SYSTEM,
+	FINISH_EVENT_START,
+	finishCheckInput,
+	finishEventText,
+	type FinishVerdict,
+	parseFinishVerdict,
+	worthChecking,
+} from "./finish-check.ts";
 export {
 	githubTitle,
 	isRoutineRunText,

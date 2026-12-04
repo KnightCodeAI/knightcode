@@ -35,6 +35,8 @@ export interface BotSettings {
 	caps?: { dailyUsd?: number; monthlyUsd?: number; dailyTokens?: number; monthlyTokens?: number };
 	/** It proposes skills from its recent work (see skills/review.ts). */
 	suggestSkills?: boolean;
+	/** After a task the owner gave, a second look checks it was finished, and the bot goes on when it was not. */
+	finishCheck?: boolean;
 	/** Example first tasks for its empty chat (see Bot.starters). */
 	starters?: string[];
 	/** The bot's model, when changed from what it was created with. */
@@ -53,6 +55,7 @@ const DEFAULTS: BotSettings = {
 	// It prepares what the owner will need, and proposes skills from its recent work, unless the owner turns them off.
 	preparation: true,
 	suggestSkills: true,
+	finishCheck: true,
 };
 
 /** One bot's settings, in the transaction `sql` belongs to. */

@@ -121,6 +121,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		...(settings.sites && (settings.sites.only || settings.sites.never?.length) ? { sites: settings.sites } : {}),
 		...(settings.caps && Object.keys(settings.caps).length ? { caps: settings.caps } : {}),
 		...(settings.suggestSkills !== false ? { suggestSkills: true } : {}),
+		finishCheck: settings.finishCheck !== false,
 		...(settings.starters?.length ? { starters: settings.starters } : {}),
 		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
 		...(settings.manager ? { manager: true } : {}),
@@ -219,6 +220,7 @@ function fromClient(patch: Partial<Bot>): Partial<BotSettings> {
 	if (patch.sites !== undefined) out.sites = siteRules(patch.sites);
 	if (patch.caps !== undefined) out.caps = capLimits(patch.caps);
 	if (patch.suggestSkills !== undefined) out.suggestSkills = patch.suggestSkills;
+	if (patch.finishCheck !== undefined) out.finishCheck = patch.finishCheck;
 	if (patch.starters !== undefined) out.starters = starters(patch.starters);
 	if (patch.avatar !== undefined) out.avatar = patch.avatar;
 	if (patch.model !== undefined) {

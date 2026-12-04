@@ -10,6 +10,9 @@
 //   { byBot: { [botName]: string } }     what a bot answers whenever nothing else is scripted
 //   { forText: { [text]: string } }      the answer, once, to the request whose latest user message holds <text>
 //   { passInGroups: string[] }           bots that pass on their group turns
+//   { finishFor: { [text]: string } }   the finish check's answer, once, for the run whose request holds <text>;
+//                                        unscripted it answers done. Its requests are listed at GET /__finish, not
+//                                        /__requests.
 //   { memoryFor: { [text]: string } }   the notes-after-a-run helper's answer for the run whose transcript has <text>,
 //                                        once (another bot's late helper call never takes it)
 // A Reply is text, { tool, args, say? } for a tool call (with words said before it), or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request, or { text, delayMs } for a slow answer (delayMs on a tool reply slows the call); an argument "{{last.<field>}}" takes that field of the previous tool
@@ -67,6 +70,9 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 	const byBot = new Map<string, string>();
 	const forText = new Map<string, string>();
 	const passing = new Set<string>();
+	// The finish check's answers, by text of the request it checks, and what each check was asked.
+	const finishFor = new Map<string, string>();
+	const finishChecks: { input: string; answer: string }[] = [];
 	/** Every chat request's body, as sent. */
 	const bodies: string[] = [];
 	const requests: { bot?: string; model: string; user: string; recent: string; tool?: string; tools: string[]; toolBytes: number; start: number; end?: number }[] = [];
@@ -87,9 +93,15 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 			for (const [name, reply] of Object.entries(script.byBot ?? {})) byBot.set(name, reply);
 			for (const [text, reply] of Object.entries(script.forText ?? {})) forText.set(text, reply);
 			for (const name of script.passInGroups ?? []) passing.add(name);
+			for (const [text, reply] of Object.entries((script as { finishFor?: Record<string, string> }).finishFor ?? {})) finishFor.set(text, reply);
+			if (script.reset) {
+				finishFor.clear();
+				finishChecks.length = 0;
+			}
 			return json(200, { queued: scripted.length });
 		}
 		if (request.method === "GET" && url.pathname === "/__requests") return json(200, { requests });
+		if (request.method === "GET" && url.pathname === "/__finish") return json(200, { checks: finishChecks });
 		if (request.method === "GET" && url.pathname === "/__echo") return json(200, { headers: request.headers });
 		if (request.method === "GET" && url.pathname === "/__seen") return json(200, { count: bodies.filter((text) => text.includes(url.searchParams.get("text") ?? "\u0000")).length });
 		if (request.method === "GET" && url.pathname === "/v1/models")
@@ -101,6 +113,22 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const lastUser = [...body.messages].reverse().find((message) => message.role === "user");
 		const last = body.messages.at(-1);
 		const system = body.messages.filter((message) => message.role === "system" || message.role === "developer").map(textOf).join("\n");
+		// The finish check: answered from its scripts (done unless scripted), and kept apart from the bots' requests.
+		if (system.startsWith("You check whether an assistant finished")) {
+			const input = textOf(lastUser);
+			const key = [...finishFor.keys()].find((text) => input.includes(text));
+			const answer = key === undefined ? '{"verdict": "done"}' : finishFor.get(key)!;
+			if (key !== undefined) finishFor.delete(key);
+			finishChecks.push({ input, answer });
+			if (body.stream) {
+				response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+				const chunk = (delta: unknown, finish: string | null) => response.write(`data: ${JSON.stringify({ id: "chatcmpl-finish", object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}) })}\n\n`);
+				chunk({ role: "assistant", content: answer }, null);
+				chunk({}, "stop");
+				return response.end("data: [DONE]\n\n");
+			}
+			return json(200, { id: `chatcmpl-${Date.now()}`, object: "chat.completion", model: body.model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: answer } }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
+		}
 		const names = new Set([...forBot.keys(), ...byBot.keys(), ...passing]);
 		const bot = [...names].find((name) => system.includes(`You are ${name}`));
 		const logged: (typeof requests)[number] = { ...(bot ? { bot } : {}), model: body.model, user: textOf(lastUser).slice(0, 2_000), recent: body.messages.filter((message) => message.role !== "system" && message.role !== "developer").slice(-6).map(textOf).join("\n").slice(-8_000), ...(last?.role === "tool" ? { tool: textOf(last) } : {}), tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), toolBytes: toolBytes(body.tools ?? []), start: Date.now() };

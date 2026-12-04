@@ -346,6 +346,8 @@ export const BotSchema = Type.Object({
 	caps: Opt(CapLimitsSchema),
 	/** It proposes skills from its recent work, as cards the owner saves or dismisses. Off unless turned on. */
 	suggestSkills: Opt(Type.Boolean()),
+	/** After a task the owner gave, a second look checks it was finished, and the bot goes on when it was not. On unless turned off. */
+	finishCheck: Opt(Type.Boolean()),
 	/** Example first tasks, shown in its empty chat to put in the message box; absent: general ones. */
 	starters: Opt(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 3 })),
 	status: BotStatusSchema,

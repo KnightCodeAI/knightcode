@@ -37,6 +37,7 @@ type Patch = Partial<
 		| "sites"
 		| "caps"
 		| "suggestSkills"
+		| "finishCheck"
 		| "starters"
 	>
 >;
@@ -203,6 +204,16 @@ export function BotSettings({ bot, onClose }: { bot: Bot; onClose: () => void })
 						label="Suggest skills from its work"
 						checked={bot.suggestSkills ?? true}
 						onCheckedChange={(suggestSkills) => void update({ suggestSkills })}
+					/>
+				</Field>
+				<Field
+					label="Check that tasks are finished"
+					hint="When it stops on a task you gave it, a second look compares its answer with what you asked. If something is left undone, it goes on by itself (twice at most), and the chat says why."
+				>
+					<Toggle
+						label="Check that tasks are finished"
+						checked={bot.finishCheck ?? true}
+						onCheckedChange={(finishCheck) => void update({ finishCheck })}
 					/>
 				</Field>
 				<Field label="Notifications">

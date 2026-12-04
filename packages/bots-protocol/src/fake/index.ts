@@ -238,6 +238,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			// Preparation and skill suggestions are on, and every connected app is the bot's, as on the server.
 			preparation: true,
 			suggestSkills: true,
+			finishCheck: true,
 			showTools: false,
 			appIds: state.catalog.filter((entry) => entry.connection?.status === "connected").map((entry) => entry.id),
 			status: "idle",
