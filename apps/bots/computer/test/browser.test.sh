@@ -16,7 +16,7 @@ user="bot_00000000000000c3"
 
 [ -n "${KB_COMPUTER_IMAGE:-}" ] || docker build -q -f "$app/computer/Dockerfile" -t "$image" "$repo" >/dev/null
 docker run -d --rm --name "$name" -e BRIDGE_TOKEN="$token" -p 127.0.0.1::8080 "$image" >/dev/null
-trap 'docker logs "$name" 2>&1 | grep -E "bridge:" | tail -20; docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+trap 'docker logs "$name" 2>&1 | grep -E "bridge:" | tail -20 || true; docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 port="$(docker port "$name" 8080/tcp | head -1 | sed 's/.*://')"
 base="http://127.0.0.1:${port}"
 for _ in $(seq 1 60); do
