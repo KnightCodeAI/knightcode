@@ -557,7 +557,7 @@
 }
 .kb-bot-cursor__pointer[data-gliding] {
 	transition:
-		transform 0.5s cubic-bezier(0.19, 1, 0.22, 1),
+		transform 300ms cubic-bezier(0.2, 0, 0, 1),
 		opacity 90ms ease;
 }
 .kb-bot-cursor__glyph {
@@ -570,8 +570,11 @@
 	filter: drop-shadow(0 1px 1.2px rgba(0, 0, 0, 0.35));
 	transform: scale(0.85);
 }
+.kb-bot-cursor__fill {
+	fill: rgb(8, 128, 247);
+}
 .kb-bot-cursor__glyph[data-pressed] {
-	animation: kb-cursor-press 0.28s both;
+	animation: kb-cursor-press 0.22s both;
 }
 @keyframes kb-cursor-press {
 	0% {
@@ -1011,7 +1014,10 @@
 	}
 	.kb-stage__mark[data-asleep],
 	.kb-shimmer,
-	.kb-bot-cursor__glyph[data-pressed] {
+	.kb-bot-cursor__fill {
+	fill: rgb(8, 128, 247);
+}
+.kb-bot-cursor__glyph[data-pressed] {
 		animation: none;
 	}
 	.kb-stage__lines {
@@ -1133,18 +1139,12 @@
 }
 
 /*
- * Who has the bot's screen, drawn over the screen's box (AgentLayer). The bot in control: a light flowing around the
- * edge over a soft blue glow, a dark grain rising from the bottom, and the dot field. The owner in control: the edge
- * thins to a steady line, the rest fades. The bot asking for the owner: an amber edge that breathes. Every change takes
- * the reference's 700 ms on its curve.
+ * Who has the bot's screen, drawn over the screen's box (AgentLayer): a WebGL canvas (agent-effect.ts). Where WebGL is
+ * missing, a CSS stand-in: an edge glow and a dark wash from the bottom while the bot is in control, a thin line while
+ * the owner is, an amber edge that breathes while the bot asks. Every change takes the reference's 700 ms on its curve.
  */
-@property --kb-agent-angle {
-	syntax: "<angle>";
-	inherits: false;
-	initial-value: 0deg;
-}
 .kb-agent {
-	--kb-agent-rgb: 22, 128, 243;
+	--kb-agent-rgb: 8, 128, 247;
 	--kb-agent-ease: cubic-bezier(0.34, 0.69, 0.1, 1);
 	position: absolute;
 	inset: 0;
@@ -1154,85 +1154,44 @@
 	pointer-events: none;
 }
 .kb-agent[data-mode="asking"] {
-	--kb-agent-rgb: 245, 166, 35;
+	--kb-agent-rgb: 245, 158, 36;
 }
+.kb-agent__canvas,
 .kb-agent__tint,
-.kb-agent__dots,
 .kb-agent__glow {
 	position: absolute;
 	inset: 0;
-	opacity: 0;
-	transition: opacity 700ms var(--kb-agent-ease);
 }
-.kb-agent__dots {
+.kb-agent__canvas {
 	width: 100%;
 	height: 100%;
 }
-/* The grain: a dark wash and fine noise, strongest at the bottom edge and gone by the middle. */
-.kb-agent__tint {
-	background:
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-		linear-gradient(to top, rgba(4, 14, 34, 0.42), rgba(4, 14, 34, 0.1) 38%, transparent 62%);
-	background-size:
-		160px 160px,
-		100% 100%;
-	mask-image: linear-gradient(to top, #000, rgba(0, 0, 0, 0.5) 40%, transparent 70%);
-	mix-blend-mode: normal;
+.kb-agent[data-gl] .kb-agent__tint,
+.kb-agent[data-gl] .kb-agent__glow {
+	display: none;
 }
-.kb-agent[data-compact] .kb-agent__tint {
-	background-size:
-		96px 96px,
-		100% 100%;
-}
-/* The edge: an inner glow, and a bright arc that runs around it. */
+.kb-agent__tint,
 .kb-agent__glow {
-	border-radius: inherit;
-	box-shadow:
-		inset 0 0 0 1.5px rgba(var(--kb-agent-rgb), 0.95),
-		inset 0 0 14px 2px rgba(var(--kb-agent-rgb), 0.55),
-		inset 0 0 48px 8px rgba(var(--kb-agent-rgb), 0.2);
+	opacity: 0;
 	transition:
 		opacity 700ms var(--kb-agent-ease),
 		box-shadow 700ms var(--kb-agent-ease);
 }
+.kb-agent__tint {
+	background: linear-gradient(to top, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.08) 45%, transparent 70%);
+}
+.kb-agent__glow {
+	border-radius: inherit;
+	box-shadow:
+		inset 0 0 0 1.5px rgba(var(--kb-agent-rgb), 0.95),
+		inset 0 0 14px 2px rgba(var(--kb-agent-rgb), 0.6),
+		inset 0 0 90px 14px rgba(var(--kb-agent-rgb), 0.28);
+}
 .kb-agent[data-compact] .kb-agent__glow {
 	box-shadow:
 		inset 0 0 0 1px rgba(var(--kb-agent-rgb), 0.95),
-		inset 0 0 8px 1px rgba(var(--kb-agent-rgb), 0.5),
-		inset 0 0 26px 4px rgba(var(--kb-agent-rgb), 0.18);
-}
-.kb-agent__glow::before {
-	content: "";
-	position: absolute;
-	inset: 0;
-	padding: 2px;
-	border-radius: inherit;
-	background: conic-gradient(
-		from var(--kb-agent-angle),
-		transparent 0deg,
-		rgba(255, 255, 255, 0) 200deg,
-		rgba(190, 225, 255, 0.95) 262deg,
-		rgba(255, 255, 255, 1) 270deg,
-		rgba(190, 225, 255, 0.95) 278deg,
-		transparent 330deg
-	);
-	mask:
-		linear-gradient(#000 0 0) content-box,
-		linear-gradient(#000 0 0);
-	mask-composite: exclude;
-	filter: blur(1.5px);
-	opacity: 0;
-	transition: opacity 700ms var(--kb-agent-ease);
-	animation: kb-agent-flow 4.2s linear infinite;
-}
-.kb-agent[data-compact] .kb-agent__glow::before {
-	padding: 1.5px;
-	filter: blur(1px);
-}
-@keyframes kb-agent-flow {
-	to {
-		--kb-agent-angle: 360deg;
-	}
+		inset 0 0 8px 1px rgba(var(--kb-agent-rgb), 0.55),
+		inset 0 0 40px 6px rgba(var(--kb-agent-rgb), 0.25);
 }
 @keyframes kb-agent-breathe {
 	50% {
@@ -1240,25 +1199,19 @@
 	}
 }
 .kb-agent[data-mode="agent"] .kb-agent__tint,
-.kb-agent[data-mode="agent"] .kb-agent__dots,
 .kb-agent[data-mode="agent"] .kb-agent__glow,
-.kb-agent[data-mode="agent"] .kb-agent__glow::before {
+.kb-agent[data-mode="user"] .kb-agent__glow,
+.kb-agent[data-mode="asking"] .kb-agent__glow {
 	opacity: 1;
 }
-/* The owner in control: a steady thin line, nothing moving. */
 .kb-agent[data-mode="user"] .kb-agent__glow {
-	opacity: 1;
 	box-shadow:
 		inset 0 0 0 1.5px rgba(var(--kb-agent-rgb), 0.9),
 		inset 0 0 0 0 rgba(var(--kb-agent-rgb), 0),
 		inset 0 0 0 0 rgba(var(--kb-agent-rgb), 0);
 }
 .kb-agent[data-mode="asking"] .kb-agent__glow {
-	opacity: 1;
 	animation: kb-agent-breathe 2.4s ease-in-out infinite;
-}
-.kb-agent[data-mode="asking"] .kb-agent__tint {
-	opacity: 0.6;
 }
 
 /* What the bot is doing, in a pill by its pointer's tail. */
@@ -1275,40 +1228,38 @@
 }
 .kb-bot-cursor__label[data-gliding] {
 	transition:
-		transform 0.5s cubic-bezier(0.19, 1, 0.22, 1),
+		transform 300ms cubic-bezier(0.2, 0, 0, 1),
 		opacity 200ms ease;
 }
 .kb-bot-cursor__words {
 	display: block;
-	max-width: 220px;
-	padding: 3px 9px;
+	max-width: 240px;
+	padding: 5px 10px 6px;
 	overflow: hidden;
-	border-radius: var(--kb-radius-full);
-	background-color: rgb(22, 128, 243);
-	box-shadow:
-		0 0 0 1px rgba(255, 255, 255, 0.22),
-		0 2px 8px rgba(0, 0, 0, 0.35);
+	border-radius: 999px;
+	background-color: rgb(8, 128, 247);
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
 	color: rgb(255, 255, 255);
-	font-size: 12px;
-	font-weight: 600;
-	line-height: 16px;
-	letter-spacing: 0.01em;
+	font-family: "Google Sans", Roboto, var(--kb-font-family, system-ui), sans-serif;
+	font-size: 14px;
+	font-weight: 400;
+	line-height: 18px;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	animation: kb-cursor-words 260ms cubic-bezier(0.34, 0.69, 0.1, 1) both;
 }
 .kb-computer__cursor-box .kb-bot-cursor__words {
 	max-width: 140px;
-	padding: 2px 7px;
+	padding: 2px 7px 3px;
 	font-size: 10px;
 	line-height: 13px;
 }
 .kb-computer-full .kb-bot-cursor__words,
 .kb-screen-layer[data-slot="full"] .kb-bot-cursor__words {
-	max-width: 260px;
-	padding: 4px 10px;
-	font-size: 12px;
-	line-height: 16px;
+	max-width: 280px;
+	padding: 5px 10px 6px;
+	font-size: 14px;
+	line-height: 18px;
 }
 @keyframes kb-cursor-words {
 	from {
@@ -1325,14 +1276,14 @@
 	height: 8px;
 	margin: 0 3px;
 	border-radius: 50%;
-	background-color: rgb(22, 128, 243);
+	background-color: rgb(8, 128, 247);
 }
 .kb-agent-dot::after {
 	content: "";
 	position: absolute;
 	inset: 0;
 	border-radius: 50%;
-	background-color: rgb(22, 128, 243);
+	background-color: rgb(8, 128, 247);
 	animation: kb-agent-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 @keyframes kb-agent-ping {
@@ -1368,22 +1319,75 @@
 .kb-computer-full__state[data-mode="asking"] svg {
 	color: rgb(232, 150, 20);
 }
+/* The bar is a light pill in both themes, as on the screen it sits under: who has control, a rule, then the action. */
 .kb-computer-full__control {
+	gap: var(--kb-space-8);
+	height: 40px;
+	padding: 0 var(--kb-space-6) 0 var(--kb-space-14, 14px);
+	border: 0;
+	background-color: rgb(255, 255, 255);
+	box-shadow:
+		0 4px 18px rgba(0, 0, 0, 0.32),
+		0 0 0 1px rgba(0, 0, 0, 0.06);
+	color: rgb(32, 33, 36);
+	font-family: "Google Sans", Roboto, var(--kb-font-family, system-ui), sans-serif;
 	transition:
 		height 700ms cubic-bezier(0.34, 0.69, 0.1, 1),
 		box-shadow 700ms cubic-bezier(0.34, 0.69, 0.1, 1);
 }
+.kb-computer-full__control .kb-computer-full__state,
+.kb-computer-full__control .kb-computer-full__state[data-on] {
+	color: rgb(32, 33, 36);
+	font-size: 14px;
+	font-weight: 500;
+}
+.kb-computer-full__control .kb-computer-full__state::after {
+	content: "";
+	flex: none;
+	width: 1px;
+	height: 18px;
+	margin-left: var(--kb-space-6);
+	background-color: rgba(32, 33, 36, 0.16);
+}
+.kb-computer-full__control .kb-computer-full__reason {
+	color: rgb(95, 99, 104);
+}
+.kb-computer-full__control .kb-computer-full__take,
+.kb-computer-full__control .kb-computer-full__stop {
+	height: 28px;
+	padding: 0 var(--kb-space-12);
+	background-color: rgba(8, 128, 247, 0.12);
+	color: rgb(6, 96, 196);
+	font-size: 14px;
+	font-weight: 500;
+	transition: background-color 150ms ease;
+}
+.kb-computer-full__control .kb-computer-full__take:hover,
+.kb-computer-full__control .kb-computer-full__stop:hover {
+	background-color: rgba(8, 128, 247, 0.2);
+}
+.kb-computer-full__control[data-mode="asking"] .kb-computer-full__take {
+	background-color: rgba(245, 158, 36, 0.18);
+	color: rgb(150, 86, 0);
+}
 .kb-computer-full__control[data-mode="agent"] {
 	box-shadow:
-		var(--kb-shadow-menu),
-		0 0 0 1px rgba(22, 128, 243, 0.35),
-		0 0 18px rgba(22, 128, 243, 0.25);
+		0 4px 18px rgba(0, 0, 0, 0.32),
+		0 0 0 1px rgba(8, 128, 247, 0.3),
+		0 0 22px rgba(8, 128, 247, 0.3);
 }
 .kb-computer-full__control[data-mode="asking"] {
 	box-shadow:
-		var(--kb-shadow-menu),
-		0 0 0 1px rgba(245, 166, 35, 0.45),
-		0 0 18px rgba(245, 166, 35, 0.25);
+		0 4px 18px rgba(0, 0, 0, 0.32),
+		0 0 0 1px rgba(245, 158, 36, 0.45),
+		0 0 22px rgba(245, 158, 36, 0.3);
+}
+.kb-computer-full__control .kb-computer-full__end {
+	color: rgb(95, 99, 104);
+}
+.kb-computer-full__control .kb-computer-full__end:hover {
+	background-color: rgba(32, 33, 36, 0.08);
+	color: rgb(32, 33, 36);
 }
 .kb-computer-full__end {
 	display: inline-flex;
@@ -1446,13 +1450,13 @@
 	padding: 0 var(--kb-space-8);
 	border: 0;
 	border-radius: var(--kb-radius-full);
-	background-color: rgb(20, 20, 20);
-	color: rgb(250, 250, 250);
+	background-color: rgba(8, 128, 247, 0.12);
+	color: rgb(6, 96, 196);
 	font: inherit;
 	cursor: pointer;
 }
 .kb-pane-control__take:hover {
-	background-color: rgb(0, 0, 0);
+	background-color: rgba(8, 128, 247, 0.22);
 }
 .kb-pane-control__take:focus-visible,
 .kb-computer-full__end:focus-visible {
@@ -1467,7 +1471,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.kb-agent__glow::before,
 	.kb-agent[data-mode="asking"] .kb-agent__glow,
 	.kb-agent-dot::after,
 	.kb-bot-cursor__words,
@@ -1475,9 +1478,7 @@
 		animation: none;
 	}
 	.kb-agent__tint,
-	.kb-agent__dots,
 	.kb-agent__glow,
-	.kb-agent__glow::before,
 	.kb-computer-full__control {
 		transition-duration: 1ms;
 	}

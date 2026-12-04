@@ -1,14 +1,14 @@
-// The bot's own pointer drawn over its screen preview (measured from the reference): it glides to each point the bot
-// acts on and pulses on a click, once the glide has landed. Positions are in the computer's 1280x800 screen pixels.
-// While the bot is in control a pill beside it says what it is doing ("Clicking", "Opening github.com"); before it has
-// pointed anywhere the pointer waits in the middle of the screen.
+// The bot's own pointer drawn over its screen preview: an arrow in the agent's blue with a white edge. It glides to each
+// point the bot acts on (2 ms a screen pixel, between 120 and 420 ms, quick off the mark and settling softly) and pulses
+// on a click once the glide has landed. Positions are in the computer's 1280x800 screen pixels. While the bot is in
+// control a pill beside it says what it is doing ("Clicking", "Opening github.com"); before it has pointed anywhere the
+// pointer waits in the middle of the screen.
 import { useCallback, useRef, useState } from "react";
 import { type BotCursor as Cursor, cursorKey } from "../state/cursor.ts";
 import { useLive } from "../state/store.ts";
+import { GLIDE_EASE, glideMs } from "./agent-effect.ts";
 
 const SCREEN = { width: 1280, height: 800 };
-/** How long a glide takes; a click waits for it before pulsing. */
-const GLIDE_MS = 500;
 
 /** The pointer's scale for a screen `width` px wide: legible in the small preview, not huge in a large one. */
 export function cursorScale(width: number): number {
@@ -47,21 +47,36 @@ export function BotCursor({ botId, label }: { botId: string; label?: string | un
 		observer.observe(element);
 		return () => observer.disconnect();
 	}, []);
+	// Each new point's glide lasts by how far it goes.
+	const glide = useRef<{ seq: number; x: number; y: number; ms: number }>(undefined);
+	if (cursor && glide.current?.seq !== cursor.seq) {
+		const from = glide.current;
+		glide.current = {
+			seq: cursor.seq,
+			x: cursor.x,
+			y: cursor.y,
+			ms: from ? glideMs(Math.hypot(cursor.x - from.x, cursor.y - from.y)) : 0,
+		};
+	}
+	const glideFor = glide.current?.ms ?? 0;
 	const visible = cursor !== undefined && size !== undefined;
 	const x = visible ? (cursor.x / SCREEN.width) * size.w : 0;
 	const y = visible ? (cursor.y / SCREEN.height) * size.h : 0;
 	const press =
 		visible && cursor.click
-			? { key: cursor.clickSeq, delay: Math.max(0, GLIDE_MS - (cursor.msSinceMove ?? GLIDE_MS)) }
+			? { key: cursor.clickSeq, delay: Math.max(0, glideFor - (cursor.msSinceMove ?? glideFor)) }
 			: undefined;
 	const scale = size ? cursorScale(size.w) : 1;
+	const gliding = (cursor?.seq ?? 0) > 1;
+	const move = (fade: number) =>
+		gliding ? { transition: `transform ${glideFor}ms ${GLIDE_EASE}, opacity ${fade}ms ease` } : {};
 	return (
 		<div className="kb-bot-cursor" aria-hidden="true" ref={measure}>
 			<span
 				className="kb-bot-cursor__pointer"
 				data-visible={visible || undefined}
-				data-gliding={(cursor?.seq ?? 0) > 1 || undefined}
-				style={{ transform: `translate(${x}px, ${y}px) scale(${scale})` }}
+				data-gliding={gliding || undefined}
+				style={{ transform: `translate(${x}px, ${y}px) scale(${scale})`, ...move(90) }}
 			>
 				<svg
 					key={press?.key ?? "rest"}
@@ -71,16 +86,16 @@ export function BotCursor({ botId, label }: { botId: string; label?: string | un
 					viewBox="0 0 24 24"
 					fill="none"
 				>
-					<path d={ARROW} fill="white" stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
-					<path d={ARROW} fill="black" />
+					<path d={ARROW} fill="white" stroke="white" strokeWidth="3" strokeLinejoin="round" />
+					<path d={ARROW} className="kb-bot-cursor__fill" />
 				</svg>
 			</span>
 			{/* Beside the pointer's tail, unscaled so it reads the same in the small frame and the full view. */}
 			<span
 				className="kb-bot-cursor__label"
 				data-visible={(visible && label !== undefined) || undefined}
-				data-gliding={(cursor?.seq ?? 0) > 1 || undefined}
-				style={{ transform: `translate(${x + 13 * scale}px, ${y + 17 * scale}px)` }}
+				data-gliding={gliding || undefined}
+				style={{ transform: `translate(${x + 13 * scale}px, ${y + 17 * scale}px)`, ...move(200) }}
 			>
 				{words.current && (
 					<span key={words.current} className="kb-bot-cursor__words">
