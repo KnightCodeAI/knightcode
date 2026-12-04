@@ -574,7 +574,8 @@ function FullView({
 								undefined;
 	const live = line === undefined;
 	const teaching = recording ?? (armed && live && !handoff ? "armed" : undefined);
-	const canPoint = live && !hasControl && !teaching;
+	// Only once the screen shows: pointing at a screen still connecting would be pointing blind.
+	const canPoint = live && !hasControl && !teaching && !screen.loading;
 	const pointingNow = pointing && canPoint;
 	const self = (handler: () => void) => (event: { target: unknown; currentTarget: unknown }) => {
 		if (event.target === event.currentTarget) handler();
