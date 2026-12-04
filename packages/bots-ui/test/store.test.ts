@@ -70,3 +70,66 @@ it("tries a read again after a passing failure, and takes a refusal as the answe
 		vi.useRealTimers();
 	}
 });
+
+it("reads every loaded screen again after a reconnect, except what never changes", () => {
+	let ready: (resumed: boolean) => void = () => {};
+	const socket = {
+		onEvent: () => () => {},
+		onReady: (listener: (resumed: boolean) => void) => ((ready = listener), () => {}),
+	} as unknown as ThreadSocket;
+	const store = new BotsStore({} as ApiClient, socket);
+	const loads: string[] = [];
+	for (const key of ["board", "routines:all", "usage", "link:https://example.com", "file:f1"])
+		store.read(key, async () => void loads.push(key));
+	loads.length = 0;
+	// The first ready is the first connection: nothing was missed.
+	ready(false);
+	expect(loads).toEqual([]);
+	ready(true);
+	expect(loads.sort()).toEqual(["board", "routines:all", "usage"]);
+});
+
+it("reloads the board, and every view of routines, when the server says they changed", () => {
+	let emit: (event: ServerEvent) => void = () => {};
+	const socket = {
+		onEvent: (listener: (event: ServerEvent) => void) => ((emit = listener), () => {}),
+	} as unknown as ThreadSocket;
+	const store = new BotsStore({} as ApiClient, socket);
+	const loads: string[] = [];
+	for (const key of [
+		"board",
+		"routines:b1",
+		"routines:all",
+		"routine:rt1",
+		"routine-calendar:month:1",
+		"runs:routine:rt1",
+		"notes:b1",
+	])
+		store.read(key, async () => void loads.push(key));
+	loads.length = 0;
+	emit({ kind: "board" } as ServerEvent);
+	expect(loads).toEqual(["board"]);
+	loads.length = 0;
+	emit({ kind: "routines", botId: "b1" } as ServerEvent);
+	expect(loads.sort()).toEqual([
+		"routine-calendar:month:1",
+		"routine:rt1",
+		"routines:all",
+		"routines:b1",
+		"runs:routine:rt1",
+	]);
+});
+
+it("reloads a bot's open work, saved steps and the shared memory when the bot has new activity", () => {
+	let emit: (event: ServerEvent) => void = () => {};
+	const socket = {
+		onEvent: (listener: (event: ServerEvent) => void) => ((emit = listener), () => {}),
+	} as unknown as ThreadSocket;
+	const store = new BotsStore({} as ApiClient, socket);
+	const loads: string[] = [];
+	for (const key of ["open-work:b1", "saved-steps:b1", "memory:shared", "open-work:b2"])
+		store.read(key, async () => void loads.push(key));
+	loads.length = 0;
+	emit({ kind: "bot-activity", botId: "b1", preview: "Done", at: 1 } as ServerEvent);
+	expect(loads.sort()).toEqual(["memory:shared", "open-work:b1", "saved-steps:b1"]);
+});

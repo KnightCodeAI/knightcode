@@ -18,6 +18,13 @@ type Entry = { data?: unknown; error?: Error; pending?: Promise<void>; loader?: 
 /** Times a read that failed for a passing reason (the server restarting) is tried again before the error stays. */
 const LOAD_RETRIES = 3;
 
+/** A tab hidden this long reads its screens again when it is shown: changes may have come while it slept, or a sign-in,
+ * payment or install finished in the tab it opened. */
+const HIDDEN_REFRESH_MS = 5_000;
+
+/** Reads that never change once loaded (a link's preview, a file, a past version): never read again. */
+const FIXED_KEYS = ["link:", "file:", "page-versions:", "instructions:", "bot-tools:"];
+
 /** What every screen reads and writes through. */
 export class BotsStore {
 	readonly api: ApiClient;
@@ -30,6 +37,24 @@ export class BotsStore {
 		this.api = api;
 		this.socket = socket;
 		socket.onEvent((event) => this.applyEvent(event));
+		// Back after a dropped connection: events sent meanwhile are gone, so every screen reads its data again.
+		socket.onReady?.((resumed) => resumed && this.refreshAll());
+		// A tab shown again after a while (its socket may have slept with it) does the same.
+		if (typeof document !== "undefined") {
+			let hiddenAt: number | undefined;
+			document.addEventListener("visibilitychange", () => {
+				if (document.visibilityState === "hidden") hiddenAt = Date.now();
+				else if (hiddenAt !== undefined && Date.now() - hiddenAt >= HIDDEN_REFRESH_MS) {
+					hiddenAt = undefined;
+					this.refreshAll();
+				} else hiddenAt = undefined;
+			});
+		}
+	}
+
+	/** Reads every loaded screen's data again (not what never changes): after a reconnect or a long hidden spell. */
+	refreshAll(): void {
+		for (const key of this.entries.keys()) if (!FIXED_KEYS.some((prefix) => key.startsWith(prefix))) this.reload(key);
 	}
 
 	subscribe = (listener: () => void): (() => void) => {
@@ -108,12 +133,19 @@ export class BotsStore {
 	}
 
 	private applyEvent(event: ServerEvent): void {
-		if (event.kind === "bot")
+		if (event.kind === "bot") {
 			this.set<BotList>(BOTS, (list) => list && { ...list, bots: upsert(list.bots, event.bot) });
-		else if (event.kind === "bot-removed")
+			// Archived or restored elsewhere, or made by a managing bot: the lists that hold it.
+			this.reload("bots:archived");
+			this.reloadAll("managed:");
+		} else if (event.kind === "bot-removed") {
 			this.set<BotList>(BOTS, (list) => list && { ...list, bots: list.bots.filter((b) => b.id !== event.botId) });
-		else if (event.kind === "bot-status") {
+			this.reload("bots:archived");
+			this.reloadAll("managed:");
+		} else if (event.kind === "bot-status") {
 			const { kind: _, botId, ...change } = event;
+			// A run starting or ending moves an API task along.
+			this.reload("api-tasks");
 			this.set<BotList>(
 				BOTS,
 				(list) => list && { ...list, bots: list.bots.map((b) => (b.id === botId ? { ...b, ...change } : b)) },
@@ -125,6 +157,16 @@ export class BotsStore {
 			this.reload(`notes:${event.botId}`);
 			// Or a skill it saved, which the `/` menus of every bot read.
 			this.reloadAll("skills:");
+			// Or open work it noted, a note shared with every bot, steps it saved, a reply to another bot, an API
+			// task it finished; and the spend and caps its turn used.
+			this.reload(`open-work:${event.botId}`);
+			this.reload("memory:shared");
+			this.reload(`saved-steps:${event.botId}`);
+			this.reloadAll(`exchange:${event.botId}:`);
+			this.reload("api-tasks");
+			this.reload("usage");
+			this.reload("usage-caps");
+			this.reload("billing");
 			this.set<BotList>(
 				BOTS,
 				(list) =>
@@ -149,7 +191,8 @@ export class BotsStore {
 			this.reloadAll("routine:");
 			this.reloadAll("routine-calendar:");
 			this.reloadAll("runs:");
-		} else if (event.kind === "inbox") this.reload(INBOX);
+		} else if (event.kind === "board") this.reload("board");
+		else if (event.kind === "inbox") this.reload(INBOX);
 		else if (event.kind === "approval") this.reload(INBOX);
 		else if (event.kind === "page") {
 			this.reload(`page:${event.pageId}`);

@@ -744,6 +744,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		getBoard: () => ({ tickets: (state.board ??= []), dispatch: (state.boardDispatch ??= []) }),
 		setBoardDispatch: ({ botIds }) => {
 			state.boardDispatch = botIds;
+			hub.emit({ kind: "board" });
 			return { ok: true };
 		},
 		createTicket: ({ title, description, assigneeBotId }) => {
@@ -760,6 +761,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				updatedAt: now(),
 			};
 			(state.board ??= []).push(ticket);
+			hub.emit({ kind: "board" });
 			return ticket;
 		},
 		updateTicket: ({ id, assigneeBotId, ...patch }) => {
@@ -767,15 +769,18 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			Object.assign(ticket, defined(patch), { updatedAt: now() });
 			if (assigneeBotId === null) delete ticket.assigneeBotId;
 			else if (assigneeBotId !== undefined) ticket.assigneeBotId = assigneeBotId;
+			hub.emit({ kind: "board" });
 			return ticket;
 		},
 		commentTicket: ({ id, text }) => {
 			const ticket = find((state.board ??= []), id, "ticket");
 			ticket.comments.push({ author: { kind: "owner" }, text, at: now() });
+			hub.emit({ kind: "board" });
 			return ticket;
 		},
 		deleteTicket: ({ id }) => {
 			state.board = (state.board ?? []).filter((ticket) => ticket.id !== id);
+			hub.emit({ kind: "board" });
 			return { ok: true };
 		},
 		// The fake keeps no action history to replay.

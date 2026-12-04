@@ -46,6 +46,9 @@ export class ThreadSocket {
 	private closed = false;
 	private readonly watches = new Map<string, Watch>();
 	private readonly eventListeners = new Set<(event: ServerEvent) => void>();
+	private readonly readyListeners = new Set<(resumed: boolean) => void>();
+	/** The socket was ready once: a later ready is a reconnect, after which events may have been missed. */
+	private wasReady = false;
 	private readonly errorListeners = new Set<(code: string, message: string) => void>();
 	private readonly queue: ClientFrame[] = [];
 	/** Sent or waiting messages and answers the server has not acknowledged yet, by request id. */
@@ -82,6 +85,12 @@ export class ThreadSocket {
 	onEvent(listener: (event: ServerEvent) => void): () => void {
 		this.eventListeners.add(listener);
 		return () => this.eventListeners.delete(listener);
+	}
+
+	/** Calls `listener` each time the socket is ready; `resumed` after a reconnect (events may have been missed). */
+	onReady(listener: (resumed: boolean) => void): () => void {
+		this.readyListeners.add(listener);
+		return () => this.readyListeners.delete(listener);
 	}
 
 	onError(listener: (code: string, message: string) => void): () => void {
@@ -199,6 +208,9 @@ export class ThreadSocket {
 			this.ready = true;
 			this.attempts = 0;
 			this.flush();
+			const resumed = this.wasReady;
+			this.wasReady = true;
+			for (const listener of this.readyListeners) listener(resumed);
 		} else if (frame.type === "event") for (const listener of this.eventListeners) listener(frame.event);
 		else if (frame.type === "ack") this.unacked.delete(frame.requestId);
 		else if (frame.type === "error") {

@@ -89,6 +89,8 @@ export const ServerEventSchema = Type.Union([
 	 * the calendar or run history load them again.
 	 */
 	Type.Object({ kind: Type.Literal("routines"), botId: Id }),
+	/** The board changed (a ticket made, moved, commented on or handed out): an open board loads it again. */
+	Type.Object({ kind: Type.Literal("board") }),
 	/** A page changed: clients showing it load the new version. */
 	Type.Object({ kind: Type.Literal("page"), pageId: Id, version: Type.Number() }),
 ]);

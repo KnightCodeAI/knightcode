@@ -540,6 +540,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 							accountId,
 							async (sql) => (await sql.query<{ id: string; name: string }>("SELECT id, name FROM bots")).rows,
 						),
+					// The owner's open board shows what the bot did on it.
+					changed: () => appendAccountEvent(pool, accountId, { kind: "board" }).catch(() => undefined),
 					assigned: async (ticket, to) => {
 						const name = await database.account(
 							accountId,
@@ -1002,6 +1004,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					const handed = await database.account(accountId, (sql) =>
 						dispatchReady(sql, accountId, { justFinished: botId }),
 					);
+					if (handed.length > 0) await appendAccountEvent(pool, accountId, { kind: "board" }).catch(() => undefined);
 					for (const { ticket, botId: to } of handed)
 						await wakeRun(pool, config.runner(), accountId, to, {
 							requestId: `ticket:${ticket.id}:${ticket.updatedAt}`,

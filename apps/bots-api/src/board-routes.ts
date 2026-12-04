@@ -17,6 +17,7 @@ import {
 	updateTicket,
 } from "@knightcode/bots-core/board";
 import { ownedBot } from "@knightcode/bots-core/bots";
+import { appendAccountEvent } from "@knightcode/bots-db";
 import { type Handlers, HttpError } from "./routes.ts";
 
 const OWNER = { kind: "owner" as const };
@@ -74,8 +75,13 @@ export const BOARD_HANDLERS: Handlers = {
 		await dispatch(deps, accountId);
 		return ticket;
 	},
-	commentTicket: async (deps, principal, { id, text }) =>
-		deps.database.account(principal.accountId, (sql) => commentTicket(sql, principal.accountId, id, text, OWNER)).catch(refused),
+	commentTicket: async (deps, principal, { id, text }) => {
+		const ticket = await deps.database
+			.account(principal.accountId, (sql) => commentTicket(sql, principal.accountId, id, text, OWNER))
+			.catch(refused);
+		await boardChanged(deps, principal.accountId);
+		return ticket;
+	},
 	deleteTicket: async (deps, principal, { id }) => {
 		await deps.database.account(principal.accountId, (sql) => deleteTicket(sql, principal.accountId, id)).catch(refused);
 		await dispatch(deps, principal.accountId);
@@ -92,6 +98,15 @@ async function handOver(deps: Deps, accountId: string, handovers: readonly Hando
 /** Ready tickets with nobody on them go to the board's free dispatch bots. */
 async function dispatch(deps: Deps, accountId: string) {
 	const handed: Handover[] = await deps.database.account(accountId, (sql) => dispatchReady(sql, accountId));
+	// Every write ends here: the owner's other tabs show the board as it now is.
+	await boardChanged(deps, accountId);
 	await handOver(deps, accountId, handed, "The board");
+}
+
+/** Tells the owner's open apps the board changed; never fails the change it reports. */
+async function boardChanged(deps: Deps, accountId: string): Promise<void> {
+	await appendAccountEvent(deps.pool, accountId, { kind: "board" }).catch((error: unknown) =>
+		console.error("board event", error),
+	);
 }
 

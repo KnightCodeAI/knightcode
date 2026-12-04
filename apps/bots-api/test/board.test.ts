@@ -7,7 +7,7 @@ import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Bot, Ticket } from "@knightcode/bots-protocol";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { accountWithBot, type ApiHarness, openApiHarness } from "./support/api-harness.ts";
+import { accountWithBot, type ApiHarness, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
 
 describe.skipIf(!testServerUrl)("board", () => {
 	let harness: ApiHarness;
@@ -38,6 +38,9 @@ describe.skipIf(!testServerUrl)("board", () => {
 	it("keeps the owner's tickets, hands one to a bot (which hears of it), and lets a bot work the board", async () => {
 		await fetch(`${models()}/__script`, { method: "POST", body: JSON.stringify({ byBot: { Planner: "On it.", Runner: "On it." } }) });
 		const { client, accountId, bot: planner } = await accountWithBot(front, "Planner");
+		// Another tab with the board open: it hears each change, to read the board again.
+		const tab = await uiSocket(front, await socketTicket(client));
+		const boardEvents = () => tab.events.filter((event) => event.kind === "board").length;
 		const runner = await json<Bot>(await client.post("/api/bots", { name: "Runner" }));
 		const first = await json<Ticket>(await client.post("/api/board/tickets", { title: "Draft the launch post", description: "Two paragraphs.", assigneeBotId: planner.id }));
 		expect(first).toMatchObject({ ref: "T-1", status: "todo", assigneeBotId: planner.id, createdBy: { kind: "owner" } });
@@ -46,7 +49,11 @@ describe.skipIf(!testServerUrl)("board", () => {
 		const second = await json<Ticket>(await client.post("/api/board/tickets", { title: "Book the venue" }));
 		expect(second).toMatchObject({ ref: "T-2" });
 		expect(second).not.toHaveProperty("assigneeBotId");
+		await expect.poll(boardEvents, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+		const before = boardEvents();
 		const commented = await json<Ticket>(await client.post(`/api/board/tickets/${second.id}/comments`, { text: "Anywhere central." }));
+		await expect.poll(boardEvents, { timeout: 10_000 }).toBeGreaterThan(before);
+		tab.ws.close();
 		expect(commented.comments).toEqual([expect.objectContaining({ author: { kind: "owner" }, text: "Anywhere central." })]);
 		const moved = await json<Ticket>(await client.patch(`/api/board/tickets/${second.id}`, { status: "blocked" }));
 		expect(moved.status).toBe("blocked");
