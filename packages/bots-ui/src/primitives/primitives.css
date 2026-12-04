@@ -599,3 +599,141 @@
 .kb-button--danger.kb-button:not(.kb-button--primary) {
 	color: var(--kb-color-danger);
 }
+
+/* The sheet: a tall panel centred on the screen for a long form or list, its header and footer pinned. */
+.kb-sheet-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 10000;
+	background-color: color-mix(in srgb, var(--kb-color-scrim) 70%, transparent);
+	/* As the dialog's scrim: a slight blur, which also keeps it painted as its own layer. */
+	-webkit-backdrop-filter: blur(2px);
+	backdrop-filter: blur(2px);
+	animation: kb-fade-in 250ms var(--kb-ease-out);
+}
+.kb-sheet-scrim[data-state="closed"] {
+	animation: kb-fade-out 200ms ease-out forwards;
+}
+.kb-sheet {
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	z-index: 10001;
+	display: flex;
+	flex-direction: column;
+	width: min(var(--kb-sheet-width, 560px), calc(100vw - 32px));
+	/* As tall as the content needs, up to the screen less a margin: a short list stays short. */
+	max-height: min(880px, calc(100vh - 48px));
+	transform: translate(-50%, -50%);
+	overflow: hidden;
+	border: 1px solid var(--kb-color-border);
+	border-radius: var(--kb-radius-dialog);
+	background-color: var(--kb-color-surface);
+	box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	animation: kb-sheet-in 300ms var(--kb-ease-out);
+}
+.kb-sheet[data-state="closed"] {
+	animation: kb-sheet-out 200ms var(--kb-ease-standard) forwards;
+}
+.kb-sheet:focus {
+	outline: none;
+}
+.kb-sheet__header {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--kb-space-12);
+	min-height: 64px;
+	padding: var(--kb-space-12) var(--kb-space-12) var(--kb-space-12) var(--kb-space-20, 20px);
+	border-bottom: 1px solid var(--kb-color-border);
+}
+.kb-sheet__heading {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+.kb-sheet__title {
+	margin: 0;
+	overflow: hidden;
+	font-size: var(--kb-font-size-md);
+	font-weight: var(--kb-font-weight-semibold);
+	line-height: var(--kb-line-height-lg);
+	letter-spacing: var(--kb-tracking-title);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-sheet__subtitle {
+	margin: 0;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-sheet__close {
+	flex: none;
+}
+.kb-sheet__body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: var(--kb-space-20, 20px);
+	overscroll-behavior: contain;
+}
+.kb-sheet__footer {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-12) var(--kb-space-16);
+	border-top: 1px solid var(--kb-color-border);
+	background-color: var(--kb-color-surface);
+}
+/* A phone: the sheet is the whole screen. */
+@media (max-width: 640px) {
+	.kb-sheet {
+		inset: 0;
+		width: 100vw;
+		max-height: none;
+		transform: none;
+		border: 0;
+		border-radius: 0;
+		animation-name: kb-fade-in;
+	}
+	.kb-sheet[data-state="closed"] {
+		animation-name: kb-fade-out;
+	}
+	.kb-sheet__body {
+		padding: var(--kb-space-16);
+	}
+}
+@keyframes kb-sheet-in {
+	from {
+		opacity: 0;
+		transform: translate(-50%, calc(-50% + 16px)) scale(0.97);
+	}
+}
+@keyframes kb-sheet-out {
+	from {
+		transform: translate(-50%, -50%);
+	}
+	to {
+		opacity: 0;
+		transform: translate(-50%, calc(-50% + 8px)) scale(0.98);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-sheet {
+		animation-name: kb-fade-in;
+	}
+	.kb-sheet[data-state="closed"] {
+		animation-name: kb-fade-out;
+	}
+}

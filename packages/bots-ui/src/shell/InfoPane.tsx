@@ -11,18 +11,15 @@ import { Tabs } from "../primitives/Tabs.tsx";
 import { AvatarPopover } from "../bot/AvatarEditor.tsx";
 import { exportRecipe } from "../bot/ExportBot.tsx";
 import { ComputerPane } from "../computer/ComputerPane.tsx";
-import { RoutineEditor } from "../routines/RoutineEditor.tsx";
 import { RoutineList } from "../routines/RoutineList.tsx";
-import { MemoryViewer } from "../bot/MemoryViewer.tsx";
 import { BOTS, type BotList, useStore } from "../state/store.ts";
 import { PaneLibrary } from "./PaneLibrary.tsx";
 import { navigate, type PaneView } from "./routes.ts";
 
 export interface InfoPaneProps {
 	bot: Bot | undefined;
+	/** The tab to show; a routine or memory open in its sheet shows the tab it belongs to underneath. */
 	view: PaneView | "closed";
-	/** The routine open in the editor, for /bots/<id>/routines/<routineId>. */
-	routineId?: string;
 }
 
 type Tab = "details" | "library" | "computer";
@@ -38,12 +35,10 @@ const TAB_OF: Record<PaneView, Tab> = {
 };
 
 /** The right column for a bot. Closed, it keeps its place in the grid at zero width so it can slide open. */
-export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
+export function InfoPane({ bot, view }: InfoPaneProps) {
 	const store = useStore();
 	const closed = view === "closed";
 	const tab = closed ? "details" : TAB_OF[view];
-	// A routine open for editing gets the pane to itself: its own header, no avatar or tabs above the form.
-	const editingRoutine = view === "routine-new" || (view === "routines" && routineId !== undefined);
 	return (
 		<aside
 			className="kb-pane"
@@ -75,8 +70,8 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 			</header>
 			{bot && (
 				<div className="kb-pane__scroll">
-					{!editingRoutine && <PaneHead bot={bot} />}
-					{!editingRoutine && (
+					<PaneHead bot={bot} />
+					{
 						<div className="kb-pane__tabs">
 							<Tabs
 								label="Conversation details"
@@ -102,14 +97,12 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 								]}
 							/>
 						</div>
-					)}
+					}
 					<div className="kb-pane__panel" role="tabpanel" data-ref="info-tabpanel">
-						{editingRoutine && <RoutineEditor bot={bot} routineId={view === "routine-new" ? undefined : routineId} />}
-						{tab === "details" && !editingRoutine && <Details bot={bot} />}
-						{view === "memory" && <MemoryViewer bot={bot} />}
-						{view === "library" && <PaneLibrary bot={bot} />}
+						{tab === "details" && <Details bot={bot} />}
+						{tab === "library" && <PaneLibrary bot={bot} />}
 						{/* The list's end, as measured: a 1 px marker after the content. */}
-						{view === "library" && <div className="kb-pane__end" aria-hidden />}
+						{tab === "library" && <div className="kb-pane__end" aria-hidden />}
 						{tab === "computer" && <ComputerPane bot={bot} />}
 					</div>
 				</div>

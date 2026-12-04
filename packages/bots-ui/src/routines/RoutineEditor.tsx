@@ -1,5 +1,5 @@
 // A routine: its prompt, triggers (any of which fires it), standing grant, optional model, Active, Test run and run
-// history. Shown in the bot's details pane.
+// history. Opens in a sheet over the chat, its actions pinned to the sheet's foot.
 import {
 	ApiError,
 	type Bot,
@@ -10,10 +10,11 @@ import {
 	type RoutineColor,
 	type Trigger,
 } from "@knightcode/bots-protocol";
-import { ChevronLeft } from "../icons/index.ts";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type MutableRefObject, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ModelPicker } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
+import { Sheet } from "../primitives/Sheet.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useToast } from "../primitives/Toast.tsx";
@@ -46,8 +47,8 @@ export function endedText(routine: Pick<Routine, "ended" | "endsAt">): string {
 		: "Ended";
 }
 
-/** The editor for `routineId`, or a new routine. */
-export function RoutineEditor({ bot, routineId }: { bot: Bot; routineId?: string }) {
+/** The editor for `routineId`, or a new routine, in a sheet; `onClose` when it closes. */
+export function RoutineEditor({ bot, routineId, onClose }: { bot: Bot; routineId?: string; onClose: () => void }) {
 	const { data: existing } = useResource(`routine:${routineId ?? "new"}`, (api) =>
 		routineId ? api.getRoutine({ id: routineId }) : Promise.resolve(undefined),
 	);
@@ -56,9 +57,49 @@ export function RoutineEditor({ bot, routineId }: { bot: Bot; routineId?: string
 	useEffect(() => {
 		if (routineId) store.reload(`routine:${routineId}`);
 	}, [store, routineId]);
-	if (routineId && !existing) return null;
-	// One editor per routine: a newer copy arriving while it is open is taken in by the editor itself (see Editor).
-	return <Editor key={routineId ?? "new"} bot={bot} routine={existing} />;
+	// The sheet's foot, where the editor puts its actions (Delete, Test run, Save) so they stay in reach.
+	const [footer, setFooter] = useState<HTMLDivElement | null>(null);
+	// Unsaved changes ask before the sheet closes over them.
+	const dirty = useRef(false);
+	const [leaving, setLeaving] = useState(false);
+	const close = () => (dirty.current ? setLeaving(true) : onClose());
+	const ready = !routineId || existing !== undefined;
+	return (
+		<Sheet
+			open
+			onOpenChange={(open) => !open && close()}
+			title={routineId ? (existing?.name ?? "Routine") : "New routine"}
+			subtitle={bot.name}
+			width={600}
+			className="kb-routine-sheet"
+			dataRef="routine-sheet"
+			footer={<div ref={setFooter} className="kb-routine__footer" />}
+		>
+			{/* One editor per routine: a newer copy arriving while it is open is taken in by the editor itself. */}
+			{ready && (
+				<Editor
+					key={routineId ?? "new"}
+					bot={bot}
+					routine={existing}
+					footer={footer}
+					dirtyRef={dirty}
+					onClose={onClose}
+				/>
+			)}
+			{leaving && (
+				<Confirm
+					title="Discard your changes?"
+					action="Discard"
+					pending="Closing…"
+					danger
+					onConfirm={async () => onClose()}
+					onClose={() => setLeaving(false)}
+				>
+					What you changed in this routine has not been saved.
+				</Confirm>
+			)}
+		</Sheet>
+	);
 }
 
 /** The editor's fields as a routine gives them, to start from and to tell whether the owner changed anything. */
@@ -80,7 +121,19 @@ function formOf(routine: Routine | undefined, bot: Bot, skill: string | null) {
 }
 type Form = ReturnType<typeof formOf>;
 
-function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
+function Editor({
+	bot,
+	routine,
+	footer,
+	dirtyRef,
+	onClose,
+}: {
+	bot: Bot;
+	routine?: Routine;
+	footer: HTMLDivElement | null;
+	dirtyRef: MutableRefObject<boolean>;
+	onClose: () => void;
+}) {
 	const store = useStore();
 	const toast = useToast();
 	const skill = useQueryParam("skill");
@@ -128,6 +181,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 		color,
 	};
 	const dirty = JSON.stringify(current) !== JSON.stringify(base.current);
+	dirtyRef.current = dirty;
 	/** Starts the fields over from `next`, as if the editor had just opened it. */
 	const take = (next: Routine) => {
 		const form = formOf(next, bot, skill);
@@ -169,7 +223,6 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 		endsAt: endDate ? endOfDay(endDate) : routine?.endsAt ? null : undefined,
 		until: until.trim() || (routine?.until ? null : undefined),
 	};
-	const back = () => navigate({ name: "bot", botId: bot.id, pane: "details" });
 	/** Saves the fields; `over` is the newer copy's time when the owner chose to keep their changes over it. */
 	const save = async (over?: number) => {
 		setBusy(true);
@@ -207,12 +260,6 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	};
 	return (
 		<div className="kb-routine">
-			<div className="kb-subhead">
-				<button type="button" className="kb-subhead__back" aria-label="Back to details" onClick={back}>
-					<ChevronLeft size={16} />
-				</button>
-				<h2 className="kb-subhead__title">{routine ? "Edit routine" : "New routine"}</h2>
-			</div>
 			<label className="kb-settings__field">
 				<span className="kb-settings__label">Name</span>
 				<Input placeholder="Weekday standup notes" value={name} onChange={(e) => setName(e.target.value)} />
@@ -306,53 +353,56 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 				<span>Active</span>
 				<Toggle label="Active" checked={active} onCheckedChange={setActive} />
 			</div>
-			{/* Pinned to the pane's bottom edge, so saving never needs a scroll past the form; a change made elsewhere is
-			    told here too, by the Save button, wherever the form is scrolled. */}
-			<div className="kb-settings__row kb-routine__actions">
-				{newer && (
-					<div className="kb-routine__newer" role="status">
-						<p>This routine was changed elsewhere (in another tab, or by {bot.name}) while you were editing it.</p>
-						<div className="kb-routine__newer-actions">
-							<Button variant="secondary" size="sm" onClick={() => take(newer)}>
-								Use the latest
+			{/* The sheet's foot: a change made elsewhere is told there, by the Save button, wherever the form is scrolled. */}
+			{footer &&
+				createPortal(
+					<>
+						{newer && (
+							<div className="kb-routine__newer" role="status">
+								<p>This routine was changed elsewhere (in another tab, or by {bot.name}) while you were editing it.</p>
+								<div className="kb-routine__newer-actions">
+									<Button variant="secondary" size="sm" onClick={() => take(newer)}>
+										Use the latest
+									</Button>
+									<Button
+										variant="secondary"
+										size="sm"
+										disabled={busy || !fields.name}
+										onClick={() => {
+											// The owner's changes replace it: saved now, over the newer copy.
+											setVersion(newer.updatedAt);
+											void save(newer.updatedAt);
+										}}
+									>
+										Save my changes
+									</Button>
+								</div>
+							</div>
+						)}
+						{routine ? (
+							<Button variant="secondary" size="sm" className="kb-routine__delete" onClick={() => setDeleting(true)}>
+								Delete
 							</Button>
+						) : (
+							<Button variant="secondary" size="sm" className="kb-routine__delete" onClick={onClose}>
+								Cancel
+							</Button>
+						)}
+						{routine && (
 							<Button
 								variant="secondary"
 								size="sm"
-								disabled={busy || !fields.name}
-								onClick={() => {
-									// The owner's changes replace it: saved now, over the newer copy.
-									setVersion(newer.updatedAt);
-									void save(newer.updatedAt);
-								}}
+								onClick={() => void store.api.testRoutine({ id: routine.id }).then(() => store.reload(runsKey))}
 							>
-								Save my changes
+								Test run
 							</Button>
-						</div>
-					</div>
+						)}
+						<Button variant="primary" size="sm" disabled={!fields.name || busy} onClick={() => void save()}>
+							Save routine
+						</Button>
+					</>,
+					footer,
 				)}
-				{routine ? (
-					<Button variant="secondary" size="sm" onClick={() => setDeleting(true)}>
-						Delete
-					</Button>
-				) : (
-					<Button variant="secondary" size="sm" onClick={back}>
-						Cancel
-					</Button>
-				)}
-				{routine && (
-					<Button
-						variant="secondary"
-						size="sm"
-						onClick={() => void store.api.testRoutine({ id: routine.id }).then(() => store.reload(runsKey))}
-					>
-						Test run
-					</Button>
-				)}
-				<Button variant="primary" size="sm" disabled={!fields.name || busy} onClick={() => void save()}>
-					Save routine
-				</Button>
-			</div>
 			{routine && (
 				<section className="kb-settings__field" aria-label="Run history">
 					<span className="kb-settings__label">Run history</span>
@@ -366,7 +416,7 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 					action="Delete"
 					pending="Deleting…"
 					onConfirm={() =>
-						store.api.deleteRoutine({ id: routine.id }).then(() => (store.reload(`routines:${bot.id}`), back()))
+						store.api.deleteRoutine({ id: routine.id }).then(() => (store.reload(`routines:${bot.id}`), onClose()))
 					}
 					onClose={() => setDeleting(false)}
 				>

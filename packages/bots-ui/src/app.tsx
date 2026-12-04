@@ -2,6 +2,7 @@
 import { type ApiClient, type CatchUp as CatchUpData, type WebSocketLike } from "@knightcode/bots-protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BotSettings } from "./bot/BotSettings.tsx";
+import { MemoryViewer } from "./bot/MemoryViewer.tsx";
 import { ClearChat } from "./bot/ClearChat.tsx";
 import { LinkGuard } from "./shell/LinkGuard.tsx";
 import { SharePicker } from "./shell/SharePicker.tsx";
@@ -33,6 +34,7 @@ import { ToastProvider } from "./primitives/Toast.tsx";
 import { applyThemePreference } from "./theme.ts";
 import { CommandK, useCommandKShortcut } from "./shell/CommandK.tsx";
 import { InfoPane } from "./shell/InfoPane.tsx";
+import { RoutineEditor } from "./routines/RoutineEditor.tsx";
 import { type DesktopHost, DesktopHostContext, PlatformContext } from "./platform.ts";
 import { MobileNav, useIsPhone } from "./shell/MobileNav.tsx";
 import { formatRoute, navigate, type Route, routeInMemory, useQueryParam, useRoute } from "./shell/routes.ts";
@@ -218,7 +220,7 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 				{group ? (
 					<GroupPane key={group.id} group={group} view={groupPane} />
 				) : (
-					bot && <InfoPane bot={bot} view={shownPane} routineId={route.name === "bot" ? route.routineId : undefined} />
+					bot && <InfoPane bot={bot} view={shownPane} />
 				)}
 			</div>
 			<CommandK open={paletteOpen} onOpenChange={setPaletteOpen} />
@@ -241,6 +243,19 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 			)}
 			{route.name === "bot" && clearing && bot && (
 				<ClearChat bot={bot} onClose={() => navigate({ name: "bot", botId: bot.id, pane: route.pane })} />
+			)}
+			{/* A routine and the bot's memory open in a sheet over the chat; the pane shows their tab underneath. */}
+			{route.name === "bot" &&
+				bot &&
+				(route.pane === "routine-new" || (route.pane === "routines" && route.routineId)) && (
+					<RoutineEditor
+						bot={bot}
+						routineId={route.pane === "routine-new" ? undefined : route.routineId}
+						onClose={() => navigate({ name: "bot", botId: bot.id, pane: "details" })}
+					/>
+				)}
+			{route.name === "bot" && bot && route.pane === "memory" && (
+				<MemoryViewer bot={bot} onClose={() => navigate({ name: "bot", botId: bot.id, pane: "library" })} />
 			)}
 			{route.name === "bot" && route.pane === "settings" && editing && bot && (
 				<BotSettings bot={bot} onClose={() => navigate({ name: "bot", botId: bot.id, pane: "settings" })} />

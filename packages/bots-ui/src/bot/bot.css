@@ -987,3 +987,7 @@
 	color: var(--kb-color-danger);
 	font-size: var(--kb-font-size-sm);
 }
+/* In its sheet, the memory list takes the sheet's own padding. */
+.kb-memory-sheet .kb-memory {
+	padding: 0;
+}

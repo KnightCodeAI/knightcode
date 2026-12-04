@@ -2,11 +2,11 @@
 // bot shares. Notes older than a day show their age, since they may be out of date. Notes the bot let go (forgotten,
 // merged, contradicted, duplicated or past their last day) are listed apart, to bring back or delete for good.
 import type { Bot, Note } from "@knightcode/bots-protocol";
-import { ChevronLeft, Download, Trash2 } from "../icons/index.ts";
+import { Download, Trash2 } from "../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { useToast } from "../primitives/Toast.tsx";
-import { navigate } from "../shell/routes.ts";
+import { Sheet } from "../primitives/Sheet.tsx";
 import { useResource, useStore } from "../state/store.ts";
 import { OpenWork } from "./OpenWork.tsx";
 import { Checkbox } from "../primitives/Checkbox.tsx";
@@ -35,7 +35,8 @@ export function letGoLine(letGo: NonNullable<Note["letGo"]>, now = Date.now()): 
 }
 
 /** The memory panel in a bot's details pane. */
-export function MemoryViewer({ bot }: { bot: Bot }) {
+/** In a sheet over the chat; `onClose` when it closes. */
+export function MemoryViewer({ bot, onClose }: { bot: Bot; onClose: () => void }) {
 	const store = useStore();
 	const toast = useToast();
 	const key = `notes:${bot.id}`;
@@ -74,170 +75,170 @@ export function MemoryViewer({ bot }: { bot: Bot }) {
 		});
 	};
 	return (
-		<div className="kb-memory">
-			<div className="kb-subhead">
-				<button
-					type="button"
-					className="kb-subhead__back"
-					aria-label="Back to library"
-					onClick={() => navigate({ name: "bot", botId: bot.id, pane: "library" })}
-				>
-					<ChevronLeft size={16} />
-				</button>
-				<h2 className="kb-subhead__title">Memory</h2>
-			</div>
-			<section className="kb-memory__section" aria-labelledby="memory-notes">
-				<div className="kb-memory__head">
-					<h3 id="memory-notes" className="kb-memory__title">
-						Notes
-					</h3>
-					{chosen.length > 0 && (
-						<Button variant="subtle" size="sm" onClick={() => void share()}>
-							Share with all my bots
-						</Button>
+		<Sheet
+			open
+			onOpenChange={(open) => !open && onClose()}
+			title="Memory"
+			subtitle={bot.name}
+			width={600}
+			className="kb-memory-sheet"
+			dataRef="memory-sheet"
+		>
+			<div className="kb-memory">
+				<section className="kb-memory__section" aria-labelledby="memory-notes">
+					<div className="kb-memory__head">
+						<h3 id="memory-notes" className="kb-memory__title">
+							Notes
+						</h3>
+						{chosen.length > 0 && (
+							<Button variant="subtle" size="sm" onClick={() => void share()}>
+								Share with all my bots
+							</Button>
+						)}
+					</div>
+					{data !== undefined && notes.length === 0 && <p className="kb-settings__hint">Nothing remembered yet.</p>}
+					{waiting > 0 && (
+						<p className="kb-settings__hint">
+							{waiting === 1 ? "1 note waits" : `${waiting} notes wait`} for your OK: written after reading outside
+							text, so the bot does not use {waiting === 1 ? "it" : "them"} until you keep{" "}
+							{waiting === 1 ? "it" : "them"}.
+						</p>
 					)}
-				</div>
-				{data !== undefined && notes.length === 0 && <p className="kb-settings__hint">Nothing remembered yet.</p>}
-				{waiting > 0 && (
-					<p className="kb-settings__hint">
-						{waiting === 1 ? "1 note waits" : `${waiting} notes wait`} for your OK: written after reading outside text,
-						so the bot does not use {waiting === 1 ? "it" : "them"} until you keep {waiting === 1 ? "it" : "them"}.
-					</p>
-				)}
-				{searchOnly > 0 && (
-					<p className="kb-settings__hint">
-						The bot always sees its newest notes.{" "}
-						{searchOnly === 1 ? "1 older note is" : `${searchOnly} older notes are`} past that list: it finds{" "}
-						{searchOnly === 1 ? "it" : "them"} only when a search matches.
-					</p>
-				)}
-				<ul className="kb-memory__list">
-					{notes.map((note) => (
-						<li key={note.name} className="kb-memory__note">
-							<div className="kb-memory__row">
-								<Checkbox
-									ariaLabel={`Choose ${note.description}`}
-									checked={chosen.includes(note.name)}
-									onCheckedChange={(checked) =>
-										setChosen((list) => (checked ? [...list, note.name] : list.filter((n) => n !== note.name)))
-									}
-								/>
-								<button
-									type="button"
-									className="kb-memory__open"
-									aria-expanded={open === note.name}
-									onClick={() => setOpen(open === note.name ? undefined : note.name)}
-								>
-									<span className="kb-memory__description">{note.description}</span>
-									<span className="kb-memory__meta">
-										{note.site ? `about ${note.site}, recalled when it opens the site` : note.type}
-										{note.pending ? " · waits for your OK" : note.outside && " · from outside text"}
-										{note.searchOnly && " · found by search only"}
-										{note.endsOn && ` · until ${note.endsOn}`}
-										{noteAge(note.updatedAt) && ` · ${noteAge(note.updatedAt)}, check before relying on it`}
-									</span>
-								</button>
-								{note.pending && (
-									<Button variant="subtle" size="sm" onClick={() => void keep(note.name)}>
-										Keep
-									</Button>
-								)}
-								<button
-									type="button"
-									className="kb-hover-actions__button"
-									aria-label={`Download ${note.name}`}
-									onClick={() => download(note)}
-								>
-									<Download size={14} />
-								</button>
-								<button
-									type="button"
-									className="kb-hover-actions__button"
-									aria-label={`Delete ${note.name}`}
-									onClick={() =>
-										void store.api.deleteNote({ botId: bot.id, name: note.name }).then(() => store.reload(key))
-									}
-								>
-									<Trash2 size={14} />
-								</button>
-							</div>
-							{open === note.name && <p className="kb-memory__body">{note.body}</p>}
-							{open === note.name && note.quote && (
-								<p className="kb-memory__meta">You said: &ldquo;{note.quote}&rdquo;</p>
-							)}
-						</li>
-					))}
-				</ul>
-				{letGo.length > 0 && (
-					<details className="kb-memory__let-go">
-						<summary className="kb-memory__meta">
-							Let go ({letGo.length}): the bot no longer sees {letGo.length === 1 ? "it" : "these"}
-						</summary>
-						<ul className="kb-memory__list">
-							{letGo.map((note) => (
-								<li key={note.name} className="kb-memory__note">
-									<div className="kb-memory__row">
-										<button
-											type="button"
-											className="kb-memory__open"
-											aria-expanded={open === note.name}
-											onClick={() => setOpen(open === note.name ? undefined : note.name)}
-										>
-											<span className="kb-memory__description">{note.description}</span>
-											<span className="kb-memory__meta">{letGoLine(note.letGo!)}</span>
-										</button>
-										<Button variant="subtle" size="sm" onClick={() => void bringBack(note.name)}>
-											Bring back
+					{searchOnly > 0 && (
+						<p className="kb-settings__hint">
+							The bot always sees its newest notes.{" "}
+							{searchOnly === 1 ? "1 older note is" : `${searchOnly} older notes are`} past that list: it finds{" "}
+							{searchOnly === 1 ? "it" : "them"} only when a search matches.
+						</p>
+					)}
+					<ul className="kb-memory__list">
+						{notes.map((note) => (
+							<li key={note.name} className="kb-memory__note">
+								<div className="kb-memory__row">
+									<Checkbox
+										ariaLabel={`Choose ${note.description}`}
+										checked={chosen.includes(note.name)}
+										onCheckedChange={(checked) =>
+											setChosen((list) => (checked ? [...list, note.name] : list.filter((n) => n !== note.name)))
+										}
+									/>
+									<button
+										type="button"
+										className="kb-memory__open"
+										aria-expanded={open === note.name}
+										onClick={() => setOpen(open === note.name ? undefined : note.name)}
+									>
+										<span className="kb-memory__description">{note.description}</span>
+										<span className="kb-memory__meta">
+											{note.site ? `about ${note.site}, recalled when it opens the site` : note.type}
+											{note.pending ? " · waits for your OK" : note.outside && " · from outside text"}
+											{note.searchOnly && " · found by search only"}
+											{note.endsOn && ` · until ${note.endsOn}`}
+											{noteAge(note.updatedAt) && ` · ${noteAge(note.updatedAt)}, check before relying on it`}
+										</span>
+									</button>
+									{note.pending && (
+										<Button variant="subtle" size="sm" onClick={() => void keep(note.name)}>
+											Keep
 										</Button>
-										<button
-											type="button"
-											className="kb-hover-actions__button"
-											aria-label={`Delete ${note.name} for good`}
-											onClick={() =>
-												void store.api.deleteNote({ botId: bot.id, name: note.name }).then(() => store.reload(key))
-											}
-										>
-											<Trash2 size={14} />
-										</button>
-									</div>
-									{open === note.name && <p className="kb-memory__body">{note.body}</p>}
-								</li>
-							))}
-						</ul>
-					</details>
-				)}
-			</section>
-			<section className="kb-memory__section" aria-labelledby="memory-open-work">
-				<h3 id="memory-open-work" className="kb-memory__title">
-					Open work
-				</h3>
-				<OpenWork bot={bot} />
-			</section>
-			<section className="kb-memory__section" aria-labelledby="memory-shared">
-				<h3 id="memory-shared" className="kb-memory__title">
-					Shared with all my bots
-				</h3>
-				{shared?.summary && <p className="kb-memory__summary">{shared.summary}</p>}
-				{shared && !shared.summary && shared.notes.length === 0 && (
-					<p className="kb-settings__hint">Nothing shared yet.</p>
-				)}
-				{!shared && sharedError !== undefined && (
-					<p className="kb-settings__hint" role="alert">
-						Could not load what your bots share.{" "}
-						<button type="button" className="kb-link-button" onClick={reloadShared}>
-							Try again
-						</button>
-					</p>
-				)}
-				<ul className="kb-memory__list">
-					{(shared?.notes ?? []).map((note) => (
-						<li key={note.name} className="kb-memory__note">
-							<span className="kb-memory__description">{note.description}</span>
-						</li>
-					))}
-				</ul>
-			</section>
-		</div>
+									)}
+									<button
+										type="button"
+										className="kb-hover-actions__button"
+										aria-label={`Download ${note.name}`}
+										onClick={() => download(note)}
+									>
+										<Download size={14} />
+									</button>
+									<button
+										type="button"
+										className="kb-hover-actions__button"
+										aria-label={`Delete ${note.name}`}
+										onClick={() =>
+											void store.api.deleteNote({ botId: bot.id, name: note.name }).then(() => store.reload(key))
+										}
+									>
+										<Trash2 size={14} />
+									</button>
+								</div>
+								{open === note.name && <p className="kb-memory__body">{note.body}</p>}
+								{open === note.name && note.quote && (
+									<p className="kb-memory__meta">You said: &ldquo;{note.quote}&rdquo;</p>
+								)}
+							</li>
+						))}
+					</ul>
+					{letGo.length > 0 && (
+						<details className="kb-memory__let-go">
+							<summary className="kb-memory__meta">
+								Let go ({letGo.length}): the bot no longer sees {letGo.length === 1 ? "it" : "these"}
+							</summary>
+							<ul className="kb-memory__list">
+								{letGo.map((note) => (
+									<li key={note.name} className="kb-memory__note">
+										<div className="kb-memory__row">
+											<button
+												type="button"
+												className="kb-memory__open"
+												aria-expanded={open === note.name}
+												onClick={() => setOpen(open === note.name ? undefined : note.name)}
+											>
+												<span className="kb-memory__description">{note.description}</span>
+												<span className="kb-memory__meta">{letGoLine(note.letGo!)}</span>
+											</button>
+											<Button variant="subtle" size="sm" onClick={() => void bringBack(note.name)}>
+												Bring back
+											</Button>
+											<button
+												type="button"
+												className="kb-hover-actions__button"
+												aria-label={`Delete ${note.name} for good`}
+												onClick={() =>
+													void store.api.deleteNote({ botId: bot.id, name: note.name }).then(() => store.reload(key))
+												}
+											>
+												<Trash2 size={14} />
+											</button>
+										</div>
+										{open === note.name && <p className="kb-memory__body">{note.body}</p>}
+									</li>
+								))}
+							</ul>
+						</details>
+					)}
+				</section>
+				<section className="kb-memory__section" aria-labelledby="memory-open-work">
+					<h3 id="memory-open-work" className="kb-memory__title">
+						Open work
+					</h3>
+					<OpenWork bot={bot} />
+				</section>
+				<section className="kb-memory__section" aria-labelledby="memory-shared">
+					<h3 id="memory-shared" className="kb-memory__title">
+						Shared with all my bots
+					</h3>
+					{shared?.summary && <p className="kb-memory__summary">{shared.summary}</p>}
+					{shared && !shared.summary && shared.notes.length === 0 && (
+						<p className="kb-settings__hint">Nothing shared yet.</p>
+					)}
+					{!shared && sharedError !== undefined && (
+						<p className="kb-settings__hint" role="alert">
+							Could not load what your bots share.{" "}
+							<button type="button" className="kb-link-button" onClick={reloadShared}>
+								Try again
+							</button>
+						</p>
+					)}
+					<ul className="kb-memory__list">
+						{(shared?.notes ?? []).map((note) => (
+							<li key={note.name} className="kb-memory__note">
+								<span className="kb-memory__description">{note.description}</span>
+							</li>
+						))}
+					</ul>
+				</section>
+			</div>
+		</Sheet>
 	);
 }
 

@@ -212,17 +212,17 @@
 	min-width: 0;
 }
 
-/* Save stays in reach at the bottom of the pane while the form scrolls under a short fade. */
-.kb-routine__actions {
-	position: sticky;
-	bottom: 0;
-	z-index: 1;
-	/* Out to the pane's edges (its 16px padding and the form's 12px inset), so rows scroll under the whole bar. */
-	margin: 0 calc(-1 * (var(--kb-space-16) + var(--kb-space-12)));
-	padding: var(--kb-space-16) calc(var(--kb-space-16) + var(--kb-space-12)) var(--kb-space-12);
-	background-image: linear-gradient(transparent, var(--kb-color-page) var(--kb-space-12));
-	/* A note about a change made elsewhere takes the bar's first line, above the buttons. */
-	flex-wrap: wrap;
+/* In the sheet: the form takes the sheet's own padding, and its actions sit in the sheet's foot (a slot that lays
+   them out as the foot's own items): Delete or Cancel at the start, Test run and Save at the end, and a note about a
+   change made elsewhere on a line of its own above them. */
+.kb-routine-sheet .kb-routine {
+	padding: 0;
+}
+.kb-routine__footer {
+	display: contents;
+}
+.kb-routine__delete {
+	margin-right: auto;
 }
 
 /* A run that opens: its title's button stretches over the whole row; the row's own buttons stay above it. */
