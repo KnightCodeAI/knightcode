@@ -275,6 +275,15 @@ export class FakeComputerProvider implements ComputerProvider {
 			if (request.close) return { tabs: tabs() };
 		}
 		const url = current();
+		// Pointing: on the left half of the screen, the page's main button; on the right, nothing of the page.
+		if (request.action === "point")
+			return request.x > 0.5
+				? { url, title: new URL(url).host, error: "That spot is not on the page in the bot's browser." }
+				: {
+						url,
+						title: new URL(url).host,
+						element: { ref: "7", role: "button", name: "Checkout", selector: "#checkout", text: "Checkout" },
+					};
 		// A tab video: started, then stopped into a small file in the bot's Videos folder.
 		if (request.action === "record") {
 			const since = this.#recording.get(botUser);

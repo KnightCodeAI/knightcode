@@ -384,6 +384,16 @@ export async function browserAction(user: string, request: BrowserRequest): Prom
 		await useTab(user, url, chosen.targetId);
 		return onPage(user, session, chosen, { action: "snapshot" }, `You are in tab [${tabId(chosen.targetId)}] now.`);
 	}
+	// The owner pointed at a spot on the bot's screen: its share of the screen becomes the display's pixels.
+	if (request.action === "point") {
+		const geometry = await run([RUNUSER, "-u", user, "--", "xdotool", "getdisplaygeometry"], {
+			env: { DISPLAY: `:${session.display}`, XAUTHORITY: `/home/${user}/.Xauthority` },
+		});
+		const [width, height] = geometry.stdout.trim().split(/\s+/).map(Number);
+		if (!width || !height) return { error: "The bot's screen size is not known." };
+		const { target } = await currentTab(user, session);
+		return onPage(user, session, target, { action: "point", x: request.x * width, y: request.y * height });
+	}
 	// A video of the bot's tab, on a session of its own.
 	if (request.action === "record") {
 		if (request.stop) return { recording: await stopRecording(user) };

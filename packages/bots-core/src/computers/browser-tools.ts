@@ -36,7 +36,12 @@ export type BrowserRequest =
 	/** The files in the bot's downloads folder, newest first. */
 	| { action: "downloads" }
 	/** Starts a video of the bot's tab; `stop` ends it (or takes one that ended by itself) and gives its file. */
-	| { action: "record"; stop?: boolean };
+	| { action: "record"; stop?: boolean }
+	/** The element on the bot's page at a spot the owner pointed at on its screen (`x`, `y` from 0 to 1 across it). */
+	| { action: "point"; x: number; y: number };
+
+/** An element on the bot's page the owner pointed at: its ref (for browser_act), role, name, a CSS selector and words. */
+export type PointedElement = { ref: string; role: string; name: string; selector?: string; text?: string };
 
 /** The most one tab video runs before it stops by itself. */
 export const RECORDING_MAX_SECONDS = 5 * 60;
@@ -102,6 +107,8 @@ export type BrowserResult = {
 	recording?: TabRecording;
 	/** Set by the computer once a finished video is in the chat: its file's name there. */
 	posted?: string;
+	/** The element the owner pointed at (the point action). */
+	element?: PointedElement;
 };
 
 /** A video's length as the owner reads it: 0:42, 3:05. */

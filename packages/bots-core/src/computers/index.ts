@@ -6,6 +6,7 @@ export {
 	clockOf,
 	RECORDING_MAX_SECONDS,
 	type TabRecording,
+	type PointedElement,
 	type BrowserRequest,
 	type BrowserResult,
 	type ComputerAccess,

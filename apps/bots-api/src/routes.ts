@@ -67,6 +67,7 @@ import { BOARD_HANDLERS } from "./board-routes.ts";
 import { accountModelsWithLocal, type BotNudgesConfig, type DesktopRelay, type LocalModelsConfig, preparationChanged } from "@knightcode/bots-adapters";
 import { ACCOUNT_HANDLERS } from "./account-routes.ts";
 import { THREAD_HANDLERS } from "./thread-routes.ts";
+import type { BrowserResult } from "@knightcode/bots-core/computers";
 import { SETTINGS_HANDLERS } from "./settings-routes.ts";
 
 /** The local model servers' config for the principal's account: the relay, when this server has one. */
@@ -118,6 +119,8 @@ export interface RouteDependencies {
 	tellBot(accountId: string, botId: string, note: string, requestId: string): Promise<void>;
 	/** Ends a bot's tab video and posts it in its chat (the owner's Stop). */
 	finishRecording(accountId: string, botId: string): Promise<void>;
+	/** The element on the bot's page at a spot the owner pointed at on its screen. */
+	pointAt(accountId: string, botId: string, x: number, y: number): Promise<BrowserResult>;
 	/** The connectors' routes: the account's connectors, the signal that a bot's apps changed, the panels' origin. */
 	connectorRoutes: ConnectorRoutes;
 	/** The channels' routes: the mail domain, Slack's install. */

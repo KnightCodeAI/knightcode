@@ -296,6 +296,7 @@ const READS_ONLY: ReadonlySet<BrowserRequest["action"]> = new Set([
 	"location",
 	"tabs",
 	"downloads",
+	"point",
 	"screenshot",
 ]);
 

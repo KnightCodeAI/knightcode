@@ -1,6 +1,7 @@
 // A video of the bot's tab on Node, against a real Postgres (skipped without BOTS_TEST_DATABASE_URL), the fake model and
 // the fake computer: the bot starts it (the bot says so to the owner's views), stops it and the video is posted in the
 // chat as its own message; a run that ends while it records posts it too; and the owner's Stop ends one from the app.
+// Also the owner pointing at a spot on the bot's screen: the element there on its page, or why there is none.
 import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
 import { grantCredits } from "@knightcode/bots-core/billing";
 import { scopedDatabase } from "@knightcode/bots-db";
@@ -113,4 +114,22 @@ describe.skipIf(!testServerUrl)("tab recording", () => {
 		expect(videos(socket.view(bot.id)!.entries).length).toBe(2);
 		socket.ws.close();
 	}, 120_000);
+
+	it("finds the element at a spot the owner points at on the bot's screen", async () => {
+		const { client, bot, socket } = await ready("Pointee");
+		const point = async (x: number, y: number) => {
+			const response = await client.post(`/api/bots/${bot.id}/computer/point`, { x, y });
+			return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+		};
+		expect(await point(0.2, 0.4)).toEqual({
+			status: 200,
+			body: expect.objectContaining({ element: { ref: "7", role: "button", name: "Checkout", selector: "#checkout", text: "Checkout" } }),
+		});
+		expect(await point(0.9, 0.4)).toEqual({ status: 200, body: expect.objectContaining({ reason: expect.stringContaining("not on the page") }) });
+		expect((await point(1.5, 0.4)).status).toBe(400);
+		// Another account's bot is not the owner's to point at.
+		const other = await accountWithBot(front, "Stranger");
+		expect((await other.client.post(`/api/bots/${bot.id}/computer/point`, { x: 0.2, y: 0.2 })).status).toBe(404);
+		socket.ws.close();
+	}, 60_000);
 });

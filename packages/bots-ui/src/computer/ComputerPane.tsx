@@ -8,7 +8,7 @@
 // The tab has one screen, on one connection: a layer laid over whichever frame shows it (the pane's, or the full
 // view's), as the reference keeps its screen, so opening and closing the full view never reconnects it.
 import type { AvatarShape, Bot, ComputerState } from "@knightcode/bots-protocol";
-import { Eye, FolderOpen, ListChecks, Maximize2, Minimize2, SquareTerminal } from "../icons/index.ts";
+import { Crosshair, Eye, FolderOpen, ListChecks, Maximize2, Minimize2, SquareTerminal } from "../icons/index.ts";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
@@ -19,6 +19,7 @@ import { computerKey, useResource, useStore } from "../state/store.ts";
 import { BotCursor } from "./BotCursor.tsx";
 import { FilesDock } from "./FilesDock.tsx";
 import { Maintenance } from "./Maintenance.tsx";
+import { PointLayer } from "./PointNote.tsx";
 import { ProtectedInput } from "./ProtectedInput.tsx";
 import { SavedStepsDock } from "./SavedStepsDock.tsx";
 import { type ScreenFailure, type ScreenState, ScreenViewer } from "./ScreenViewer.tsx";
@@ -529,6 +530,8 @@ function FullView({
 }) {
 	// Pressing the screen while only watching pulses Take control (each press restarts it) for 2.5 s.
 	const [hint, setHint] = useState(0);
+	// Pointing something out to the bot: the screen takes the owner's click for that, not the computer.
+	const [pointing, setPointing] = useState(false);
 	useEffect(() => {
 		if (hint === 0) return;
 		const timer = setTimeout(() => setHint(0), 2500);
@@ -571,6 +574,8 @@ function FullView({
 								undefined;
 	const live = line === undefined;
 	const teaching = recording ?? (armed && live && !handoff ? "armed" : undefined);
+	const canPoint = live && !hasControl && !teaching;
+	const pointingNow = pointing && canPoint;
 	const self = (handler: () => void) => (event: { target: unknown; currentTarget: unknown }) => {
 		if (event.target === event.currentTarget) handler();
 	};
@@ -587,6 +592,18 @@ function FullView({
 					{handoff && !live && (
 						<button type="button" className="kb-computer-full__done" onClick={onDone}>
 							I'm done
+						</button>
+					)}
+					{canPoint && (
+						<button
+							type="button"
+							className="kb-computer-full__tool"
+							aria-label="Point at something"
+							title="Point at something on the page and tell the bot about it"
+							aria-pressed={pointingNow}
+							onClick={() => setPointing(!pointingNow)}
+						>
+							<Crosshair size={16} strokeWidth={1.75} />
 						</button>
 					)}
 					<button type="button" className="kb-computer-full__tool" aria-label="Exit fullscreen" onClick={onClose}>
@@ -624,8 +641,13 @@ function FullView({
 										</span>
 									)
 								)}
-								{live && !hasControl && (
-									<span className="kb-computer-full__press" onPointerDown={() => setHint((n) => n + 1)} />
+								{pointingNow ? (
+									<PointLayer bot={bot} onDone={() => setPointing(false)} />
+								) : (
+									live &&
+									!hasControl && (
+										<span className="kb-computer-full__press" onPointerDown={() => setHint((n) => n + 1)} />
+									)
 								)}
 								{recording && <span className="kb-computer-full__recording" aria-hidden="true" />}
 							</>,
@@ -637,7 +659,7 @@ function FullView({
 						<div className="kb-computer-full__control">
 							<span className="kb-computer-full__state" data-on={hasControl || undefined} aria-live="polite">
 								{hasControl ? <PointerWindow /> : <Eye size={14} strokeWidth={1.75} aria-hidden="true" />}
-								{hasControl ? "You're in control" : "Watching"}
+								{hasControl ? "You're in control" : pointingNow ? "Click what you want to point out" : "Watching"}
 								{!hasControl && hint > 0 && <span className="kb-visually-hidden">Take control to click and type</span>}
 							</span>
 							{!hasControl ? (

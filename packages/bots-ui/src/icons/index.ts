@@ -77,6 +77,10 @@ export const CircleX = createIcon("CircleX", pika.MultipleCrossCancelCircleIcon)
 export const Code2 = createIcon("Code2", pika.CodeIcon);
 export const Copy = createIcon("Copy", pika.CopyIcon);
 export const CreditCard = createIcon("CreditCard", pika.CreditCardIcon);
+export const Crosshair = createIcon("Crosshair", [
+	"M19 12a7 7 0 1 1-14 0a7 7 0 1 1 14 0",
+	"M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4",
+]);
 export const Database = createIcon("Database", pika.DatabaseIcon);
 export const Download = createIcon("Download", pika.DownloadDownIcon);
 export const Eraser = createIcon("Eraser", pika.EraserLineIcon);

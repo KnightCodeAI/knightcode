@@ -782,6 +782,17 @@ export const SavedStepsSchema = Type.Object({
 });
 export type SavedSteps = Static<typeof SavedStepsSchema>;
 
+/** An element on the bot's page the owner pointed at on its screen: its ref for the bot's steps, role, name, a CSS
+ * selector and its words. */
+export const PointedElementSchema = Type.Object({
+	ref: Type.String(),
+	role: Type.String(),
+	name: Type.String(),
+	selector: Opt(Type.String()),
+	text: Opt(Type.String()),
+});
+export type PointedElement = Static<typeof PointedElementSchema>;
+
 export const SkillSchema = Type.Object({
 	id: Id,
 	name: Type.String({ minLength: 1 }),

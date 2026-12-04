@@ -538,6 +538,16 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		},
 		listPins: ({ botId }) => ({ pins: pins.get(bot(botId).id) ?? [] }),
 		listSavedSteps: ({ botId }) => ({ savedSteps: savedSteps.get(bot(botId).id) ?? [] }),
+		pointOnScreen: ({ botId, x }) => {
+			bot(botId);
+			return x > 0.5
+				? { reason: "That spot is not on the page in the bot's browser." }
+				: {
+						url: "https://shop.example/checkout",
+						title: "Checkout",
+						element: { ref: "7", role: "button", name: "Pay now", selector: "#pay", text: "Pay now" },
+					};
+		},
 		stopTabRecording: ({ botId }) => {
 			bot(botId);
 			return { ok: true };

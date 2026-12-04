@@ -77,6 +77,8 @@ export interface BotComputer {
 	newRun(): void;
 	/** Ends the bot's tab video, if one runs or ended by itself, and posts it in the chat. */
 	finishRecording(): Promise<void>;
+	/** The element on the bot's page at a spot the owner pointed at on its screen (0 to 1 across and down). */
+	pointAt(x: number, y: number): Promise<BrowserResult>;
 	/** Types an approved purchase's card field into the bot's page, masked (fill_card). */
 	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
 	/** A file on the computer (`~/` is the bot's home), up to 25 MB; why not when it cannot be read. */
@@ -248,6 +250,10 @@ export async function botComputer(
 	const savedSteps = metaSavedSteps((work) => database.account(accountId, work), accountId, botId);
 	return {
 		newRun: () => recorder.clear(),
+		pointAt: async (x, y) => {
+			await hold();
+			return computerBrowser(computers, await name(), botId, { action: "point", x, y });
+		},
 		finishRecording: async () => {
 			const since = await database.account(accountId, (sql) => meta(sql, botId, TAB_RECORDING_KEY));
 			if (!since) return;

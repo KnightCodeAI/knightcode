@@ -38,6 +38,16 @@ export const THREAD_HANDLERS: Handlers = {
 	listSavedSteps: async (deps, principal, { botId }) => ({
 		savedSteps: (await inBot(deps, principal, botId, (sql) => readSavedSteps(sql, botId))).map(savedStepsEntity),
 	}),
+	pointOnScreen: async (deps, principal, { botId, x, y }) => {
+		await inBot(deps, principal, botId, async () => undefined);
+		const found = await deps.pointAt(principal.accountId, botId, x, y);
+		return {
+			...(found.url ? { url: found.url } : {}),
+			...(found.title ? { title: found.title } : {}),
+			...(found.element ? { element: found.element } : {}),
+			...(found.error || !found.element ? { reason: found.error ?? "Nothing on the page is there." } : {}),
+		};
+	},
 	stopTabRecording: async (deps, principal, { botId }) => {
 		// Only the owner's own bot.
 		await inBot(deps, principal, botId, async () => undefined);

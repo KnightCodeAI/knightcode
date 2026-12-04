@@ -37,7 +37,9 @@ export type BrowserRequest =
 	| { action: "upload"; ref: string; paths: string[] }
 	| { action: "downloads" }
 	/** A video of the tab: browser.ts and record.ts, not the page's session. */
-	| { action: "record"; stop?: boolean };
+	| { action: "record"; stop?: boolean }
+	/** The element at a point on the bot's screen, in the screen's pixels (browser.ts turns the owner's spot into them). */
+	| { action: "point"; x: number; y: number };
 
 const SNAPSHOT_LINES = 400;
 /** How much of the page's visible text a snapshot carries. */
@@ -138,6 +140,70 @@ async function onScreen(send: Send, x: number, y: number) {
 	const [left, top, frameX, frameY, ratio] = JSON.parse(result.value as string) as number[];
 	const side = frameX! / 2;
 	return { x: Math.round((left! + side + x) * ratio!), y: Math.round((top! + frameY! - side + y) * ratio!) };
+}
+
+/** Climbs from what is under the pointer to the element a person means: a control, a link, a label, a heading. */
+const MEANT_ELEMENT = `function () {
+	let node = this.nodeType === 1 ? this : this.parentElement;
+	const meant = "a,button,input,select,textarea,summary,label,[role],[onclick],img,h1,h2,h3,h4,h5,h6,li,td,th";
+	for (let at = node, depth = 0; at && depth < 6; at = at.parentElement, depth++) if (at.matches(meant)) return at;
+	return node;
+}`;
+
+/** A CSS selector for the element (its id when unique, else a short path of tags and places), and its words. */
+const ELEMENT_DETAILS = `function () {
+	const unique = (selector) => { try { return document.querySelectorAll(selector).length === 1; } catch { return false; } };
+	let selector = "";
+	if (this.id && unique("#" + CSS.escape(this.id))) selector = "#" + CSS.escape(this.id);
+	else {
+		const parts = [];
+		for (let at = this; at && at.nodeType === 1 && parts.length < 5; at = at.parentElement) {
+			if (at.id && unique("#" + CSS.escape(at.id))) { parts.unshift("#" + CSS.escape(at.id)); break; }
+			const same = at.parentElement ? [...at.parentElement.children].filter((child) => child.tagName === at.tagName) : [];
+			parts.unshift(at.tagName.toLowerCase() + (same.length > 1 ? ":nth-of-type(" + (same.indexOf(at) + 1) + ")" : ""));
+		}
+		selector = parts.join(" > ");
+	}
+	// A password, or a field the vault filled, never has its value read.
+	const secret = this.matches("[type=password],[data-kb-masked]") || this.closest("[data-kb-masked]");
+	const text = secret ? "" : (this.innerText || this.value || this.alt || this.placeholder || "").replace(/\\s+/g, " ").trim().slice(0, 200);
+	return JSON.stringify({ selector, text });
+}`;
+
+/** The element at a point on the bot's screen (its pixels), when the point is on the page. */
+async function pointedAt(send: Send, screenX: number, screenY: number) {
+	const info = await pageInfo(send);
+	const { result } = await send("Runtime.evaluate", {
+		expression: "JSON.stringify([screenX, screenY, outerWidth - innerWidth, outerHeight - innerHeight, devicePixelRatio, innerWidth, innerHeight])",
+		returnByValue: true,
+	});
+	const [left, top, frameX, frameY, ratio, width, height] = JSON.parse(result.value as string) as number[];
+	// The inverse of onScreen: the window's position and frame come off.
+	const side = frameX! / 2;
+	const x = screenX / ratio! - left! - side;
+	const y = screenY / ratio! - top! - frameY! + side;
+	if (x < 0 || y < 0 || x > width! || y > height!)
+		return { ...info, error: "That spot is not on the page in the bot's browser (it may be Chrome's own bar, or the desktop)." };
+	await send("DOM.getDocument", { depth: 0 });
+	let found: { backendNodeId: number };
+	try {
+		found = await send("DOM.getNodeForLocation", { x: Math.round(x), y: Math.round(y), ignorePointerEventsNone: true });
+	} catch {
+		return { ...info, error: "Nothing on the page is there." };
+	}
+	const { object } = await send("DOM.resolveNode", { backendNodeId: found.backendNodeId });
+	const { result: meant } = await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: MEANT_ELEMENT });
+	const { node } = await send("DOM.describeNode", { objectId: meant.objectId });
+	const details = await send("Runtime.callFunctionOn", { objectId: meant.objectId, functionDeclaration: ELEMENT_DETAILS, returnByValue: true });
+	const { selector, text } = JSON.parse(String(details.result?.value || "{}")) as { selector?: string; text?: string };
+	const ref = node.backendNodeId as number;
+	const { nodes } = (await send("Accessibility.getPartialAXTree", { backendNodeId: ref, fetchRelatives: false }).catch(() => ({ nodes: [] }))) as {
+		nodes: AxNode[];
+	};
+	const ax = nodes.find((item) => item.backendDOMNodeId === ref) ?? nodes[0];
+	const role = ax?.role?.value && !SKIP_ROLES.has(ax.role.value) ? ax.role.value : String(node.localName ?? "element");
+	const name = (ax?.name?.value ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+	return { ...info, element: { ref: String(ref), role, name: name || (text ?? "").slice(0, 80), ...(selector ? { selector } : {}), ...(text ? { text } : {}) } };
 }
 
 export type Send = (method: string, params?: object) => Promise<any>;
@@ -407,6 +473,8 @@ export async function pageAction(send: Send, user: string, request: BrowserReque
 				await sleep(250);
 			}
 		}
+		case "point":
+			return pointedAt(send, request.x, request.y);
 		case "evaluate": {
 			// A filled login's value sits in its field, where a script could read it: no scripts on such a page.
 			const masked = await send("Runtime.evaluate", { expression: "!!document.querySelector('[data-kb-masked]')", returnByValue: true });

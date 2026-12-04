@@ -63,6 +63,7 @@ import {
 	SkillFileUploadSchema,
 	PinnedMessageSchema,
 	SavedStepsSchema,
+	PointedElementSchema,
 	SkillRevisionSchema,
 	SkillSchema,
 	SkillScopeSchema,
@@ -325,6 +326,19 @@ export const ROUTES = [
 	route("deleteSavedSteps", "DELETE", "/api/bots/:botId/saved-steps/:id", Obj({ botId: Id, id: Id }), Ok),
 	/** Ends the bot's video of its browser tab; the video is posted in its chat. */
 	route("stopTabRecording", "POST", "/api/bots/:botId/recording/stop", Obj({ botId: Id }), Ok),
+	/** The element on the bot's page at a spot the owner pointed at on its screen (`x`, `y` from 0 to 1 across it). */
+	route(
+		"pointOnScreen",
+		"POST",
+		"/api/bots/:botId/computer/point",
+		Obj({ botId: Id, x: Type.Number({ minimum: 0, maximum: 1 }), y: Type.Number({ minimum: 0, maximum: 1 }) }),
+		Obj({
+			url: Opt(Type.String()),
+			title: Opt(Type.String()),
+			element: Opt(PointedElementSchema),
+			reason: Opt(Type.String()),
+		}),
+	),
 	/** Pins a message (again, it moves to the top); past PINS_MAX the oldest pin goes. */
 	route(
 		"pinMessage",

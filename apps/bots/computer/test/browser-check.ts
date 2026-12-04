@@ -142,6 +142,21 @@ check("a frozen page is reported", stuck.error?.includes("not answering"), stuck
 const reopened = await browser({ action: "snapshot" });
 check("a page frozen again is opened again", reopened.error?.includes("closed and opened again") && reopened.url === `${SITE}/hang`, reopened);
 
+// The owner points at the Go button on the bot's screen: where it is on the screen, as a share of the screen.
+await browser({ action: "navigate", url: `${SITE}/` });
+const spot = await browser({
+	action: "evaluate",
+	script:
+		"(() => { const box = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Go').getBoundingClientRect(); const side = (outerWidth - innerWidth) / 2; return [(screenX + side + box.left + box.width / 2) / screen.width, (screenY + outerHeight - innerHeight - side + box.top + box.height / 2) / screen.height]; })()",
+});
+const [spotX, spotY] = JSON.parse(spot.value ?? "[0,0]") as number[];
+const pointed = (await browser({ action: "point", x: spotX, y: spotY })) as Result & { element?: { ref: string; role: string; name: string; selector?: string } };
+check("finds the element the owner points at", pointed.element?.role === "button" && pointed.element.name === "Go" && Boolean(pointed.element.selector), pointed);
+const sameRef = await browser({ action: "act", ref: pointed.element?.ref ?? "0", do: "hover" });
+check("its ref works for the bot's steps", !sameRef.error, sameRef);
+const offPage = await browser({ action: "point", x: 0.5, y: 0.01 });
+check("a spot off the page says so", offPage.error?.includes("not on the page"), offPage);
+
 // A video of the tab: frames while the page changes, an MP4 at the end; a second start says it already records.
 await browser({ action: "navigate", url: `${SITE}/` });
 const started = await browser({ action: "record" });
