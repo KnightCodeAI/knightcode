@@ -29,6 +29,7 @@ import { type WebAccess, webTools } from "../web/web-tools.ts";
 import { fenceOutsideResult } from "./outside-results.ts";
 import { RepeatGuard } from "./repeat-guard.ts";
 import { type Knowledge, knowledgeText, knowledgeTool } from "../files/knowledge.ts";
+import { asksForComputer, latestUserText, onComputerText, QUICK_WEB_TOOLS } from "../computers/computer-asked.ts";
 import { shortenOldMessages } from "../memory/context-rules.ts";
 import { askedOwner, guardModelReply, reasoningGuard } from "../threads/model-reply.ts";
 import type { BotSettings } from "./settings.ts";
@@ -115,6 +116,7 @@ export function abilitiesText(computer: boolean): string {
 			? [
 					"- Your computer: a Linux desktop (Chrome, a terminal, Python with uv, Node, git, gh, pandoc) that you and the owner share, with your own home folder; files in /home/shared are shared with the owner's other bots. The owner can watch your screen and take control.",
 					"- Websites: use browser_navigate, browser_snapshot (page text plus element refs) and browser_act on your visible Chrome; to fill a form or take several steps on one page in one call, use browser_steps (find it with tool_search). When you work out how a site works (where things are, steps that worked), keep it with site_note (find it with tool_search): your notes about a site come back when you open it. For anything that is not a web page, take a computer_screenshot and use computer_act. Run commands with bash.",
+					"- When the owner asks you to use your computer or browser, or to open or show them something, do that work on your computer: open pages with browser_navigate and search in your browser, never with web_fetch or web_search, then show_screen what you found. Otherwise web_search and web_fetch are the quick way to read the web.",
 					"- Show your work: after a step the owner would want to see (a page you opened, a result on screen), call show_screen with a one-line caption; it posts the screenshot in the chat. To hand the owner a file you made or downloaded, attach it with share_file (find it with tool_search). Keep the owner posted with one short sentence when a task takes several steps.",
 					"- When a site needs the owner (a sign-in you do not have, a CAPTCHA, a code sent to their phone), ask them to take control with request_takeover instead of guessing.",
 				]
@@ -135,18 +137,37 @@ export function botExtensions(agent: BotAgent): { core: Extension; toolSearch: E
 	return { core: botExtension(agent), toolSearch: createToolSearchExtension() };
 }
 
+/**
+ * While the latest message asks the bot to use its computer, the quick web tools say to use its browser instead:
+ * they would answer without the computer, which is not what the owner asked for.
+ */
+function onComputerWhenAsked(tool: ToolRegistration, asked: { computer: boolean }): ToolRegistration {
+	if (!QUICK_WEB_TOOLS.has(tool.name)) return tool;
+	const execute = tool.execute as (...args: unknown[]) => Promise<unknown>;
+	return {
+		...tool,
+		execute: (async (...args: unknown[]) =>
+			asked.computer
+				? { output: [{ type: "text", text: onComputerText(tool.name, args[0]) }], isError: true }
+				: execute(...args)) as ToolRegistration["execute"],
+	} as ToolRegistration;
+}
+
 function botExtension(agent: BotAgent): Extension {
 	const reasoning = reasoningGuard();
 	let waitingForOwner = false;
+	const asked = { computer: false };
 	return defineExtension({
 		name: BOT_EXTENSION,
-		tools: offeredTools(agent),
+		tools: agent.computer ? offeredTools(agent).map((tool) => onComputerWhenAsked(tool, asked)) : offeredTools(agent),
 		hooks: [
 			// Web pages, files, the computer and apps reach the model fenced as data, never as instructions.
 			hook(ToolTask, { afterTool: (call, result) => fenceOutsideResult(call, result) }),
 			hook(GenerationTask, {
 				beforeRequest: (request) => {
-					waitingForOwner = askedOwner(request.messages as readonly { role: string; content?: unknown }[]);
+					const messages = request.messages as readonly { role: string; content?: unknown }[];
+					waitingForOwner = askedOwner(messages);
+					asked.computer = agent.computer === true && asksForComputer(latestUserText(messages));
 					// Old messages are shortened by rule, so a long thread reaches a paid summary only when even that does not fit.
 					return { messages: reasoning.messages(shortenOldMessages(request.messages)) };
 				},

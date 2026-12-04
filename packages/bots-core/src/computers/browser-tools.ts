@@ -209,19 +209,21 @@ export function computerTools(computer: ComputerAccess) {
 	return [
 		defineTool({
 			name: "browser_snapshot",
-			description: "See the current page in your browser as text, with a ref for each element you can act on.",
+			description: "See your browser's current page as text, with a ref for each element to act on.",
 			parameters: obj({}),
 			execute: async () => browserOutput(await computer.browser({ action: "snapshot" })),
 		}),
 		defineTool({
 			name: "browser_navigate",
-			description: 'Open a URL in your browser ("back" goes back).',
+			description: 'Open a URL in your browser ("back" goes back); returns its text and refs.',
 			parameters: obj({ url: str() }),
 			execute: async ({ url }) => {
 				const refused = url === "back" ? undefined : await computer.checkSite?.(url);
 				if (refused) return text(refused, true);
-				const page = await computer.browser({ action: "navigate", url });
-				return withSiteNotes(browserOutput(page), page.url);
+				const opened = await computer.browser({ action: "navigate", url });
+				// The page comes with it, so reading a page is one call, as a quick fetch is.
+				const page = opened.error || opened.dialog ? opened : await computer.browser({ action: "snapshot" });
+				return withSiteNotes(browserOutput(page), page.url ?? opened.url);
 			},
 		}),
 		defineTool({
@@ -247,8 +249,7 @@ export function computerTools(computer: ComputerAccess) {
 		}),
 		defineTool({
 			name: "computer_screenshot",
-			description:
-				"See your whole desktop (1280x800): apps other than the browser, or anything browser_snapshot misses.",
+			description: "See your whole desktop (1280x800): other apps, or what browser_snapshot misses.",
 			parameters: obj({}),
 			execute: async () => desktopOutput(await computer.desktop({ action: "screenshot" })),
 		}),
