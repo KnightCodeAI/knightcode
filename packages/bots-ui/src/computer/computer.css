@@ -795,7 +795,7 @@
 	display: flex;
 	flex: none;
 	justify-content: center;
-	height: 52px;
+	height: 76px;
 	padding-top: var(--kb-space-8);
 }
 .kb-computer-full__control {
@@ -1319,92 +1319,150 @@
 .kb-computer-full__state[data-mode="asking"] svg {
 	color: rgb(232, 150, 20);
 }
-/* The bar is a light pill in both themes, as on the screen it sits under: who has control, a rule, then the action. */
+/* The bar is a dark glass pill in both themes, over the screen it sits under: a mark, whose screen it is with who has
+   it under it in the mode's colour, then the action and Stop. */
 .kb-computer-full__control {
-	gap: var(--kb-space-8);
-	height: 40px;
-	padding: 0 var(--kb-space-6) 0 var(--kb-space-14, 14px);
+	gap: var(--kb-space-12);
+	height: 56px;
+	padding: 0 var(--kb-space-8) 0 var(--kb-space-12);
 	border: 0;
-	background-color: rgb(255, 255, 255);
+	border-radius: 18px;
+	background-color: rgba(20, 24, 31, 0.84);
+	-webkit-backdrop-filter: blur(18px) saturate(140%);
+	backdrop-filter: blur(18px) saturate(140%);
 	box-shadow:
-		0 4px 18px rgba(0, 0, 0, 0.32),
-		0 0 0 1px rgba(0, 0, 0, 0.06);
-	color: rgb(32, 33, 36);
-	font-family: "Google Sans", Roboto, var(--kb-font-family, system-ui), sans-serif;
-	transition:
-		height 700ms cubic-bezier(0.34, 0.69, 0.1, 1),
-		box-shadow 700ms cubic-bezier(0.34, 0.69, 0.1, 1);
+		0 10px 30px rgba(0, 0, 0, 0.45),
+		inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+	color: rgb(245, 247, 250);
+	transition: box-shadow 700ms cubic-bezier(0.34, 0.69, 0.1, 1);
+}
+.kb-computer-full__control:has(.kb-computer-full__reason) {
+	height: 56px;
 }
 .kb-computer-full__control .kb-computer-full__state,
 .kb-computer-full__control .kb-computer-full__state[data-on] {
-	color: rgb(32, 33, 36);
-	font-size: 14px;
-	font-weight: 500;
+	gap: var(--kb-space-12);
+	min-width: 0;
+	color: rgb(245, 247, 250);
 }
-.kb-computer-full__control .kb-computer-full__state::after {
-	content: "";
+.kb-control-mark {
+	display: inline-flex;
 	flex: none;
-	width: 1px;
-	height: 18px;
-	margin-left: var(--kb-space-6);
-	background-color: rgba(32, 33, 36, 0.16);
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	border-radius: 10px;
+	background-color: rgba(255, 255, 255, 0.07);
+	color: rgb(245, 247, 250);
+}
+.kb-control-mark svg {
+	margin: 0;
+}
+.kb-control-mark[data-mode="agent"] {
+	color: rgb(122, 182, 255);
+}
+.kb-control-mark[data-mode="asking"] {
+	color: rgb(255, 184, 77);
+}
+.kb-control-mark__rays {
+	transform-origin: 8px 8px;
+	animation: kb-control-rays 960ms steps(8) infinite;
+}
+@keyframes kb-control-rays {
+	to {
+		transform: rotate(360deg);
+	}
+}
+.kb-computer-full__control .kb-computer-full__words {
+	gap: 1px;
+}
+.kb-computer-full__name {
+	overflow: hidden;
+	max-width: 240px;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 20px;
+	text-overflow: ellipsis;
+}
+.kb-computer-full__status {
+	display: flex;
+	min-width: 0;
+	color: rgba(245, 247, 250, 0.72);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 18px;
+}
+.kb-computer-full__state[data-mode="agent"] .kb-computer-full__status {
+	color: rgb(102, 170, 255);
+}
+.kb-computer-full__state[data-mode="asking"] .kb-computer-full__status {
+	color: rgb(255, 184, 77);
 }
 .kb-computer-full__control .kb-computer-full__reason {
-	color: rgb(95, 99, 104);
+	max-width: 260px;
+	color: rgba(245, 247, 250, 0.72);
+	font-size: 13px;
+	line-height: 18px;
+	white-space: pre;
 }
 .kb-computer-full__control .kb-computer-full__take,
-.kb-computer-full__control .kb-computer-full__stop {
-	height: 28px;
-	padding: 0 var(--kb-space-12);
-	background-color: rgba(8, 128, 247, 0.12);
-	color: rgb(6, 96, 196);
+.kb-computer-full__control .kb-computer-full__stop,
+.kb-computer-full__control .kb-computer-full__end {
+	width: auto;
+	height: 36px;
+	margin: 0;
+	padding: 0 var(--kb-space-14, 14px);
+	border-radius: 11px;
+	background-color: rgba(255, 255, 255, 0.1);
+	color: rgb(245, 247, 250);
 	font-size: 14px;
-	font-weight: 500;
+	font-weight: 600;
 	transition: background-color 150ms ease;
 }
 .kb-computer-full__control .kb-computer-full__take:hover,
 .kb-computer-full__control .kb-computer-full__stop:hover {
-	background-color: rgba(8, 128, 247, 0.2);
+	background-color: rgba(255, 255, 255, 0.16);
+}
+.kb-computer-full__control .kb-computer-full__end {
+	color: rgb(255, 120, 108);
+}
+.kb-computer-full__control .kb-computer-full__end:hover {
+	background-color: rgba(255, 99, 86, 0.16);
+	color: rgb(255, 140, 128);
 }
 .kb-computer-full__control[data-mode="asking"] .kb-computer-full__take {
-	background-color: rgba(245, 158, 36, 0.18);
-	color: rgb(150, 86, 0);
+	background-color: rgba(255, 170, 51, 0.2);
+	color: rgb(255, 196, 110);
+}
+.kb-computer-full__control[data-mode="asking"] .kb-computer-full__take:hover {
+	background-color: rgba(255, 170, 51, 0.28);
 }
 .kb-computer-full__control[data-mode="agent"] {
 	box-shadow:
-		0 4px 18px rgba(0, 0, 0, 0.32),
-		0 0 0 1px rgba(8, 128, 247, 0.3),
-		0 0 22px rgba(8, 128, 247, 0.3);
+		0 10px 30px rgba(0, 0, 0, 0.45),
+		inset 0 0 0 1px rgba(102, 170, 255, 0.28),
+		0 0 26px rgba(8, 128, 247, 0.28);
 }
 .kb-computer-full__control[data-mode="asking"] {
 	box-shadow:
-		0 4px 18px rgba(0, 0, 0, 0.32),
-		0 0 0 1px rgba(245, 158, 36, 0.45),
-		0 0 22px rgba(245, 158, 36, 0.3);
+		0 10px 30px rgba(0, 0, 0, 0.45),
+		inset 0 0 0 1px rgba(255, 184, 77, 0.38),
+		0 0 26px rgba(245, 158, 36, 0.26);
 }
-.kb-computer-full__control .kb-computer-full__end {
-	color: rgb(95, 99, 104);
-}
-.kb-computer-full__control .kb-computer-full__end:hover {
-	background-color: rgba(32, 33, 36, 0.08);
-	color: rgb(32, 33, 36);
+.kb-computer-full__control .kb-computer-full__hint {
+	box-shadow:
+		0 0 0 3px rgba(255, 255, 255, 0.22),
+		0 0 14px 3px rgba(255, 255, 255, 0.16);
 }
 .kb-computer-full__end {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 26px;
-	height: 26px;
-	margin-left: calc(var(--kb-space-4) * -1);
 	border: 0;
-	border-radius: var(--kb-radius-full);
 	background: transparent;
-	color: var(--kb-color-text-secondary);
+	font: inherit;
 	cursor: pointer;
-}
-.kb-computer-full__end:hover {
-	background-color: var(--kb-color-fill-hover, rgba(127, 127, 127, 0.14));
-	color: var(--kb-color-text);
 }
 
 /* The pane's frame while the bot works its screen or asks for the owner: a small pill at its foot. */
@@ -1419,11 +1477,13 @@
 	max-width: 92%;
 	padding: 3px 3px 3px 8px;
 	border-radius: var(--kb-radius-full);
-	background-color: rgba(255, 255, 255, 0.97);
+	background-color: rgba(20, 24, 31, 0.84);
+	-webkit-backdrop-filter: blur(12px) saturate(140%);
+	backdrop-filter: blur(12px) saturate(140%);
 	box-shadow:
-		0 2px 10px rgba(0, 0, 0, 0.28),
-		0 0 0 1px rgba(0, 0, 0, 0.06);
-	color: rgb(20, 20, 20);
+		0 4px 14px rgba(0, 0, 0, 0.4),
+		inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+	color: rgb(245, 247, 250);
 	font-size: var(--kb-font-size-xs);
 	font-weight: 600;
 	line-height: var(--kb-line-height-xs);
@@ -1437,7 +1497,7 @@
 	margin: 0 2px;
 }
 .kb-pane-control[data-mode="asking"] svg {
-	color: rgb(212, 128, 8);
+	color: rgb(255, 184, 77);
 }
 .kb-pane-control__words {
 	min-width: 0;
@@ -1450,13 +1510,13 @@
 	padding: 0 var(--kb-space-8);
 	border: 0;
 	border-radius: var(--kb-radius-full);
-	background-color: rgba(8, 128, 247, 0.12);
-	color: rgb(6, 96, 196);
+	background-color: rgba(255, 255, 255, 0.12);
+	color: rgb(245, 247, 250);
 	font: inherit;
 	cursor: pointer;
 }
 .kb-pane-control__take:hover {
-	background-color: rgba(8, 128, 247, 0.22);
+	background-color: rgba(255, 255, 255, 0.2);
 }
 .kb-pane-control__take:focus-visible,
 .kb-computer-full__end:focus-visible {
@@ -1474,6 +1534,7 @@
 	.kb-agent[data-mode="asking"] .kb-agent__glow,
 	.kb-agent-dot::after,
 	.kb-bot-cursor__words,
+	.kb-control-mark__rays,
 	.kb-pane-control {
 		animation: none;
 	}

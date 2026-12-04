@@ -8,21 +8,11 @@
 // The tab has one screen, on one connection: a layer laid over whichever frame shows it (the pane's, or the full
 // view's), as the reference keeps its screen, so opening and closing the full view never reconnects it.
 // Who has the screen shows on it (AgentLayer): while the bot works its computer, a flowing edge, rising dots and its
-// pointer saying what it does, with "<bot> is in control · Take over · ×"; the owner in control, "Return to <bot>";
+// pointer saying what it does, with "<bot> is in control · Take over · Stop"; the owner in control, "Return to <bot>";
 // and when the bot asks the owner to take over, the open full view hands them the screen at once ("Done, return to
 // <bot>"), while the pane's frame offers Take over.
 import type { AvatarShape, Bot, ComputerState } from "@knightcode/bots-protocol";
-import {
-	Crosshair,
-	Eye,
-	FolderOpen,
-	ListChecks,
-	LogIn,
-	Maximize2,
-	Minimize2,
-	SquareTerminal,
-	X,
-} from "../icons/index.ts";
+import { Crosshair, Eye, FolderOpen, ListChecks, LogIn, Maximize2, Minimize2, SquareTerminal } from "../icons/index.ts";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
@@ -781,7 +771,7 @@ function FullView({
 									title={`Stop ${bot.name}`}
 									onClick={onStopBot}
 								>
-									<X size={14} strokeWidth={2} />
+									Stop
 								</button>
 							)}
 						</div>
@@ -817,28 +807,41 @@ function ControlState({
 	hint: boolean;
 }) {
 	const on = mode === "user";
+	// Two lines: whose screen it is, then who has it now in the mode's colour (and why, when the bot asked).
+	const status =
+		mode === "agent"
+			? "is in control"
+			: mode === "asking"
+				? "needs you"
+				: on
+					? "You're in control"
+					: pointing
+						? "Click what you want to point out"
+						: "Watching";
 	return (
 		<span className="kb-computer-full__state" data-on={on || undefined} data-mode={mode} aria-live="polite">
-			{mode === "agent" ? (
-				<span className="kb-agent-dot" aria-hidden="true" />
-			) : mode === "asking" ? (
-				<LogIn size={14} strokeWidth={1.75} aria-hidden="true" />
-			) : on ? (
-				<PointerWindow />
-			) : (
-				<Eye size={14} strokeWidth={1.75} aria-hidden="true" />
-			)}
+			<span className="kb-control-mark" data-mode={mode} aria-hidden="true">
+				{mode === "agent" ? (
+					<WorkingMark />
+				) : mode === "asking" ? (
+					<LogIn size={16} strokeWidth={1.75} />
+				) : on ? (
+					<PointerWindow />
+				) : (
+					<Eye size={16} strokeWidth={1.75} />
+				)}
+			</span>
 			<span className="kb-computer-full__words">
-				{mode === "agent"
-					? `${name} is in control`
-					: mode === "asking"
-						? `${name} needs you`
-						: on
-							? "You're in control"
-							: pointing
-								? "Click what you want to point out"
-								: "Watching"}
-				{(mode === "asking" || (on && handoff)) && reason && <span className="kb-computer-full__reason">{reason}</span>}
+				<span className="kb-computer-full__name">{name}</span>{" "}
+				<span className="kb-computer-full__status">
+					{status}
+					{(mode === "asking" || (on && handoff)) && reason && (
+						<span className="kb-computer-full__reason">
+							<span aria-hidden="true"> · </span>
+							{reason}
+						</span>
+					)}
+				</span>
 			</span>
 			{!on && hint && (
 				<span className="kb-visually-hidden">
@@ -921,6 +924,35 @@ function BusyLabel({ shape, label }: { shape: AvatarShape; label: string }) {
 }
 
 /** "You're in control": a window whose corner a pointer covers. */
+/** The bot at work: rays turning around a pointer. Still with reduced motion. */
+function WorkingMark() {
+	return (
+		<svg width={20} height={20} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+			<g className="kb-control-mark__rays" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+				{[0, 45, 90, 135, 180, 225, 270, 315].map((angle, index) => (
+					<line
+						key={angle}
+						x1="8"
+						y1="1.4"
+						x2="8"
+						y2="3.6"
+						opacity={0.25 + (index / 7) * 0.75}
+						transform={`rotate(${angle} 8 8)`}
+					/>
+				))}
+			</g>
+			<path
+				d="M8.6 8.1l6 2.4a.35.35 0 0 1 0 .66l-2.45.9a.6.6 0 0 0-.36.36l-.9 2.45a.35.35 0 0 1-.66 0l-2.4-6a.38.38 0 0 1 .5-.5z"
+				transform="translate(3 3)"
+				fill="currentColor"
+				stroke="rgba(0, 0, 0, 0.35)"
+				strokeWidth="0.5"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
 function PointerWindow() {
 	return (
 		<svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden="true">
