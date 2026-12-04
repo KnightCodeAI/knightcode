@@ -531,7 +531,8 @@
 /* Toast */
 .kb-toast-viewport {
 	position: fixed;
-	bottom: var(--kb-space-24);
+	/* Above the message box at the foot of the chat, not over it. */
+	bottom: calc(var(--kb-space-24) + 64px);
 	left: 50%;
 	z-index: 10004;
 	display: flex;
@@ -622,8 +623,9 @@
 	display: flex;
 	flex-direction: column;
 	width: min(var(--kb-sheet-width, 560px), calc(100vw - 32px));
-	/* As tall as the content needs, up to the screen less a margin: a short list stays short. */
-	max-height: min(880px, calc(100vh - 48px));
+	/* As tall as the content needs, up to the screen less a margin: a short list stays short. The margin above leaves
+	   room for a toast, which shows at the top while the sheet is open. */
+	max-height: min(880px, calc(100vh - 152px));
 	transform: translate(-50%, -50%);
 	overflow: hidden;
 	border: 1px solid var(--kb-color-border);
@@ -743,4 +745,18 @@
 }
 .kb-toast-layer .kb-toast-viewport {
 	pointer-events: auto;
+}
+/* While a dialog or sheet is open its own buttons sit at the bottom: toasts come in at the top instead, clear of them. */
+body:has(.kb-layer:popover-open :is(.kb-dialog, .kb-sheet)) .kb-toast-viewport {
+	top: var(--kb-space-16);
+	bottom: auto;
+}
+body:has(.kb-layer:popover-open :is(.kb-dialog, .kb-sheet)) .kb-toast {
+	animation-name: kb-toast-in-top;
+}
+@keyframes kb-toast-in-top {
+	from {
+		opacity: 0;
+		transform: translateY(-8px) scale(0.985);
+	}
 }
