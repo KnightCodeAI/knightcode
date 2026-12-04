@@ -19,7 +19,7 @@ describe.skipIf(CHROMIUM === undefined)("a reload of a web plugin", () => {
 	beforeAll(async () => {
 		browser = await Browser.start();
 		page = new ReloadPage(browser);
-	}, 120_000);
+	});
 
 	afterAll(async () => {
 		await browser?.close();
@@ -72,7 +72,7 @@ describe.skipIf(CHROMIUM === undefined)("a reload of a web plugin", () => {
 		} finally {
 			await app.app.close(context);
 		}
-	}, 120_000);
+	});
 
 	// Open design point (2026-11-04, with the owner): `useHold` releases the old component's reference when a plugin
 	// reload remounts it, and the release aborts its calls in flight on the worker; yet "a component unmounted by a
@@ -101,7 +101,7 @@ describe.skipIf(CHROMIUM === undefined)("a reload of a web plugin", () => {
 			await hand.open("running");
 			await app.app.close(context);
 		}
-	}, 120_000);
+	});
 
 	// A case the table leaves out (the audit's "a plugin whose contributions change shape"): a web plugin's new code
 	// contributes no view, then contributes it again; the other plugin's component stays mounted throughout.
@@ -125,5 +125,5 @@ describe.skipIf(CHROMIUM === undefined)("a reload of a web plugin", () => {
 		} finally {
 			await app.app.close(context);
 		}
-	}, 120_000);
+	});
 });

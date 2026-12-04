@@ -108,19 +108,16 @@ describe("the worker's side", () => {
 	});
 
 	it("shuts down on SIGTERM and on the parent's disconnect", async () => {
-		// On Windows a SIGTERM kills the process outright (no handler runs, exit code 1): only the disconnect applies.
-		if (process.platform !== "win32") {
-			const term = started({});
-			await until(() => term.control.some(({ kind }) => kind === "ready"));
-			process.kill(term.child.pid, "SIGTERM");
-			await until(() => term.exited() !== undefined);
-			expect(term.exited()).toEqual({ code: 0, signal: null });
-		}
+		// Both started at once: in series they took the most time, since each start forks and loads a worker. On
+		// Windows a SIGTERM kills the process outright (no handler runs, exit code 1): only the disconnect applies.
 		const gone = started({});
-		await until(() => gone.control.some(({ kind }) => kind === "ready"));
+		const term = process.platform === "win32" ? undefined : started({});
+		const all = term === undefined ? [gone] : [gone, term];
+		await until(() => all.every(({ control }) => control.some(({ kind }) => kind === "ready")));
+		if (term !== undefined) process.kill(term.child.pid, "SIGTERM");
 		gone.child.link.close();
-		await until(() => gone.exited() !== undefined);
-		expect(gone.exited()).toEqual({ code: 0, signal: null });
+		await until(() => all.every(({ exited }) => exited() !== undefined));
+		for (const { exited } of all) expect(exited()).toEqual({ code: 0, signal: null });
 	});
 
 	// The server decides what a rollout ships from what the worker says it runs.

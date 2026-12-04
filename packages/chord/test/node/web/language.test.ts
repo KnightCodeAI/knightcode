@@ -22,7 +22,7 @@ describe.skipIf(CHROMIUM === undefined)("the page's language", () => {
 
 	beforeAll(async () => {
 		browser = await Browser.start();
-	}, 120_000);
+	});
 
 	afterAll(async () => {
 		await browser?.close();
@@ -45,7 +45,7 @@ describe.skipIf(CHROMIUM === undefined)("the page's language", () => {
 		} finally {
 			await app.close(context);
 		}
-	}, 120_000);
+	});
 
 	it("applies the user's pick made before the page starts at once", async () => {
 		const { app } = await webApp(await versionedEntry("1"), await freePort(), { plugins: { arabic: ARABIC } });
@@ -61,5 +61,5 @@ describe.skipIf(CHROMIUM === undefined)("the page's language", () => {
 		} finally {
 			await app.close(context);
 		}
-	}, 120_000);
+	});
 });
