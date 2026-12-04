@@ -54,7 +54,7 @@ export function useFavoriteModels(): { favorites: Ref[]; toggle: (model: Ref) =>
 			// The list shown is already the one saved; writing the reply back could undo a later toggle.
 			store.api.updateAccount({ favoriteModels: next }).catch(() => {
 				store.reload("account");
-				toast({ text: "Favorites were not saved." });
+				toast({ text: "Favorites were not saved", tone: "error" });
 			});
 		},
 	};

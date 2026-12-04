@@ -38,7 +38,7 @@ export function RoutineCard({ card }: { card: Extract<Card, { type: "routine" }>
 		try {
 			await work();
 		} catch {
-			toast({ text: failed });
+			toast({ text: failed, tone: "error" });
 		} finally {
 			setBusy(false);
 			store.reload(key);

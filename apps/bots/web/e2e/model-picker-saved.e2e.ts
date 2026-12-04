@@ -42,7 +42,7 @@ test("a star that cannot be saved is taken back, and says so", async ({ page }) 
 	const star = panel.getByRole("button", { name: /^Star / }).first();
 	const name = (await star.getAttribute("aria-label"))!.replace(/^Star /, "");
 	await star.click();
-	await expect(page.getByText("Favorites were not saved.")).toBeVisible();
+	await expect(page.locator(".kb-toast-layer").getByText("Favorites were not saved")).toBeVisible();
 	await expect(panel.getByRole("button", { name: `Star ${name}` })).toHaveAttribute("aria-pressed", "false");
 	expect(((await (await page.request.get("/api/account")).json()) as { favoriteModels: unknown[] }).favoriteModels).toEqual([]);
 });

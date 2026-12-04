@@ -53,7 +53,7 @@ export function Dialog({
 					aria-describedby={undefined}
 					// A toast shows above it: pressing one (Undo, Reload) is not a click outside that closes it.
 					onInteractOutside={(event) => {
-						if ((event.target as Element | null)?.closest?.(".kb-toast-viewport")) event.preventDefault();
+						if ((event.target as Element | null)?.closest?.(".kb-toast-layer")) event.preventDefault();
 					}}
 					onOpenAutoFocus={
 						onOpenAutoFocus ??

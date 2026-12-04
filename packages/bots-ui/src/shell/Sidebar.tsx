@@ -124,7 +124,11 @@ export function Sidebar({ route, onSearch, header }: SidebarProps) {
 			if (order) await store.api.setPins({ itemIds: order });
 		} catch {
 			store.reload(BOTS);
-			toast({ text: `Couldn't ${item.pinned === pin ? "move" : pin ? "pin" : "unpin"} ${item.name}. Try again.` });
+			toast({
+				text: `Couldn't ${item.pinned === pin ? "move" : pin ? "pin" : "unpin"} ${item.name}`,
+				detail: "Try again.",
+				tone: "error",
+			});
 		}
 	};
 	const drop = (final: PinDrag) => {
@@ -679,7 +683,10 @@ function BotMenu({
 						onSelect={async () => {
 							await patch(store.api.pauseBot({ botId: bot.id }));
 							toast({
-								text: `${bot.name} paused. Nothing new starts until you resume it.`,
+								text: `${bot.name} paused`,
+								detail: "Nothing new starts until you resume it.",
+								bot,
+								mood: "sleeping",
 								action: { label: "Resume", onAction: () => void patch(store.api.resumeBot({ botId: bot.id })) },
 							});
 						}}
@@ -703,6 +710,8 @@ function BotMenu({
 						await patch(store.api.archiveBot({ botId: bot.id }));
 						toast({
 							text: `${bot.name} archived`,
+							bot,
+							mood: "drowsy",
 							action: { label: "Undo", onAction: () => void patch(store.api.restoreBot({ botId: bot.id })) },
 						});
 					}}

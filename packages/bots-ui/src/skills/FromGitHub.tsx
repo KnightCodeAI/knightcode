@@ -43,9 +43,11 @@ export function FromGitHub({ onClose, onAdded }: { onClose: () => void; onAdded:
 			onAdded();
 			if (missing)
 				toast({
-					text: `${missing === 1 ? "1 file" : `${missing} files`} could not be brought from GitHub; the skills were added without ${missing === 1 ? "it" : "them"}.`,
+					text: `Added ${skills.length === 1 ? "1 skill" : `${skills.length} skills`}`,
+					detail: `${missing === 1 ? "1 file" : `${missing} files`} could not be brought from GitHub; the skills were added without ${missing === 1 ? "it" : "them"}.`,
+					tone: "warning",
 				});
-			else toast({ text: `Added ${skills.length === 1 ? "1 skill" : `${skills.length} skills`}.` });
+			else toast({ text: `Added ${skills.length === 1 ? "1 skill" : `${skills.length} skills`}`, tone: "success" });
 			onClose();
 		} catch (cause) {
 			setProblem(said(cause, "The skills were not added."));

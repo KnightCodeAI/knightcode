@@ -308,7 +308,6 @@
 	}
 }
 
-
 /* Switch */
 .kb-switch {
 	position: relative;
@@ -528,48 +527,11 @@
 	}
 }
 
-/* Toast */
-.kb-toast-viewport {
-	position: fixed;
-	/* Above the message box at the foot of the chat, not over it. */
-	bottom: calc(var(--kb-space-24) + 64px);
-	left: 50%;
-	z-index: 10004;
-	display: flex;
-	flex-direction: column;
-	gap: var(--kb-space-8);
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	transform: translateX(-50%);
-	outline: none;
-}
-.kb-toast {
-	display: flex;
-	align-items: center;
-	gap: var(--kb-space-12);
-	padding: var(--kb-space-10) var(--kb-space-14);
-	border-radius: var(--kb-radius-lg);
-	background-color: var(--kb-color-surface);
-	box-shadow: var(--kb-shadow-popover), var(--kb-shadow-card);
-	color: var(--kb-color-text);
-	font-size: var(--kb-font-size-md);
-	line-height: var(--kb-line-height-md);
-	animation: kb-toast-in var(--kb-duration-enter) var(--kb-ease-out);
-}
-@keyframes kb-toast-in {
-	from {
-		opacity: 0;
-		transform: translateY(8px) scale(0.985);
-	}
-}
-
 @media (prefers-reduced-motion: reduce) {
 	.kb-floating,
 	.kb-tooltip,
 	.kb-dialog,
 	.kb-dialog-scrim,
-	.kb-toast,
 	.kb-skeleton {
 		animation: none;
 	}
@@ -739,24 +701,71 @@
 		animation-name: kb-fade-out;
 	}
 }
-/* The toasts' own top layer: it covers the window but lets every click through except on a toast. */
+
+/* Toasts: one island (Toast.tsx), inverted against the page, in the app's type. Its top layer covers the window but
+   lets every click through except on the island. Toast.tsx says where it sits: top right under the toolbar's buttons,
+   or at the very top above an open dialog or sheet. Tone colours are the deeper ones on a light island (dark
+   theme) and the brighter ones on a dark island (light theme), so each holds its contrast. */
 .kb-toast-layer {
+	--kb-toast-fill: var(--kb-color-inverse);
+	--kb-toast-ink: var(--kb-color-text-inverted);
+	--sileo-state-success: #00854a;
+	--sileo-state-error: #cd2834;
+	--sileo-state-warning: #aa6300;
+	--sileo-state-info: var(--kb-toast-ink);
+	--sileo-state-action: var(--kb-toast-ink);
 	pointer-events: none;
 }
-.kb-toast-layer .kb-toast-viewport {
-	pointer-events: auto;
-}
-/* While a dialog or sheet is open its own buttons sit at the bottom: toasts come in at the top instead, clear of them. */
-body:has(.kb-layer:popover-open :is(.kb-dialog, .kb-sheet)) .kb-toast-viewport {
-	top: var(--kb-space-16);
-	bottom: auto;
-}
-body:has(.kb-layer:popover-open :is(.kb-dialog, .kb-sheet)) .kb-toast {
-	animation-name: kb-toast-in-top;
-}
-@keyframes kb-toast-in-top {
-	from {
-		opacity: 0;
-		transform: translateY(-8px) scale(0.985);
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme="dark"]) .kb-toast-layer {
+		--sileo-state-success: #00ba69;
+		--sileo-state-error: #ff6463;
+		--sileo-state-warning: #e28600;
 	}
+}
+[data-theme="light"] .kb-toast-layer {
+	--sileo-state-success: #00ba69;
+	--sileo-state-error: #ff6463;
+	--sileo-state-warning: #e28600;
+}
+.kb-toast-layer [data-sileo-viewport][data-position] {
+	top: var(--kb-toast-top, 0px);
+	pointer-events: none;
+	font-family: inherit;
+	/* Moves up when a dialog opens over the toolbar, and back down when it closes. */
+	transition: top var(--kb-duration-enter) var(--kb-ease-out);
+}
+.kb-toast-layer [data-sileo-toast] {
+	font: inherit;
+	color: var(--kb-toast-ink);
+}
+.kb-toast-layer :is([data-sileo-pill], [data-sileo-body]) {
+	fill: var(--kb-toast-fill);
+}
+.kb-toast-layer [data-sileo-svg] {
+	filter: drop-shadow(0 6px 16px rgb(0 0 0 / 0.18));
+}
+.kb-toast-layer [data-sileo-title] {
+	color: var(--kb-toast-ink);
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-md);
+	font-weight: var(--kb-font-weight-medium);
+	letter-spacing: var(--kb-tracking-base);
+	text-transform: none;
+}
+.kb-toast-layer [data-sileo-description] {
+	color: color-mix(in srgb, var(--kb-toast-ink) 66%, transparent);
+	font-size: var(--kb-font-size-md);
+	line-height: var(--kb-line-height-md);
+	letter-spacing: var(--kb-tracking-base);
+}
+.kb-toast-layer [data-sileo-button] {
+	font: inherit;
+	font-size: var(--kb-font-size-sm);
+	font-weight: var(--kb-font-weight-medium);
+	text-decoration: none;
+}
+.kb-toast-layer [data-sileo-badge].kb-toast__face {
+	padding: 0;
+	background-color: transparent;
 }

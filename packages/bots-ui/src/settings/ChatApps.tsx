@@ -62,7 +62,11 @@ function CodeRow({ app, name, bots }: { app: ChatAppId; name: string; bots: Bot[
 									.createChatAppCode({ app, botId: chosen })
 									.then(setCode)
 									.catch((error: unknown) =>
-										toast({ text: error instanceof Error ? error.message : "No code. Try again." }),
+										toast({
+											text: "No code",
+											detail: error instanceof Error ? error.message : "Try again.",
+											tone: "error",
+										}),
 									)
 							}
 						>

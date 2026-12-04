@@ -903,7 +903,7 @@ function CalendarFeed() {
 			await store.api.stopRoutineFeed({});
 			setUrl(undefined);
 			reload();
-			toast({ text: "The calendar link no longer works." });
+			toast({ text: "The calendar link no longer works", tone: "error" });
 		} finally {
 			setBusy(false);
 		}
@@ -911,7 +911,7 @@ function CalendarFeed() {
 	const copy = async () => {
 		if (!url) return;
 		await navigator.clipboard?.writeText(url).catch(() => undefined);
-		toast({ text: "Copied the calendar link" });
+		toast({ text: "Copied the calendar link", tone: "success" });
 	};
 	return (
 		<Popover

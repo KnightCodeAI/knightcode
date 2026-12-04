@@ -129,7 +129,7 @@ function PaneHead({ bot }: { bot: Bot }) {
 			// Another bot has the name: say so and keep the old one.
 			if (!(error instanceof ApiError && error.code === "name_taken")) throw error;
 			setName(bot.name);
-			toast({ text: error.message });
+			toast({ text: "Name not changed", detail: error.message, tone: "warning", bot });
 		}
 	};
 	return (

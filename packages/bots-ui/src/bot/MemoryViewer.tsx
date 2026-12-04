@@ -69,9 +69,11 @@ export function MemoryViewer({ bot, onClose }: { bot: Bot; onClose: () => void }
 		store.reload(key);
 		store.reload("memory:shared");
 		toast({
-			text: result.keptPrivate
-				? `Shared ${result.shared}. Kept ${result.keptPrivate} that looked private.`
-				: `Shared ${result.shared} with all your bots.`,
+			text: `Shared ${result.shared} with all your bots`,
+			detail: result.keptPrivate ? `Kept ${result.keptPrivate} that looked private.` : undefined,
+			tone: "success",
+			bot,
+			mood: "proud",
 		});
 	};
 	return (

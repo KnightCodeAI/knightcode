@@ -86,9 +86,15 @@ export function PageFrame({ page, preview, className }: PageFrameProps) {
 						...(message.label ? { label: message.label } : {}),
 					})
 					.then((result) =>
-						toast({ text: result.approval ? "That needs your approval first. It is in the chat." : "Started." }),
+						toast(
+							result.approval
+								? { text: "That needs your approval first", detail: "It is in the chat.", tone: "warning" }
+								: { text: "Started", tone: "success" },
+						),
 					)
-					.catch(() => toast({ text: "That did not start. Ask the bot about it in the chat." }));
+					.catch(() =>
+						toast({ text: "That did not start", detail: "Ask the bot about it in the chat.", tone: "error" }),
+					);
 		};
 		window.addEventListener("message", listener);
 		return () => window.removeEventListener("message", listener);

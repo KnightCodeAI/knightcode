@@ -19,14 +19,16 @@ export function SignedInDevices() {
 	const signOut = (id: string, name: string) =>
 		void store.api
 			.signOutDevice({ id })
-			.then(() => toast({ text: `Signed out ${name}.` }))
-			.catch(() => toast({ text: `${name} could not be signed out. Try again.` }))
+			.then(() => toast({ text: `Signed out ${name}`, tone: "success" }))
+			.catch(() => toast({ text: `${name} could not be signed out`, detail: "Try again.", tone: "error" }))
 			.finally(() => store.reload("devices"));
 	const signOutOthers = () =>
 		void store.api
 			.signOutOtherDevices({})
-			.then(({ signedOut }) => toast({ text: `Signed out ${signedOut} ${signedOut === 1 ? "device" : "devices"}.` }))
-			.catch(() => toast({ text: "The other devices could not be signed out. Try again." }))
+			.then(({ signedOut }) =>
+				toast({ text: `Signed out ${signedOut} ${signedOut === 1 ? "device" : "devices"}`, tone: "success" }),
+			)
+			.catch(() => toast({ text: "The other devices could not be signed out", detail: "Try again.", tone: "error" }))
 			.finally(() => store.reload("devices"));
 	return (
 		<SettingsSection title="Where you're signed in">

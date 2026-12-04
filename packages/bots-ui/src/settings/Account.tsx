@@ -65,7 +65,8 @@ export function Account() {
 		let passkey: unknown;
 		if (challenge) {
 			passkey = await confirmWithPasskey(challenge);
-			if (passkey === undefined) return toast({ text: "Export cancelled: the passkey check did not finish." });
+			if (passkey === undefined)
+				return toast({ text: "Export cancelled", detail: "The passkey check did not finish.", tone: "warning" });
 		}
 		const { fileId } = await store.api.exportAccount(passkey === undefined ? {} : { passkey });
 		const { url } = await store.api.getFile({ id: fileId });
@@ -82,13 +83,19 @@ export function Account() {
 			store.reload(BOTS);
 			store.reload("skills:all");
 			const { chats, files, pages } = data.leftBehind;
-			const kept = chats + files + pages > 0 ? " Chats, files and pages stay in the export file." : "";
-			const missed = done.failed.length ? ` Not brought back: ${done.failed.join(", ")}.` : "";
+			const kept = chats + files + pages > 0 ? "Chats, files and pages stay in the export file." : "";
+			const missed = done.failed.length ? `Not brought back: ${done.failed.join(", ")}.` : "";
 			toast({
-				text: `Imported ${done.bots} ${done.bots === 1 ? "bot" : "bots"} and ${done.skills} ${done.skills === 1 ? "skill" : "skills"}.${kept}${missed}`,
+				text: `Imported ${done.bots} ${done.bots === 1 ? "bot" : "bots"} and ${done.skills} ${done.skills === 1 ? "skill" : "skills"}`,
+				detail: [kept, missed].filter(Boolean).join(" ") || undefined,
+				tone: done.failed.length ? "warning" : "success",
 			});
 		} catch (cause) {
-			toast({ text: cause instanceof Error ? cause.message : "That export could not be read." });
+			toast({
+				text: "That export could not be read",
+				detail: cause instanceof Error ? cause.message : undefined,
+				tone: "error",
+			});
 		} finally {
 			setImporting(false);
 		}
@@ -104,7 +111,7 @@ export function Account() {
 		const publicKey = parse ? parse(options) : (options as PublicKeyCredentialCreationOptions);
 		const credential = (await navigator.credentials?.create({ publicKey }).catch(() => null)) as
 			(Credential & { toJSON?: () => unknown }) | null;
-		if (!credential) return toast({ text: "Passkey not added." });
+		if (!credential) return toast({ text: "Passkey not added", tone: "warning" });
 		await store.api.addPasskey({ name: "This device", response: credential.toJSON?.() ?? credential });
 		store.reload("sign-in");
 	};

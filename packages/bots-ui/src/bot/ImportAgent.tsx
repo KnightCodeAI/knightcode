@@ -151,7 +151,7 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 			const added = await store.api.importTeam({ team, bots: teamBots });
 			store.reload(BOTS);
 			if (added.unmatchedPlugins.length)
-				toast({ text: `Not in the catalog yet: ${added.unmatchedPlugins.join(", ")}` });
+				toast({ text: "Not in the catalog yet", detail: added.unmatchedPlugins.join(", "), tone: "warning" });
 			const group = added.groups[0];
 			if (group) navigate({ name: "group", groupId: group.id });
 			else if (added.bots[0]) navigate({ name: "bot", botId: added.bots[0].id, pane: "closed" });
@@ -176,7 +176,8 @@ export function ImportAgent({ tabs, onCancel }: { tabs: ReactNode; onCancel: () 
 				runSetup: selection.runSetup,
 			});
 			store.reload(BOTS);
-			if (unmatchedPlugins.length) toast({ text: `Not in the catalog yet: ${unmatchedPlugins.join(", ")}` });
+			if (unmatchedPlugins.length)
+				toast({ text: "Not in the catalog yet", detail: unmatchedPlugins.join(", "), tone: "warning" });
 			navigate({ name: "bot", botId: bot.id, pane: "closed" });
 		} catch (cause) {
 			setProblem(describeError(cause));

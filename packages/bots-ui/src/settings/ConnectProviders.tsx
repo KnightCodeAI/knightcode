@@ -207,7 +207,11 @@ function ProviderRow({
 	const toast = useToast();
 	const desktop = useDesktopHost();
 	const failed = (error: unknown) =>
-		toast({ text: `${provider.name}: ${error instanceof Error ? error.message : "that did not work"}` });
+		toast({
+			text: `${provider.name} did not connect`,
+			detail: error instanceof Error ? error.message : undefined,
+			tone: "error",
+		});
 	const [key, setKey] = useState("");
 	const [settings, setSettings] = useState<Record<string, string>>({});
 	const [signingIn, setSigningIn] = useState(false);

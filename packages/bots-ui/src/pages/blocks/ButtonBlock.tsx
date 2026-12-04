@@ -14,7 +14,11 @@ export function ButtonBlock({ block, pageId }: { block: Extract<PageBlock, { typ
 		setBusy(true);
 		try {
 			const result = await store.api.pressPageButton({ id: pageId, blockId: block.id });
-			toast({ text: result.approval ? "That needs your approval first. It is in the bot's chat." : "Started." });
+			toast(
+				result.approval
+					? { text: "That needs your approval first", detail: "It is in the bot's chat.", tone: "warning" }
+					: { text: "Started", tone: "success" },
+			);
 		} finally {
 			setBusy(false);
 		}

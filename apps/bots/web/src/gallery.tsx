@@ -36,7 +36,7 @@ export function Row({ title, children }: { title: string; children: ReactNode })
 function ToastDemo() {
 	const show = useToast();
 	return (
-		<Button onClick={() => show({ text: "Renamed to Rex", action: { label: "Undo", onAction: () => undefined } })}>
+		<Button onClick={() => show({ text: "Renamed to Rex", tone: "success", action: { label: "Undo", onAction: () => undefined } })}>
 			Show toast
 		</Button>
 	);

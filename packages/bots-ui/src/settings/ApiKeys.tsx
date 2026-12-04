@@ -262,7 +262,9 @@ function CopyBlock({ text, label }: { text: string; label: string }) {
 							setCopied(true);
 							setTimeout(() => setCopied(false), 1500);
 						})
-						.catch(() => toast({ text: "Copying was blocked. Select the text and copy it." }))
+						.catch(() =>
+							toast({ text: "Copying was blocked", detail: "Select the text and copy it.", tone: "warning" }),
+						)
 				}
 			>
 				{copied ? <Check size={14} /> : <Copy size={14} />}

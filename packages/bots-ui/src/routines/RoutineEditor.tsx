@@ -247,7 +247,7 @@ function Editor({
 			// Its next runs and history: the calendar shows the routine as saved.
 			store.reloadAll("routine-calendar:");
 			store.reloadAll("runs:");
-			toast({ text: `Saved "${fields.name}"` });
+			toast({ text: `Saved "${fields.name}"`, tone: "success", bot, mood: "approving" });
 			// Saved: the sheet closes, back to the bot's details, where the routine's row shows the change.
 			dirtyRef.current = false;
 			onClose();
@@ -397,7 +397,13 @@ function Editor({
 								onClick={() =>
 									void store.api.testRoutine({ id: routine.id }).then(() => {
 										store.reload(runsKey);
-										toast({ text: `Test run of "${routine.name}" started: it shows in the chat and in Run history` });
+										toast({
+											text: "Test run started",
+											detail: `"${routine.name}" shows in the chat and in Run history.`,
+											tone: "success",
+											bot,
+											mood: "working",
+										});
 									})
 								}
 							>

@@ -161,7 +161,9 @@ export function SharePopover({
 			<div className="kb-share__actions">
 				<Button
 					variant="secondary"
-					onClick={() => void navigator.clipboard.writeText(link).then(() => toast({ text: "Link copied" }))}
+					onClick={() =>
+						void navigator.clipboard.writeText(link).then(() => toast({ text: "Link copied", tone: "success" }))
+					}
 				>
 					<Copy size={14} /> Copy link
 				</Button>

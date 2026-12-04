@@ -375,12 +375,18 @@ function WebhookFields({
 		setTesting(true);
 		try {
 			const result = await store.api.testWebhook({ id: routineId });
-			toast({
-				text: result.fired > 0 ? "Test event sent: the routine is running." : (result.ignored ?? "Nothing ran."),
-			});
+			toast(
+				result.fired > 0
+					? { text: "Test event sent", detail: "The routine is running.", tone: "success" }
+					: { text: "Nothing ran", detail: result.ignored, tone: "warning" },
+			);
 			store.reload(`runs:routine:${routineId}`);
 		} catch (error) {
-			toast({ text: error instanceof Error ? error.message : String(error) });
+			toast({
+				text: "The test event was not sent",
+				detail: error instanceof Error ? error.message : String(error),
+				tone: "error",
+			});
 		} finally {
 			setTesting(false);
 		}
