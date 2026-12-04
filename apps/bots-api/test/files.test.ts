@@ -29,7 +29,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 	});
 
 	const requests = async () =>
-		((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string; recent: string; tools: string[]; tool?: string }[] })
+		((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__requests`)).json()) as { requests: { bot?: string; user: string; recent: string; system: string; tools: string[]; tool?: string }[] })
 			.requests;
 
 	it("stores files sealed and lists knowledge files per bot", async () => {
@@ -143,7 +143,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 		socket.send({ type: "submit", botId: bot.id, text: "How do you sign off?", requestId: "r-know" });
 		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 20_000 }).toBe("assistant: Done reading.");
 		const seen = (await requests()).filter((request) => request.bot === "Scholar");
-		expect(seen[0]!.recent).toContain("Your knowledge files (read one with read_knowledge):\n- style.md");
+		expect(seen[0]!.system).toContain("Your knowledge files (read one with read_knowledge):\n- style.md");
 		expect(seen.some((request) => request.tool?.includes("Always sign off with Cheers."))).toBe(true);
 		socket.ws.close();
 	}, 60_000);

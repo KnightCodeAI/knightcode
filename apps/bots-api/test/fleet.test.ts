@@ -124,6 +124,8 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 		await expect.poll(offered, { timeout: 20_000 }).toEqual(expect.arrayContaining([...FLEET_TOOL_NAMES]));
 		// The owner's run answered (as the Worker's test waited for its answer) before the email arrives.
 		await expect.poll(() => socket.messages(chief.id).at(-1), { timeout: 20_000 }).toBe("assistant: ok");
+		// Someone the account's bots wrote to: only a known sender's mail starts a run.
+		await harness.database.query("INSERT INTO mail_sends (account_id, recipient, day, is_new, at) VALUES ($1, $2, '2026-01-01', true, 0)", [accountId, "someone@example.com"]);
 		await postMail(front, MAIL_SECRET, {
 			from: "Someone <someone@example.com>",
 			to: `chief.${handle}@bots.knightcode.dev`,
