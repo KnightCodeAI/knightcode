@@ -595,6 +595,7 @@
 }
 
 /* An action that cannot be undone (Delete, Disconnect): the secondary pill with its label in the danger colour. */
-.kb-button--danger.kb-button {
+/* Not on the red primary button (a page's Delete), whose label stays white. */
+.kb-button--danger.kb-button:not(.kb-button--primary) {
 	color: var(--kb-color-danger);
 }
