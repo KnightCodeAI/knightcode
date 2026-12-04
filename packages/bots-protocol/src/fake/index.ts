@@ -538,6 +538,10 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		},
 		listPins: ({ botId }) => ({ pins: pins.get(bot(botId).id) ?? [] }),
 		listSavedSteps: ({ botId }) => ({ savedSteps: savedSteps.get(bot(botId).id) ?? [] }),
+		stopTabRecording: ({ botId }) => {
+			bot(botId);
+			return { ok: true };
+		},
 		deleteSavedSteps: ({ botId, id }) => {
 			savedSteps.set(
 				bot(botId).id,

@@ -116,6 +116,8 @@ export interface RouteDependencies {
 	inbox: BotInboxConfig;
 	/** Hands a bot a note for the model only (a card's answer); it starts the bot again, or waits behind its run. */
 	tellBot(accountId: string, botId: string, note: string, requestId: string): Promise<void>;
+	/** Ends a bot's tab video and posts it in its chat (the owner's Stop). */
+	finishRecording(accountId: string, botId: string): Promise<void>;
 	/** The connectors' routes: the account's connectors, the signal that a bot's apps changed, the panels' origin. */
 	connectorRoutes: ConnectorRoutes;
 	/** The channels' routes: the mail domain, Slack's install. */

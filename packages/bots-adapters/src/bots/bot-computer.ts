@@ -14,7 +14,7 @@ import {
 	siteChecker,
 } from "@knightcode/bots-core/approvals";
 import { END_TURN, type WriteAdapter } from "@knightcode/bots-core/actions";
-import { SettingsStore } from "@knightcode/bots-core/bots";
+import { botEntity, meta, SettingsStore, setMeta, TAB_RECORDING_KEY } from "@knightcode/bots-core/bots";
 import { NotesStore } from "@knightcode/bots-core/memory";
 import {
 	botUserFor,
@@ -24,6 +24,7 @@ import {
 	type ComputerRefusal,
 	computerTools,
 	browserRunTool,
+	clockOf,
 	metaSavedSteps,
 	savedStepsTool,
 	StepRecorder,
@@ -33,6 +34,7 @@ import { loadQuickJSWasm } from "@knightcode/codemode";
 import { InlineCodemodeSandbox } from "@knightcode/codemode/portable";
 import { addHostEntry, ASKED_OWNER, COMPUTER_ALLOWED_NOTE } from "@knightcode/bots-core/threads";
 import { vaultEnvironment } from "@knightcode/bots-core/vault";
+import { appendAccountEvent } from "@knightcode/bots-db";
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { ToolRegistration } from "@knightcode/durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@knightcode/durable/tools";
@@ -73,6 +75,8 @@ export interface BotComputer {
 	tools(): ToolRegistration[];
 	/** A new run starts: the browser steps kept for saving start again. */
 	newRun(): void;
+	/** Ends the bot's tab video, if one runs or ended by itself, and posts it in the chat. */
+	finishRecording(): Promise<void>;
 	/** Types an approved purchase's card field into the bot's page, masked (fill_card). */
 	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
 	/** A file on the computer (`~/` is the bot's home), up to 25 MB; why not when it cannot be read. */
@@ -153,6 +157,40 @@ export async function botComputer(
 	};
 	const save = botOutput({ database, storage: files.storage, kek: actions.kek }, accountId, botId);
 	const post = postFiles(actions, accountId, botId);
+	// The bot's tab video: its start kept on the bot (the owner sees it and can stop it), and a finished one posted in
+	// the chat as its own message, as a screenshot is.
+	const recordingChanged = async (since: number | undefined) => {
+		const bot = await database.account(accountId, async (sql) => {
+			if (since === undefined)
+				await sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key = $2", [botId, TAB_RECORDING_KEY]);
+			else await setMeta(sql, accountId, botId, TAB_RECORDING_KEY, String(since));
+			return botEntity(sql, accountId, botId);
+		});
+		await appendAccountEvent(actions.pool, accountId, { kind: "bot", bot });
+	};
+	const recorded = async (result: BrowserResult): Promise<BrowserResult> => {
+		const recording = result.recording;
+		if (!recording) return result;
+		if (recording.active) {
+			await recordingChanged(recording.startedAt ?? Date.now());
+			return result;
+		}
+		await recordingChanged(undefined);
+		const { data, ...told } = recording;
+		const shown = { ...result, recording: told };
+		if (!recording.path) return shown;
+		// The video came back with the answer; one too large for that is read off the computer.
+		const read = data ? { bytes: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) } : await readFile(recording.path);
+		if ("error" in read)
+			return { ...shown, error: `The recording was saved at ${recording.path} but could not be posted: ${read.error}` };
+		const length = recording.seconds !== undefined ? ` (${clockOf(recording.seconds)})` : "";
+		// Named by its length (the chat dates the message; a clock time here would be the server's, not the owner's).
+		const seconds = Math.round(recording.seconds ?? 0);
+		const fileName = `Tab recording (${seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`}).mp4`;
+		const file = await save({ name: fileName, mime: "video/mp4", bytes: read.bytes });
+		await post(`Recording of my browser tab${length}${recording.note ? `: ${recording.note}` : ""}.`, [file]);
+		return { ...shown, posted: fileName };
+	};
 	// The page the browser last showed, for checking what the bot types into it.
 	let page: string | undefined;
 	const checkComputer = computerChecker(gateContext(actions, accountId, botId));
@@ -171,6 +209,7 @@ export async function botComputer(
 			if (request.action !== "location" && request.action !== "dialog" && request.action !== "fill")
 				await database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web"));
 			const result = await computerBrowser(computers, await name(), botId, request);
+			if (request.action === "record") return recorded(result);
 			// A dialog's words are the page's too.
 			if (result.dialog) await database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web"));
 			if (result.url) page = result.url;
@@ -209,6 +248,11 @@ export async function botComputer(
 	const savedSteps = metaSavedSteps((work) => database.account(accountId, work), accountId, botId);
 	return {
 		newRun: () => recorder.clear(),
+		finishRecording: async () => {
+			const since = await database.account(accountId, (sql) => meta(sql, botId, TAB_RECORDING_KEY));
+			if (!since) return;
+			await access.browser({ action: "record", stop: true });
+		},
 		name,
 		hold,
 		release,

@@ -87,7 +87,18 @@ export function InfoPane({ bot, view, routineId }: InfoPaneProps) {
 								items={[
 									{ value: "details", label: "Details" },
 									{ value: "library", label: "Library" },
-									{ value: "computer", label: "Computer" },
+									{
+										value: "computer",
+										// While it records its tab, a red dot says so from the other tabs.
+										label:
+											bot.recordingSince !== undefined ? (
+												<span className="kb-pane__tab-recording">
+													Computer <span className="kb-tab-recording__dot" aria-label="recording" />
+												</span>
+											) : (
+												"Computer"
+											),
+									},
 								]}
 							/>
 						</div>

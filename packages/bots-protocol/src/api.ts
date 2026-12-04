@@ -323,6 +323,8 @@ export const ROUTES = [
 		Obj({ savedSteps: Type.Array(SavedStepsSchema) }),
 	),
 	route("deleteSavedSteps", "DELETE", "/api/bots/:botId/saved-steps/:id", Obj({ botId: Id, id: Id }), Ok),
+	/** Ends the bot's video of its browser tab; the video is posted in its chat. */
+	route("stopTabRecording", "POST", "/api/bots/:botId/recording/stop", Obj({ botId: Id }), Ok),
 	/** Pins a message (again, it moves to the top); past PINS_MAX the oldest pin goes. */
 	route(
 		"pinMessage",

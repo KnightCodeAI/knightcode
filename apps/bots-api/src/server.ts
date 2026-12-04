@@ -308,6 +308,14 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			routineRoutes: { config: routines, appOrigin: composition.appOrigin },
 			computerRoutes: { config: computers, screens },
 			toolChoices: (accountId, botId) => host.toolChoices(botId, accountId),
+			finishRecording: async (accountId, botId) => {
+				const computer = await botComputer(computers, actions, { storage: composition.storage }, accountId, botId);
+				try {
+					await computer.finishRecording();
+				} finally {
+					await computer.release();
+				}
+			},
 			desktop,
 			codingRoutes: { config: coding },
 			billingRoutes: { payments, ...(finance ? { finance } : {}), appOrigin: composition.appOrigin, jobs: composition.jobs },

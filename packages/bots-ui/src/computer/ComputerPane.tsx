@@ -216,6 +216,7 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 					</span>
 				</span>
 			</div>
+			{bot.recordingSince !== undefined && <TabRecordingBar bot={bot} since={bot.recordingSince} />}
 			<div className="kb-computer__tools" role="toolbar" aria-label="Computer tools">
 				<button
 					type="button"
@@ -780,4 +781,34 @@ function useCapability(botId: string, wanted: boolean) {
 		};
 	}, [store, botId, wanted, attempt]);
 	return { url, error, retry: () => setAttempt((current) => current + 1) };
+}
+
+/** While the bot records its browser tab: how long so far, and Stop, which ends it and posts the video in the chat. */
+export function TabRecordingBar({ bot, since }: { bot: Bot; since: number }) {
+	const store = useStore();
+	const elapsed = useElapsed(since);
+	const [stopping, setStopping] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const stop = async () => {
+		setStopping(true);
+		setFailed(false);
+		try {
+			await store.api.stopTabRecording({ botId: bot.id });
+		} catch {
+			setFailed(true);
+		} finally {
+			setStopping(false);
+		}
+	};
+	return (
+		<div className="kb-tab-recording" role="status">
+			<span className="kb-tab-recording__dot" aria-hidden />
+			<span className="kb-tab-recording__text">
+				{failed ? "Couldn't stop the recording. Try again." : `Recording ${bot.name}'s tab · ${elapsed}`}
+			</span>
+			<button type="button" className="kb-link-button" disabled={stopping} onClick={() => void stop()}>
+				{stopping ? "Stopping…" : "Stop"}
+			</button>
+		</div>
+	);
 }

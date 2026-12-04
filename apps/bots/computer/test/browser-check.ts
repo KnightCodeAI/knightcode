@@ -21,6 +21,7 @@ type Result = {
 	downloads?: string[];
 	challenge?: string;
 	uncertain?: boolean;
+	recording?: { active: boolean; startedAt?: number; path?: string; seconds?: number; bytes?: number; note?: string; data?: string };
 };
 
 async function browser(request: Record<string, unknown>): Promise<Result> {
@@ -140,6 +141,31 @@ const stuck = await browser({ action: "snapshot" });
 check("a frozen page is reported", stuck.error?.includes("not answering"), stuck);
 const reopened = await browser({ action: "snapshot" });
 check("a page frozen again is opened again", reopened.error?.includes("closed and opened again") && reopened.url === `${SITE}/hang`, reopened);
+
+// A video of the tab: frames while the page changes, an MP4 at the end; a second start says it already records.
+await browser({ action: "navigate", url: `${SITE}/` });
+const started = await browser({ action: "record" });
+check("starts a video of the tab", started.recording?.active === true && (started.recording.startedAt ?? 0) > 0, started);
+const twice = await browser({ action: "record" });
+check("a second start keeps the one running", twice.recording?.note?.includes("already"), twice);
+for (let i = 0; i < 4; i++) {
+	await browser({ action: "evaluate", script: `document.body.style.background = '${["#fdd", "#dfd", "#ddf", "#ffd"][i]}'` });
+	await Bun.sleep(600);
+}
+const video = await browser({ action: "record", stop: true });
+const bytes = Uint8Array.from(atob(video.recording?.data ?? ""), (c) => c.charCodeAt(0));
+check("stops into an MP4 file in the bot's Videos", video.recording?.path?.startsWith(`/home/${user}/Videos/tab-`) && video.recording.path.endsWith(".mp4"), video.recording?.path);
+check("the video is long enough and comes back with the answer", (video.recording?.seconds ?? 0) >= 2 && bytes.length === video.recording?.bytes && bytes.length > 2_000, { ...video.recording, data: bytes.length });
+check("the file is an MP4", new TextDecoder().decode(bytes.slice(4, 8)) === "ftyp", new TextDecoder().decode(bytes.slice(0, 12)));
+const none = await browser({ action: "record", stop: true });
+check("stopping again says nothing records", none.recording?.note === "Not recording." && !none.recording.path, none);
+// One still running when the computer saves ends then, and is kept for the bot.
+await browser({ action: "record" });
+await Bun.sleep(1_200);
+const beforeSave = await fetch(`${base}/export`, { method: "POST", headers: { "x-bridge-token": token! } });
+await beforeSave.arrayBuffer();
+const kept = await browser({ action: "record", stop: true });
+check("a video running at a save is kept", kept.recording?.note?.includes("saved") && (kept.recording.bytes ?? 0) > 0, { ...kept.recording, data: undefined });
 
 // A sign-in kept only in a session cookie lasts through a save (Chrome closes, then starts again).
 await browser({ action: "navigate", url: `${SITE}/` });

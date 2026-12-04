@@ -1038,3 +1038,42 @@
 		inset: -8px;
 	}
 }
+
+/* The bot records its tab: a red dot, the time so far, and Stop. */
+.kb-tab-recording {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-6) var(--kb-space-12);
+	border: 1px solid var(--kb-color-border-subtle);
+	border-radius: var(--kb-radius-lg);
+	font-size: var(--kb-font-size-sm);
+}
+.kb-tab-recording__dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--kb-color-danger);
+	animation: kb-tab-recording-pulse 1.6s ease-in-out infinite;
+}
+.kb-tab-recording__text {
+	flex: 1;
+	min-width: 0;
+	font-variant-numeric: tabular-nums;
+}
+@keyframes kb-tab-recording-pulse {
+	50% {
+		opacity: 0.35;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-tab-recording__dot {
+		animation: none;
+	}
+}
+.kb-pane__tab-recording {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+}

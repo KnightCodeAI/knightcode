@@ -2063,6 +2063,22 @@
 .kb-entry--user .kb-shots {
 	align-items: flex-end;
 }
+/* A video in the chat: as wide as a message, at the recording's own shape. */
+.kb-video {
+	display: block;
+	width: min(var(--kb-layout-message), 100%);
+	max-height: 360px;
+	border-radius: var(--kb-radius-card);
+	background: var(--kb-color-fill);
+}
+.kb-video--loading {
+	aspect-ratio: 16 / 10;
+}
+.kb-preview video {
+	display: block;
+	width: 100%;
+	max-height: 70vh;
+}
 /* A picture in the chat is 192px tall at its own aspect (measured), no wider than a message. */
 .kb-shot {
 	display: block;

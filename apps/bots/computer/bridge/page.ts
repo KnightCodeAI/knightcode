@@ -35,7 +35,9 @@ export type BrowserRequest =
 	| { action: "evaluate"; script: string }
 	| { action: "screenshot"; ref?: string }
 	| { action: "upload"; ref: string; paths: string[] }
-	| { action: "downloads" };
+	| { action: "downloads" }
+	/** A video of the tab: browser.ts and record.ts, not the page's session. */
+	| { action: "record"; stop?: boolean };
 
 const SNAPSHOT_LINES = 400;
 /** How much of the page's visible text a snapshot carries. */
@@ -464,7 +466,8 @@ export async function pageAction(send: Send, user: string, request: BrowserReque
 			return { ...(await pageInfo(send)), downloads: downloadedFiles(user) };
 		case "tabs":
 		case "tab":
-			return { error: "Tabs are answered by the browser." };
+		case "record":
+			return { error: "Tabs and videos are answered by the browser." };
 		case "act":
 		case "fill": {
 			if (request.action === "act" && request.do === "scroll" && request.ref === "page") {

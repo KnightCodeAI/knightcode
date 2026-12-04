@@ -38,6 +38,12 @@ export const THREAD_HANDLERS: Handlers = {
 	listSavedSteps: async (deps, principal, { botId }) => ({
 		savedSteps: (await inBot(deps, principal, botId, (sql) => readSavedSteps(sql, botId))).map(savedStepsEntity),
 	}),
+	stopTabRecording: async (deps, principal, { botId }) => {
+		// Only the owner's own bot.
+		await inBot(deps, principal, botId, async () => undefined);
+		await deps.finishRecording(principal.accountId, botId);
+		return { ok: true };
+	},
 	deleteSavedSteps: async (deps, principal, { botId, id }) => {
 		const gone = await inBot(deps, principal, botId, (sql) =>
 			metaSavedSteps((work) => work(sql), principal.accountId, botId).forget(id),

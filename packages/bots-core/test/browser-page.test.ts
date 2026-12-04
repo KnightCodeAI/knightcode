@@ -187,4 +187,38 @@ describe("the computer check", () => {
 		for (const action of ["tabs", "read", "screenshot", "wait", "downloads", "new_tab"])
 			expect(computerActionShown("browser_page", { action }, "https://shop.example/")).toBeUndefined();
 	});
+
+	it("starts and stops a video of the tab, saying where the video went", async () => {
+		const { requests, call, said } = bench((request) =>
+			request.action === "record" && request.stop
+				? {
+						recording: { active: false, path: "/home/u/Videos/tab-1.mp4", seconds: 42, bytes: 1000 },
+						posted: "Tab recording.mp4",
+					}
+				: { url: "https://shop.example/", title: "Shop", recording: { active: true, startedAt: 1 } },
+		);
+		expect(said(await call("browser_page", { action: "record" }))).toContain(
+			"Recording this tab: everything on it from now is in the video",
+		);
+		expect(said(await call("browser_page", { action: "stop_recording" }))).toBe(
+			"The recording (0:42) is in the chat as Tab recording.mp4.",
+		);
+		expect(requests).toEqual([{ action: "record" }, { action: "record", stop: true }]);
+	});
+
+	it("says when there was no video, and where an unposted one is", async () => {
+		const none = bench(() => ({ recording: { active: false, note: "Not recording." } }));
+		expect(none.said(await none.call("browser_page", { action: "stop_recording" }))).toBe("Not recording.");
+		const kept = bench(() => ({
+			recording: {
+				active: false,
+				path: "/home/u/Videos/t.mp4",
+				seconds: 300,
+				note: "it stopped by itself after 5 minutes",
+			},
+		}));
+		expect(kept.said(await kept.call("browser_page", { action: "stop_recording" }))).toBe(
+			"The recording (5:00) is saved at /home/u/Videos/t.mp4; it stopped by itself after 5 minutes. Share it with share_file.",
+		);
+	});
 });

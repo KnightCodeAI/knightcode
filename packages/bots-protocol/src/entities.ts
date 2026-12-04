@@ -350,6 +350,8 @@ export const BotSchema = Type.Object({
 	finishCheck: Opt(Type.Boolean()),
 	/** Example first tasks, shown in its empty chat to put in the message box; absent: general ones. */
 	starters: Opt(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 3 })),
+	/** When its video of its browser tab started, while one runs. */
+	recordingSince: Opt(Time),
 	status: BotStatusSchema,
 	pinned: Type.Boolean(),
 	archived: Type.Boolean(),

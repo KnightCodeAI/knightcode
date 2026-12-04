@@ -882,8 +882,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			await storeWake(database, accountId, botId, wake);
 			await rearmBot(routines, accountId, botId);
 			if (wake.active) return;
-			// Work done: the computer may sleep once nothing else holds it.
-			void computers.get(botId)?.release();
+			// Work done: a tab video still running ends and goes to the chat, then the computer may sleep once nothing else
+			// holds it.
+			const computer = computers.get(botId);
+			void (async () => {
+				await computer?.finishRecording().catch((error: unknown) => console.error(`bot ${botId}: tab video`, error));
+				await computer?.release();
+			})();
 			// The next run starts its own count of quiet time, and credentials the owner gave for this task only are
 			// deleted now its work has ended.
 			aliveAt.delete(botId);

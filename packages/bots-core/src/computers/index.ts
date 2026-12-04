@@ -3,6 +3,9 @@
 export { BLOCKED_HOSTS, BLOCKED_PORTS, CONNECTIONS_PER_SECOND, hostsBlock, netguardConfig } from "./abuse.ts";
 export {
 	browserOutput,
+	clockOf,
+	RECORDING_MAX_SECONDS,
+	type TabRecording,
 	type BrowserRequest,
 	type BrowserResult,
 	type ComputerAccess,

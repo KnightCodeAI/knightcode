@@ -89,6 +89,14 @@ export async function botModel(sql: Sql, botId: string): Promise<{ provider: str
 }
 
 /** One bot as the client sees it. */
+/** Where the start of a bot's tab video is kept, while one runs (the computer sets and clears it). */
+export const TAB_RECORDING_KEY = "tab_recording";
+
+async function recordingSince(sql: Sql, botId: string): Promise<{ recordingSince?: number }> {
+	const since = Number((await meta(sql, botId, TAB_RECORDING_KEY)) ?? 0);
+	return since > 0 ? { recordingSince: since } : {};
+}
+
 export async function botEntity(sql: Sql, accountId: string, botId: string, sidebar?: Sidebar): Promise<Bot> {
 	const settings = await new SettingsStore(sql, accountId, botId).read();
 	const model = settings.model ?? (await botModel(sql, botId)) ?? { provider: "", modelId: "" };
@@ -123,6 +131,7 @@ export async function botEntity(sql: Sql, accountId: string, botId: string, side
 		...(settings.suggestSkills !== false ? { suggestSkills: true } : {}),
 		finishCheck: settings.finishCheck !== false,
 		...(settings.starters?.length ? { starters: settings.starters } : {}),
+		...(await recordingSince(sql, botId)),
 		status: ((await meta(sql, botId, "status")) ?? "idle") as Bot["status"],
 		...(settings.manager ? { manager: true } : {}),
 		...(last ? { lastActivityAt: Number(last) } : {}),

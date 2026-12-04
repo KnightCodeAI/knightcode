@@ -34,7 +34,25 @@ export type BrowserRequest =
 	/** Puts files on the computer (absolute paths) into the file field `ref`. */
 	| { action: "upload"; ref: string; paths: string[] }
 	/** The files in the bot's downloads folder, newest first. */
-	| { action: "downloads" };
+	| { action: "downloads" }
+	/** Starts a video of the bot's tab; `stop` ends it (or takes one that ended by itself) and gives its file. */
+	| { action: "record"; stop?: boolean };
+
+/** The most one tab video runs before it stops by itself. */
+export const RECORDING_MAX_SECONDS = 5 * 60;
+
+/** A tab video: running since `startedAt`, or finished, saved at `path` on the computer. */
+export type TabRecording = {
+	active: boolean;
+	startedAt?: number;
+	path?: string;
+	seconds?: number;
+	bytes?: number;
+	/** Why it ended by itself (the time limit, the tab closed), or why none was started. */
+	note?: string;
+	/** The finished video itself (base64), when it is small enough to share; never shown to the bot. */
+	data?: string;
+};
 
 /** What browser_act can do to a ref. */
 export const ACT_KINDS = [
@@ -80,7 +98,26 @@ export type BrowserResult = {
 	challenge?: string;
 	/** The step failed partway: it may have happened, so the page must be checked before it is tried again. */
 	uncertain?: boolean;
+	/** The tab video (the record action). */
+	recording?: TabRecording;
+	/** Set by the computer once a finished video is in the chat: its file's name there. */
+	posted?: string;
 };
+
+/** A video's length as the owner reads it: 0:42, 3:05. */
+export const clockOf = (seconds: number) =>
+	`${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
+
+/** What the bot is told about its tab video. */
+function recordingText(recording: TabRecording, posted?: string): string {
+	if (recording.active)
+		return `Recording this tab${recording.note ? ` (${recording.note})` : ""}: everything on it from now is in the video, until you stop it with browser_page stop_recording (at most ${RECORDING_MAX_SECONDS / 60} minutes; it also stops when your task ends).`;
+	if (!recording.path) return recording.note ?? "Not recording.";
+	const length = recording.seconds !== undefined ? ` (${clockOf(recording.seconds)})` : "";
+	return posted
+		? `The recording${length} is in the chat as ${posted}${recording.note ? `; ${recording.note}` : ""}.`
+		: `The recording${length} is saved at ${recording.path}${recording.note ? `; ${recording.note}` : ""}. Share it with share_file.`;
+}
 
 /** What the bridge's /desktop endpoint takes. */
 export type DesktopRequest =
@@ -152,6 +189,7 @@ export const browserOutput = (result: BrowserResult): BrowserOutput => {
 		result.value !== undefined ? `Value: ${result.value}` : undefined,
 		result.tabs?.length ? `Tabs:\n${tabLines(result.tabs)}` : undefined,
 		result.downloads?.length ? `Downloads (share one with share_file):\n${result.downloads.join("\n")}` : undefined,
+		result.recording ? recordingText(result.recording, result.posted) : undefined,
 	]
 		.filter(Boolean)
 		.join("\n");
@@ -304,7 +342,7 @@ function siteNoteTeller(computer: ComputerAccess) {
 }
 
 const BROWSER_PAGE_DESCRIPTION =
-	"More of your browser. tabs lists your tabs; switch {tab} works in another; close {tab}; new_tab {url} opens one. wait {text|url, ms} waits for text or an address (or the page load). read {offset?, selector?} shows more of a long page or one part of it. screenshot {ref?} shows the page, or one element, as a picture. evaluate {script} runs a JavaScript expression in the page for what its text misses. upload {ref, paths} puts files from your computer into a file field. downloads lists your downloaded files (share one with share_file).";
+	"More of your browser. tabs lists your tabs; switch {tab} works in another; close {tab}; new_tab {url} opens one. wait {text|url, ms} waits for text or an address (or the page load). read {offset?, selector?} shows more of a long page or one part of it. screenshot {ref?} shows the page, or one element, as a picture. evaluate {script} runs a JavaScript expression in the page for what its text misses. upload {ref, paths} puts files from your computer into a file field. downloads lists your downloaded files (share one with share_file). record starts a video of this tab (to show the owner how something is done, or what happened); stop_recording ends it and posts it in the chat.";
 
 /** browser_page's arguments, before checking. */
 type PageArgs = {
@@ -367,6 +405,10 @@ async function browserPage(computer: ComputerAccess, args: PageArgs): Promise<Br
 			);
 		case "downloads":
 			return computer.browser({ action: "downloads" });
+		case "record":
+			return computer.browser({ action: "record" });
+		case "stop_recording":
+			return computer.browser({ action: "record", stop: true });
 		default:
 			return {
 				error: `Unknown action "${args.action}": use tabs, switch, close, new_tab, wait, read, screenshot, evaluate, upload or downloads.`,
@@ -424,7 +466,8 @@ export function computerTools(computer: ComputerAccess) {
 			deferred: true,
 			parameters: obj({
 				action: str({
-					description: "tabs, switch, close, new_tab, wait, read, screenshot, evaluate, upload or downloads",
+					description:
+						"tabs, switch, close, new_tab, wait, read, screenshot, evaluate, upload, downloads, record or stop_recording",
 				}),
 				tab: opt(str({ description: "switch/close: a tab id from tabs" })),
 				url: opt(str({ description: "new_tab: the address; wait: part of the address to wait for" })),

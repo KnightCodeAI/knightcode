@@ -5,20 +5,26 @@ import { useEffect, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { useStore } from "../state/store.ts";
-import { InlineImage } from "./ImageView.tsx";
+import { InlineImage, useFileUrl } from "./ImageView.tsx";
 
-/** Images inline (they open full screen with `caption`), then a row of file chips, each opening a preview. */
+/** Images and videos inline (a picture opens full screen with `caption`), then a row of file chips, each opening a
+ * preview. */
 export function FileList({ files, caption }: { files: FileRef[]; caption?: string }) {
 	const [open, setOpen] = useState<FileRef>();
-	const images = files.filter((file) => file.mime.startsWith("image/"));
-	const others = files.filter((file) => !file.mime.startsWith("image/"));
+	const inline = (file: FileRef) => file.mime.startsWith("image/") || file.mime.startsWith("video/");
+	const images = files.filter(inline);
+	const others = files.filter((file) => !inline(file));
 	return (
 		<>
 			{images.length > 0 && (
 				<div className="kb-shots">
-					{images.map((file) => (
-						<InlineImage key={file.id} file={file} caption={caption} />
-					))}
+					{images.map((file) =>
+						file.mime.startsWith("video/") ? (
+							<InlineVideo key={file.id} file={file} />
+						) : (
+							<InlineImage key={file.id} file={file} caption={caption} />
+						),
+					)}
 				</div>
 			)}
 			{others.length > 0 && (
@@ -37,7 +43,17 @@ export function FileList({ files, caption }: { files: FileRef[]; caption?: strin
 	);
 }
 
-/** Images and text open inline; anything else offers a download. */
+/** A video in the chat: it plays in place, with its controls; its name says what it is to a screen reader. */
+export function InlineVideo({ file }: { file: FileRef }) {
+	const url = useFileUrl(file);
+	if (!url) return <div className="kb-video kb-video--loading" aria-label={`${file.name}, loading`} />;
+	return (
+		// A recording of the bot's screen has no sound to caption.
+		<video className="kb-video" src={url} controls preload="metadata" playsInline aria-label={file.name} />
+	);
+}
+
+/** Images, videos and text open inline; anything else offers a download. */
 export function FilePreview({ file, onClose }: { file: FileRef; onClose: () => void }) {
 	const store = useStore();
 	const [url, setUrl] = useState<string>();
@@ -75,6 +91,8 @@ export function FilePreview({ file, onClose }: { file: FileRef; onClose: () => v
 			<div className="kb-dialog__body kb-preview">
 				{file.mime.startsWith("image/") && url ? (
 					<img src={url} alt={file.name} />
+				) : file.mime.startsWith("video/") && url ? (
+					<video src={url} controls autoPlay playsInline aria-label={file.name} />
 				) : text !== undefined ? (
 					<pre>{text}</pre>
 				) : (

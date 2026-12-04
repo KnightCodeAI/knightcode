@@ -1,5 +1,6 @@
 # The user's computer (spec section 7): Ubuntu with the knightcode-env daemon (built here from packages/env/daemon),
-# Xvfb, an XFCE desktop (panel, files, terminal), Chrome, VNC, git, gh, Node, Python with uv, and document tools. The
+# Xvfb, an XFCE desktop (panel, files, terminal), Chrome, VNC, git, gh, Node, Python with uv, document tools and ffmpeg
+# (the bot's tab videos). The
 # same image is the E2B template and the Docker computer, so it stays single-stage (E2B builds no multi-stage
 # Dockerfiles). The build context is the repository root; Dockerfile.dockerignore keeps
 # it to the files used below, and the daemon's files are copied one by one so its local target/ never ships.
@@ -10,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 		xvfb xauth x11vnc xdotool imagemagick novnc \
 		dbus-x11 xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-terminal thunar adwaita-icon-theme \
 		fonts-dejavu fonts-liberation fonts-noto-color-emoji \
-		git python3 python3-venv nodejs npm poppler-utils pandoc \
+		git python3 python3-venv nodejs npm poppler-utils pandoc ffmpeg \
 	&& rm -rf /var/lib/apt/lists/*
 # Chrome (Ubuntu ships Chromium only as a snap, which does not run in a container).
 RUN curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /usr/share/keyrings/google.gpg \

@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chromeFlags } from "../desktop/chrome-flags.ts";
 import { ensureSession, RUNUSER, run, type Session } from "./desktop.ts";
+import { startRecording, stopAllRecordings, stopRecording } from "./record.ts";
 import {
 	type BrowserRequest,
 	dialogOpen,
@@ -383,6 +384,13 @@ export async function browserAction(user: string, request: BrowserRequest): Prom
 		await useTab(user, url, chosen.targetId);
 		return onPage(user, session, chosen, { action: "snapshot" }, `You are in tab [${tabId(chosen.targetId)}] now.`);
 	}
+	// A video of the bot's tab, on a session of its own.
+	if (request.action === "record") {
+		if (request.stop) return { recording: await stopRecording(user) };
+		const { target, note } = await currentTab(user, session);
+		const recording = await startRecording(user, pageUrl(session, target.targetId), connect);
+		return { url: target.url, title: target.title, recording, ...(note ? { tabNote: note } : {}) };
+	}
 	if (request.action === "navigate" && request.newTab) {
 		const { targetId } = (await devtools(url, (send) => send("Target.createTarget", { url: "about:blank" }))) as { targetId: string };
 		knownTargets.get(user)?.add(targetId);
@@ -443,6 +451,8 @@ async function reopen(user: string, session: Session, target: TargetInfo): Promi
  * cookies (which Chrome drops when it closes) are written to the profile first and put back on its next start.
  */
 export async function quiesceBrowsers(sessions: Session[]): Promise<void> {
+	// Videos under way end first: each is kept for its bot to take.
+	await stopAllRecordings();
 	await Promise.all(
 		sessions.map(async (session) => {
 			const target = await debugTarget(session);

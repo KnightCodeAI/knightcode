@@ -44,6 +44,8 @@ export class FakeComputerProvider implements ComputerProvider {
 	readonly stepsActs: { do: string; name: string; text?: string }[] = [];
 	/** Each bot user's visits to the steps site, in hundreds: its refs start at 101 on its first visit. */
 	readonly #stepsVisits = new Map<string, number>();
+	/** When each bot user's tab video started, while one runs. */
+	readonly #recording = new Map<string, number>();
 	/** The bytes each open screen sent the display, after the screen's filter. */
 	readonly vncReceived: Uint8Array[] = [];
 
@@ -273,6 +275,37 @@ export class FakeComputerProvider implements ComputerProvider {
 			if (request.close) return { tabs: tabs() };
 		}
 		const url = current();
+		// A tab video: started, then stopped into a small file in the bot's Videos folder.
+		if (request.action === "record") {
+			const since = this.#recording.get(botUser);
+			if (!request.stop) {
+				if (since === undefined) this.#recording.set(botUser, Date.now());
+				return {
+					url,
+					title: new URL(url).host,
+					recording: {
+						active: true,
+						startedAt: since ?? this.#recording.get(botUser)!,
+						...(since !== undefined ? { note: "it was already recording" } : {}),
+					},
+				};
+			}
+			if (since === undefined) return { recording: { active: false, note: "Not recording." } };
+			this.#recording.delete(botUser);
+			const path = `/home/${botUser}/Videos/tab-${since}.mp4`;
+			// Stands in for the video (the fake's files are text).
+			const data = `fake video of ${url}`;
+			this.files.set(path, { owner: botUser, mode: 0o644, data });
+			return {
+				recording: {
+					active: false,
+					path,
+					seconds: Math.max(1, Math.round((Date.now() - since) / 1000)),
+					bytes: data.length,
+					data: btoa(data),
+				},
+			};
+		}
 		// The steps site: a page with named elements whose refs are new on every visit, as a real page's are.
 		if (
 			new URL(url).host === STEPS_SITE &&
