@@ -435,8 +435,11 @@ describe("reloads and close", () => {
 	it("close refuses new requests (503), waits for running ones up to closeTimeout, then seals them (503)", async () => {
 		let sealed: AbortSignal | undefined;
 		// Both routes running before close begins: a fixed wait lost the race on a slow CI runner, where
-		// /stuck arrived after close began, was refused at once and never ran.
+		// /stuck arrived after close began, was refused at once and never ran. /quick ends when the test lets it, in the
+		// task that began the close: before any timer, the close's 100 ms included (it slept 30 ms, which a loaded
+		// machine stretched past the close's bound: sealed, 503).
 		const quickRuns = Promise.withResolvers<void>();
+		const quickEnds = Promise.withResolvers<void>();
 		const stuckRuns = Promise.withResolvers<void>();
 		const server = await served(
 			{
@@ -446,7 +449,7 @@ describe("reloads and close", () => {
 							public: true,
 							handler: async () => {
 								quickRuns.resolve();
-								await new Promise((resolve) => setTimeout(resolve, 30));
+								await quickEnds.promise;
 								return { kind: "html", body: "done" };
 							},
 						},
@@ -467,6 +470,7 @@ describe("reloads and close", () => {
 		const stuck = send(server.port, "GET", "/stuck");
 		await Promise.all([quickRuns.promise, stuckRuns.promise]);
 		const closing = server.http.close(context);
+		quickEnds.resolve();
 		expect((await server.http.fetch(loopback("/quick"), LOOPBACK)).status).toBe(503);
 		expect((await quick).body.toString()).toBe("done");
 		await closing;
