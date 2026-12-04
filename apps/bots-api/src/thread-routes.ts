@@ -16,7 +16,7 @@ import {
 	patchCard,
 	toggleReaction,
 } from "@knightcode/bots-core/threads";
-import { vaultPut } from "@knightcode/bots-core/vault";
+import { vaultList, vaultPut } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
 import { type Card, type PinnedMessage, PINS_MAX, previewLine } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
@@ -117,45 +117,64 @@ export const THREAD_HANDLERS: Handlers = {
 		await deps.cardsChanged(principal.accountId, botId);
 		return skill;
 	},
-	answerSecretRequest: async (deps, principal, { botId, entryId, value, once }) => {
+	answerSecretRequest: async (deps, principal, { botId, entryId, value, username, once, savedId, myself }) => {
 		const answered = await inBot(deps, principal, botId, async (sql) => {
 			const card = await cardOf(sql, botId, entryId);
 			if (card.type !== "secret-request") throw new HttpError(400, "invalid", "that card does not request a secret");
 			if (card.state !== "open") return undefined;
-			// The value is sealed in the vault at once and never stored here; a one-task value is deleted when the task ends.
+			if (myself) {
+				await patchCard(sql, botId, entryId, () => ({ ...card, state: "myself" }));
+				return { card, note: `The owner will sign in to ${card.origin} on your screen themselves. Ask them to take control with request_takeover now, saying the sign-in is theirs to do, and go on once they hand it back.` };
+			}
+			// A login already saved for the site: only one the card offered, still in the vault.
+			if (savedId) {
+				const login = card.saved?.find((offered) => offered.id === savedId);
+				const item = login && (await vaultList(sql)).find((candidate) => candidate.id === savedId && candidate.kind === "login");
+				if (!login || !item) throw new HttpError(400, "invalid", "that login is not offered here");
+				await patchCard(sql, botId, entryId, () => ({ ...card, state: "chosen", chose: item.name }));
+				return {
+					card,
+					note: `The owner chose the saved login "${item.name}" for ${card.origin}: vault item ${item.id}${item.fields ? `, fields ${item.fields.join(", ")}` : ""}. Fill it with browser_act (vaultItem and field); you never see its values.`,
+				};
+			}
+			// The value is sealed in the vault at once and never stored here; a one-task value is deleted when the task
+			// ends, as a one-time code always is. A login's value is its password, kept with its username as named fields.
+			const forTask = once || card.kind === "code";
+			let saved: { id: string } | undefined;
 			if (value) {
-				const item = await vaultPut(sql, deps.kek, principal.accountId, {
-					kind: card.kind,
+				const kind = card.kind === "code" ? "login" : card.kind;
+				const sealed =
+					card.kind === "login" ? JSON.stringify({ username: username ?? "", password: value }) : card.kind === "code" ? JSON.stringify({ code: value }) : value;
+				saved = await vaultPut(sql, deps.kek, principal.accountId, {
+					kind,
 					name: card.name,
 					origin: card.origin,
-					value,
+					value: sealed,
 				} as Parameters<typeof vaultPut>[3]);
-				if (once)
+				if (forTask)
 					await setMeta(
 						sql,
 						principal.accountId,
 						botId,
 						"once_secrets",
-						JSON.stringify([...(JSON.parse((await meta(sql, botId, "once_secrets")) || "[]") as string[]), item.id]),
+						JSON.stringify([...(JSON.parse((await meta(sql, botId, "once_secrets")) || "[]") as string[]), saved.id]),
 					);
 			}
-			await patchCard(sql, botId, entryId, () => ({ ...card, state: !value ? "dismissed" : once ? "once" : "saved" }));
-			return card;
+			await patchCard(sql, botId, entryId, () => ({ ...card, state: !value ? "dismissed" : forTask ? "once" : "saved" }));
+			const note = !value
+				? `The owner chose not to add ${card.name}. Go on without it, or tell them what you could not do.`
+				: card.kind === "code"
+					? `The owner gave the code for ${card.origin}: fill it with browser_act, vaultItem ${saved!.id} and field "code" (you never see it). It is deleted when this task ends.`
+					: card.kind === "login"
+						? `The owner added the login ${card.name} for ${card.origin}: vault item ${saved!.id}, fields username and password${forTask ? ", for this task only" : ""}. Fill both with browser_act (vaultItem and field); you never see them.`
+						: `The owner added ${card.name} (${card.kind}, ${card.origin}) to the vault${forTask ? "; it is for this task only and is deleted when the task ends" : ""}. Use it now.`;
+			return { card, note };
 		});
 		if (!answered) return { ok: true };
 		await resolveInboxItem(deps.inbox, principal.accountId, { entryId });
 		await deps.cardsChanged(principal.accountId, botId);
 		// The bot asked and ended its turn: it hears the answer (never the value) and goes on.
-		await deps.tellBot(
-			principal.accountId,
-			botId,
-			cardAnswerNote(
-				!value
-					? `The owner chose not to add ${answered.name}. Go on without it, or tell them what you could not do.`
-					: `The owner added ${answered.name} (${answered.kind}, ${answered.origin}) to the vault${once ? "; it is for this task only and is deleted when the task ends" : ""}. Use it now.`,
-			),
-			`secret:${entryId}`,
-		);
+		await deps.tellBot(principal.accountId, botId, cardAnswerNote(answered.note), `secret:${entryId}`);
 		return { ok: true };
 	},
 	undoSettingsChange: async (deps, principal, { botId, entryId }) => {

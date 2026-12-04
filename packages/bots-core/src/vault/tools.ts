@@ -54,7 +54,7 @@ export interface VaultAccess {
 	/** Saves a new item (a login the bot made for a new account). The value never reaches the model. */
 	put?(input: { kind: "login"; name: string; origin: string; value: string }): Promise<VaultItem>;
 	/** Shows the owner a protected card to enter a credential. */
-	request(input: { name: string; origin: string; kind: VaultItem["kind"] }): Promise<void>;
+	request(input: { name: string; origin: string; kind: VaultItem["kind"] | "code" }): Promise<void>;
 	/** Development only: local origins reachable over plain HTTP (the browser tests' fake services). */
 	localOrigins?: string[];
 	/** The network credentialed calls go over (on Node, the public-only transport); the global fetch when unset. */
@@ -247,9 +247,10 @@ export function vaultTools(vault: VaultAccess) {
 			: []),
 		defineTool({
 			name: "request_secret",
-			description: "Ask the owner to add a credential (API key, login or variable) for an origin, in a protected card.",
+			description:
+				"Ask the owner for a credential for an origin in a protected card: an API key, a variable, a login (a sign-in form, where they may also pick a saved login or sign in on your screen themselves), or a one-time code a site sent them (it goes straight into the page with browser_act; you never see it).",
 			deferred: true,
-			parameters: obj({ name: str(), origin: str(), kind: union([lit("api"), lit("login"), lit("env")]) }),
+			parameters: obj({ name: str(), origin: str(), kind: union([lit("api"), lit("login"), lit("env"), lit("code")]) }),
 			execute: async (args) => {
 				await vault.request(args);
 				// A card waiting for the owner ends the turn; their answer (never the value) comes as the next message.

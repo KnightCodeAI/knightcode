@@ -82,6 +82,72 @@ describe.skipIf(!testServerUrl)("secret requests and credentialed calls", () => 
 		socket.ws.close();
 	}, 90_000);
 
+	it("asks for a sign-in as a form: the saved logins for the site are offered, and a username and password make one login", async () => {
+		const { client, bot } = await accountWithBot(front, "Signer");
+		expect((await client.post("/api/vault", { kind: "login", name: "Shop (work)", origin: "https://shop.example", value: JSON.stringify({ username: "w", password: "p" }) })).status).toBe(200);
+		expect((await client.post("/api/vault", { kind: "login", name: "Other site", origin: "https://other.example", value: "x:y" })).status).toBe(200);
+		const ask = { tool: "request_secret", args: { name: "Shop login", origin: "https://shop.example", kind: "login" } };
+		await script("Signer", [{ tool: "tool_search", args: { query: "request_secret" } }, ask, "Signing in with it.", ask, "Using the work login.", ask, "Waiting for you."]);
+		const socket = await open(client, bot.id, "sign in to the shop");
+		const cards = () => (socket.view(bot.id)?.entries ?? []).filter((entry) => entry.kind === "card" && entry.card.type === "secret-request");
+		const latest = () => cards().at(-1) as { id: string; card: { state: string; saved?: { id: string; name: string }[]; chose?: string } } | undefined;
+		await expect.poll(() => latest()?.card.state, { timeout: 30_000 }).toBe("open");
+		// Only this site's saved logins, by name.
+		expect(latest()!.card.saved?.map((login) => login.name)).toEqual(["Shop (work)"]);
+
+		// A username and password: one login with both fields, the bot told its id and never the values.
+		await client.post(`/api/bots/${bot.id}/entries/${latest()!.id}/secret`, { value: "pw-123", username: "ada@shop.example" });
+		await expect.poll(() => socket.messages(bot.id), { timeout: 30_000 }).toContain("assistant: Signing in with it.");
+		const made = (await vault(client)).find((item) => item.name === "Shop login");
+		expect(made).toMatchObject({ kind: "login", origin: "https://shop.example", fields: ["username", "password"] });
+		let told = (await requests("Signer")).at(-1)!.recent;
+		expect(told).toContain(`vault item ${made!.id}, fields username and password`);
+		expect(told).not.toContain("pw-123");
+
+		// A saved login picked instead.
+		socket.send({ type: "submit", botId: bot.id, text: "use my work login this time", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(() => cards().length, { timeout: 30_000 }).toBe(2);
+		const work = latest()!.card.saved!.find((login) => login.name === "Shop (work)")!;
+		await client.post(`/api/bots/${bot.id}/entries/${latest()!.id}/secret`, { savedId: work.id });
+		await expect.poll(() => socket.messages(bot.id), { timeout: 30_000 }).toContain("assistant: Using the work login.");
+		expect(latest()!.card).toMatchObject({ state: "chosen", chose: "Shop (work)" });
+		told = (await requests("Signer")).at(-1)!.recent;
+		expect(told).toContain(`saved login "Shop (work)" for https://shop.example: vault item ${work.id}`);
+		// A login the card did not offer is refused.
+		const other = (await vault(client)).find((item) => item.name === "Other site")!;
+		socket.send({ type: "submit", botId: bot.id, text: "sign in again", requestId: `r-${crypto.randomUUID()}` });
+		await expect.poll(() => cards().length, { timeout: 30_000 }).toBe(3);
+		expect((await client.post(`/api/bots/${bot.id}/entries/${latest()!.id}/secret`, { savedId: other.id })).status).toBe(400);
+
+		// The owner signs in by hand: the bot is told to hand over the screen.
+		await client.post(`/api/bots/${bot.id}/entries/${latest()!.id}/secret`, { myself: true });
+		await expect.poll(() => socket.messages(bot.id), { timeout: 30_000 }).toContain("assistant: Waiting for you.");
+		expect(latest()!.card.state).toBe("myself");
+		expect((await requests("Signer")).at(-1)!.recent).toContain("request_takeover");
+		socket.ws.close();
+	}, 120_000);
+
+	it("takes a one-time code for this task only, as a login field the bot fills without seeing", async () => {
+		const { client, bot } = await accountWithBot(front, "Coder");
+		await script("Coder", [
+			{ tool: "tool_search", args: { query: "request_secret" } },
+			{ tool: "request_secret", args: { name: "Shop sign-in code", origin: "https://shop.example", kind: "code" } },
+			"Entering the code.",
+		]);
+		const socket = await open(client, bot.id, "finish signing in to the shop");
+		const card = () => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "secret-request") as { id: string; card: { state: string; kind: string } } | undefined;
+		await expect.poll(() => card()?.card.kind, { timeout: 30_000 }).toBe("code");
+		await client.post(`/api/bots/${bot.id}/entries/${card()!.id}/secret`, { value: "481516" });
+		await expect.poll(() => socket.messages(bot.id), { timeout: 30_000 }).toContain("assistant: Entering the code.");
+		expect(card()!.card.state).toBe("once");
+		const told = (await requests("Coder")).at(-1)!.recent;
+		expect(told).toContain('field "code"');
+		expect(told).not.toContain("481516");
+		// Gone with the task, as every one-task value is.
+		await expect.poll(async () => (await vault(client)).some((item) => item.name === "Shop sign-in code"), { timeout: 15_000 }).toBe(false);
+		socket.ws.close();
+	}, 90_000);
+
 	it("sends a credentialed write once the owner allows it, to the credential's own origin, and the bot hears the scrubbed answer", async () => {
 		const { client, bot } = await accountWithBot(front, "Caller");
 		await client.patch(`/api/bots/${bot.id}`, { approvals: "ask" });

@@ -826,17 +826,31 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			);
 			return { ok: true };
 		},
-		answerSecretRequest: ({ botId, entryId, value, once }) => {
+		answerSecretRequest: ({ botId, entryId, value, once, savedId, myself }) => {
 			const card = threadView(`bot:${bot(botId).id}`).entries.find((e) => e.id === entryId);
 			if (card?.kind !== "card" || card.card.type !== "secret-request")
 				throw new FakeHttpError(404, "not_found", `no secret request ${entryId}`);
 			const { name, origin, kind } = card.card;
+			const chosen = savedId ? card.card.saved?.find((login) => login.id === savedId) : undefined;
+			const answered = myself
+				? "myself"
+				: chosen
+					? "chosen"
+					: !value
+						? "dismissed"
+						: once || kind === "code"
+							? "once"
+							: "saved";
 			hub.patchCards(
 				(e) => e.id === entryId,
-				(index) => [["s", ["entries", index, "card", "state"], !value ? "dismissed" : once ? "once" : "saved"]],
+				(index) => [
+					["s", ["entries", index, "card", "state"], answered],
+					...(chosen ? ([["s", ["entries", index, "card", "chose"], chosen.name]] as const) : []),
+				],
 			);
 			// The value is discarded here; the real backend seals it and never returns it.
-			if (value && !once) state.vault.push({ id: newId("v"), kind, name, origin, createdAt: now() });
+			if (answered === "saved")
+				state.vault.push({ id: newId("v"), kind: kind === "code" ? "login" : kind, name, origin, createdAt: now() });
 			return { ok: true };
 		},
 		getPreparationSettings: () => ({ settings: state.preparation, spentUsd: 0.42 }),

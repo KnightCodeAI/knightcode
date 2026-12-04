@@ -103,7 +103,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		const system = body.messages.filter((message) => message.role === "system" || message.role === "developer").map(textOf).join("\n");
 		const names = new Set([...forBot.keys(), ...byBot.keys(), ...passing]);
 		const bot = [...names].find((name) => system.includes(`You are ${name}`));
-		const logged: (typeof requests)[number] = { ...(bot ? { bot } : {}), model: body.model, user: textOf(lastUser).slice(0, 2_000), recent: body.messages.slice(-6).map(textOf).join("\n").slice(0, 8_000), ...(last?.role === "tool" ? { tool: textOf(last) } : {}), tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), toolBytes: toolBytes(body.tools ?? []), start: Date.now() };
+		const logged: (typeof requests)[number] = { ...(bot ? { bot } : {}), model: body.model, user: textOf(lastUser).slice(0, 2_000), recent: body.messages.filter((message) => message.role !== "system" && message.role !== "developer").slice(-6).map(textOf).join("\n").slice(-8_000), ...(last?.role === "tool" ? { tool: textOf(last) } : {}), tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), toolBytes: toolBytes(body.tools ?? []), start: Date.now() };
 		requests.push(logged);
 		response.on("finish", () => (logged.end = Date.now()));
 		const inGroup = system.includes("You are in the group chat");

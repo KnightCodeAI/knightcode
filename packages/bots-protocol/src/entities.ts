@@ -1342,9 +1342,17 @@ export const CardSchema = Type.Union([
 		type: Type.Literal("secret-request"),
 		name: Type.String(),
 		origin: Type.String(),
-		kind: Lit(["api", "login", "env"] as const),
-		/** `once`: kept for the task it was asked for, then deleted. */
-		state: Lit(["open", "saved", "once", "dismissed"] as const),
+		/** `login`: a sign-in form (username and password); `code`: a one-time code the site sent the owner. */
+		kind: Lit(["api", "login", "env", "code"] as const),
+		/**
+		 * `once`: kept for the task it was asked for, then deleted; `chosen`: the owner picked a login already saved;
+		 * `myself`: the owner signs in on the bot's screen by hand.
+		 */
+		state: Lit(["open", "saved", "once", "dismissed", "chosen", "myself"] as const),
+		/** Logins already saved for the site (names only), which the owner may pick instead of typing one. */
+		saved: Opt(Type.Array(Type.Object({ id: Id, name: Type.String() }))),
+		/** The saved login the owner picked. */
+		chose: Opt(Type.String()),
 	}),
 	Type.Object({ type: Type.Literal("run-setup"), skill: Type.String() }),
 	/** An offer to connect an app, with a one-line promise under it. */

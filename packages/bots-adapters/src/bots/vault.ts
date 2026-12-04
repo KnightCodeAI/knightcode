@@ -49,12 +49,28 @@ export function botVaultTools(actions: BotActionsConfig, accountId: string, botI
 			const title = `Add ${input.name} for ${input.origin}`;
 			// A protected card in the chat (the value goes straight to the vault), and the inbox points at it.
 			await inAccount(async (sql) => {
+				// A sign-in offers the logins already saved for the site, by name, so the owner can pick one.
+				const site = (() => {
+					try {
+						return new URL(input.origin).origin;
+					} catch {
+						return undefined;
+					}
+				})();
+				const saved =
+					input.kind === "login" && site
+						? (await vaultList(sql))
+								.filter((item) => item.kind === "login" && item.origin === site)
+								.slice(0, 8)
+								.map((item) => ({ id: item.id, name: item.name }))
+						: [];
 				const entry = await addCard(sql, accountId, botId, {
 					type: "secret-request",
 					name: input.name.slice(0, 100),
 					origin: input.origin.slice(0, 200),
 					kind: input.kind,
 					state: "open",
+					...(saved.length ? { saved } : {}),
 				});
 				await new Inbox(sql, accountId).add({
 					kind: "question",

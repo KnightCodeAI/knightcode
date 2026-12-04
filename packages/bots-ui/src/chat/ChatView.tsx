@@ -230,8 +230,7 @@ export function Thread({
 				onReact?.("proud");
 			}),
 		discardSkillDraft: (entryId) => botId && void store.api.discardSkillDraft({ botId, entryId }),
-		answerSecret: (entryId, value, once) =>
-			botId && void store.api.answerSecretRequest({ botId, entryId, value, ...(once ? { once } : {}) }),
+		answerSecret: (entryId, answer) => botId && void store.api.answerSecretRequest({ botId, entryId, ...answer }),
 		runSetup: (skill) => store.socket.submit(target, `/${skill}`),
 		stopCoding: (runId) => botId && void store.api.stopCodingRun({ botId, runId }),
 		testSkillDraft: (draft) => store.socket.submit(target, `Run these steps once, as a test:\n\n${draft.content}`),

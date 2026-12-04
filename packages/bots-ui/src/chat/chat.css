@@ -3562,3 +3562,34 @@ a.kb-acard__item:active,
 		transition: none;
 	}
 }
+
+/* A sign-in card: the logins already saved for the site, then username and password stacked over the buttons. */
+.kb-secret-saved {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--kb-space-8);
+	padding: 0 var(--kb-space-16) var(--kb-space-12);
+}
+.kb-secret-saved__label {
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-sm);
+	margin-inline-end: var(--kb-space-4);
+}
+.kb-secret-form {
+	flex-direction: column;
+	align-items: stretch;
+}
+.kb-secret-form .kb-input {
+	flex: none;
+	width: 100%;
+}
+.kb-secret-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--kb-space-8);
+}
+.kb-card-actions:not(.kb-secret-form) .kb-secret-buttons {
+	flex: none;
+}

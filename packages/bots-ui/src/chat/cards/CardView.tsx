@@ -9,7 +9,7 @@ import { HelperCard } from "./HelperCard.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
 import { RoutineCard } from "./RoutineCard.tsx";
 import { DraftSkillCard } from "../../skills/DraftSkillCard.tsx";
-import { RunSetupCard, SecretRequestCard, SettingsChangeCard } from "./SmallCards.tsx";
+import { RunSetupCard, type SecretAnswer, SecretRequestCard, SettingsChangeCard } from "./SmallCards.tsx";
 import { NudgeCard, type PreparedActions } from "./NudgeCard.tsx";
 import { TakeoverCard } from "./TakeoverCard.tsx";
 
@@ -32,7 +32,7 @@ export interface CardActions {
 	discardSkillDraft: (entryId: string) => void;
 	testSkillDraft: (draft: SkillDraft) => void;
 	addDraftToRoutine: (draft: SkillDraft) => void;
-	answerSecret: (entryId: string, value: string | undefined, once?: boolean) => void;
+	answerSecret: (entryId: string, answer: SecretAnswer | undefined) => void;
 	runSetup: (skill: string) => void;
 	/** Stops the bot's coding run `runId`. */
 	stopCoding: (runId: string) => void;
@@ -97,7 +97,7 @@ export function CardView({
 		case "settings-change":
 			return <SettingsChangeCard card={card} onUndo={() => actions.undoSettings(entry.id)} />;
 		case "secret-request":
-			return <SecretRequestCard card={card} onAnswer={(value, once) => actions.answerSecret(entry.id, value, once)} />;
+			return <SecretRequestCard card={card} onAnswer={(answer) => actions.answerSecret(entry.id, answer)} />;
 		case "run-setup":
 			return <RunSetupCard card={card} onRun={() => actions.runSetup(card.skill)} />;
 		case "app-panel":

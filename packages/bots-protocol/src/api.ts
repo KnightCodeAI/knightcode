@@ -566,12 +566,24 @@ export const ROUTES = [
 		Obj({ botId: Id, entryId: Id }),
 		Ok,
 	),
-	/** Answers a secret-request card: a value saves it to the vault (write-only), no value dismisses it. */
+	/**
+	 * Answers a secret-request card: a value saves it to the vault (write-only; a login's value is its password, with
+	 * `username`), `savedId` picks a login already saved for the site, `myself` says the owner signs in on the bot's
+	 * screen, and none of them dismisses it.
+	 */
 	route(
 		"answerSecretRequest",
 		"POST",
 		"/api/bots/:botId/entries/:entryId/secret",
-		Obj({ botId: Id, entryId: Id, value: Opt(Type.String({ minLength: 1 })), once: Opt(Type.Boolean()) }),
+		Obj({
+			botId: Id,
+			entryId: Id,
+			value: Opt(Type.String({ minLength: 1 })),
+			username: Opt(Type.String({ maxLength: 500 })),
+			once: Opt(Type.Boolean()),
+			savedId: Opt(Id),
+			myself: Opt(Type.Boolean()),
+		}),
 		Ok,
 	),
 	route(
