@@ -26,6 +26,8 @@ PAGES = {
     "/popup": "<!doctype html><title>Popup</title><p>In the popup</p>",
     "/frame": "<!doctype html><title>Inner</title><p>Inside the frame</p><button>Frame button</button>",
     "/challenge": "<!doctype html><title>Just a moment...</title><p>Checking your browser before you go on.</p>",
+    "/verify": "<!doctype html><title>Verify</title><label>Code <input autocomplete=\"one-time-code\" inputmode=\"numeric\"></label>",
+    "/hidden": "<!doctype html><title>Hidden</title><form style=\"display:none\"><input type=\"password\"></form><p>Nothing to sign in to</p>",
     "/hang": "<!doctype html><title>Hang</title><button onclick=\"while (true) {}\">Freeze</button>",
 }
 

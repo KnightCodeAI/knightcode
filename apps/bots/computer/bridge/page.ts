@@ -89,6 +89,10 @@ const CHALLENGE_FRAMES = /(^|\.)(challenges\.cloudflare\.com|hcaptcha\.com|recap
 const CHALLENGE_WORDS =
 	/verify (?:that )?you(?:'| a)?re (?:a )?human|confirm (?:that )?you(?:'| a)?re (?:a )?human|i(?:'|’)m not a robot|prove (?:that )?you(?:'| a)?re (?:a )?human|complete (?:the|this) (?:captcha|security check)|checking (?:if the site connection is secure|your browser)|select all (?:images|squares) with|press (?:&|and) hold/i;
 
+/** Boxes for a one-time code a site sends or an authenticator app gives. */
+const CODE_FIELDS =
+	'input[autocomplete="one-time-code"],input[name*="otp" i],input[id*="otp" i],input[name*="totp" i],input[name*="2fa" i]';
+
 /** What the bot is told when a page shows a security check (undefined when it shows none). */
 export function challengeOf(title: string, text: string, frames: readonly string[]): string | undefined {
 	if (/^just a moment\.{0,3}$|attention required! \| cloudflare/i.test(title.trim()))
@@ -297,11 +301,26 @@ async function snapshot(send: Send, user: string, request: { offset?: number; se
 			const root = ${request.selector ? `document.querySelector(${JSON.stringify(request.selector)})` : "document.body"};
 			if (!root) return JSON.stringify({ missing: true });
 			const all = (root.innerText || "").replace(/\\n{3,}/g, "\\n\\n");
-			return JSON.stringify({ text: all.slice(${offset}, ${offset + SNAPSHOT_TEXT}), total: all.length, all: all.slice(0, ${DIFF_TEXT}) });
+			// A sign-in the page shows: a password box, else a box for a one-time code.
+			const shown = (el) => {
+				const box = el.getBoundingClientRect();
+				const style = getComputedStyle(el);
+				return box.width > 1 && box.height > 1 && style.visibility !== "hidden" && style.display !== "none";
+			};
+			const password = [...document.querySelectorAll("input[type=password]")].some(shown);
+			const code = !password && [...document.querySelectorAll(${JSON.stringify(CODE_FIELDS)})].some(shown);
+			const signIn = password ? "password" : code ? "code" : "";
+			return JSON.stringify({ text: all.slice(${offset}, ${offset + SNAPSHOT_TEXT}), total: all.length, all: all.slice(0, ${DIFF_TEXT}), signIn });
 		})()`,
 		returnByValue: true,
 	});
-	const read = JSON.parse(String(result?.value || "{}")) as { text?: string; total?: number; all?: string; missing?: boolean };
+	const read = JSON.parse(String(result?.value || "{}")) as {
+		text?: string;
+		total?: number;
+		all?: string;
+		missing?: boolean;
+		signIn?: "password" | "code" | "";
+	};
 	if (read.missing) return { ...(await pageInfo(send)), error: `Nothing on the page matches the selector ${request.selector}.` };
 	const words = (read.text ?? "").trim();
 	const more = Math.max(0, (read.total ?? 0) - offset - SNAPSHOT_TEXT);
@@ -342,7 +361,13 @@ async function snapshot(send: Send, user: string, request: { offset?: number; se
 		.join("\n");
 	snapshotDocuments.set(user, document);
 	if (!textOnly) lastSnapshots.set(user, { document, lines: [...(read.all ?? "").split("\n"), ...capped, ...frameParts.flatMap((part) => part.split("\n"))] });
-	return { ...info, snapshot: text, ...(more ? { more: offset + SNAPSHOT_TEXT } : {}), ...(challenge ? { challenge } : {}) };
+	return {
+		...info,
+		snapshot: text,
+		...(more ? { more: offset + SNAPSHOT_TEXT } : {}),
+		...(challenge ? { challenge } : {}),
+		...(read.signIn ? { signIn: read.signIn } : {}),
+	};
 }
 
 /**

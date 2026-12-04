@@ -1,7 +1,7 @@
 // The bot's browser against a real Chrome: reading a long page and one part of it, a frame, a step's result as what
 // changed, check and select, uploads (and where they may come from), page and element pictures, JavaScript (refused on
-// a page holding a filled login), waiting, downloads, a popup followed and tabs, a security check named, a site's own
-// sign-in prompt filled, a frozen page opened again, and session cookies kept across a save.
+// a page holding a filled login), waiting, downloads, a popup followed and tabs, a security check named, a sign-in box
+// or code box on the page named (not a hidden one), a site's own sign-in prompt filled, a frozen page opened again, and session cookies kept across a save.
 // Usage (from apps/bots, with browser-fixture.py serving on the computer's 127.0.0.1:8765):
 //   bun computer/test/browser-check.ts <bridge URL> <token> <bot user>
 const [base, token, user] = process.argv.slice(2);
@@ -20,6 +20,7 @@ type Result = {
 	more?: number;
 	downloads?: string[];
 	challenge?: string;
+	signIn?: "password" | "code";
 	uncertain?: boolean;
 	recording?: { active: boolean; startedAt?: number; path?: string; seconds?: number; bytes?: number; note?: string; data?: string };
 };
@@ -117,6 +118,7 @@ check("closes a tab", closed.tabs?.length === 1, closed);
 
 // A login filled on the page: scripts stop there.
 page = await browser({ action: "snapshot" });
+check("names a password box on the page", page.signIn === "password", page);
 await browser({ action: "fill", ref: ref(page.snapshot, "textbox", "Password"), secret: "s3cret" });
 const refused = await browser({ action: "evaluate", script: "document.querySelector('input[type=password]').value" });
 check("no scripts on a page holding a filled login", refused.error?.includes("login was filled") && !JSON.stringify(refused).includes("s3cret"), refused);
@@ -125,6 +127,13 @@ const challenge = await browser({ action: "navigate", url: `${SITE}/challenge`, 
 check("opens a page in a new tab", challenge.tabNote?.includes("new tab") && challenge.url === `${SITE}/challenge`, challenge);
 const checked = await browser({ action: "snapshot" });
 check("names a security check", checked.challenge?.includes("Cloudflare"), checked);
+check("a page with no sign-in names none", checked.signIn === undefined, checked);
+await browser({ action: "navigate", url: `${SITE}/verify` });
+const code = await browser({ action: "snapshot" });
+check("names a box for a one-time code", code.signIn === "code", code);
+await browser({ action: "navigate", url: `${SITE}/hidden` });
+const hidden = await browser({ action: "snapshot" });
+check("a hidden password box is no sign-in", hidden.snapshot?.includes("Nothing to sign in to") && hidden.signIn === undefined, hidden);
 
 const asked = await browser({ action: "navigate", url: `${SITE}/auth` });
 check("names a site's own sign-in prompt", asked.error?.includes("own username and password"), asked);

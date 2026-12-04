@@ -341,8 +341,19 @@ export class FakeComputerProvider implements ComputerProvider {
 		// A page that really loaded (through the home route): its own title.
 		const loaded = page && /<title>([^<]*)<\/title>/i.exec(page.body)?.[1];
 		if (loaded) return { url, title: loaded };
+		// A sign-in page, until its site is signed in: /login shows a password box, /verify a box for a code.
+		const path = new URL(url).pathname;
+		const signIn =
+			request.action === "snapshot" && !session.signedIn.includes(new URL(url).origin)
+				? path.endsWith("/login")
+					? { signIn: "password" as const }
+					: path.endsWith("/verify")
+						? { signIn: "code" as const }
+						: {}
+				: {};
 		if (request.action === "snapshot" || request.action === "tab")
 			return {
+				...signIn,
 				url,
 				title: new URL(url).host,
 				snapshot: `Tabs: ${session.tabs.join(", ") || "none"}. Signed in to: ${session.signedIn.join(", ") || "nothing"}.`,

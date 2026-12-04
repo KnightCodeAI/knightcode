@@ -213,6 +213,33 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		expect(JSON.stringify(await steps())).not.toContain("private");
 	}, 60_000);
 
+	it("a sign-in page tells the bot to fill the saved login, or to hand the owner the screen when the vault has none", async () => {
+		const { accountId: computer } = await account("Signer", 1_000);
+		await acquire(computer, "b1");
+		// The bot opens a page, then reads it: reading it shows its sign-in box.
+		const open = async (url: string) => {
+			await computerBrowser(config, computer, "b1", { action: "navigate", url });
+			return computerBrowser(config, computer, "b1", { action: "snapshot" });
+		};
+		const none = await open("https://mail.example/login");
+		expect(none.signInNote).toContain("the vault has no login for mail.example");
+		expect(none.signInNote).toContain('request_takeover with the reason "Sign in to mail.example"');
+		expect(none).not.toHaveProperty("signIn");
+		// The same page again soon says nothing more.
+		expect((await open("https://mail.example/login")).signInNote).toBeUndefined();
+		const login = await inAccount(computer, (sql) =>
+			vaultPut(sql, config.kek, computer, { kind: "login", name: "News", origin: "https://news.example", value: JSON.stringify({ username: "ada", password: "hunter2" }) }),
+		);
+		const saved = await open("https://news.example/login");
+		expect(saved.signInNote).toContain(`The vault has a login for news.example: "News" (vault item ${login.id}`);
+		expect(saved.signInNote).toContain("Fill the fields with browser_act");
+		expect(JSON.stringify(saved)).not.toContain("hunter2");
+		// A code box with no authenticator saved: the owner gives the code.
+		expect((await open("https://news.example/verify")).signInNote).toContain(
+			"one-time code, and the vault has no authenticator for news.example",
+		);
+	}, 60_000);
+
 	it("tells a bot that waited on the owner's screen to go on once they hand it back, and only then", async () => {
 		const { client, accountId: computer, bot } = await account("Returner", 1_000);
 		const socket = await uiSocket(front, await socketTicket(client));

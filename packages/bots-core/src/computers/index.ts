@@ -17,6 +17,8 @@ export {
 	loginField,
 	originMatches,
 	outputText,
+	type SavedLogin,
+	signInNote,
 } from "./browser-tools.ts";
 export { browserStepLabel, desktopStepLabel } from "./screen-step.ts";
 export { BROWSER_RUN_STEPS, browserRunTool, type BrowserRunTools, findRef } from "./browser-run.ts";

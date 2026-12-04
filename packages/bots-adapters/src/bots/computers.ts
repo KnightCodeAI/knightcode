@@ -39,6 +39,7 @@ import {
 	SaveCoordinator,
 	saveWorkspace,
 	setComputerMeta,
+	signInNote,
 	type SleepReason,
 	openWorkspace,
 } from "@knightcode/bots-core/computers";
@@ -297,7 +298,43 @@ export async function computerBrowser(
 	const { pointer, ...result } = await provider.browser(computer, await botUserFor(botId), request, routed);
 	if (pointer && request.action === "act")
 		await pointed(config, computer, botId, pointer.x, pointer.y, /click$/.test(request.do));
-	return result;
+	return withSignInNote(config, computer, botId, result);
+}
+
+/** When each bot was last told about a page's sign-in: a page it keeps working on says so again only after a while. */
+const signInSaid = new Map<string, { key: string; at: number }>();
+const SIGN_IN_AGAIN_MS = 10 * 60_000;
+
+/**
+ * A page that asks to sign in tells the bot what to do from the account's vault: fill the saved login for the site, or
+ * hand the owner the screen to sign in themselves when there is none.
+ */
+async function withSignInNote(
+	config: BotComputersConfig,
+	computer: string,
+	botId: string,
+	result: BrowserResult,
+): Promise<BrowserResult> {
+	const { signIn, ...rest } = result;
+	if (!signIn || !result.url) return rest;
+	let origin: string;
+	try {
+		origin = new URL(result.url).origin;
+	} catch {
+		return rest;
+	}
+	const key = `${origin} ${signIn}`;
+	const said = signInSaid.get(`${computer} ${botId}`);
+	const now = Date.now();
+	if (said?.key === key && now - said.at < SIGN_IN_AGAIN_MS) return rest;
+	signInSaid.set(`${computer} ${botId}`, { key, at: now });
+	const items = await inAccount(config, parseComputerName(computer).accountId, (sql) => vaultList(sql)).catch(
+		(error: unknown) => {
+			console.error(`bot ${botId}: vault for a sign-in`, error);
+			return [];
+		},
+	);
+	return { ...rest, signInNote: signInNote(signIn, result.url, items) };
 }
 
 /** Browser requests that only read: they run while the owner has the screen. */

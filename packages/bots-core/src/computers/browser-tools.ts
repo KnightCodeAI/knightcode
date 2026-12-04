@@ -7,6 +7,7 @@
 import { defineTool } from "@knightcode/durable";
 import { arr, lit, num, obj, opt, str, union } from "@knightcode/schema";
 import { siteOf } from "../memory/notes.ts";
+import { AUTHENTICATOR_FIELD } from "../vault/authenticator.ts";
 
 /** What the bridge's /browser endpoint takes (computer/bridge/page.ts implements it). */
 export type BrowserRequest =
@@ -101,6 +102,10 @@ export type BrowserResult = {
 	downloads?: string[];
 	/** A security check the page shows (a CAPTCHA or a "checking your browser" page): only the owner can pass it. */
 	challenge?: string;
+	/** The page asks to sign in: it shows a password box, or a box for a one-time code. */
+	signIn?: "password" | "code";
+	/** Set by the server from the vault when the page asks to sign in: the login to fill, or to hand the owner the screen. */
+	signInNote?: string;
 	/** The step failed partway: it may have happened, so the page must be checked before it is tried again. */
 	uncertain?: boolean;
 	/** The tab video (the record action). */
@@ -189,6 +194,7 @@ export const browserOutput = (result: BrowserResult): BrowserOutput => {
 		result.title && `Title: ${result.title}`,
 		result.challenge &&
 			`Security check: ${result.challenge} Only the owner can pass it: ask them with request_takeover, and do not try to solve it yourself.`,
+		result.signInNote,
 		result.snapshot,
 		result.more
 			? `…${result.more} more characters of page text: read them with browser_page read, offset ${result.more}.`
@@ -563,6 +569,43 @@ export function loginField(value: string, field: string): string | undefined {
 	const colon = value.indexOf(":");
 	if (field === "password") return colon >= 0 ? value.slice(colon + 1) : value;
 	return field === "username" && colon >= 0 ? value.slice(0, colon) : undefined;
+}
+
+/** A vault item as the sign-in note needs it: never its value. */
+export type SavedLogin = {
+	id: string;
+	name: string;
+	kind: string;
+	origin?: string | undefined;
+	fields?: readonly string[] | undefined;
+};
+
+/**
+ * What the bot is told when the page at `pageUrl` asks to sign in (`kind`): the saved login to fill when the vault has
+ * one for the site, else to hand the owner the screen, who signs in there themselves. A code box is filled from a
+ * login's authenticator field when one is saved, else the owner gives the code.
+ */
+export function signInNote(kind: "password" | "code", pageUrl: string, items: readonly SavedLogin[]): string {
+	let host = "this site";
+	try {
+		host = new URL(pageUrl).hostname.replace(/^www\./, "");
+	} catch {
+		// Not an address: say "this site".
+	}
+	const logins = items.filter((item) => item.kind === "login" && originMatches(pageUrl, item.origin));
+	const named = (item: SavedLogin) =>
+		`"${item.name}" (vault item ${item.id}${item.fields?.length ? `, fields ${item.fields.join(", ")}` : ""})`;
+	if (kind === "code") {
+		for (const login of logins) {
+			const field = login.fields?.find((name) => AUTHENTICATOR_FIELD.test(name));
+			if (field)
+				return `This page asks for a one-time code. The vault login ${named(login)} holds the site's authenticator: fill its ${field} field with browser_act (vaultItem and field), which puts in the code it gives now.`;
+		}
+		return `This page asks for a one-time code, and the vault has no authenticator for ${host}. Ask the owner: request_secret with kind "code" (the code goes straight into the page), or request_takeover with the reason "Enter the code for ${host}" so they type it on your screen. Never ask for a code in chat.`;
+	}
+	if (logins.length > 0)
+		return `This page asks to sign in. The vault has ${logins.length === 1 ? "a login" : "logins"} for ${host}: ${logins.map(named).join("; ")}. Fill the fields with browser_act (vaultItem and field); you never see the values.`;
+	return `This page asks to sign in, and the vault has no login for ${host}. If you must be signed in to go on, hand the owner the screen now: request_takeover with the reason "Sign in to ${host}". They sign in on your screen and hand it back, and your browser keeps the sign-in. Never ask for a password in chat.`;
 }
 
 /** Whether the page at `pageUrl` may receive a login saved for `itemOrigin` (same scheme, host and port). */
