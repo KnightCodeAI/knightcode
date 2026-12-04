@@ -473,6 +473,28 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		socket.ws.close();
 	}, 90_000);
 
+	it("runs a short program on its browser in one call, each page call through its own tools", async () => {
+		const { accountId, bot, socket } = await asking(
+			"Runner",
+			[
+				{ tool: "tool_search", args: { query: "browser program run" } },
+				{
+					tool: "browser_run",
+					args: {
+						script: 'await page.open("https://news.example/"); const tabs = await page.tabs(); await page.click("12"); return tabs.includes("news.example") ? "found the news tab" : "no tab";',
+					},
+				},
+				"Done in one go.",
+			],
+			"Use your computer to open news.example and click the first story",
+		);
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Done in one go.");
+		expect(fakeOf(accountId).browserRequests.map((request) => request.action)).toEqual(expect.arrayContaining(["navigate", "tabs", "act"]));
+		const ran = (await modelRequests()).map((request) => (request as { tool?: string }).tool ?? "").find((tool) => tool.includes("Ran 3 page calls"));
+		expect(ran).toContain("found the news tab");
+		socket.ws.close();
+	}, 90_000);
+
 	it("each computer card the owner allows starts the bot again, not only the first", async () => {
 		const { client, accountId, bot, socket } = await asking(
 			"Again",

@@ -111,6 +111,7 @@ export function activityOf(call: ToolCall): string {
 		case "browser_act":
 		case "browser_steps":
 		case "browser_page":
+		case "browser_run":
 			return "Clicking through pages";
 		case "computer_screenshot":
 		case "computer_act":

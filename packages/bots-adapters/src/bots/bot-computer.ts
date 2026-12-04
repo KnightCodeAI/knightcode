@@ -23,8 +23,11 @@ import {
 	computerName,
 	type ComputerRefusal,
 	computerTools,
+	browserRunTool,
 } from "@knightcode/bots-core/computers";
 import { botOutput, SHARE_FILE_MAX, shareFileTool } from "@knightcode/bots-core/files";
+import { loadQuickJSWasm } from "@knightcode/codemode";
+import { InlineCodemodeSandbox } from "@knightcode/codemode/portable";
 import { addHostEntry, ASKED_OWNER, COMPUTER_ALLOWED_NOTE } from "@knightcode/bots-core/threads";
 import { vaultEnvironment } from "@knightcode/bots-core/vault";
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
@@ -215,25 +218,36 @@ export async function botComputer(
 						await database.account(accountId, (sql) => vaultEnvironment(sql, actions.kek, accountId)),
 					),
 			});
-			return (
-				[
-					// Bots reached for this when asked to run something on the owner's own PC, and edited files with sed or
-					// echo because edit is deferred and out of sight.
-					{
-						...bash,
-						description: `${bash.description} It runs on your cloud computer; for the owner's own PC use run_on_my_computer. Edit files with edit (via tool_search), not sed.`,
-					},
-					createReadTool(),
-					createWriteTool(),
-					// The largest definition; bots that edit code load it through tool_search.
-					{ ...createEditTool(), deferred: true as const },
-					...computerTools(access),
-					shareFileTool({ read: readFile, save, post }),
-				]
-					// After outside text, a command or typing that could send data off the computer is checked first.
-					.map((tool) => checkedComputerTool(tool as ToolRegistration, checkComputer, () => page))
-					.map((tool) => guardComputerTool(tool, allowed))
+			const checked = [
+				// Bots reached for this when asked to run something on the owner's own PC, and edited files with sed or
+				// echo because edit is deferred and out of sight.
+				{
+					...bash,
+					description: `${bash.description} It runs on your cloud computer; for the owner's own PC use run_on_my_computer. Edit files with edit (via tool_search), not sed.`,
+				},
+				createReadTool(),
+				createWriteTool(),
+				// The largest definition; bots that edit code load it through tool_search.
+				{ ...createEditTool(), deferred: true as const },
+				...computerTools(access),
+				shareFileTool({ read: readFile, save, post }),
+			]
+				// After outside text, a command or typing that could send data off the computer is checked first.
+				.map((tool) => checkedComputerTool(tool as ToolRegistration, checkComputer, () => page))
+				.map((tool) => guardComputerTool(tool, allowed));
+			// A program's page calls run the tools above, checks and the computer card included.
+			const byName = new Map(checked.map((tool) => [tool.name, tool]));
+			const run = browserRunTool(
+				() => ({
+					browser_navigate: byName.get("browser_navigate"),
+					browser_snapshot: byName.get("browser_snapshot"),
+					browser_act: byName.get("browser_act"),
+					browser_page: byName.get("browser_page"),
+				}),
+				(globals) =>
+					new InlineCodemodeSandbox({ wasm: loadQuickJSWasm(), globals, memoryLimitBytes: 64 * 1024 * 1024 }),
 			);
+			return [...checked, run];
 		},
 	};
 }

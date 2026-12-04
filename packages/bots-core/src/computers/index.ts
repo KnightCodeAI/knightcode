@@ -14,6 +14,7 @@ export {
 	originMatches,
 	outputText,
 } from "./browser-tools.ts";
+export { BROWSER_RUN_STEPS, browserRunTool, type BrowserRunTools, findRef } from "./browser-run.ts";
 export {
 	addHold,
 	BLOCK_MS,

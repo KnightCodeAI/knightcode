@@ -44,6 +44,7 @@
 		"@knightcode/bots-ports": "workspace:*",
 		"@knightcode/bots-protocol": "workspace:*",
 		"@knightcode/chord": "workspace:*",
+		"@knightcode/codemode": "workspace:*",
 		"@knightcode/durable": "workspace:*",
 		"@knightcode/schema": "workspace:*",
 		"yaml": "2.9.0"
