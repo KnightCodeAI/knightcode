@@ -4,6 +4,9 @@
 # blocked while ordinary traffic flows. Run from anywhere: bash apps/bots/computer/test/image.test.sh
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # Git Bash on Windows would rewrite the container paths below.
+# With paths left as written, Windows' curl cannot open /dev/null: it writes to NUL there.
+devnull=/dev/null
+case "$(uname -s)" in MINGW* | MSYS*) devnull=NUL ;; esac
 
 # Native paths for docker: Git Bash's `pwd -W` gives C:/..., elsewhere plain pwd.
 native() { (cd "$1" && (pwd -W 2>/dev/null || pwd)); }
@@ -43,12 +46,12 @@ code="$(curl -s -w '
 pass "the bridge needs its token"
 
 # Only noVNC's JavaScript modules are served, behind the same bridge credential.
-code="$(curl -s -o /dev/null -w '%{http_code}' "$base/screen/core/rfb.js")"
+code="$(curl -s -o "$devnull" -w '%{http_code}' "$base/screen/core/rfb.js")"
 [ "$code" = "403" ] || fail "noVNC assets were public ($code)"
 module="$(bridge -f "$base/screen/core/rfb.js")" || fail "the noVNC client is missing"
 grep -q 'export default class RFB' <<< "$module" || fail "the screen asset is not the noVNC client"
 for path in etc/passwd core/%2e%2e%2f%2e%2e%2fetc/passwd.js; do
-	code="$(bridge -o /dev/null -w '%{http_code}' "$base/screen/$path")"
+	code="$(bridge -o "$devnull" -w '%{http_code}' "$base/screen/$path")"
 	[ "$code" = "404" ] || fail "a screen asset escaped the module directory ($code)"
 done
 pass "noVNC modules are available and private"
