@@ -1,7 +1,7 @@
 // A ref the page has outgrown: the bridge refuses it without acting and hands back the page as it is now, and the
 // tool shows the bot both. The DevTools session here is a stand-in that answers as Chrome does. From the Worker's
 // stale-refs.test.ts, unchanged apart from the imports.
-import { browserOutput } from "@knightcode/bots-core/computers";
+import { browserOutput, outputText } from "@knightcode/bots-core/computers";
 import { expect, it } from "vitest";
 import { pageAction, type Send, STALE_REF } from "../../../apps/bots/computer/bridge/page.ts";
 
@@ -64,7 +64,7 @@ it("refuses a ref whose element was replaced, and returns the page as it is now"
 	expect(page.sent).not.toContain("Input.insertText");
 	const shown = browserOutput(result as { error: string; snapshot: string });
 	expect(shown.isError).toBe(true);
-	expect(shown.output[0]!.text).toBe(
+	expect(outputText(shown)).toBe(
 		`${STALE_REF}\n\nURL: https://shop.example/\nTitle: Shop\nElements:\n[12] button "Replacement"`,
 	);
 });

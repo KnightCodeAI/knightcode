@@ -1,22 +1,59 @@
 // Browser and desktop tools for bots (spec section 7): a page snapshot with element references, acting on a reference,
 // navigation, and desktop screenshots and input as the fallback. Logins are filled from the vault on the server: the
 // model names a vault item, never sees its value, and the filled fields are masked in screenshots and snapshots.
-// Identical consecutive screenshots are not sent again.
-// Copied from the Worker's computer/browser-tools.ts unchanged.
+// Identical consecutive screenshots are not sent again. browser_page (loaded through tool_search) holds the rest of
+// the browser: tabs, waiting for a page, reading more of one, a page or element screenshot, JavaScript in the page,
+// file uploads and the downloads folder.
 import { defineTool } from "@knightcode/durable";
 import { arr, lit, num, obj, opt, str, union } from "@knightcode/schema";
 import { siteOf } from "../memory/notes.ts";
 
 /** What the bridge's /browser endpoint takes (computer/bridge/page.ts implements it). */
 export type BrowserRequest =
-	| { action: "snapshot" }
-	| { action: "navigate"; url: string }
-	| { action: "act"; ref: string; do: "click" | "type" | "select" | "press" | "hover" | "scroll"; text?: string }
+	/** `offset`: the page text from that character on; `selector`: only that part of the page (a CSS selector). */
+	| { action: "snapshot"; offset?: number; selector?: string }
+	/** `newTab`: in a new tab, leaving the current one open. */
+	| { action: "navigate"; url: string; newTab?: boolean }
+	/** `to`: where a drag ends (a ref). */
+	| { action: "act"; ref: string; do: ActKind; text?: string; to?: string }
 	/** Types a secret into `ref` and masks the field; the secret never comes back. */
 	| { action: "fill"; ref: string; secret: string }
 	| { action: "location" }
 	/** Answers the dialog the page shows: accept (OK, `text` for a prompt) or dismiss (Cancel). */
-	| { action: "dialog"; accept: boolean; text?: string };
+	| { action: "dialog"; accept: boolean; text?: string }
+	/** The bot's open tabs. */
+	| { action: "tabs" }
+	/** Makes tab `id` the one the bot works in, or closes it. */
+	| { action: "tab"; id: string; close?: boolean }
+	/** Waits up to `ms` for `text` on the page, or an address containing `url`, or else the page's load. */
+	| { action: "wait"; text?: string; url?: string; ms?: number }
+	/** Runs a JavaScript expression in the page and returns its value as JSON. */
+	| { action: "evaluate"; script: string }
+	/** The visible page as a picture, or only the element `ref`. */
+	| { action: "screenshot"; ref?: string }
+	/** Puts files on the computer (absolute paths) into the file field `ref`. */
+	| { action: "upload"; ref: string; paths: string[] }
+	/** The files in the bot's downloads folder, newest first. */
+	| { action: "downloads" };
+
+/** What browser_act can do to a ref. */
+export const ACT_KINDS = [
+	"click",
+	"double_click",
+	"right_click",
+	"type",
+	"select",
+	"press",
+	"hover",
+	"scroll",
+	"check",
+	"uncheck",
+	"drag",
+] as const;
+export type ActKind = (typeof ACT_KINDS)[number];
+
+/** One of the bot's tabs: `id` names it for the tab action. */
+export type BrowserTab = { id: string; url: string; title: string; active: boolean };
 
 /** `pointer`: where a click or hover landed on the screen (1280x800 pixels), for the app's drawing of the bot's pointer. */
 export type BrowserResult = {
@@ -27,6 +64,22 @@ export type BrowserResult = {
 	pointer?: { x: number; y: number };
 	/** A JavaScript dialog that blocks the page until it is answered; its words are the page's (outside text). */
 	dialog?: { type: string; message: string };
+	/** The bot's tabs (the tabs action), or after a step that opened or closed one. */
+	tabs?: BrowserTab[];
+	/** What the bot is told about a tab change the page made (a popup it followed). */
+	tabNote?: string;
+	/** A picture of the page or an element. */
+	image?: { data: string; mimeType: string };
+	/** An evaluated expression's value, as JSON. */
+	value?: string;
+	/** Page text left after this view, in characters: read it with a snapshot from offset `more`. */
+	more?: number;
+	/** Files that finished downloading during the step, or the downloads folder (newest first). */
+	downloads?: string[];
+	/** A security check the page shows (a CAPTCHA or a "checking your browser" page): only the owner can pass it. */
+	challenge?: string;
+	/** The step failed partway: it may have happened, so the page must be checked before it is tried again. */
+	uncertain?: boolean;
 };
 
 /** What the bridge's /desktop endpoint takes. */
@@ -65,13 +118,58 @@ const text = (value: unknown, isError = false) => ({
 	...(isError ? { isError } : {}),
 });
 
-/** An error that comes with a snapshot (a stale ref) shows the page as it is now, so the next call can use it. */
-export const browserOutput = (result: BrowserResult) => {
-	const page = [result.url && `URL: ${result.url}`, result.title && `Title: ${result.title}`, result.snapshot]
+/** A browser tool's result: its text, and a picture when it has one. */
+export type BrowserOutput = {
+	output: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+	isError?: boolean;
+};
+
+/** The text part of a browser tool's result. */
+export const outputText = (result: BrowserOutput) =>
+	result.output.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+
+/** The bot's tabs as lines: "[t2] Title — address (current)". */
+export const tabLines = (tabs: readonly BrowserTab[]) =>
+	tabs
+		.map((tab) => `[${tab.id}] ${tab.title || "(no title)"} — ${tab.url}${tab.active ? " (current)" : ""}`)
+		.join("\n");
+
+/**
+ * An error that comes with a snapshot (a stale ref) shows the page as it is now, so the next call can use it. A page
+ * that came back with a picture sends it beside its text.
+ */
+export const browserOutput = (result: BrowserResult): BrowserOutput => {
+	const page = [
+		result.tabNote,
+		result.url && `URL: ${result.url}`,
+		result.title && `Title: ${result.title}`,
+		result.challenge &&
+			`Security check: ${result.challenge} Only the owner can pass it: ask them with request_takeover, and do not try to solve it yourself.`,
+		result.snapshot,
+		result.more
+			? `…${result.more} more characters of page text: read them with browser_page read, offset ${result.more}.`
+			: undefined,
+		result.value !== undefined ? `Value: ${result.value}` : undefined,
+		result.tabs?.length ? `Tabs:\n${tabLines(result.tabs)}` : undefined,
+		result.downloads?.length ? `Downloads (share one with share_file):\n${result.downloads.join("\n")}` : undefined,
+	]
 		.filter(Boolean)
 		.join("\n");
-	if (!result.error) return text(page);
-	return text(result.snapshot ? `${result.error}\n\n${page}` : result.error, true);
+	if (!result.error) {
+		const shown = text(page || "Done.");
+		return result.image
+			? {
+					output: [
+						...shown.output,
+						{ type: "image" as const, data: result.image.data, mimeType: result.image.mimeType },
+					],
+				}
+			: shown;
+	}
+	const said = result.uncertain
+		? `${result.error} The step may have happened: look at the page before doing it again.`
+		: result.error;
+	return text(page ? `${said}\n\n${page}` : said, true);
 };
 
 const desktopOutput = (result: DesktopResult) => {
@@ -81,20 +179,18 @@ const desktopOutput = (result: DesktopResult) => {
 	return { output: [{ type: "image" as const, data: result.image.data, mimeType: result.image.mimeType }] };
 };
 
-/** One browser_act call's fields, which each browser_steps step takes too. */
+/**
+ * One browser_act call's fields, which each browser_steps step takes too. `do` is a plain string its description
+ * lists, which costs the always-sent tools less than an enum of its values; an unknown one is refused with the list.
+ */
 const STEP_FIELDS = {
 	ref: str(),
-	do: union([
-		lit("click"),
-		lit("type"),
-		lit("select"),
-		lit("press"),
-		lit("hover"),
-		lit("scroll"),
-		lit("accept"),
-		lit("dismiss"),
-	]),
+	do: str({
+		description:
+			"click, double_click, right_click, type, select, press, hover, scroll, check, uncheck, drag (to: end ref), accept, dismiss",
+	}),
 	text: opt(str()),
+	to: opt(str()),
 	vaultItem: opt(str({ description: "A login's vault item id (list_secrets shows them)" })),
 	field: opt(str({ description: "The login's field to fill: username, password, or another it has" })),
 };
@@ -102,8 +198,9 @@ const STEP_FIELDS = {
 /** One browser_act call, or one step of browser_steps. */
 export type BrowserStep = {
 	ref: string;
-	do: "click" | "type" | "select" | "press" | "hover" | "scroll" | "accept" | "dismiss";
+	do: string;
 	text?: string | undefined;
+	to?: string | undefined;
 	vaultItem?: string | undefined;
 	field?: string | undefined;
 };
@@ -134,11 +231,15 @@ async function actOnce(computer: ComputerAccess, step: BrowserStep): Promise<Bro
 			accept: step.do === "accept",
 			...(step.text === undefined ? {} : { text: step.text }),
 		});
+	const kind = ACT_KINDS.find((known) => known === step.do);
+	if (!kind) return { error: `Unknown do "${step.do}": use one of ${[...ACT_KINDS, "accept", "dismiss"].join(", ")}.` };
+	if (kind === "drag" && !step.to) return { error: "Say where the drag ends with to (a ref)." };
 	return computer.browser({
 		action: "act",
 		ref,
-		do: step.do,
+		do: kind,
 		...(step.text === undefined ? {} : { text: step.text }),
+		...(step.to === undefined ? {} : { to: refOf(step.to) }),
 	});
 }
 
@@ -177,8 +278,7 @@ export async function browserSteps(computer: ComputerAccess, steps: readonly Bro
 	}
 	const page = await computer.browser({ action: "snapshot" });
 	if (page.error) return browserOutput(page);
-	const shown = browserOutput(page).output[0]!.text;
-	return text(`Did all ${steps.length} steps.\n\n${shown}`);
+	return text(`Did all ${steps.length} steps.\n\n${outputText(browserOutput(page))}`);
 }
 
 /**
@@ -187,10 +287,7 @@ export async function browserSteps(computer: ComputerAccess, steps: readonly Bro
  */
 function siteNoteTeller(computer: ComputerAccess) {
 	const told = new Map<string, number>();
-	return async <T extends { output: { type: "text"; text: string }[]; isError?: boolean }>(
-		result: T,
-		url: string | undefined,
-	): Promise<T> => {
+	return async (result: BrowserOutput, url: string | undefined): Promise<BrowserOutput> => {
 		const site = url && siteOf(url);
 		if (!site || !computer.siteNotes || result.isError) return result;
 		const last = told.get(site);
@@ -200,8 +297,81 @@ function siteNoteTeller(computer: ComputerAccess) {
 		if (lines.length === 0) return result;
 		const said = `Your notes about ${site} (site_note corrects them):\n${lines.map((line) => `- ${line}`).join("\n")}`;
 		const [first, ...rest] = result.output;
-		return { ...result, output: [{ type: "text" as const, text: `${said}\n\n${first?.text ?? ""}` }, ...rest] };
+		return first?.type === "text"
+			? { ...result, output: [{ type: "text" as const, text: `${said}\n\n${first.text}` }, ...rest] }
+			: { ...result, output: [{ type: "text" as const, text: said }, ...result.output] };
 	};
+}
+
+const BROWSER_PAGE_DESCRIPTION =
+	"More of your browser. tabs lists your tabs; switch {tab} works in another; close {tab}; new_tab {url} opens one. wait {text|url, ms} waits for text or an address (or the page load). read {offset?, selector?} shows more of a long page or one part of it. screenshot {ref?} shows the page, or one element, as a picture. evaluate {script} runs a JavaScript expression in the page for what its text misses. upload {ref, paths} puts files from your computer into a file field. downloads lists your downloaded files (share one with share_file).";
+
+/** browser_page's arguments, before checking. */
+type PageArgs = {
+	action: string;
+	tab?: string | undefined;
+	url?: string | undefined;
+	text?: string | undefined;
+	ms?: number | undefined;
+	offset?: number | undefined;
+	selector?: string | undefined;
+	ref?: string | undefined;
+	script?: string | undefined;
+	paths?: string[] | undefined;
+};
+
+/** The longest browser_page wait. */
+export const WAIT_MAX_MS = 30_000;
+
+/** One browser_page call as a browser request, or why it cannot be one. */
+async function browserPage(computer: ComputerAccess, args: PageArgs): Promise<BrowserResult> {
+	const need = (value: unknown, what: string) =>
+		value === undefined || value === "" ? { error: `${args.action} needs ${what}.` } : undefined;
+	switch (args.action) {
+		case "tabs":
+			return computer.browser({ action: "tabs" });
+		case "switch":
+		case "close":
+			return (
+				need(args.tab, "tab (an id from tabs)") ??
+				computer.browser({ action: "tab", id: args.tab!, close: args.action === "close" })
+			);
+		case "new_tab": {
+			const missing = need(args.url, "url");
+			if (missing) return missing;
+			const refused = await computer.checkSite?.(args.url!);
+			return refused ? { error: refused } : computer.browser({ action: "navigate", url: args.url!, newTab: true });
+		}
+		case "wait":
+			return computer.browser({
+				action: "wait",
+				...(args.text ? { text: args.text } : {}),
+				...(args.url ? { url: args.url } : {}),
+				ms: Math.min(Math.max(args.ms ?? 10_000, 0), WAIT_MAX_MS),
+			});
+		case "read":
+			return computer.browser({
+				action: "snapshot",
+				...(args.offset ? { offset: Math.max(0, Math.floor(args.offset)) } : {}),
+				...(args.selector ? { selector: args.selector } : {}),
+			});
+		case "screenshot":
+			return computer.browser({ action: "screenshot", ...(args.ref ? { ref: refOf(args.ref) } : {}) });
+		case "evaluate":
+			return need(args.script, "script") ?? computer.browser({ action: "evaluate", script: args.script! });
+		case "upload":
+			return (
+				need(args.ref, "ref (the file field)") ??
+				(args.paths?.length ? undefined : { error: "upload needs paths (files on your computer)." }) ??
+				computer.browser({ action: "upload", ref: refOf(args.ref!), paths: args.paths! })
+			);
+		case "downloads":
+			return computer.browser({ action: "downloads" });
+		default:
+			return {
+				error: `Unknown action "${args.action}": use tabs, switch, close, new_tab, wait, read, screenshot, evaluate, upload or downloads.`,
+			};
+	}
 }
 
 export function computerTools(computer: ComputerAccess) {
@@ -229,7 +399,7 @@ export function computerTools(computer: ComputerAccess) {
 		defineTool({
 			name: "browser_act",
 			description:
-				'Act on a browser_snapshot ref: click, type, select, press (text "Enter"), hover, or scroll (ref "page", text "down"/"up"). A page dialog (ref "dialog"): accept (text answers a prompt) or dismiss. Sign-ins: vaultItem + field fills from the vault, unseen.',
+				'Act on a ref from your latest view of a page. press: text "Enter"; scroll: ref "page", text "down"/"up"; a dialog: ref "dialog", accept (text answers a prompt) or dismiss. Sign-ins: vaultItem + field fills from the vault, unseen.',
 			parameters: obj(STEP_FIELDS),
 			execute: async (args) => {
 				const page = await actOnce(computer, args);
@@ -244,7 +414,31 @@ export function computerTools(computer: ComputerAccess) {
 			parameters: obj({ steps: arr(obj(STEP_FIELDS)) }),
 			execute: async ({ steps }) => {
 				const done = await browserSteps(computer, steps);
-				return withSiteNotes(done, /^URL: (\S+)/m.exec(done.output[0]?.text ?? "")?.[1]);
+				return withSiteNotes(done, /^URL: (\S+)/m.exec(outputText(done))?.[1]);
+			},
+		}),
+		defineTool({
+			name: "browser_page",
+			description: BROWSER_PAGE_DESCRIPTION,
+			// The rest of the browser: loaded through tool_search, which the abilities section names.
+			deferred: true,
+			parameters: obj({
+				action: str({
+					description: "tabs, switch, close, new_tab, wait, read, screenshot, evaluate, upload or downloads",
+				}),
+				tab: opt(str({ description: "switch/close: a tab id from tabs" })),
+				url: opt(str({ description: "new_tab: the address; wait: part of the address to wait for" })),
+				text: opt(str({ description: "wait: text to wait for on the page" })),
+				ms: opt(num({ description: "wait: how long at most, in milliseconds (default 10000, at most 30000)" })),
+				offset: opt(num({ description: "read: the page text from this character on" })),
+				selector: opt(str({ description: "read: only this part of the page (a CSS selector)" })),
+				ref: opt(str({ description: "screenshot: only this element; upload: the file field" })),
+				script: opt(str({ description: "evaluate: one JavaScript expression; its value comes back as JSON" })),
+				paths: opt(arr(str(), { description: "upload: absolute paths of files on your computer" })),
+			}),
+			execute: async (args) => {
+				const page = await browserPage(computer, args);
+				return withSiteNotes(browserOutput(page), page.url);
 			},
 		}),
 		defineTool({

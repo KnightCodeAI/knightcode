@@ -228,7 +228,7 @@ export class FakeComputerProvider implements ComputerProvider {
 		const current = () => session.tabs[session.active] ?? "https://shop.example/checkout";
 		if (request.action === "navigate") {
 			const origin = new URL(request.url).origin;
-			const tab = session.tabs.findIndex((url) => new URL(url).origin === origin);
+			const tab = request.newTab ? -1 : session.tabs.findIndex((url) => new URL(url).origin === origin);
 			if (tab === -1) session.tabs.push(request.url);
 			else session.tabs[tab] = request.url;
 			session.active = tab === -1 ? session.tabs.length - 1 : tab;
@@ -239,19 +239,63 @@ export class FakeComputerProvider implements ComputerProvider {
 			if (!session.signedIn.includes(origin)) session.signedIn.push(origin);
 			save();
 		}
+		// Tabs: each tab's id is "t" and its place, the current one is the active one.
+		const tabs = () =>
+			session.tabs.map((tabUrl, index) => ({
+				id: `t${index + 1}`,
+				url: tabUrl,
+				title: new URL(tabUrl).host,
+				active: index === session.active,
+			}));
+		if (request.action === "tabs") return { tabs: tabs() };
+		if (request.action === "tab") {
+			const index = Number(request.id.replace(/^t/, "")) - 1;
+			if (!session.tabs[index]) return { error: `No tab ${request.id}. Your tabs:`, tabs: tabs() };
+			if (request.close) {
+				session.tabs.splice(index, 1);
+				session.active = Math.min(session.active, session.tabs.length - 1);
+			} else session.active = index;
+			save();
+			if (request.close) return { tabs: tabs() };
+		}
 		const url = current();
 		// A page that really loaded (through the home route): its own title.
 		const loaded = page && /<title>([^<]*)<\/title>/i.exec(page.body)?.[1];
 		if (loaded) return { url, title: loaded };
-		if (request.action === "snapshot")
+		if (request.action === "snapshot" || request.action === "tab")
 			return {
 				url,
 				title: new URL(url).host,
 				snapshot: `Tabs: ${session.tabs.join(", ") || "none"}. Signed in to: ${session.signedIn.join(", ") || "nothing"}.`,
+				...(request.action === "snapshot" && request.offset
+					? { snapshot: `More of the page from ${request.offset}.` }
+					: {}),
+			};
+		if (request.action === "wait")
+			return { url, title: new URL(url).host, snapshot: `"${request.text ?? request.url ?? "load"}" is on the page.` };
+		if (request.action === "evaluate")
+			return { url, title: new URL(url).host, value: JSON.stringify(`evaluated: ${request.script}`) };
+		// A 1x1 picture of the page.
+		if (request.action === "screenshot")
+			return {
+				url,
+				title: new URL(url).host,
+				image: {
+					mimeType: "image/png",
+					data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+				},
+			};
+		if (request.action === "upload")
+			return { url, title: new URL(url).host, snapshot: `Uploaded ${request.paths.join(", ")}.` };
+		if (request.action === "downloads")
+			return {
+				url,
+				title: new URL(url).host,
+				downloads: [...this.files.keys()].filter((path) => path.startsWith(`/home/${botUser}/Downloads/`)),
 			};
 		// A click or hover lands on the element's centre; the ref stands in for where that is on the screen.
 		const pointer =
-			request.action === "act" && (request.do === "click" || request.do === "hover")
+			request.action === "act" && (/click$/.test(request.do) || request.do === "hover")
 				? { pointer: { x: Number(request.ref) || 0, y: 100 } }
 				: {};
 		return { url, title: url === "https://shop.example/checkout" ? "Checkout" : new URL(url).host, ...pointer };

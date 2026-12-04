@@ -158,8 +158,9 @@ export async function botComputer(
 			),
 		browser: async (request) => {
 			await hold();
-			// A page the bot reads is outside text.
-			if (request.action === "snapshot" || request.action === "navigate")
+			// A page the bot reads is outside text: every browser request shows some of one (a step's result shows how the
+			// page changed), apart from where the page is and the answer to its dialog.
+			if (request.action !== "location" && request.action !== "dialog" && request.action !== "fill")
 				await database.account(accountId, (sql) => markOutside(sql, accountId, botId, RUN_KEY, "web"));
 			const result = await computerBrowser(computers, await name(), botId, request);
 			// A dialog's words are the page's too.

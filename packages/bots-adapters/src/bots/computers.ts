@@ -274,7 +274,7 @@ export async function computerBrowser(
 	if (!provider.browser) return { error: "This computer has no browser." };
 	if (request.action === "fill") return { error: "Fill logins with fillLogin." };
 	// Reading the page is always fine; changing it waits while the owner has the screen.
-	if (request.action !== "snapshot" && request.action !== "location") {
+	if (!READS_ONLY.has(request.action)) {
 		const busy = await screenBusy(config, computer, botId);
 		if (busy) return { error: busy };
 	}
@@ -286,9 +286,18 @@ export async function computerBrowser(
 	if (routed && !routed.ok) return { error: routed.error };
 	const { pointer, ...result } = await provider.browser(computer, await botUserFor(botId), request, routed);
 	if (pointer && request.action === "act")
-		await pointed(config, computer, botId, pointer.x, pointer.y, request.do === "click");
+		await pointed(config, computer, botId, pointer.x, pointer.y, /click$/.test(request.do));
 	return result;
 }
+
+/** Browser requests that only read: they run while the owner has the screen. */
+const READS_ONLY: ReadonlySet<BrowserRequest["action"]> = new Set([
+	"snapshot",
+	"location",
+	"tabs",
+	"downloads",
+	"screenshot",
+]);
 
 /**
  * Fills one card field of an approved purchase into the bot's checkout page: masked like a login, and the value never

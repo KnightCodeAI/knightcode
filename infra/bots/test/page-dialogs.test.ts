@@ -2,7 +2,7 @@
 // says instead of waiting on a page that cannot answer, refuses other steps while it is open, answers it when the bot
 // says, and accepts a leave-this-page check the bot's own navigation raised. The DevTools session is a stand-in that
 // behaves as Chrome does: a script call waits while a dialog is open, and a new session is not told of one already open.
-import { browserOutput } from "@knightcode/bots-core/computers";
+import { browserOutput, outputText } from "@knightcode/bots-core/computers";
 import { expect, it } from "vitest";
 import { NOT_ANSWERING, type On, pageRequest, type Send } from "../../../apps/bots/computer/bridge/page.ts";
 
@@ -80,8 +80,8 @@ it("returns at once with the dialog a click opened, and the bot is told how to a
 	expect(result).toMatchObject({ dialog: { type: "confirm", message: "Remove the item from your cart?" } });
 	const shown = browserOutput(result);
 	expect(shown.isError).toBe(true);
-	expect(shown.output[0]!.text).toContain('confirm dialog: "Remove the item from your cart?"');
-	expect(shown.output[0]!.text).toContain('do "accept"');
+	expect(outputText(shown)).toContain('confirm dialog: "Remove the item from your cart?"');
+	expect(outputText(shown)).toContain('do "accept"');
 });
 
 it("refuses other steps while a dialog is open, then answers it as the bot says", async () => {

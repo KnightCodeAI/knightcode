@@ -12,6 +12,7 @@ export {
 	type DesktopResult,
 	loginField,
 	originMatches,
+	outputText,
 } from "./browser-tools.ts";
 export {
 	addHold,
