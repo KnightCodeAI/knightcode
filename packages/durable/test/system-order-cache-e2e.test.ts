@@ -16,7 +16,9 @@ import { streamSimple as streamSimpleAnthropic } from "../../ai/src/api/anthropi
 import { resolveApiKey } from "../../ai/test/oauth.ts";
 import { context } from "./session-support.ts";
 
-const anthropicToken = await resolveApiKey("anthropic");
+// A live, paid call: only when asked (KNIGHTCODE_LIVE_E2E=1), never because credentials happen to be in
+// ~/.knightcode/agent/auth.json.
+const anthropicToken = process.env.KNIGHTCODE_LIVE_E2E === "1" ? await resolveApiKey("anthropic") : undefined;
 
 /** Sets both mid-conversation compat flags, so tool changes use Anthropic's native additions when allowed. */
 const MODEL = { provider: "anthropic", modelId: "claude-sonnet-5-5" } as const;
@@ -122,7 +124,7 @@ async function cacheReadAfterToolChange(token: string, legacyOrder: boolean): Pr
 }
 
 describe("Durable system message order e2e", () => {
-	// Live regression: skipped without Anthropic credentials in ~/.knightcode/agent/auth.json.
+	// Live regression: runs with KNIGHTCODE_LIVE_E2E=1 and Anthropic credentials in ~/.knightcode/agent/auth.json.
 	it.skipIf(!anthropicToken)(
 		"keeps the prompt cache across a tool change only when the system message leads",
 		{ retry: 1, timeout: 180_000 },
