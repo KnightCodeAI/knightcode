@@ -703,8 +703,8 @@
 }
 
 /* Toasts: one island (Toast.tsx), inverted against the page, in the app's type. Its top layer covers the window but
-   lets every click through except on the island. Toast.tsx says where it sits: top right under the toolbar's buttons,
-   or at the very top above an open dialog or sheet. Tone colours are the deeper ones on a light island (dark
+   lets every click through except on the island. Toast.tsx says where it sits: the bottom right corner, lifted
+   above any control along the foot of the window. Tone colours are the deeper ones on a light island (dark
    theme) and the brighter ones on a dark island (light theme), so each holds its contrast. */
 .kb-toast-layer {
 	--kb-toast-fill: var(--kb-color-inverse);
@@ -729,11 +729,11 @@
 	--sileo-state-warning: #e28600;
 }
 .kb-toast-layer [data-sileo-viewport][data-position] {
-	top: var(--kb-toast-top, 0px);
+	bottom: var(--kb-toast-bottom, 0px);
 	pointer-events: none;
 	font-family: inherit;
-	/* Moves up when a dialog opens over the toolbar, and back down when it closes. */
-	transition: top var(--kb-duration-enter) var(--kb-ease-out);
+	/* Lifts when a control comes in under it (the details pane closing brings the message box), and settles back. */
+	transition: bottom var(--kb-duration-enter) var(--kb-ease-out);
 }
 .kb-toast-layer [data-sileo-toast] {
 	font: inherit;

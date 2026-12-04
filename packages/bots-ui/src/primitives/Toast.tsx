@@ -1,6 +1,6 @@
 // Brief notices: one island at the top that morphs from one notice to the next, opening to show more and an action
-// such as Undo. A notice about a bot shows that bot's face, reacting to the news. It sits top right, under the toolbar
-// buttons; with a dialog or sheet open, at the very top above it. Dialogs and sheets
+// such as Undo. A notice about a bot shows that bot's face, reacting to the news. It sits in the bottom right corner,
+// clear of the toolbar and lifted above any control along the foot of the window. Dialogs and sheets
 // live in the browser's top layer, so the island gets a top-layer host of its own, raised over them for each notice.
 import type { Bot } from "@knightcode/bots-protocol";
 import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
@@ -46,7 +46,8 @@ const ACTION_DURATION_MS = 9000;
 
 /** How often an open island checks where it belongs, following a sheet that closed under it or a resized window. */
 const PLACE_EVERY_MS = 200;
-/** The padding Sileo puts around the island, and the space kept between it and what it sits beside. */
+/** The island's width, the padding Sileo puts around it, and the space kept between it and what it sits beside. */
+const ISLAND_WIDTH = 350;
 const PADDING = 12;
 const GAP = 12;
 
@@ -94,8 +95,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 		};
 	}, []);
 
-	// Shown a frame later: a form that toasts as it closes (Save) has gone by then, so the island sits under the
-	// toolbar rather than above a dialog that is no longer there.
+	// Shown a frame later: a form that toasts as it closes (Save) has gone by then, so the island does not lift
+	// above buttons that are no longer there.
 	const show = useCallback((message: ToastMessage) => {
 		requestAnimationFrame(() => present(message));
 	}, []);
@@ -142,7 +143,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 		requestAnimationFrame(() => setSpoken(message.detail ? `${message.text}. ${message.detail}` : message.text));
 	}, []);
 
-	const island = <Toaster position="top-right" />;
+	const island = <Toaster position="bottom-right" />;
 	return (
 		<ToastContext.Provider value={show}>
 			{children}
@@ -159,18 +160,32 @@ function openModal(): Element | null {
 	return document.querySelector(".kb-layer:popover-open :is(.kb-dialog, .kb-sheet):not([data-state=closed])");
 }
 
+/** What sits along the foot of the window and must stay clickable: the message box (its Send button), a dialog's or
+ * sheet's buttons, the computer's controls. */
+const FOOT_CONTROLS = [
+	"[data-ref=composer-dock] .kb-composer",
+	".kb-sheet__footer",
+	".kb-dialog__footer",
+	".kb-computer-full__controls",
+];
+
 /**
- * Sets where the island sits: top right, just under the row of the chat's name pill and the pane's buttons, its right
- * edge in line with theirs, so it covers neither. With a dialog or sheet open (the scrim covers that row) it sits at the
- * very top, above the dialog.
+ * Sets where the island sits: the bottom right corner, lifted just above whatever control is under it there (the
+ * message box, a sheet's or dialog's buttons, the computer's controls). With a dialog or sheet open, what is behind
+ * its scrim does not count.
  */
 function place(host: HTMLElement): void {
 	const modal = openModal();
-	const row = modal
-		? undefined
-		: (visible(document.querySelector("[data-ref=chat-header]")) ??
-			visible(document.querySelector("[data-ref=toolbar]")));
-	host.style.setProperty("--kb-toast-top", `${row ? Math.round(row.bottom + GAP - PADDING) : 0}px`);
+	const right = window.innerWidth - PADDING;
+	const left = right - Math.min(ISLAND_WIDTH, window.innerWidth - 2 * PADDING);
+	let bottom = 0;
+	for (const element of document.querySelectorAll(FOOT_CONTROLS.join(", "))) {
+		if (modal && !element.closest(".kb-layer")) continue;
+		const rect = visible(element);
+		if (!rect || rect.right < left || rect.left > right || rect.top < window.innerHeight / 2) continue;
+		bottom = Math.max(bottom, Math.round(window.innerHeight - rect.top + GAP - PADDING));
+	}
+	host.style.setProperty("--kb-toast-bottom", `${bottom}px`);
 }
 
 function visible(element: Element | null): DOMRect | undefined {
