@@ -16,7 +16,7 @@ test("take control, release, maintenance and teach", async ({ page }) => {
 	await expect(page.getByText("You're in control")).toBeVisible();
 	await expect(screen).toHaveCSS("pointer-events", "auto");
 	await expect(screen.contentFrame().getByText("reviewer · you have control")).toBeVisible();
-	await page.getByRole("button", { name: "Stop", exact: true }).click();
+	await page.getByRole("button", { name: "Return to Reviewer" }).click();
 	await expect(page.getByText("Watching")).toBeVisible();
 	await expect(screen.contentFrame().getByText("reviewer · view only")).toBeVisible();
 	expect(await screen.getAttribute("src")).toBe(src);
@@ -43,12 +43,69 @@ test("pressing the screen while watching pulses Take control and says how to cli
 	await expect(page.getByText("Take control to click and type")).toBeAttached();
 	await expect(page.locator(".kb-computer-full__hint[data-shown]")).toHaveCount(0, { timeout: 4000 });
 });
-test("a takeover opens in control, and I'm done answers the card and closes the full view", async ({ page }) => {
+test("a takeover opens in control, and Done answers the card and hands the screen back in view", async ({ page }) => {
 	await page.goto("/bots/reviewer/computer?control=1&handoff=card-1");
 	await expect(page.getByText("You're in control")).toBeVisible();
-	await page.getByRole("button", { name: "I'm done" }).click();
-	await expect(page.getByRole("dialog")).toHaveCount(0);
-	await expect(page).toHaveURL(/\/bots\/reviewer\/computer$/);
+	await page.getByRole("button", { name: "Done, return to Reviewer" }).click();
+	// The view stays open, so the owner sees the bot take its screen back.
+	await expect(page).toHaveURL(/\/bots\/reviewer\/computer\?full=1$/);
+	await expect(page.getByRole("dialog")).toBeVisible();
+});
+test("while the bot works its screen it is in control: its pointer says what it does, Take over and Return", async ({
+	page,
+}) => {
+	test.skip(REAL, "the fake backend works its screen when asked to browse");
+	await page.goto("/bots/reviewer/computer");
+	await page.getByRole("textbox", { name: "Message" }).fill("Use the browser to check example.com");
+	await page.keyboard.press("Enter");
+	// The pane's frame says so, with Take over.
+	const pane = page.locator(".kb-pane-control");
+	await expect(pane).toContainText("Reviewer is in control");
+	await expect(page.locator(".kb-computer__cursor-box .kb-agent")).toHaveAttribute("data-mode", "agent");
+	await page.getByRole("button", { name: "Open computer" }).click();
+	const bar = page.locator(".kb-computer-full__control");
+	await expect(bar).toContainText("Reviewer is in control");
+	await expect(page.locator(".kb-bot-cursor__label[data-visible]")).toHaveText(/Opening example.com|Reading the page|Clicking|Scrolling|Typing/);
+	// The owner takes over: the bot's pointer goes, the edge thins; returning gives the screen back.
+	await bar.getByRole("button", { name: "Take over" }).click();
+	await expect(bar).toContainText("You're in control");
+	await expect(page.locator(".kb-agent[data-mode=user]")).toHaveCount(1);
+	await expect(page.locator("[data-slot=full] .kb-bot-cursor")).toHaveCount(0);
+	await bar.getByRole("button", { name: "Return to Reviewer" }).click();
+	await expect(bar).toContainText("Reviewer is in control");
+	// × stops the bot's run.
+	await bar.getByRole("button", { name: "Stop Reviewer" }).click();
+	await expect(bar).toContainText("Watching");
+});
+test("the bot asking for the owner hands them its screen in the open full view, and Done gives it back", async ({
+	page,
+}) => {
+	test.skip(REAL, "the fake backend asks to sign in when told to");
+	await page.goto("/bots/reviewer/computer");
+	await page.getByRole("textbox", { name: "Message" }).fill("Sign in to example.com in the browser");
+	await page.keyboard.press("Enter");
+	await page.getByRole("button", { name: "Open computer" }).click();
+	const bar = page.locator(".kb-computer-full__control");
+	await expect(bar).toContainText("Reviewer is in control");
+	// The run ends asking to sign in: the screen is the owner's at once, saying why.
+	await expect(bar).toContainText("You're in control", { timeout: 25_000 });
+	await expect(bar).toContainText("Sign in to example.com");
+	await expect(page).toHaveURL(/handoff=/);
+	await bar.getByRole("button", { name: "Done, return to Reviewer" }).click();
+	await expect(bar).toContainText("Watching");
+	await expect(page).toHaveURL(/\?full=1$/);
+});
+test("the pane's frame offers Take over when the bot asks for the owner", async ({ page }) => {
+	test.skip(REAL, "the fake backend asks to sign in when told to");
+	await page.goto("/bots/reviewer/computer");
+	await page.getByRole("textbox", { name: "Message" }).fill("Sign in to example.com in the browser");
+	await page.keyboard.press("Enter");
+	const pane = page.locator(".kb-pane-control");
+	await expect(pane).toContainText("Reviewer needs you", { timeout: 25_000 });
+	await expect(page.locator(".kb-computer__cursor-box .kb-agent")).toHaveAttribute("data-mode", "asking");
+	await pane.getByRole("button", { name: "Take over" }).click();
+	await expect(page.locator(".kb-computer-full__control")).toContainText("You're in control");
+	await expect(page).toHaveURL(/control=1&handoff=/);
 });
 test("teaching: the banner records, the pane shows the recording, Stop & save drafts the skill into the chat", async ({ page }) => {
 	await page.goto("/bots/reviewer/computer?teach=1");

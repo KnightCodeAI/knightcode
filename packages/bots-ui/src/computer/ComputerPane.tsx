@@ -7,15 +7,32 @@
 // in control, and with ?handoff=<card> Stop becomes I'm done, which answers the card.
 // The tab has one screen, on one connection: a layer laid over whichever frame shows it (the pane's, or the full
 // view's), as the reference keeps its screen, so opening and closing the full view never reconnects it.
+// Who has the screen shows on it (AgentLayer): while the bot works its computer, a flowing edge, rising dots and its
+// pointer saying what it does, with "<bot> is in control · Take over · ×"; the owner in control, "Return to <bot>";
+// and when the bot asks the owner to take over, the open full view hands them the screen at once ("Done, return to
+// <bot>"), while the pane's frame offers Take over.
 import type { AvatarShape, Bot, ComputerState } from "@knightcode/bots-protocol";
-import { Crosshair, Eye, FolderOpen, ListChecks, Maximize2, Minimize2, SquareTerminal } from "../icons/index.ts";
+import {
+	Crosshair,
+	Eye,
+	FolderOpen,
+	ListChecks,
+	LogIn,
+	Maximize2,
+	Minimize2,
+	SquareTerminal,
+	X,
+} from "../icons/index.ts";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { useResolvedTheme } from "../theme.ts";
 import { colors } from "../tokens/tokens.ts";
 import { navigate, useQueryParam } from "../shell/routes.ts";
-import { computerKey, useResource, useStore } from "../state/store.ts";
+import { type ScreenStep, screenStepKey } from "../state/cursor.ts";
+import { computerKey, INBOX, useLive, useResource, useStore } from "../state/store.ts";
+import { type ControlMode, openTakeover, useControlMode } from "./agent-control.ts";
+import { AgentLayer } from "./AgentLayer.tsx";
 import { BotCursor } from "./BotCursor.tsx";
 import { FilesDock } from "./FilesDock.tsx";
 import { Maintenance } from "./Maintenance.tsx";
@@ -101,6 +118,18 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 	// The user pressed the asleep frame: the screen is asked for, which wakes the computer.
 	const [woken, setWoken] = useState(false);
 	const controlling = computer?.screens.some((s) => s.botId === bot.id && s.controller === "user") ?? false;
+	// Who has the screen: the bot working it, the owner, or the bot asking the owner to take over.
+	const step = useLive<ScreenStep>(screenStepKey(bot.id));
+	const { data: inbox } = useResource(INBOX, (api) => api.listInbox({}));
+	const takeover = openTakeover(inbox?.items, bot.id);
+	const mode = useControlMode({
+		working: bot.status === "working",
+		step,
+		controlling,
+		asking: takeover !== undefined,
+	});
+	// The takeover a Done answers: the one the full view was opened for, else the bot's open one.
+	const handoffId = handoff ?? takeover?.entryId ?? null;
 	const status = computer?.status;
 	const busy = status === "maintenance" || status === "saving";
 	const asleep = status === "off" || status === "sleeping";
@@ -140,10 +169,21 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 		if (controlling && !recordingHere) void setControl(store, bot.id, false);
 		navigate(path, { replace: true });
 	};
+	// Done, return to the bot: the answer hands the screen back and the bot goes on, which the view stays open to show.
 	const done = () => {
-		if (handoff) store.socket.answer({ botId: bot.id }, handoff, "done");
-		close();
+		if (handoffId) store.socket.answer({ botId: bot.id }, handoffId, "done");
+		navigate(`${path}?full=1`, { replace: true });
 	};
+	// The bot asks for the owner while the full view is open on its screen: the screen is theirs at once, as handing
+	// over control is, with Done to give it back. Once per request; a request they hand back is not taken again.
+	const handedOver = useRef(new Set<string>());
+	const takeoverId = takeover?.entryId;
+	useEffect(() => {
+		if (!full || !takeoverId || status !== "awake" || handedOver.current.has(takeoverId)) return;
+		handedOver.current.add(takeoverId);
+		if (!controlling) void setControl(store, bot.id, true);
+		if (handoff !== takeoverId) navigate(`${path}?full=1&handoff=${encodeURIComponent(takeoverId)}`, { replace: true });
+	}, [full, takeoverId, status, controlling, handoff, path, store, bot.id]);
 
 	// What the pane's frame draws over the screen: its stage, the bot's pointer, a recording, and the frame as a button.
 	const paneOverlay = (state: ScreenState) => {
@@ -168,10 +208,22 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 				)}
 				{stage.kind === "live" && (
 					<div className="kb-computer__cursor-box">
-						<BotCursor botId={bot.id} />
+						<AgentLayer botId={bot.id} mode={mode} compact />
+						<BotCursor botId={bot.id} label={mode === "agent" ? step?.label : undefined} />
 					</div>
 				)}
 				{recordingHere && <PreviewRecording recording={recordingHere} />}
+				{stage.kind === "live" && !recordingHere && (mode === "agent" || mode === "asking") && (
+					<PaneControl
+						name={bot.name}
+						mode={mode}
+						onTake={() =>
+							navigate(
+								takeover ? `${path}?control=1&handoff=${encodeURIComponent(takeover.entryId)}` : `${path}?control=1`,
+							)
+						}
+					/>
+				)}
 				{action && (
 					<button
 						type="button"
@@ -276,13 +328,17 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 							layerId={layerId}
 							overlayHost={fullOverlay}
 							controlling={controlling}
-							handoff={handoff !== null}
+							handoff={handoffId !== null}
+							mode={mode}
+							stepLabel={step?.label}
+							reason={takeover?.reason}
 							armed={armed}
 							recording={recordingHere}
 							onSlot={setFullSlot}
 							onRetry={retry}
 							onTake={() => void setControl(store, bot.id, true)}
 							onStop={() => void setControl(store, bot.id, false)}
+							onStopBot={() => store.socket.stop({ botId: bot.id })}
 							onDone={done}
 							onClose={close}
 							onTeachDone={() => navigate(`${path}?full=1`, { replace: true })}
@@ -495,12 +551,16 @@ function FullView({
 	overlayHost,
 	controlling,
 	handoff,
+	mode,
+	stepLabel,
+	reason,
 	armed,
 	recording,
 	onSlot,
 	onRetry,
 	onTake,
 	onStop,
+	onStopBot,
 	onDone,
 	onClose,
 	onTeachDone,
@@ -516,6 +576,12 @@ function FullView({
 	overlayHost: HTMLElement | null;
 	controlling: boolean;
 	handoff: boolean;
+	/** Who has the screen. */
+	mode: ControlMode;
+	/** What the bot last did on its screen, said by its pointer while it is in control. */
+	stepLabel: string | undefined;
+	/** What the bot asked the owner to take over for. */
+	reason: string | undefined;
 	armed: boolean;
 	recording: { startedAt: number } | undefined;
 	/** This view's frame for the screen. */
@@ -523,6 +589,8 @@ function FullView({
 	onRetry: () => void;
 	onTake: () => void;
 	onStop: () => void;
+	/** Stops the bot's run (the × beside Take over). */
+	onStopBot: () => void;
 	onDone: () => void;
 	onClose: () => void;
 	/** Teaching started or was dismissed: the banner goes. */
@@ -627,6 +695,13 @@ function FullView({
 					{overlayHost &&
 						createPortal(
 							<>
+								{live && !screen.loading && (
+									<div className="kb-computer__cursor-box">
+										<AgentLayer botId={bot.id} mode={recording ? "watching" : mode} />
+										{/* The owner's own pointer is the one on the screen while they have it. */}
+										{mode !== "user" && <BotCursor botId={bot.id} label={mode === "agent" ? stepLabel : undefined} />}
+									</div>
+								)}
 								{line ? (
 									<FullPlaceholder
 										message={line.message}
@@ -657,12 +732,15 @@ function FullView({
 				</div>
 				{live && (
 					<div className="kb-computer-full__controls" onClick={self(onClose)}>
-						<div className="kb-computer-full__control">
-							<span className="kb-computer-full__state" data-on={hasControl || undefined} aria-live="polite">
-								{hasControl ? <PointerWindow /> : <Eye size={14} strokeWidth={1.75} aria-hidden="true" />}
-								{hasControl ? "You're in control" : pointingNow ? "Click what you want to point out" : "Watching"}
-								{!hasControl && hint > 0 && <span className="kb-visually-hidden">Take control to click and type</span>}
-							</span>
+						<div className="kb-computer-full__control" data-mode={mode}>
+							<ControlState
+								name={bot.name}
+								mode={mode}
+								handoff={handoff}
+								reason={reason}
+								pointing={pointingNow}
+								hint={hint > 0}
+							/>
 							{!hasControl ? (
 								<span className="kb-computer-full__offer">
 									<span
@@ -679,16 +757,31 @@ function FullView({
 											onTake();
 										}}
 									>
-										Take control
+										{mode === "watching" ? "Take control" : "Take over"}
 									</button>
 								</span>
 							) : handoff ? (
 								<button type="button" className="kb-computer-full__take" onClick={onDone}>
-									I'm done
+									Done, return to {bot.name}
+								</button>
+							) : recording ? (
+								<button type="button" className="kb-computer-full__stop" onClick={onStop}>
+									Stop
 								</button>
 							) : (
 								<button type="button" className="kb-computer-full__stop" onClick={onStop}>
-									Stop
+									Return to {bot.name}
+								</button>
+							)}
+							{mode === "agent" && (
+								<button
+									type="button"
+									className="kb-computer-full__end"
+									aria-label={`Stop ${bot.name}`}
+									title={`Stop ${bot.name}`}
+									onClick={onStopBot}
+								>
+									<X size={14} strokeWidth={2} />
 								</button>
 							)}
 						</div>
@@ -704,6 +797,72 @@ function FullView({
 					)}
 			</div>
 		</div>
+	);
+}
+
+/** The control bar's words: who has the screen, as the reference says it. */
+function ControlState({
+	name,
+	mode,
+	handoff,
+	reason,
+	pointing,
+	hint,
+}: {
+	name: string;
+	mode: ControlMode;
+	handoff: boolean;
+	reason: string | undefined;
+	pointing: boolean;
+	hint: boolean;
+}) {
+	const on = mode === "user";
+	return (
+		<span className="kb-computer-full__state" data-on={on || undefined} data-mode={mode} aria-live="polite">
+			{mode === "agent" ? (
+				<span className="kb-agent-dot" aria-hidden="true" />
+			) : mode === "asking" ? (
+				<LogIn size={14} strokeWidth={1.75} aria-hidden="true" />
+			) : on ? (
+				<PointerWindow />
+			) : (
+				<Eye size={14} strokeWidth={1.75} aria-hidden="true" />
+			)}
+			<span className="kb-computer-full__words">
+				{mode === "agent"
+					? `${name} is in control`
+					: mode === "asking"
+						? `${name} needs you`
+						: on
+							? "You're in control"
+							: pointing
+								? "Click what you want to point out"
+								: "Watching"}
+				{(mode === "asking" || (on && handoff)) && reason && <span className="kb-computer-full__reason">{reason}</span>}
+			</span>
+			{!on && hint && (
+				<span className="kb-visually-hidden">
+					{mode === "watching" ? "Take control" : "Take over"} to click and type
+				</span>
+			)}
+		</span>
+	);
+}
+
+/** Over the pane's frame while the bot works its screen or asks for the owner: who has it, and Take over. */
+function PaneControl({ name, mode, onTake }: { name: string; mode: "agent" | "asking"; onTake: () => void }) {
+	return (
+		<span className="kb-pane-control" data-mode={mode}>
+			{mode === "agent" ? (
+				<span className="kb-agent-dot" aria-hidden="true" />
+			) : (
+				<LogIn size={12} strokeWidth={1.75} aria-hidden="true" />
+			)}
+			<span className="kb-pane-control__words">{mode === "agent" ? `${name} is in control` : `${name} needs you`}</span>
+			<button type="button" className="kb-pane-control__take" onClick={onTake}>
+				Take over
+			</button>
+		</span>
 	);
 }
 

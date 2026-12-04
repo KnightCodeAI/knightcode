@@ -1131,3 +1131,354 @@
 	justify-content: flex-end;
 	gap: var(--kb-space-8);
 }
+
+/*
+ * Who has the bot's screen, drawn over the screen's box (AgentLayer). The bot in control: a light flowing around the
+ * edge over a soft blue glow, a dark grain rising from the bottom, and the dot field. The owner in control: the edge
+ * thins to a steady line, the rest fades. The bot asking for the owner: an amber edge that breathes. Every change takes
+ * the reference's 700 ms on its curve.
+ */
+@property --kb-agent-angle {
+	syntax: "<angle>";
+	inherits: false;
+	initial-value: 0deg;
+}
+.kb-agent {
+	--kb-agent-rgb: 22, 128, 243;
+	--kb-agent-ease: cubic-bezier(0.34, 0.69, 0.1, 1);
+	position: absolute;
+	inset: 0;
+	z-index: 4;
+	overflow: hidden;
+	border-radius: inherit;
+	pointer-events: none;
+}
+.kb-agent[data-mode="asking"] {
+	--kb-agent-rgb: 245, 166, 35;
+}
+.kb-agent__tint,
+.kb-agent__dots,
+.kb-agent__glow {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	transition: opacity 700ms var(--kb-agent-ease);
+}
+.kb-agent__dots {
+	width: 100%;
+	height: 100%;
+}
+/* The grain: a dark wash and fine noise, strongest at the bottom edge and gone by the middle. */
+.kb-agent__tint {
+	background:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+		linear-gradient(to top, rgba(4, 14, 34, 0.42), rgba(4, 14, 34, 0.1) 38%, transparent 62%);
+	background-size:
+		160px 160px,
+		100% 100%;
+	mask-image: linear-gradient(to top, #000, rgba(0, 0, 0, 0.5) 40%, transparent 70%);
+	mix-blend-mode: normal;
+}
+.kb-agent[data-compact] .kb-agent__tint {
+	background-size:
+		96px 96px,
+		100% 100%;
+}
+/* The edge: an inner glow, and a bright arc that runs around it. */
+.kb-agent__glow {
+	border-radius: inherit;
+	box-shadow:
+		inset 0 0 0 1.5px rgba(var(--kb-agent-rgb), 0.95),
+		inset 0 0 14px 2px rgba(var(--kb-agent-rgb), 0.55),
+		inset 0 0 48px 8px rgba(var(--kb-agent-rgb), 0.2);
+	transition:
+		opacity 700ms var(--kb-agent-ease),
+		box-shadow 700ms var(--kb-agent-ease);
+}
+.kb-agent[data-compact] .kb-agent__glow {
+	box-shadow:
+		inset 0 0 0 1px rgba(var(--kb-agent-rgb), 0.95),
+		inset 0 0 8px 1px rgba(var(--kb-agent-rgb), 0.5),
+		inset 0 0 26px 4px rgba(var(--kb-agent-rgb), 0.18);
+}
+.kb-agent__glow::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	padding: 2px;
+	border-radius: inherit;
+	background: conic-gradient(
+		from var(--kb-agent-angle),
+		transparent 0deg,
+		rgba(255, 255, 255, 0) 200deg,
+		rgba(190, 225, 255, 0.95) 262deg,
+		rgba(255, 255, 255, 1) 270deg,
+		rgba(190, 225, 255, 0.95) 278deg,
+		transparent 330deg
+	);
+	mask:
+		linear-gradient(#000 0 0) content-box,
+		linear-gradient(#000 0 0);
+	mask-composite: exclude;
+	filter: blur(1.5px);
+	opacity: 0;
+	transition: opacity 700ms var(--kb-agent-ease);
+	animation: kb-agent-flow 4.2s linear infinite;
+}
+.kb-agent[data-compact] .kb-agent__glow::before {
+	padding: 1.5px;
+	filter: blur(1px);
+}
+@keyframes kb-agent-flow {
+	to {
+		--kb-agent-angle: 360deg;
+	}
+}
+@keyframes kb-agent-breathe {
+	50% {
+		opacity: 0.55;
+	}
+}
+.kb-agent[data-mode="agent"] .kb-agent__tint,
+.kb-agent[data-mode="agent"] .kb-agent__dots,
+.kb-agent[data-mode="agent"] .kb-agent__glow,
+.kb-agent[data-mode="agent"] .kb-agent__glow::before {
+	opacity: 1;
+}
+/* The owner in control: a steady thin line, nothing moving. */
+.kb-agent[data-mode="user"] .kb-agent__glow {
+	opacity: 1;
+	box-shadow:
+		inset 0 0 0 1.5px rgba(var(--kb-agent-rgb), 0.9),
+		inset 0 0 0 0 rgba(var(--kb-agent-rgb), 0),
+		inset 0 0 0 0 rgba(var(--kb-agent-rgb), 0);
+}
+.kb-agent[data-mode="asking"] .kb-agent__glow {
+	opacity: 1;
+	animation: kb-agent-breathe 2.4s ease-in-out infinite;
+}
+.kb-agent[data-mode="asking"] .kb-agent__tint {
+	opacity: 0.6;
+}
+
+/* What the bot is doing, in a pill by its pointer's tail. */
+.kb-bot-cursor__label {
+	position: absolute;
+	top: 0;
+	left: 0;
+	opacity: 0;
+	transition: opacity 200ms ease;
+	will-change: transform, opacity;
+}
+.kb-bot-cursor__label[data-visible] {
+	opacity: 1;
+}
+.kb-bot-cursor__label[data-gliding] {
+	transition:
+		transform 0.5s cubic-bezier(0.19, 1, 0.22, 1),
+		opacity 200ms ease;
+}
+.kb-bot-cursor__words {
+	display: block;
+	max-width: 220px;
+	padding: 3px 9px;
+	overflow: hidden;
+	border-radius: var(--kb-radius-full);
+	background-color: rgb(22, 128, 243);
+	box-shadow:
+		0 0 0 1px rgba(255, 255, 255, 0.22),
+		0 2px 8px rgba(0, 0, 0, 0.35);
+	color: rgb(255, 255, 255);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 16px;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	animation: kb-cursor-words 260ms cubic-bezier(0.34, 0.69, 0.1, 1) both;
+}
+.kb-computer__cursor-box .kb-bot-cursor__words {
+	max-width: 140px;
+	padding: 2px 7px;
+	font-size: 10px;
+	line-height: 13px;
+}
+.kb-computer-full .kb-bot-cursor__words,
+.kb-screen-layer[data-slot="full"] .kb-bot-cursor__words {
+	max-width: 260px;
+	padding: 4px 10px;
+	font-size: 12px;
+	line-height: 16px;
+}
+@keyframes kb-cursor-words {
+	from {
+		opacity: 0;
+		transform: translateY(3px) scale(0.96);
+	}
+}
+
+/* "In control": a dot that pulses outward, in the agent's blue. */
+.kb-agent-dot {
+	position: relative;
+	flex: none;
+	width: 8px;
+	height: 8px;
+	margin: 0 3px;
+	border-radius: 50%;
+	background-color: rgb(22, 128, 243);
+}
+.kb-agent-dot::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	background-color: rgb(22, 128, 243);
+	animation: kb-agent-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes kb-agent-ping {
+	75%,
+	100% {
+		opacity: 0;
+		transform: scale(2.4);
+	}
+}
+
+/* The full view's bar, per mode: a reason line under the words, and × to stop the bot. */
+.kb-computer-full__words {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.kb-computer-full__reason {
+	max-width: 280px;
+	overflow: hidden;
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+	font-weight: var(--kb-font-weight-regular, 400);
+	line-height: var(--kb-line-height-xs);
+	text-overflow: ellipsis;
+}
+.kb-computer-full__control:has(.kb-computer-full__reason) {
+	height: 44px;
+}
+.kb-computer-full__state[data-mode="agent"],
+.kb-computer-full__state[data-mode="asking"] {
+	color: var(--kb-color-text);
+}
+.kb-computer-full__state[data-mode="asking"] svg {
+	color: rgb(232, 150, 20);
+}
+.kb-computer-full__control {
+	transition:
+		height 700ms cubic-bezier(0.34, 0.69, 0.1, 1),
+		box-shadow 700ms cubic-bezier(0.34, 0.69, 0.1, 1);
+}
+.kb-computer-full__control[data-mode="agent"] {
+	box-shadow:
+		var(--kb-shadow-menu),
+		0 0 0 1px rgba(22, 128, 243, 0.35),
+		0 0 18px rgba(22, 128, 243, 0.25);
+}
+.kb-computer-full__control[data-mode="asking"] {
+	box-shadow:
+		var(--kb-shadow-menu),
+		0 0 0 1px rgba(245, 166, 35, 0.45),
+		0 0 18px rgba(245, 166, 35, 0.25);
+}
+.kb-computer-full__end {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	margin-left: calc(var(--kb-space-4) * -1);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background: transparent;
+	color: var(--kb-color-text-secondary);
+	cursor: pointer;
+}
+.kb-computer-full__end:hover {
+	background-color: var(--kb-color-fill-hover, rgba(127, 127, 127, 0.14));
+	color: var(--kb-color-text);
+}
+
+/* The pane's frame while the bot works its screen or asks for the owner: a small pill at its foot. */
+.kb-pane-control {
+	position: absolute;
+	bottom: 6%;
+	left: 50%;
+	z-index: 7;
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-6);
+	max-width: 92%;
+	padding: 3px 3px 3px 8px;
+	border-radius: var(--kb-radius-full);
+	background-color: rgba(255, 255, 255, 0.97);
+	box-shadow:
+		0 2px 10px rgba(0, 0, 0, 0.28),
+		0 0 0 1px rgba(0, 0, 0, 0.06);
+	color: rgb(20, 20, 20);
+	font-size: var(--kb-font-size-xs);
+	font-weight: 600;
+	line-height: var(--kb-line-height-xs);
+	white-space: nowrap;
+	transform: translateX(-50%);
+	animation: kb-pane-control-in 700ms cubic-bezier(0.34, 0.69, 0.1, 1) both;
+}
+.kb-pane-control .kb-agent-dot {
+	width: 6px;
+	height: 6px;
+	margin: 0 2px;
+}
+.kb-pane-control[data-mode="asking"] svg {
+	color: rgb(212, 128, 8);
+}
+.kb-pane-control__words {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.kb-pane-control__take {
+	flex: none;
+	height: 22px;
+	padding: 0 var(--kb-space-8);
+	border: 0;
+	border-radius: var(--kb-radius-full);
+	background-color: rgb(20, 20, 20);
+	color: rgb(250, 250, 250);
+	font: inherit;
+	cursor: pointer;
+}
+.kb-pane-control__take:hover {
+	background-color: rgb(0, 0, 0);
+}
+.kb-pane-control__take:focus-visible,
+.kb-computer-full__end:focus-visible {
+	outline: 2px solid var(--kb-color-accent);
+	outline-offset: 2px;
+}
+@keyframes kb-pane-control-in {
+	from {
+		opacity: 0;
+		transform: translate(-50%, 6px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.kb-agent__glow::before,
+	.kb-agent[data-mode="asking"] .kb-agent__glow,
+	.kb-agent-dot::after,
+	.kb-bot-cursor__words,
+	.kb-pane-control {
+		animation: none;
+	}
+	.kb-agent__tint,
+	.kb-agent__dots,
+	.kb-agent__glow,
+	.kb-agent__glow::before,
+	.kb-computer-full__control {
+		transition-duration: 1ms;
+	}
+}

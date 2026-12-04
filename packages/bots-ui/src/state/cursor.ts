@@ -31,3 +31,17 @@ export function stepCursor(
 		msSinceMove: movedAt === null ? null : now - movedAt,
 	};
 }
+
+/** What the bot last did on its computer ("Clicking", "Opening github.com"), and when, as its pointer says it. */
+export interface ScreenStep {
+	label: string;
+	/** performance.now() when it arrived. */
+	at: number;
+	seq: number;
+}
+
+export const screenStepKey = (botId: string): string => `screen-step:${botId}`;
+
+export function stepScreen(prev: ScreenStep | undefined, label: string, now: number): ScreenStep {
+	return { label, at: now, seq: (prev?.seq ?? 0) + 1 };
+}

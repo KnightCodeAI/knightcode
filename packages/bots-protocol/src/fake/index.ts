@@ -79,6 +79,25 @@ const POINTER_PATH: [number, number, boolean][] = [
 	[900, 520, true],
 ];
 
+/**
+ * A run asked to use its computer works it for a while first, as a real one does: each step's words, and where its
+ * pointer goes (x, y, click) when the step points at something. Asked to sign in, it then hands the screen to the owner.
+ */
+const COMPUTER_TOUR: { label: string; at?: [number, number, boolean] }[] = [
+	{ label: "Opening example.com" },
+	{ label: "Reading the page" },
+	{ label: "Clicking", at: [420, 120, true] },
+	{ label: "Scrolling", at: [640, 520, false] },
+	{ label: "Typing", at: [560, 300, true] },
+	{ label: "Pressing Enter" },
+	{ label: "Reading the page" },
+	{ label: "Clicking", at: [900, 520, true] },
+	{ label: "Looking at the page" },
+];
+const TOUR_STEP_MS = 1_600;
+const WANTS_COMPUTER = /\b(browse|browser|computer|screen|website|sign in|log in)\b/i;
+const WANTS_SIGN_IN = /\b(sign in|log in)\b/i;
+
 /** The files of the fake GitHub repository's skill. */
 const GITHUB_FILES: Record<string, string> = {
 	"references/style.md": "# Release notes style\n\nOne line per change, past tense, no ticket numbers.\n",
@@ -143,19 +162,64 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			const names = Object.fromEntries(state.bots.map((b) => [b.id, b.name]));
 			return { memberIds: group.memberIds, leadId: group.leadId, names };
 		},
-		onRunState: (botId, running) => {
+		onRunState: (botId, running, prompt) => {
 			const bot = state.bots.find((b) => b.id === botId);
 			if (!bot) return;
 			bot.status = running ? "working" : "idle";
 			bot.lastActivityAt = now();
 			hub.emit({ kind: "bot", bot });
+			const tour = state.computer.status === "awake" && WANTS_COMPUTER.test(prompt);
 			// A run on an awake computer points and clicks around its screen, so the preview draws the bot's pointer.
-			if (running && state.computer.status === "awake")
+			if (running && state.computer.status === "awake" && !tour)
 				POINTER_PATH.forEach(([x, y, click], index) =>
 					clock.setTimeout(() => hub.emit({ kind: "cursor", botId, x, y, click }), 300 + index * 700),
 				);
+			if (running && tour)
+				COMPUTER_TOUR.forEach((step, index) =>
+					clock.setTimeout(
+						() => {
+							if (bot.status !== "working") return;
+							hub.emit({ kind: "screen-step", botId, label: step.label });
+							if (step.at) {
+								const [x, y, click] = step.at;
+								hub.emit({ kind: "cursor", botId, x, y, click });
+							}
+						},
+						200 + index * TOUR_STEP_MS,
+					),
+				);
+			// Asked to sign in, it reaches the sign-in page and hands its screen to the owner.
+			if (!running && tour && WANTS_SIGN_IN.test(prompt)) {
+				const reason = "Sign in to example.com";
+				const entryId = hub.postCard(botId, { type: "takeover", reason, state: "requested" });
+				const item: InboxItem = {
+					id: `in-${entryId}-${botId}`,
+					kind: "takeover",
+					botId,
+					title: reason,
+					entryId,
+					createdAt: now(),
+					pinned: false,
+					done: false,
+					read: false,
+				};
+				state.inbox.push(item);
+				hub.emit({ kind: "inbox", item });
+				changed(Object.assign(bot, { needsYou: true }));
+			}
 		},
-		onAnswered: (entryId) => settleInbox((item) => item.entryId === entryId),
+		computerTime: (_botId, prompt) =>
+			state.computer.status === "awake" && WANTS_COMPUTER.test(prompt) ? COMPUTER_TOUR.length * TOUR_STEP_MS : 0,
+		onAnswered: (entryId) => {
+			// A takeover answered hands the screen it asked for back to the bot, as the real one does.
+			for (const item of state.inbox)
+				if (item.entryId === entryId && item.kind === "takeover") {
+					const screens = state.computer.screens.filter((s) => s.botId !== item.botId);
+					state.computer.screens = [...screens, { botId: item.botId, controller: "bot" }];
+					hub.emit({ kind: "computer", state: state.computer });
+				}
+			settleInbox((item) => item.entryId === entryId);
+		},
 	});
 	// The hub owns thread views from here on; `state.threads` would go stale.
 	const threadView = (key: ThreadKey) => hub.view(key);

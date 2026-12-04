@@ -23,8 +23,10 @@ export interface HubContext {
 	replyFor(botId: string, prompt: string): string;
 	/** Group members in order, the lead and their names, or undefined for an unknown group. */
 	group(groupId: string): { memberIds: string[]; leadId: string; names: Record<string, string> } | undefined;
-	/** A run started or ended on a bot's thread. */
-	onRunState(botId: string, running: boolean): void;
+	/** A run started or ended on a bot's thread; `prompt` is the message that started it. */
+	onRunState(botId: string, running: boolean, prompt: string): void;
+	/** How long a bot works its computer before it replies to `prompt` (0: it replies at once). */
+	computerTime?(botId: string, prompt: string): number;
 	/** A question card was answered. */
 	onAnswered(entryId: string): void;
 }
@@ -191,13 +193,14 @@ export class FakeHub {
 		const botId = "botId" in thread.target ? thread.target.botId : undefined;
 		const group = !botId;
 		this.commit(thread.key, [["s", ["running"], true]]);
-		if (botId) this.ctx.onRunState(botId, true);
+		if (botId) this.ctx.onRunState(botId, true, prompt);
 		let current: ReplyStream | undefined;
 		let stopped = false;
+		let working: number | undefined;
 		const finish = () => {
 			thread.run = undefined;
 			this.commit(thread.key, [["s", ["running"], false]]);
-			if (botId) this.ctx.onRunState(botId, false);
+			if (botId) this.ctx.onRunState(botId, false, stopped ? "" : prompt);
 		};
 		const next = (index: number) => {
 			const turn = turns[index];
@@ -238,9 +241,28 @@ export class FakeHub {
 			stop: () => {
 				stopped = true;
 				current?.stop();
+				// Stopped while it works its computer, before any reply: the run ends now.
+				if (working !== undefined) {
+					this.ctx.clock.clearTimeout(working);
+					working = undefined;
+					finish();
+				}
 			},
 		};
-		next(0);
+		const computerTime = botId ? (this.ctx.computerTime?.(botId, prompt) ?? 0) : 0;
+		if (computerTime > 0)
+			working = this.ctx.clock.setTimeout(() => {
+				working = undefined;
+				next(0);
+			}, computerTime);
+		else next(0);
+	}
+
+	/** A card the bot posts on its own thread, outside a run (a takeover it asks for); its entry id. */
+	postCard(botId: string, card: Extract<Entry, { kind: "card" }>["card"]): string {
+		const id = this.entryId();
+		this.append(`bot:${botId}`, { kind: "card", id, card, createdAt: this.ctx.clock.now() });
+		return id;
 	}
 
 	private answer(key: ThreadKey, entryId: string, value: string): void {

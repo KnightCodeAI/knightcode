@@ -1,6 +1,8 @@
 // The bot's own pointer drawn over its screen preview (measured from the reference): it glides to each point the bot
 // acts on and pulses on a click, once the glide has landed. Positions are in the computer's 1280x800 screen pixels.
-import { useCallback, useState } from "react";
+// While the bot is in control a pill beside it says what it is doing ("Clicking", "Opening github.com"); before it has
+// pointed anywhere the pointer waits in the middle of the screen.
+import { useCallback, useRef, useState } from "react";
 import { type BotCursor as Cursor, cursorKey } from "../state/cursor.ts";
 import { useLive } from "../state/store.ts";
 
@@ -13,9 +15,26 @@ export function cursorScale(width: number): number {
 	return Math.min(1.8, Math.max(0.75, (width / SCREEN.width) * 2.85));
 }
 
-/** Fills its (screen-sized) parent; draws nothing until the bot has pointed somewhere. */
-export function BotCursor({ botId }: { botId: string }) {
-	const cursor = useLive<Cursor>(cursorKey(botId));
+/** Where the pointer waits before the bot has pointed anywhere: the middle of the screen. */
+const PARKED: Pick<Cursor, "x" | "y" | "click" | "seq" | "clickSeq" | "msSinceMove"> = {
+	x: SCREEN.width / 2,
+	y: SCREEN.height / 2,
+	click: false,
+	seq: 0,
+	clickSeq: 0,
+	msSinceMove: null,
+};
+
+/**
+ * Fills its (screen-sized) parent; draws nothing until the bot has pointed somewhere, unless `label` is given (the bot
+ * is in control), which shows the pointer parked in the middle until it moves.
+ */
+export function BotCursor({ botId, label }: { botId: string; label?: string | undefined }) {
+	const pointed = useLive<Cursor>(cursorKey(botId));
+	const cursor = pointed ?? (label ? PARKED : undefined);
+	// The last words stay while the pill fades out.
+	const words = useRef(label);
+	if (label) words.current = label;
 	const [size, setSize] = useState<{ w: number; h: number }>();
 	const measure = useCallback((element: HTMLDivElement | null) => {
 		if (!element) return;
@@ -35,13 +54,14 @@ export function BotCursor({ botId }: { botId: string }) {
 		visible && cursor.click
 			? { key: cursor.clickSeq, delay: Math.max(0, GLIDE_MS - (cursor.msSinceMove ?? GLIDE_MS)) }
 			: undefined;
+	const scale = size ? cursorScale(size.w) : 1;
 	return (
 		<div className="kb-bot-cursor" aria-hidden="true" ref={measure}>
 			<span
 				className="kb-bot-cursor__pointer"
 				data-visible={visible || undefined}
 				data-gliding={(cursor?.seq ?? 0) > 1 || undefined}
-				style={{ transform: `translate(${x}px, ${y}px) scale(${size ? cursorScale(size.w) : 1})` }}
+				style={{ transform: `translate(${x}px, ${y}px) scale(${scale})` }}
 			>
 				<svg
 					key={press?.key ?? "rest"}
@@ -54,6 +74,19 @@ export function BotCursor({ botId }: { botId: string }) {
 					<path d={ARROW} fill="white" stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
 					<path d={ARROW} fill="black" />
 				</svg>
+			</span>
+			{/* Beside the pointer's tail, unscaled so it reads the same in the small frame and the full view. */}
+			<span
+				className="kb-bot-cursor__label"
+				data-visible={(visible && label !== undefined) || undefined}
+				data-gliding={(cursor?.seq ?? 0) > 1 || undefined}
+				style={{ transform: `translate(${x + 13 * scale}px, ${y + 17 * scale}px)` }}
+			>
+				{words.current && (
+					<span key={words.current} className="kb-bot-cursor__words">
+						{words.current}
+					</span>
+				)}
 			</span>
 		</div>
 	);

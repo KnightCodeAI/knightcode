@@ -10,7 +10,7 @@ import type {
 } from "@knightcode/bots-protocol";
 import { ApiError } from "@knightcode/bots-protocol";
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { type BotCursor, cursorKey, stepCursor } from "./cursor.ts";
+import { type BotCursor, cursorKey, type ScreenStep, screenStepKey, stepCursor, stepScreen } from "./cursor.ts";
 import { type ThreadSocket, type ThreadTarget, threadKey } from "./socket.ts";
 
 type Entry = { data?: unknown; error?: Error; pending?: Promise<void>; loader?: () => Promise<unknown> };
@@ -141,6 +141,8 @@ export class BotsStore {
 			this.set(event.botId ? `${COMPUTER}:${event.botId}` : COMPUTER, () => event.state);
 		else if (event.kind === "cursor")
 			this.set<BotCursor>(cursorKey(event.botId), (prev) => stepCursor(prev, event, performance.now()));
+		else if (event.kind === "screen-step")
+			this.set<ScreenStep>(screenStepKey(event.botId), (prev) => stepScreen(prev, event.label, performance.now()));
 		else if (event.kind === "inbox") this.reload(INBOX);
 		else if (event.kind === "approval") this.reload(INBOX);
 		else if (event.kind === "page") {
