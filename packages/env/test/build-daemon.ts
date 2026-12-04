@@ -7,8 +7,10 @@ import { resolve } from "node:path";
 export default function setup(): void {
 	if (process.env.KNIGHTCODE_ENV_DAEMON !== undefined) return;
 	const manifest = resolve(import.meta.dirname, "../daemon/Cargo.toml");
+	// Cargo looks for its config from the working directory, not the manifest's.
+	const config = resolve(import.meta.dirname, "../daemon/.cargo/config.toml");
 	try {
-		execFileSync("cargo", ["build", "--manifest-path", manifest, "--locked"], { stdio: "inherit" });
+		execFileSync("cargo", ["build", "--manifest-path", manifest, "--config", config, "--locked"], { stdio: "inherit" });
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
 			throw new Error(

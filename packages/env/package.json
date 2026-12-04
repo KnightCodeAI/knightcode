@@ -16,7 +16,7 @@
     "@knightcode/durable": "workspace:*"
   },
   "scripts": {
-    "build:daemon": "cargo build --manifest-path daemon/Cargo.toml --locked",
+    "build:daemon": "cargo build --manifest-path daemon/Cargo.toml --config daemon/.cargo/config.toml --locked",
     "test": "vitest --run"
   }
 }
