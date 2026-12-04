@@ -18,7 +18,7 @@ import { Sheet } from "../primitives/Sheet.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useToast } from "../primitives/Toast.tsx";
-import { navigate, useQueryParam } from "../shell/routes.ts";
+import { useQueryParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { GrantEditor } from "./GrantEditor.tsx";
 import { RunHistory } from "./RunHistory.tsx";
@@ -240,8 +240,7 @@ function Editor({
 				setNewer(undefined);
 				store.reload(`routine:${routine.id}`);
 			} else {
-				const created = await store.api.createRoutine({ botId: bot.id, ...fields });
-				navigate(`/bots/${encodeURIComponent(bot.id)}/routines/${encodeURIComponent(created.id)}`, { replace: true });
+				await store.api.createRoutine({ botId: bot.id, ...fields });
 			}
 			store.reload(`routines:${bot.id}`);
 			store.reload("routines:all");
@@ -249,6 +248,9 @@ function Editor({
 			store.reloadAll("routine-calendar:");
 			store.reloadAll("runs:");
 			toast({ text: `Saved "${fields.name}"` });
+			// Saved: the sheet closes, back to the bot's details, where the routine's row shows the change.
+			dirtyRef.current = false;
+			onClose();
 		} catch (error) {
 			if (!(error instanceof ApiError && error.status === 409) || !routine) throw error;
 			// Saved elsewhere since this copy: read the latest, and the owner picks between it and their changes.
@@ -392,7 +394,12 @@ function Editor({
 							<Button
 								variant="secondary"
 								size="sm"
-								onClick={() => void store.api.testRoutine({ id: routine.id }).then(() => store.reload(runsKey))}
+								onClick={() =>
+									void store.api.testRoutine({ id: routine.id }).then(() => {
+										store.reload(runsKey);
+										toast({ text: `Test run of "${routine.name}" started: it shows in the chat and in Run history` });
+									})
+								}
 							>
 								Test run
 							</Button>

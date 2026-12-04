@@ -737,3 +737,10 @@
 		animation-name: kb-fade-out;
 	}
 }
+/* The toasts' own top layer: it covers the window but lets every click through except on a toast. */
+.kb-toast-layer {
+	pointer-events: none;
+}
+.kb-toast-layer .kb-toast-viewport {
+	pointer-events: auto;
+}

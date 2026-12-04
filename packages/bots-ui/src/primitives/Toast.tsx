@@ -1,6 +1,9 @@
-// Brief notices at the bottom of the window, with an optional action such as Undo.
+// Brief notices at the bottom of the window, with an optional action such as Undo. They show above everything,
+// open dialogs and sheets included: those live in the browser's top layer, so the toasts get a top-layer host of their
+// own, raised over them each time a toast appears.
 import { Toast as ToastPrimitive } from "radix-ui";
-import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useLayoutEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "./Button.tsx";
 
 export interface ToastMessage {
@@ -23,6 +26,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 		[],
 	);
 	const dismiss = (id: number) => setToasts((list) => list.filter((t) => t.id !== id));
+	const [host, setHost] = useState<HTMLDivElement>();
+	useLayoutEffect(() => {
+		const element = document.createElement("div");
+		element.className = "kb-layer kb-toast-layer";
+		element.setAttribute("popover", "manual");
+		document.body.append(element);
+		setHost(element);
+		return () => element.remove();
+	}, []);
+	// The top layer stacks in the order things were shown: showing the host again puts it over a dialog or sheet that
+	// opened after it.
+	const count = toasts.length;
+	const newest = toasts.at(-1)?.id;
+	useLayoutEffect(() => {
+		if (!host?.showPopover) return;
+		if (host.matches(":popover-open")) host.hidePopover();
+		if (count > 0) host.showPopover();
+	}, [host, count, newest]);
 	return (
 		<ToastContext.Provider value={show}>
 			<ToastPrimitive.Provider duration={5000}>
@@ -39,7 +60,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 						)}
 					</ToastPrimitive.Root>
 				))}
-				<ToastPrimitive.Viewport className="kb-toast-viewport" />
+				{host ? (
+					createPortal(<ToastPrimitive.Viewport className="kb-toast-viewport" />, host)
+				) : (
+					<ToastPrimitive.Viewport className="kb-toast-viewport" />
+				)}
 			</ToastPrimitive.Provider>
 		</ToastContext.Provider>
 	);
