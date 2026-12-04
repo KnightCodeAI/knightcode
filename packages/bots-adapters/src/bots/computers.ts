@@ -82,6 +82,8 @@ const clock = computerClock;
 export const CONTROL_CHECK_IN_MS = 20_000;
 export const CONTROL_IDLE_MS = 60_000;
 const controlSeenKey = (botId: string) => `control_seen:${botId}`;
+/** Set when the bot tried its screen while the owner held it: handing it back then tells the bot to go on. */
+const controlWaitedKey = (botId: string) => `control_waited:${botId}`;
 export const OWNER_HAS_CONTROL =
 	"The owner has taken control of your screen, so your actions on it wait until they hand it back. Tell them what you need, or work on something else.";
 export const CONTROL_RETURNED =
@@ -110,7 +112,12 @@ export async function screenBusy(
 		seen: Number((await computerMeta(sql, computer, controlSeenKey(botId))) ?? 0),
 	}));
 	if (state.controllers[botId] !== "user") return undefined;
-	if (clock(config) - state.seen <= CONTROL_IDLE_MS) return OWNER_HAS_CONTROL;
+	if (clock(config) - state.seen <= CONTROL_IDLE_MS) {
+		await inAccount(config, accountId, (sql) =>
+			setComputerMeta(sql, accountId, computer, controlWaitedKey(botId), "1"),
+		);
+		return OWNER_HAS_CONTROL;
+	}
 	await handBackControl(config, computer, botId);
 	return CONTROL_RETURNED;
 }
@@ -491,10 +498,29 @@ export async function setComputerControl(
 		await setComputerMeta(sql, accountId, computer, "controllers", JSON.stringify(controllers));
 		// Taking it counts as being on it: the minute before it goes back starts now.
 		if (take) await setComputerMeta(sql, accountId, computer, controlSeenKey(botId), String(clock(config)));
+		// A new turn in control: whether the bot waits on it starts over.
+		if (take) await setComputerMeta(sql, accountId, computer, controlWaitedKey(botId), undefined);
 	});
 	await screensRecheck(config, computer);
 	return computerClientState(config, computer);
 }
+
+/**
+ * Whether the bot tried its screen while the owner held it, since they took it; asking clears it, so the bot is told to
+ * go on once when the owner hands the screen back.
+ */
+export async function controlWaited(config: BotComputersConfig, computer: string, botId: string): Promise<boolean> {
+	const { accountId } = parseComputerName(computer);
+	return inAccount(config, accountId, async (sql) => {
+		const waited = (await computerMeta(sql, computer, controlWaitedKey(botId))) === "1";
+		if (waited) await setComputerMeta(sql, accountId, computer, controlWaitedKey(botId), undefined);
+		return waited;
+	});
+}
+
+/** What the bot hears when the owner hands back a screen it waited on. */
+export const CONTROL_HANDED_BACK =
+	"The owner handed your screen back. Look at it first (browser_snapshot or computer_screenshot): they may have changed it. Then go on with what you were doing.";
 
 /**
  * A takeover is over (the owner answered its card, from the chat or the full view): the screen they took goes back to

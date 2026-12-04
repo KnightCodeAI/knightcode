@@ -21,6 +21,7 @@ import {
 	CONTROL_IDLE_MS,
 	CONTROL_RETURNED,
 	controlCheckIn,
+	controlWaited,
 	heartbeatHold,
 	markFromOthers,
 	OWNER_HAS_CONTROL,
@@ -34,7 +35,7 @@ import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
 import { balance, grantCredits, setSpendingLimit, unitCost } from "@knightcode/bots-core/billing";
 import { botUserFor, type BrowserRequest, chromeProfileDir, SHARED_DIR } from "@knightcode/bots-core/computers";
 import { authenticatorCode, authenticatorKey, vaultPut } from "@knightcode/bots-core/vault";
-import { scopedDatabase } from "@knightcode/bots-db";
+import { accountEventsSince, latestAccountEvent, scopedDatabase } from "@knightcode/bots-db";
 import { testServerUrl } from "@knightcode/bots-db/testing";
 import type { Approval, Entry, InboxItem } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
@@ -192,6 +193,52 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		expect((await computerClientState(config, computer)).screens).toContainEqual({ botId: "b1", controller: "bot" });
 		expect((await act()).error).toBeUndefined();
 	}, 60_000);
+
+	it("tells the owner's apps what the bot does on its screen, in words that never hold what it typed", async () => {
+		const { accountId: computer } = await account("Stepper", 1_000);
+		await acquire(computer, "b1");
+		const since = await latestAccountEvent(pool, computer);
+		await computerBrowser(config, computer, "b1", { action: "navigate", url: "https://www.news.example/today" });
+		await computerBrowser(config, computer, "b1", { action: "act", ref: "1", do: "type", text: "a private note" });
+		await computerBrowser(config, computer, "b1", { action: "downloads" });
+		const steps = async () =>
+			(await accountEventsSince(pool, computer, since))
+				.map(({ event }) => event as { kind: string; botId?: string; label?: string })
+				.filter((event) => event.kind === "screen-step");
+		await expect.poll(async () => (await steps()).map((step) => step.label), { timeout: 5_000 }).toEqual([
+			"Opening news.example",
+			"Typing",
+		]);
+		expect((await steps())[0]).toEqual({ kind: "screen-step", botId: "b1", label: "Opening news.example" });
+		expect(JSON.stringify(await steps())).not.toContain("private");
+	}, 60_000);
+
+	it("tells a bot that waited on the owner's screen to go on once they hand it back, and only then", async () => {
+		const { client, accountId: computer, bot } = await account("Returner", 1_000);
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId: bot.id });
+		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
+		const replies = () => socket.messages(bot.id).filter((line) => line.startsWith("assistant: "));
+		const handBack = () => client.post("/api/computer/control", { botId: bot.id, take: false });
+		await acquire(computer, bot.id);
+		// Taken and handed back without the bot trying its screen: nothing to tell it.
+		await setComputerControl(config, computer, bot.id, true);
+		expect((await handBack()).status).toBe(200);
+		await new Promise((resolve) => setTimeout(resolve, 1_000));
+		expect(replies()).toEqual([]);
+		// Taken, and the bot's click waits on it: handing it back wakes the bot, once.
+		await setComputerControl(config, computer, bot.id, true);
+		expect(await computerBrowser(config, computer, bot.id, { action: "act", ref: "1", do: "click" })).toEqual({
+			error: OWNER_HAS_CONTROL,
+		});
+		expect((await handBack()).status).toBe(200);
+		await expect.poll(replies, { timeout: 30_000 }).toEqual(["assistant: ok"]);
+		expect(await controlWaited(config, computer, bot.id)).toBe(false);
+		// Taking it again starts over: a wait from before does not carry into the next hand-back.
+		await setComputerControl(config, computer, bot.id, true);
+		expect(await controlWaited(config, computer, bot.id)).toBe(false);
+		socket.ws.close();
+	}, 90_000);
 
 	it("stays awake while a bot run holds it", async () => {
 		const { accountId: computer } = await account("Busy", 100);

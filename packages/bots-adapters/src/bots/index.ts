@@ -105,6 +105,8 @@ export {
 	CONTROL_IDLE_MS,
 	CONTROL_RETURNED,
 	controlCheckIn,
+	CONTROL_HANDED_BACK,
+	controlWaited,
 	heartbeatHold,
 	type HoldRefused,
 	openComputerTransport,

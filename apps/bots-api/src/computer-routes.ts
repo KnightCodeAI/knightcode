@@ -5,6 +5,8 @@
 import {
 	type BotComputersConfig,
 	computerClientState,
+	CONTROL_HANDED_BACK,
+	controlWaited,
 	type Screens,
 	setComputerControl,
 	startMaintenance,
@@ -52,6 +54,9 @@ export const COMPUTER_HANDLERS: Handlers = {
 		const state = await setComputerControl(deps.computerRoutes.config, computer, botId, take);
 		const privateBot = parseComputerName(computer).botId;
 		await appendAccountEvent(deps.pool, principal.accountId, { kind: "computer", state, ...(privateBot ? { botId: privateBot } : {}) });
+		// Return to agent: a bot that tried its screen while the owner held it goes on with what it was doing.
+		if (!take && (await controlWaited(deps.computerRoutes.config, computer, botId)))
+			await deps.tellBot(principal.accountId, botId, CONTROL_HANDED_BACK, `control-back:${crypto.randomUUID()}`);
 		return state;
 	},
 	getSetupScript: async (deps, principal, { botId }) => {
