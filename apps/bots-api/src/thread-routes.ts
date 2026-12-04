@@ -6,6 +6,7 @@
 import { publicOnlyFetch, queueInput, releaseTakeover, resolveInboxItem, undoOwnSettings } from "@knightcode/bots-adapters";
 import type { Principal } from "@knightcode/bots-core/auth";
 import { botEntity, meta, ownedBot, setMeta } from "@knightcode/bots-core/bots";
+import { metaSavedSteps, readSavedSteps, savedStepsEntity } from "@knightcode/bots-core/computers";
 import { guardedFetch } from "@knightcode/bots-core/connectors";
 import { SkillLibrary, Teaching } from "@knightcode/bots-core/skills";
 import {
@@ -34,6 +35,16 @@ async function readPins(sql: Sql, botId: string): Promise<PinnedMessage[]> {
 
 export const THREAD_HANDLERS: Handlers = {
 	listPins: async (deps, principal, { botId }) => ({ pins: await inBot(deps, principal, botId, (sql) => readPins(sql, botId)) }),
+	listSavedSteps: async (deps, principal, { botId }) => ({
+		savedSteps: (await inBot(deps, principal, botId, (sql) => readSavedSteps(sql, botId))).map(savedStepsEntity),
+	}),
+	deleteSavedSteps: async (deps, principal, { botId, id }) => {
+		const gone = await inBot(deps, principal, botId, (sql) =>
+			metaSavedSteps((work) => work(sql), principal.accountId, botId).forget(id),
+		);
+		if (!gone) throw new HttpError(404, "not_found", "Those saved steps are gone.");
+		return { ok: true };
+	},
 	pinMessage: async (deps, principal, { botId, entryId, text, mine, at }) => ({
 		pins: await inBot(deps, principal, botId, async (sql) => {
 			const pin: PinnedMessage = { entryId, text: previewLine(text, 300), mine, at, pinnedAt: Date.now() };

@@ -20,6 +20,16 @@ type FakeFile = { owner: string; mode: number; data: string };
  * homes readable only by their owner, a group-writable shared folder. Its transports are simple shells over that
  * model (`read`/`write` commands), enough to test the object's lifecycle and isolation rules.
  */
+/** A site whose pages list named elements, with refs new on each visit (saved steps find them again by name). */
+export const STEPS_SITE = "steps.example";
+const STEPS_ELEMENTS = [
+	{ role: "textbox", name: "Search" },
+	{ role: "button", name: "Search" },
+	{ role: "link", name: "Statements" },
+	{ role: "button", name: "Download statement" },
+	{ role: "textbox", name: "Password" },
+];
+
 export class FakeComputerProvider implements ComputerProvider {
 	/** Unlike E2B, a stopped fake keeps nothing: sleeping saves first, as a Docker computer does. */
 	readonly keepsMemory = false;
@@ -30,6 +40,10 @@ export class FakeComputerProvider implements ComputerProvider {
 	readonly users = new Set<string>();
 	workspace: Uint8Array = new Uint8Array();
 	readonly snapshots: SnapshotHandle[] = [];
+	/** What was done on the steps site's elements, by name: what a replay found again. */
+	readonly stepsActs: { do: string; name: string; text?: string }[] = [];
+	/** Each bot user's visits to the steps site, in hundreds: its refs start at 101 on its first visit. */
+	readonly #stepsVisits = new Map<string, number>();
 	/** The bytes each open screen sent the display, after the screen's filter. */
 	readonly vncReceived: Uint8Array[] = [];
 
@@ -259,6 +273,29 @@ export class FakeComputerProvider implements ComputerProvider {
 			if (request.close) return { tabs: tabs() };
 		}
 		const url = current();
+		// The steps site: a page with named elements whose refs are new on every visit, as a real page's are.
+		if (
+			new URL(url).host === STEPS_SITE &&
+			(request.action === "navigate" || request.action === "snapshot" || request.action === "act")
+		) {
+			if (request.action === "navigate" || !this.#stepsVisits.has(botUser))
+				this.#stepsVisits.set(botUser, (this.#stepsVisits.get(botUser) ?? 0) + 100);
+			const visit = this.#stepsVisits.get(botUser)!;
+			const lines = STEPS_ELEMENTS.map((element, index) => `[${visit + index + 1}] ${element.role} "${element.name}"`);
+			if (request.action === "act" && !/^(page|dialog)$/.test(request.ref)) {
+				const index = Number(request.ref) - visit - 1;
+				const element = STEPS_ELEMENTS[index];
+				if (!element)
+					return { url, title: "Steps", error: `No element ${request.ref} on the page now: look at the page again.` };
+				this.stepsActs.push({
+					do: request.do,
+					name: element.name,
+					...(request.text !== undefined ? { text: request.text } : {}),
+				});
+				return { url, title: "Steps", snapshot: "(The page did not change.)" };
+			}
+			return { url, title: "Steps", snapshot: `Page text:\nSteps example\n\nElements:\n${lines.join("\n")}` };
+		}
 		// A page that really loaded (through the home route): its own title.
 		const loaded = page && /<title>([^<]*)<\/title>/i.exec(page.body)?.[1];
 		if (loaded) return { url, title: loaded };

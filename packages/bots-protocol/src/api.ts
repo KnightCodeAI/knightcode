@@ -62,6 +62,7 @@ import {
 	SkillDraftSchema,
 	SkillFileUploadSchema,
 	PinnedMessageSchema,
+	SavedStepsSchema,
 	SkillRevisionSchema,
 	SkillSchema,
 	SkillScopeSchema,
@@ -313,6 +314,15 @@ export const ROUTES = [
 	route("clearConversation", "POST", "/api/bots/:botId/clear", Obj({ botId: Id }), Ok),
 	/** The messages pinned in the bot's chat, newest pin first. */
 	route("listPins", "GET", "/api/bots/:botId/pins", Obj({ botId: Id }), Obj({ pins: Type.Array(PinnedMessageSchema) })),
+	/** The browser tasks the bot saved as steps, newest first. */
+	route(
+		"listSavedSteps",
+		"GET",
+		"/api/bots/:botId/saved-steps",
+		Obj({ botId: Id }),
+		Obj({ savedSteps: Type.Array(SavedStepsSchema) }),
+	),
+	route("deleteSavedSteps", "DELETE", "/api/bots/:botId/saved-steps/:id", Obj({ botId: Id, id: Id }), Ok),
 	/** Pins a message (again, it moves to the top); past PINS_MAX the oldest pin goes. */
 	route(
 		"pinMessage",

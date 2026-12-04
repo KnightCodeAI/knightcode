@@ -754,6 +754,32 @@ export const SkillFileUploadSchema = Type.Object({
 });
 export type SkillFileUpload = Static<typeof SkillFileUploadSchema>;
 
+/**
+ * A browser task the bot saved as the steps that worked, which it replays in one call without working each step out
+ * again. `steps` are lines for the owner ("click button \"Sign in\""); typed text may hold placeholders a replay fills.
+ */
+export const SavedStepsSchema = Type.Object({
+	id: Id,
+	label: Type.String(),
+	description: Opt(Type.String()),
+	/** The site its first address opens. */
+	site: Opt(Type.String()),
+	steps: Type.Array(Type.String()),
+	/** What a replay must be given, by name. */
+	placeholders: Type.Array(Type.String()),
+	savedAt: Time,
+	replays: Type.Number(),
+	lastReplayAt: Opt(Time),
+	/** How the last replay went: every step ran, or the step it stopped at (from 1) and why. */
+	lastOutcome: Opt(
+		Type.Union([
+			Type.Object({ ok: Type.Literal(true) }),
+			Type.Object({ ok: Type.Literal(false), step: Type.Number(), reason: Type.String() }),
+		]),
+	),
+});
+export type SavedSteps = Static<typeof SavedStepsSchema>;
+
 export const SkillSchema = Type.Object({
 	id: Id,
 	name: Type.String({ minLength: 1 }),

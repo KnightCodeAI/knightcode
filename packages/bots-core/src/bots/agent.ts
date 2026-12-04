@@ -58,6 +58,8 @@ export interface BotAgent {
 	team?(): Promise<string | undefined>;
 	/** The bot's memory as the prompt shows it: the owner's shared notes, then its own notes index and open work. */
 	memory?: { shared(): Promise<string | undefined>; own(): Promise<string | undefined> };
+	/** The browser tasks it saved as steps, for the prompt (computers/saved-steps.ts). */
+	savedSteps?: () => Promise<string | undefined>;
 	/** Whether the bot has its computer (the abilities section says what it can do with it). */
 	computer?: boolean;
 	/** How the web tools reach the web; `entered` runs when web text enters the run (the outside mark). */
@@ -115,7 +117,7 @@ export function abilitiesText(computer: boolean): string {
 		...(computer
 			? [
 					"- Your computer: a Linux desktop (Chrome, a terminal, Python with uv, Node, git, gh, pandoc) that you and the owner share, with your own home folder; files in /home/shared are shared with the owner's other bots. The owner can watch your screen and take control.",
-					"- Websites: use browser_navigate, browser_snapshot (page text plus element refs) and browser_act on your visible Chrome; to fill a form or take several steps on one page in one call, use browser_steps (find it with tool_search). For more tabs, waiting for a page, reading more of a long page or one part of it, a picture of the page, JavaScript in the page, uploading a file into a page and your downloads, use browser_page (find it with tool_search). For a known sequence or a loop over pages (search, open each result, collect rows), write a short program with browser_run (find it with tool_search) instead of one call per step. A step's result shows what changed on the page. When you work out how a site works (where things are, steps that worked), keep it with site_note (find it with tool_search): your notes about a site come back when you open it. For anything that is not a web page, take a computer_screenshot and use computer_act. Run commands with bash.",
+					"- Websites: use browser_navigate, browser_snapshot (page text plus element refs) and browser_act on your visible Chrome; to fill a form or take several steps on one page in one call, use browser_steps (find it with tool_search). For more tabs, waiting for a page, reading more of a long page or one part of it, a picture of the page, JavaScript in the page, uploading a file into a page and your downloads, use browser_page (find it with tool_search). For a known sequence or a loop over pages (search, open each result, collect rows), write a short program with browser_run (find it with tool_search) instead of one call per step. A step's result shows what changed on the page. When you work out how a site works (where things are, steps that worked), keep it with site_note (find it with tool_search): your notes about a site come back when you open it. Once a browser task the owner will want again works, save its steps with saved_steps (find it with tool_search); next time, replay them instead of working each step out. For anything that is not a web page, take a computer_screenshot and use computer_act. Run commands with bash.",
 					"- When the owner asks you to use your computer or browser, or to open or show them something, do that work on your computer: open pages with browser_navigate and search in your browser, never with web_fetch or web_search, then show_screen what you found. Otherwise web_search and web_fetch are the quick way to read the web.",
 					"- Show your work: after a step the owner would want to see (a page you opened, a result on screen), call show_screen with a one-line caption; it posts the screenshot in the chat. To hand the owner a file you made or downloaded, attach it with share_file (find it with tool_search). Keep the owner posted with one short sentence when a task takes several steps.",
 					"- On a page, act only on refs from your latest view of it. After you submit a form or take a step that changes something, look at the page again and tell the owner what it now says, not only that you clicked. A step that failed partway may still have happened: check the page before doing it again, and never repeat a payment, a send or a submission without checking. Your browser keeps its sign-ins between tasks, so open a site before saying you cannot reach it or are not signed in.",
@@ -201,6 +203,7 @@ function botExtension(agent: BotAgent): Extension {
 			section("abilities", () => abilitiesText(agent.computer ?? false)),
 			section("apps", () => agent.apps?.text() ?? Promise.resolve(undefined)),
 			section("skills", () => agent.skills?.() ?? Promise.resolve(undefined)),
+			section("saved-steps", () => agent.savedSteps?.() ?? Promise.resolve(undefined)),
 			// The owner's other bots: it changes only when a bot is added, renamed or given a new purpose.
 			section("team", () => agent.team?.() ?? Promise.resolve(undefined)),
 			// Before the bot's own memory: it changes only when the owner shares or removes a note.

@@ -8,7 +8,7 @@
 // The tab has one screen, on one connection: a layer laid over whichever frame shows it (the pane's, or the full
 // view's), as the reference keeps its screen, so opening and closing the full view never reconnects it.
 import type { AvatarShape, Bot, ComputerState } from "@knightcode/bots-protocol";
-import { Eye, FolderOpen, Maximize2, Minimize2, SquareTerminal } from "../icons/index.ts";
+import { Eye, FolderOpen, ListChecks, Maximize2, Minimize2, SquareTerminal } from "../icons/index.ts";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
@@ -20,6 +20,7 @@ import { BotCursor } from "./BotCursor.tsx";
 import { FilesDock } from "./FilesDock.tsx";
 import { Maintenance } from "./Maintenance.tsx";
 import { ProtectedInput } from "./ProtectedInput.tsx";
+import { SavedStepsDock } from "./SavedStepsDock.tsx";
 import { type ScreenFailure, type ScreenState, ScreenViewer } from "./ScreenViewer.tsx";
 import { RecordingBar, TeachBanner, useElapsed } from "./TeachBar.tsx";
 import { setControl, stopRecording, useRecording } from "./teach.ts";
@@ -79,7 +80,7 @@ export function previewStage(
 	return { kind: "live" };
 }
 
-type Dock = "terminal" | "files";
+type Dock = "terminal" | "files" | "steps";
 
 /** The panel content of the Computer tab. */
 export function ComputerPane({ bot }: { bot: Bot }) {
@@ -236,6 +237,16 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 				>
 					<FolderOpen size={14} strokeWidth={1.75} />
 				</button>
+				<button
+					type="button"
+					className="kb-screen__tool"
+					aria-label="Saved steps"
+					title="Saved steps"
+					aria-pressed={dock === "steps"}
+					onClick={() => setDock((current) => (current === "steps" ? undefined : "steps"))}
+				>
+					<ListChecks size={14} strokeWidth={1.75} />
+				</button>
 				<Maintenance computer={computer} bot={bot} />
 			</div>
 			{dock === "terminal" && (
@@ -250,6 +261,7 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 				/>
 			)}
 			{dock === "files" && <FilesDock botId={bot.id} onClose={() => setDock(undefined)} />}
+			{dock === "steps" && <SavedStepsDock bot={bot} onClose={() => setDock(undefined)} />}
 			{/* Over the whole window, out of the pane's stacking context: the full view, then the one screen. */}
 			{createPortal(
 				<>

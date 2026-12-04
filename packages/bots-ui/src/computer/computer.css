@@ -162,6 +162,113 @@
 .kb-dock .kb-screen {
 	border-radius: 0;
 }
+.kb-steps {
+	align-items: stretch;
+	max-height: 360px;
+	overflow-y: auto;
+}
+.kb-steps__list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-4);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.kb-steps__row {
+	display: flex;
+	align-items: center;
+	gap: var(--kb-space-4);
+}
+.kb-steps__toggle {
+	display: flex;
+	flex: 1;
+	align-items: flex-start;
+	gap: var(--kb-space-6);
+	min-width: 0;
+	padding: var(--kb-space-4);
+	border: 0;
+	border-radius: var(--kb-radius-md);
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.kb-steps__toggle:hover {
+	background: var(--kb-color-fill-hover);
+}
+.kb-steps__toggle > svg {
+	flex: none;
+	margin-top: 3px;
+	color: var(--kb-color-text-tertiary);
+}
+.kb-steps__text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.kb-steps__label {
+	overflow: hidden;
+	font-weight: var(--kb-font-weight-medium);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.kb-steps__meta,
+.kb-steps__description,
+.kb-steps__stopped {
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-steps__actions {
+	display: flex;
+	flex: none;
+	gap: var(--kb-space-2);
+}
+.kb-steps__detail {
+	padding: 0 var(--kb-space-8) var(--kb-space-8) 26px;
+}
+.kb-steps__description,
+.kb-steps__stopped {
+	margin: 0 0 var(--kb-space-4);
+}
+.kb-steps__steps {
+	margin: 0;
+	padding-left: var(--kb-space-16);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-steps__step {
+	padding: 1px 0;
+	overflow-wrap: anywhere;
+}
+.kb-steps__step--stopped {
+	color: var(--kb-color-danger);
+}
+.kb-steps__stopped {
+	margin-top: var(--kb-space-4);
+}
+.kb-steps__values {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-4) var(--kb-space-8) var(--kb-space-8) 26px;
+}
+.kb-steps__value {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-2);
+	color: var(--kb-color-text-secondary);
+	font-size: var(--kb-font-size-xs);
+}
+.kb-steps__value .kb-input {
+	width: 100%;
+	height: 32px;
+}
+.kb-steps__buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--kb-space-8);
+}
 .kb-dialog__text {
 	margin: 0;
 	font-size: var(--kb-font-size-sm);

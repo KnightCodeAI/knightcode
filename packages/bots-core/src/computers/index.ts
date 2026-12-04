@@ -16,6 +16,21 @@ export {
 } from "./browser-tools.ts";
 export { BROWSER_RUN_STEPS, browserRunTool, type BrowserRunTools, findRef } from "./browser-run.ts";
 export {
+	findSaved,
+	metaSavedSteps,
+	newSavedSteps,
+	readSavedSteps,
+	replaySteps,
+	type SavedStep,
+	type SavedSteps,
+	savedStepsEntity,
+	type SavedStepsStore,
+	savedStepsText,
+	savedStepsTool,
+	stepLine,
+	StepRecorder,
+} from "./saved-steps.ts";
+export {
 	addHold,
 	BLOCK_MS,
 	computerMeta,

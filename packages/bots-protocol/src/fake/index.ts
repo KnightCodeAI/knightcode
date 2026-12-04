@@ -18,6 +18,7 @@ import {
 	type Run,
 	type Skill,
 	type PinnedMessage,
+	type SavedSteps,
 	PINS_MAX,
 	type SkillRevision,
 } from "../entities.ts";
@@ -106,6 +107,8 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 	const skillFiles = new Map<string, Map<string, { content: string; encoding?: "utf8" | "base64" }>>();
 	/** Each bot chat's pinned messages, newest pin first. */
 	const pins = new Map<string, PinnedMessage[]>();
+	// Browser tasks each bot saved as steps: the fake seeds none.
+	const savedSteps = new Map<string, SavedSteps[]>();
 	/** Each skill's earlier versions, newest first. */
 	const skillRevisions = new Map<string, SkillRevision[]>();
 	const fileSize = (file: { content: string; encoding?: string }) =>
@@ -534,6 +537,14 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return { ok: true };
 		},
 		listPins: ({ botId }) => ({ pins: pins.get(bot(botId).id) ?? [] }),
+		listSavedSteps: ({ botId }) => ({ savedSteps: savedSteps.get(bot(botId).id) ?? [] }),
+		deleteSavedSteps: ({ botId, id }) => {
+			savedSteps.set(
+				bot(botId).id,
+				(savedSteps.get(botId) ?? []).filter((item) => item.id !== id),
+			);
+			return { ok: true };
+		},
 		pinMessage: ({ botId, ...pin }) => {
 			const list = [
 				{ ...pin, pinnedAt: now() },

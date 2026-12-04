@@ -24,6 +24,9 @@ import {
 	type ComputerRefusal,
 	computerTools,
 	browserRunTool,
+	metaSavedSteps,
+	savedStepsTool,
+	StepRecorder,
 } from "@knightcode/bots-core/computers";
 import { botOutput, SHARE_FILE_MAX, shareFileTool } from "@knightcode/bots-core/files";
 import { loadQuickJSWasm } from "@knightcode/codemode";
@@ -68,6 +71,8 @@ export interface BotComputer {
 	env: RemoteExecutionEnv;
 	/** The computer's tools, guarded by `allowed`. */
 	tools(): ToolRegistration[];
+	/** A new run starts: the browser steps kept for saving start again. */
+	newRun(): void;
 	/** Types an approved purchase's card field into the bot's page, masked (fill_card). */
 	fillCard(ref: string, value: string, label: string): Promise<BrowserResult>;
 	/** A file on the computer (`~/` is the bot's home), up to 25 MB; why not when it cannot be read. */
@@ -199,7 +204,11 @@ export async function botComputer(
 		},
 	};
 	const allowed = computerAllowed(actions, accountId, botId);
+	// The browser steps of the run under way that worked, for saved_steps.
+	const recorder = new StepRecorder();
+	const savedSteps = metaSavedSteps((work) => database.account(accountId, work), accountId, botId);
 	return {
+		newRun: () => recorder.clear(),
 		name,
 		hold,
 		release,
@@ -234,8 +243,10 @@ export async function botComputer(
 			]
 				// After outside text, a command or typing that could send data off the computer is checked first.
 				.map((tool) => checkedComputerTool(tool as ToolRegistration, checkComputer, () => page))
-				.map((tool) => guardComputerTool(tool, allowed));
-			// A program's page calls run the tools above, checks and the computer card included.
+				.map((tool) => guardComputerTool(tool, allowed))
+				// Each browser step that worked is kept, so the task can be saved and replayed.
+				.map((tool) => (tool.name.startsWith("browser_") ? recordedTool(tool, recorder) : tool));
+			// A program's page calls, and a replay's steps, run the tools above, checks and the computer card included.
 			const byName = new Map(checked.map((tool) => [tool.name, tool]));
 			const run = browserRunTool(
 				() => ({
@@ -247,8 +258,49 @@ export async function botComputer(
 				(globals) =>
 					new InlineCodemodeSandbox({ wasm: loadQuickJSWasm(), globals, memoryLimitBytes: 64 * 1024 * 1024 }),
 			);
-			return [...checked, run];
+			const browser = () => ({
+				browser_navigate: byName.get("browser_navigate"),
+				browser_snapshot: byName.get("browser_snapshot"),
+				browser_act: byName.get("browser_act"),
+				browser_page: byName.get("browser_page"),
+			});
+			const saved = savedStepsTool(
+				savedSteps,
+				() => recorder,
+				browser,
+				// The chat says so, and where to find them.
+				async (steps, replaced) => {
+					await database.account(accountId, (sql) =>
+						addHostEntry(sql, accountId, botId, {
+							kind: "event",
+							id: `event-steps-${crypto.randomUUID()}`,
+							text: `${replaced ? "Updated" : "Saved"} the steps for “${steps.label}” (${steps.steps.length} ${steps.steps.length === 1 ? "step" : "steps"}): see Computer, Saved steps.`,
+							createdAt: Date.now(),
+						}),
+					);
+					await cardsChanged(actions.pool, botId);
+				},
+			);
+			return [...checked, run, saved];
 		},
+	};
+}
+
+/** A browser tool whose calls the recorder sees: each step that worked, and each page view. */
+function recordedTool(tool: ToolRegistration, recorder: StepRecorder): ToolRegistration {
+	return {
+		...tool,
+		execute: (async (args: Record<string, unknown>, ...rest: unknown[]) => {
+			const result = await (tool.execute as (args: unknown, ...more: unknown[]) => Promise<unknown>)(args, ...rest);
+			const shaped = (result ?? {}) as {
+				output?: { type: string; text?: string }[];
+				isError?: boolean;
+				control?: unknown;
+			};
+			// A step that waits for the owner did not happen.
+			if (shaped.control === undefined) recorder.record(tool.name, args ?? {}, shaped);
+			return result;
+		}) as ToolRegistration["execute"],
 	};
 }
 

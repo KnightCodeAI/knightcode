@@ -70,6 +70,7 @@ import { wakeRun } from "../runs/wake.ts";
 import { inboxTools } from "@knightcode/bots-core/mail";
 import { followComputerUse, returnFromComputer } from "./computer-model.ts";
 import { prepareSkill, skillTools, stepLines } from "@knightcode/bots-core/skills";
+import { readSavedSteps, savedStepsText } from "@knightcode/bots-core/computers";
 import { isQuiet, LiveView, type ViewExtras } from "@knightcode/bots-core/threads";
 import {
 	appendAccountEvent,
@@ -409,6 +410,13 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 			gate: (intent, options) => gate(gateContext(actions, accountId, botId), intent, options),
 			memory: memory.memory,
 			skills: skills.section,
+			// The browser tasks it saved as steps, by label, so it replays one instead of doing it again by hand.
+			...(settings.computerAccess && config.computers
+				? {
+						savedSteps: async () =>
+							savedStepsText(await database.account(accountId, (sql) => readSavedSteps(sql, botId))),
+					}
+				: {}),
 			// The owner's other bots by name, so it can message the right one.
 			team: async () => teamText(await otherBots(database, accountId, botId)),
 			tools: [
@@ -695,6 +703,8 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 				});
 				// A run starting on an idle bot starts on its own model, not a backup an earlier run fell back to.
 				if (!bot.harness.wake().active) {
+					// The browser steps a task saves are this run's.
+					computers.get(bot.botId)?.newRun();
 					await returnFromComputer(database, bot);
 					await returnToOwnModel(fallBackConfig, bot);
 				}

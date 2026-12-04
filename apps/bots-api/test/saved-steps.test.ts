@@ -1,0 +1,148 @@
+// Saved steps on Node, against a real Postgres (skipped without BOTS_TEST_DATABASE_URL), the fake model and the fake
+// computer's steps site (whose refs are new on every visit): a bot does a browser task, saves its steps (the chat says
+// so, a typed password is never kept), and in a later run replays them in one call, each element found again by name;
+// the owner lists and forgets them through the API.
+import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
+import { grantCredits } from "@knightcode/bots-core/billing";
+import { scopedDatabase } from "@knightcode/bots-db";
+import { testServerUrl } from "@knightcode/bots-db/testing";
+import type { SavedSteps } from "@knightcode/bots-protocol";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { accountWithBot, type ApiHarness, type Browser, openApiHarness, socketTicket, uiSocket } from "./support/api-harness.ts";
+
+describe.skipIf(!testServerUrl)("saved steps", () => {
+	let harness: ApiHarness;
+	let front = "";
+	let pool: pg.Pool;
+	const fakes = new Map<string, FakeComputerProvider>();
+	const fakeOf = (computer: string) => {
+		const fake = fakes.get(computer) ?? new FakeComputerProvider();
+		fakes.set(computer, fake);
+		return fake;
+	};
+
+	beforeAll(async () => {
+		harness = await openApiHarness();
+		front = (await harness.start({ idleMs: 30_000, computerProvider: fakeOf })).base;
+		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 2 });
+	}, 180_000);
+
+	afterAll(async () => {
+		await pool?.end();
+		await harness?.close();
+	});
+
+	const models = () => harness.models.url.replace(/\/v1$/, "");
+	const script = (body: unknown) => fetch(`${models()}/__script`, { method: "POST", body: JSON.stringify(body) });
+	const results = async (bot: string) =>
+		((await (await fetch(`${models()}/__requests`)).json()) as { requests: { bot?: string; tool?: string }[] }).requests
+			.filter((request) => request.bot === bot && request.tool)
+			.map((request) => request.tool!);
+	const open = async (client: Browser, botId: string) => {
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", botId });
+		await expect.poll(() => socket.view(botId), { timeout: 10_000 }).toBeDefined();
+		return socket;
+	};
+
+	it("saves a browser task's steps and replays them in a later run, finding each element again", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Clerk");
+		await scopedDatabase(pool).account(accountId, (sql) => grantCredits(sql, accountId, 1_000, `grant-${crypto.randomUUID()}`));
+		await script({
+			forBot: {
+				Clerk: [
+					{ tool: "browser_navigate", args: { url: "https://steps.example/" } },
+					{ tool: "browser_act", args: { ref: "101", do: "type", text: "march" } },
+					{ tool: "browser_act", args: { ref: "105", do: "type", text: "hunter2" } },
+					{ tool: "browser_act", args: { ref: "104", do: "click" } },
+					{ tool: "tool_search", args: { query: "saved_steps" } },
+					{ tool: "saved_steps", args: { action: "save", label: "Download statement", description: "This month's statement", inputs: { march: "month" } } },
+					"Downloaded, and saved the steps for next time.",
+				],
+			},
+		});
+		const socket = await open(client, bot.id);
+		socket.send({ type: "submit", botId: bot.id, text: "download my march statement from steps.example", requestId: "r-first" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 40_000 }).toBe("assistant: Downloaded, and saved the steps for next time.");
+		const saved = (await results("Clerk")).find((text) => text.includes('Saved "Download statement"'));
+		expect(saved).toContain("filled at replay: month.");
+		expect(saved).toContain('4. click button "Download statement"');
+		// The chat says it, and where to find them.
+		await expect.poll(() => (socket.view(bot.id)?.entries ?? []).flatMap((entry) => (entry.kind === "event" ? [entry.text] : []))).toContain(
+			"Saved the steps for “Download statement” (4 steps): see Computer, Saved steps.",
+		);
+		const list = async () => ((await (await client.get(`/api/bots/${bot.id}/saved-steps`)).json()) as { savedSteps: SavedSteps[] }).savedSteps;
+		const [entry] = await list();
+		expect(entry).toMatchObject({
+			label: "Download statement",
+			description: "This month's statement",
+			site: "steps.example",
+			steps: ["open https://steps.example/", 'type textbox "Search" "{{month}}"', 'type textbox "Password" (a secret, filled from the vault)', 'click button "Download statement"'],
+			placeholders: ["month"],
+			replays: 0,
+		});
+		expect(JSON.stringify(await list())).not.toContain("hunter2");
+
+		// A later run replays them: one tool call, the same elements under new refs.
+		const fake = [...fakes.values()].find((machine) => machine.stepsActs.length > 0)!;
+		fake.stepsActs.length = 0;
+		await script({
+			forBot: {
+				Clerk: [
+					{ tool: "tool_search", args: { query: "saved_steps" } },
+					{ tool: "saved_steps", args: { action: "replay", label: "download statement", values: { month: "april" } } },
+					// It pauses at the password; the bot would fill it from the vault, then goes on from the next step.
+					{ tool: "saved_steps", args: { action: "replay", label: "download statement", values: { month: "april" }, from: 4 } },
+					"Done: April's statement is downloaded.",
+				],
+			},
+		});
+		socket.send({ type: "submit", botId: bot.id, text: "now april's statement", requestId: "r-second" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 40_000 }).toBe("assistant: Done: April's statement is downloaded.");
+		expect(fake.stepsActs).toEqual([
+			{ do: "type", name: "Search", text: "april" },
+			{ do: "click", name: "Download statement" },
+		]);
+		expect((await results("Clerk")).some((text) => /Step 3 types a secret, which saved steps never keep: fill ref \d+ yourself/.test(text))).toBe(true);
+		expect((await results("Clerk")).some((text) => text.includes('Replayed "Download statement" from step 4: 1 step ran.'))).toBe(true);
+		expect((await list())[0]).toMatchObject({ replays: 1, lastOutcome: { ok: true } });
+
+		// A replay missing a value runs nothing; the owner forgets the steps.
+		await script({ forBot: { Clerk: [{ tool: "tool_search", args: { query: "saved_steps" } }, { tool: "saved_steps", args: { action: "replay", label: "Download statement" } }, "It needs the month."] } });
+		socket.send({ type: "submit", botId: bot.id, text: "and the next one", requestId: "r-third" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 40_000 }).toBe("assistant: It needs the month.");
+		expect((await results("Clerk")).some((text) => text.includes('"Download statement" needs values for: month.'))).toBe(true);
+		expect((await client.delete(`/api/bots/${bot.id}/saved-steps/${entry!.id}`)).status).toBe(200);
+		expect(await list()).toEqual([]);
+		expect((await client.delete(`/api/bots/${bot.id}/saved-steps/${entry!.id}`)).status).toBe(404);
+		socket.ws.close();
+	}, 120_000);
+
+	it("names the saved steps in the bot's prompt", async () => {
+		const { client, accountId, bot } = await accountWithBot(front, "Namer");
+		await scopedDatabase(pool).account(accountId, (sql) => grantCredits(sql, accountId, 1_000, `grant-${crypto.randomUUID()}`));
+		await script({
+			forBot: {
+				Namer: [
+					{ tool: "browser_navigate", args: { url: "https://steps.example/" } },
+					{ tool: "browser_act", args: { ref: "103", do: "click" } },
+					{ tool: "tool_search", args: { query: "saved_steps" } },
+					{ tool: "saved_steps", args: { action: "save", label: "Open statements" } },
+					"Saved.",
+					"Hello again.",
+				],
+			},
+		});
+		const socket = await open(client, bot.id);
+		socket.send({ type: "submit", botId: bot.id, text: "open the statements page", requestId: "r-a" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 40_000 }).toBe("assistant: Saved.");
+		socket.send({ type: "submit", botId: bot.id, text: "hi", requestId: "r-b" });
+		await expect.poll(() => socket.messages(bot.id).at(-1), { timeout: 40_000 }).toBe("assistant: Hello again.");
+		const { requests } = (await (await fetch(`${models()}/__requests`)).json()) as { requests: { bot?: string; system: string }[] };
+		expect(requests.filter((request) => request.bot === "Namer").at(-1)!.system).toContain(
+			"Browser tasks you saved as steps (replay one with saved_steps, found with tool_search, instead of doing it again by hand):\n- Open statements (steps.example)",
+		);
+		socket.ws.close();
+	}, 120_000);
+});
