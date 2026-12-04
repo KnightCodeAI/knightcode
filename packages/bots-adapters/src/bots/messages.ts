@@ -8,7 +8,6 @@
 // receiveBotMessage, #receiveFiles, #noteBotMessage, #returnResults); their edges changed to the account's Postgres
 // scope, the runner's inputs and the host's hooks.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
-import { markOutside } from "@knightcode/bots-core/approvals";
 import { capName, capResets, reachedCap } from "@knightcode/bots-core/billing";
 import { noteCap } from "./caps.ts";
 import { isPaused, meta, noteActivity, SettingsStore, setMeta } from "@knightcode/bots-core/bots";
@@ -21,7 +20,7 @@ import type { Database } from "@knightcode/bots-ports";
 import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, wakeBot, wakeRun } from "../runs/wake.ts";
-import { cardsChanged, RUN_KEY } from "./actions.ts";
+import { cardsChanged, markFromOthers } from "./actions.ts";
 import { botComputerName } from "./bot-computer.ts";
 import { acquireComputer, type BotComputersConfig, onComputer, releaseHold } from "./computers.ts";
 
@@ -169,7 +168,7 @@ export async function receiveBotMessage(
 		await setMeta(sql, accountId, message.toBot, "chain_hop", String(message.hop));
 		// A result answers what this bot asked: its answer to it is for the owner (host.ts reads this).
 		await setMeta(sql, accountId, message.toBot, "chain_intent", message.intent);
-		await markOutside(sql, accountId, message.toBot, RUN_KEY, "bot");
+		await markFromOthers(sql, accountId, message.toBot, "bot");
 		if (message.intent !== "result")
 			await sql.query(
 				"INSERT INTO bot_requests (account_id, bot_id, request_id, from_bot, message_id, hop) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",

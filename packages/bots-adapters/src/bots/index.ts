@@ -5,6 +5,8 @@ export {
 	cardsChanged,
 	DELIVERY_BACKUP_MS,
 	gateContext,
+	markFromOthers,
+	OTHERS_KEY,
 	ownerSpoke,
 	RUN_KEY,
 	viewExtras,

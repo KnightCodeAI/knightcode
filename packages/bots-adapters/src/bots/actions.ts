@@ -13,6 +13,8 @@ import {
 	type GateContext,
 	clearOutside,
 	isOutside,
+	markOutside,
+	type OutsideSource,
 	RULES_ACTION,
 	updateApprovalSettings,
 } from "@knightcode/bots-core/approvals";
@@ -23,7 +25,7 @@ import { addHostEntry, cardAnswerNote, hostEntries, type ViewExtras } from "@kni
 import type { ConnectorsConfig } from "@knightcode/bots-core/connectors";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
-import { type Database, jobKeys } from "@knightcode/bots-ports";
+import { type Database, jobKeys, type Sql } from "@knightcode/bots-ports";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import type { Harness } from "@knightcode/durable";
 import type pg from "pg";
@@ -41,6 +43,23 @@ import { addInboxItem, notifyOwner, type PushKeys } from "./inbox.ts";
 
 /** The provenance key of the run going now (the Worker's RUN_KEY). */
 export const RUN_KEY = "current-run";
+
+/**
+ * Marked beside RUN_KEY when other people's text starts or enters the run (an email, a chat app, another bot, a
+ * routine's event, a meeting, automatic preparation), not when the bot reads a page or an app itself: the computer asks
+ * the owner before more use only after such text (bot-computer.ts), while every outside mark keeps its other checks.
+ */
+export const OTHERS_KEY = "current-run:others";
+
+/**
+ * Marks the run as started or entered by other people's text: RUN_KEY and OTHERS_KEY. Work it starts while neither lane
+ * works starts clean first, so an earlier run's marks and the owner's yes to the computer do not carry over to it.
+ */
+export async function markFromOthers(sql: Sql, accountId: string, botId: string, source: OutsideSource): Promise<void> {
+	if (!(await laneWorking(sql, botId))) await clearOutside(sql, botId, [RUN_KEY, OTHERS_KEY, COMPUTER_ALLOWED_KEY]);
+	await markOutside(sql, accountId, botId, RUN_KEY, source);
+	await markOutside(sql, accountId, botId, OTHERS_KEY, source);
+}
 
 /** What every process needs to decide, deliver and show a bot's actions. */
 export interface BotActionsConfig {
@@ -278,15 +297,19 @@ export async function ownerSpoke(
 		// A person's message starts a new chain of bot messages, even when it steers a run a bot started.
 		await sql.query("DELETE FROM bot_meta WHERE bot_id = $1 AND key IN ('chain_hop', 'chain_intent')", [botId]);
 		// The marks stay while either lane works (the chat's run, or a routine beside it).
-		const { rows } = await sql.query<{ key: string; value: string }>(
-			"SELECT key, value FROM bot_meta WHERE bot_id = $1 AND key IN ('status', 'alongside_routine')",
-			[botId],
-		);
-		const working = rows.some(
-			(row) => (row.key === "status" && row.value === "working") || (row.key === "alongside_routine" && row.value),
-		);
-		if (!working) await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
+		if (!(await laneWorking(sql, botId))) await clearOutside(sql, botId, [RUN_KEY, OTHERS_KEY, COMPUTER_ALLOWED_KEY]);
 	});
+}
+
+/** Whether either of the bot's lanes works now: the chat's run, or a routine running beside it. */
+async function laneWorking(sql: Sql, botId: string): Promise<boolean> {
+	const { rows } = await sql.query<{ key: string; value: string }>(
+		"SELECT key, value FROM bot_meta WHERE bot_id = $1 AND key IN ('status', 'alongside_routine')",
+		[botId],
+	);
+	return rows.some(
+		(row) => (row.key === "status" && row.value === "working") || (row.key === "alongside_routine" && row.value),
+	);
 }
 
 /** Tells the process holding the bot (any process) that its cards changed, so its view shows them. */

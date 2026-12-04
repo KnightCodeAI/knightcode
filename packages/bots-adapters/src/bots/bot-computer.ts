@@ -32,7 +32,7 @@ import type { ToolRegistration } from "@knightcode/durable";
 import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@knightcode/durable/tools";
 import { Connection, RemoteExecutionEnv } from "@knightcode/env";
 import type { Database, ObjectStorage } from "@knightcode/bots-ports";
-import { type BotActionsConfig, cardsChanged, gateContext, postFiles, RUN_KEY } from "./actions.ts";
+import { type BotActionsConfig, cardsChanged, gateContext, OTHERS_KEY, postFiles, RUN_KEY } from "./actions.ts";
 import {
 	acquireComputer,
 	type BotComputersConfig,
@@ -251,7 +251,7 @@ export function computerAllowed(
 	return async () => {
 		const free = await actions.database.account(
 			accountId,
-			async (sql) => !(await isOutside(sql, botId, RUN_KEY)) || (await isOutside(sql, botId, COMPUTER_ALLOWED_KEY)),
+			async (sql) => !(await isOutside(sql, botId, OTHERS_KEY)) || (await isOutside(sql, botId, COMPUTER_ALLOWED_KEY)),
 		);
 		if (free) return undefined;
 		asking ??= askForComputer(actions, accountId, botId).finally(() => {

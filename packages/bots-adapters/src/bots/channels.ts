@@ -6,7 +6,6 @@
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { WriteAdapter } from "@knightcode/bots-core/actions";
 import { apiTaskStarted } from "@knightcode/bots-core/api";
-import { markOutside } from "@knightcode/bots-core/approvals";
 import {
 	approvalReply,
 	type ChannelCommand,
@@ -46,7 +45,7 @@ import type pg from "pg";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, wakeBot, wakeRun } from "../runs/wake.ts";
 import { replyWithCharts } from "../channels/charts.ts";
-import { ownerSpoke, RUN_KEY } from "./actions.ts";
+import { markFromOthers, ownerSpoke } from "./actions.ts";
 import { setPaused } from "./pause.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -144,8 +143,7 @@ export async function channelToBot(
 	}
 	const requestId = channelRequestId(inbound);
 	const rules = await database.account(accountId, async (sql) => {
-		if (options.outside)
-			await markOutside(sql, accountId, botId, RUN_KEY, inbound.channel === "email" ? "email" : "channel");
+		if (options.outside) await markFromOthers(sql, accountId, botId, inbound.channel === "email" ? "email" : "channel");
 		await recordChannelReply(sql, accountId, requestId, link, inbound);
 		return link.mode === "direct" ? undefined : channelRules(sql, accountId, `${link.channel}:${link.externalChat}`);
 	});

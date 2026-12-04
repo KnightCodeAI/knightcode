@@ -6,7 +6,7 @@
 // Worker's BotObject (#fireRoutine, routineEvent, #fireDue, #routineOutcome, #admitted, #runGrant, #arm) and
 // routines/triggers.ts (dispatchEvent); their edges changed from the object to Postgres and the runner.
 import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
-import { clearOutside, markOutside } from "@knightcode/bots-core/approvals";
+import { clearOutside } from "@knightcode/bots-core/approvals";
 import { accountAllows, reachedCap } from "@knightcode/bots-core/billing";
 import { noteCap } from "./caps.ts";
 import { isPaused, meta, setMeta } from "@knightcode/bots-core/bots";
@@ -45,7 +45,7 @@ import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import { armBotAlarm } from "../runs/alarm.ts";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, queueInput, wakeBot } from "../runs/wake.ts";
-import { cardsChanged, RUN_KEY } from "./actions.ts";
+import { cardsChanged, markFromOthers, OTHERS_KEY, RUN_KEY } from "./actions.ts";
 import { alongsideRunning, laneBusy, queueAlongside } from "./alongside.ts";
 import { COMPUTER_ALLOWED_KEY } from "./bot-computer.ts";
 import { needsYouChanged, notifyOwner, type PushKeys } from "./inbox.ts";
@@ -137,10 +137,10 @@ async function fireIn(
 	// A run that starts while the bot is idle starts clean; an event's run carries the outside mark. A routine running
 	// beside the chat keeps the marks too: they are cleared only while neither lane works.
 	const busy = (await meta(sql, botId, "status")) === "working";
-	if (!(await laneBusy(sql, botId))) await clearOutside(sql, botId, [RUN_KEY, COMPUTER_ALLOWED_KEY]);
+	if (!(await laneBusy(sql, botId))) await clearOutside(sql, botId, [RUN_KEY, OTHERS_KEY, COMPUTER_ALLOWED_KEY]);
 	// Due while the chat works: it runs on time beside the chat, unless the owner asked it to wait or one already does.
 	if (busy && routine.whenBusy !== "wait" && !(await alongsideRunning(sql, botId))) {
-		if (run.event) await markOutside(sql, accountId, botId, RUN_KEY, outsideSourceOf(run.event));
+		if (run.event) await markFromOthers(sql, accountId, botId, outsideSourceOf(run.event));
 		await queueAlongside(sql, accountId, botId, {
 			requestId: input.requestId,
 			routineId: routine.id,
@@ -157,7 +157,7 @@ async function fireIn(
 		await setMeta(sql, accountId, botId, HANDOVER_AT, String(routineNow() + HANDOVER_MS));
 		await setMeta(sql, accountId, botId, HANDOVER, JSON.stringify({ requestId: input.requestId, name: routine.name }));
 	}
-	if (run.event) await markOutside(sql, accountId, botId, RUN_KEY, outsideSourceOf(run.event));
+	if (run.event) await markFromOthers(sql, accountId, botId, outsideSourceOf(run.event));
 	await setMeta(sql, accountId, botId, "owner_request", input.ownerRequest);
 	// Which input is this routine's, so its outcome (done, or failed and retried) is known when the work ends.
 	await setMeta(

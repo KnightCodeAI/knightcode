@@ -8,7 +8,6 @@ import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import { reachedCap } from "@knightcode/bots-core/billing";
 import { noteCap } from "./caps.ts";
 import type { AssistantMessage } from "@knightcode/ai";
-import { markOutside } from "@knightcode/bots-core/approvals";
 import {
 	accountModels,
 	botModel,
@@ -68,7 +67,7 @@ import type pg from "pg";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import type { BotRunner, RunningBot } from "../runs/runner.ts";
 import { type BotInput, queueInput, wakeBot } from "../runs/wake.ts";
-import { cardsChanged, RUN_KEY } from "./actions.ts";
+import { cardsChanged, markFromOthers } from "./actions.ts";
 import { accountConnectors } from "./connectors.ts";
 import { notifyOwner, type PushKeys } from "./inbox.ts";
 
@@ -760,7 +759,7 @@ async function startTask(
 		await setMeta(sql, accountId, botId, marker, String(Date.now()));
 		// Only the notification rule and the owner's rules authorize it: the run is outside text, so the owner approves
 		// each outward step.
-		await markOutside(sql, accountId, botId, RUN_KEY, "web");
+		await markFromOthers(sql, accountId, botId, "web");
 		await queueInput(sql, accountId, botId, {
 			requestId: `nudge-task:${marker}`,
 			content: preparedTaskNote(

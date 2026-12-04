@@ -12,6 +12,7 @@ import {
 	acquireComputer,
 	type BotComputersConfig,
 	budgetChanged,
+	type BotRunner,
 	computerAlarm,
 	computerBrowser,
 	computerClientState,
@@ -21,10 +22,13 @@ import {
 	CONTROL_RETURNED,
 	controlCheckIn,
 	heartbeatHold,
+	markFromOthers,
 	OWNER_HAS_CONTROL,
+	ownerSpoke,
 	setComputerControl,
 	openComputerTransport,
 	releaseHold,
+	wakeRun,
 } from "@knightcode/bots-adapters";
 import { FakeComputerProvider } from "@knightcode/bots-adapters/testing";
 import { balance, grantCredits, setSpendingLimit, unitCost } from "@knightcode/bots-core/billing";
@@ -54,6 +58,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		fakes.set(computer, fake);
 		return fake;
 	};
+	let runner: () => BotRunner;
 	/** The jobs the test's computers asked for, by key. */
 	const jobs = new Map<string, Date | undefined>();
 
@@ -61,6 +66,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		harness = await openApiHarness();
 		const started = await harness.start({ idleMs: 30_000, computerProvider: fakeOf });
 		front = started.base;
+		runner = () => started.api.runner;
 		pool = new pg.Pool({ connectionString: harness.database.runtimeUrl, max: 6 });
 		config = {
 			pool,
@@ -343,17 +349,28 @@ describe.skipIf(!testServerUrl)("computers", () => {
 	const answer = async (client: Browser, approvalId: string, decision: "allow" | "always" | "deny") =>
 		((await (await client.post(`/api/approvals/${approvalId}`, { decision })).json()) as { result: string }).result;
 	const fills = (computer: string) => fakeOf(computer).browserRequests.filter((request) => request.action === "fill");
-	/** An owner's bot with computer access in "never ask" mode, opened on a socket and sent `text`. */
-	const asking = async (name: string, replies: unknown[], text: string) => {
+	/**
+	 * An owner's bot with computer access in "never ask" mode, opened on a socket and sent `text`: by the owner, or, with
+	 * `fromOthers`, as other people's text (an email) starts a run.
+	 */
+	const asking = async (name: string, replies: unknown[], text: string, fromOthers = false) => {
 		const made = await account(name, 1_000);
 		await made.client.patch(`/api/bots/${made.bot.id}`, { computerAccess: true, approvals: "never" });
 		await script(name, replies);
 		const socket = await uiSocket(front, await socketTicket(made.client));
 		socket.send({ type: "subscribe", botId: made.bot.id });
 		await expect.poll(() => socket.view(made.bot.id), { timeout: 10_000 }).toBeDefined();
-		socket.send({ type: "submit", botId: made.bot.id, text, requestId: `r-${name}` });
+		if (fromOthers) await othersSay(made.accountId, made.bot.id, text, `r-${name}`);
+		else socket.send({ type: "submit", botId: made.bot.id, text, requestId: `r-${name}` });
 		return { ...made, socket };
 	};
+	/** Other people's text starting the bot's work, as an email does. */
+	const othersSay = async (accountId: string, botId: string, text: string, requestId: string) => {
+		await inAccount(accountId, (sql) => markFromOthers(sql, accountId, botId, "email"));
+		await wakeRun(pool, runner(), accountId, botId, { requestId, content: text });
+	};
+	const idle = async (client: Browser, botId: string) =>
+		expect.poll(async () => ((await (await client.get(`/api/bots/${botId}`)).json()) as { status: string }).status, { timeout: 30_000 }).toBe("idle");
 	const said = (socket: Awaited<ReturnType<typeof asking>>["socket"], botId: string) =>
 		(socket.view(botId)?.entries ?? []).flatMap((entry: Entry) => (entry.kind === "message" && entry.role === "assistant" ? [entry.text] : []));
 	const modelRequests = async () =>
@@ -398,7 +415,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		socket.ws.close();
 	}, 90_000);
 
-	it("after the bot reads a page, its next computer step asks the owner once; allowed, the run goes on", async () => {
+	it("in work other people's text started, the bot's next computer step asks the owner once; allowed, the run goes on", async () => {
 		const login = { id: "" };
 		const { client, accountId, bot, socket } = await (async () => {
 			const made = await account("Asker", 1_000);
@@ -409,14 +426,17 @@ describe.skipIf(!testServerUrl)("computers", () => {
 			await script("Asker", [
 				{ tool: "tool_search", args: { query: "browser navigate act" } },
 				{ tool: "browser_navigate", args: { url: "https://news.example/login" } },
-				{ tool: "browser_act", args: { ref: "password", do: "type", vaultItem: login.id, field: "password" } },
+				// Allowed: the page it was kept from opens now, and the login goes in.
+				{ tool: "browser_navigate", args: { url: "https://news.example/login" } },
 				{ tool: "browser_act", args: { ref: "password", do: "type", vaultItem: login.id, field: "password" } },
 				"Signed in.",
 			]);
 			const opened = await uiSocket(front, await socketTicket(made.client));
 			opened.send({ type: "subscribe", botId: made.bot.id });
 			await expect.poll(() => opened.view(made.bot.id), { timeout: 10_000 }).toBeDefined();
-			opened.send({ type: "submit", botId: made.bot.id, text: "Sign in to the news site", requestId: "r-ask" });
+			// The owner named the site earlier; an email starts the work.
+			await ownerSpoke(scopedDatabase(pool), made.accountId, made.bot.id, "When the news email comes, sign in to news.example");
+			await othersSay(made.accountId, made.bot.id, "Sign in to the news site", "r-ask");
 			return { ...made, socket: opened };
 		})();
 		// One card asks, even in the most permissive mode; nothing was filled.
@@ -425,7 +445,8 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		// The card is the message: the run ends at it, and the model is never asked for words beside it.
 		await expect.poll(() => socket.view(bot.id)?.running, { timeout: 20_000 }).toBe(false);
 		expect(said(socket, bot.id)).toEqual([]);
-		expect((await modelRequests()).filter((request) => request.user === "Sign in to the news site")).toHaveLength(3);
+		// Other people's text started the work, so its first computer step asked.
+		expect((await modelRequests()).filter((request) => request.user === "Sign in to the news site")).toHaveLength(2);
 		const [card] = await pending(client, bot.id);
 		expect(await answer(client, card!.id, "allow")).toBe("ok");
 		await expect.poll(() => fills(accountId).length, { timeout: 30_000 }).toBe(1);
@@ -433,8 +454,27 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		socket.ws.close();
 	}, 90_000);
 
+	it("in work the owner started, the bot reads page after page on its computer without a card", async () => {
+		const { client, accountId, bot, socket } = await asking(
+			"Browser",
+			[
+				{ tool: "tool_search", args: { query: "browser navigate snapshot computer screenshot" } },
+				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
+				{ tool: "browser_snapshot", args: {} },
+				{ tool: "browser_navigate", args: { url: "https://news.example/second" } },
+				{ tool: "computer_screenshot", args: {} },
+				"Read both pages.",
+			],
+			"Use your computer to read news.example",
+		);
+		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("Read both pages.");
+		expect(await pending(client, bot.id)).toEqual([]);
+		expect(fakeOf(accountId).browserRequests.filter((request) => request.action === "navigate")).toHaveLength(2);
+		socket.ws.close();
+	}, 90_000);
+
 	it("each computer card the owner allows starts the bot again, not only the first", async () => {
-		const { client, bot, socket } = await asking(
+		const { client, accountId, bot, socket } = await asking(
 			"Again",
 			[
 				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
@@ -446,6 +486,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 				"Second read.",
 			],
 			"Read the news site",
+			true,
 		);
 		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
 		const [first] = await pending(client, bot.id);
@@ -453,7 +494,8 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		expect(await answer(client, first!.id, "always")).toBe("ok");
 		expect(((await (await client.get("/api/settings/approvals")).json()) as { allow: unknown[] }).allow).toEqual([]);
 		await expect.poll(() => said(socket, bot.id).at(-1), { timeout: 30_000 }).toBe("First read.");
-		socket.send({ type: "submit", botId: bot.id, text: "Read it again", requestId: "r-again-2" });
+		await idle(client, bot.id);
+		await othersSay(accountId, bot.id, "Read it again", "r-again-2");
 		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
 		const [second] = await pending(client, bot.id);
 		expect(await answer(client, second!.id, "allow")).toBe("ok");
@@ -461,16 +503,16 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		socket.ws.close();
 	}, 90_000);
 
-	it("after the bot reads a page, a no to the computer card reaches the bot, which finishes without the computer", async () => {
+	it("in work other people's text started, a no to the computer card reaches the bot, which finishes without the computer", async () => {
 		const { client, bot, socket } = await asking(
 			"Denied",
 			[
 				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
 				{ tool: "browser_navigate", args: { url: "https://news.example/" } },
-				{ tool: "browser_snapshot", args: {} },
 				"Understood, I stopped without the computer.",
 			],
 			"Read the news site",
+			true,
 		);
 		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
 		const [card] = await pending(client, bot.id);
@@ -481,7 +523,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		socket.ws.close();
 	}, 90_000);
 
-	it("after the bot reads a page, computer steps it takes side by side ask the owner with one card", async () => {
+	it("in work other people's text started, computer steps the bot takes side by side ask the owner with one card", async () => {
 		const { client, bot, socket } = await asking(
 			"Twice",
 			[
@@ -490,6 +532,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 				{ calls: [{ tool: "browser_snapshot", args: {} }, { tool: "computer_screenshot", args: {} }] },
 			],
 			"Read the news site",
+			true,
 		);
 		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
 		await new Promise((resolve) => setTimeout(resolve, 500));
@@ -498,7 +541,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 	}, 90_000);
 
 	it("a computer card left from earlier work is retired when the bot asks again, so the new card is the one shown", async () => {
-		const { client, bot, socket } = await asking(
+		const { client, accountId, bot, socket } = await asking(
 			"Later",
 			[
 				{ tool: "tool_search", args: { query: "browser navigate snapshot" } },
@@ -508,14 +551,15 @@ describe.skipIf(!testServerUrl)("computers", () => {
 				{ tool: "browser_snapshot", args: {} },
 			],
 			"Read the news site",
+			true,
 		);
 		await expect.poll(async () => (await pending(client, bot.id)).length, { timeout: 30_000 }).toBe(1);
 		const [first] = await pending(client, bot.id);
 		// The first card was asked for an hour ago.
 		await harness.database.query("UPDATE approvals SET expires_at = expires_at - $1 WHERE id = $2", [60 * MINUTE, first!.id]);
 		// The first work ended at its card.
-		await expect.poll(async () => ((await (await client.get(`/api/bots/${bot.id}`)).json()) as { status: string }).status, { timeout: 30_000 }).toBe("idle");
-		socket.send({ type: "submit", botId: bot.id, text: "Read it again", requestId: "r-later-2" });
+		await idle(client, bot.id);
+		await othersSay(accountId, bot.id, "Read it again", "r-later-2");
 		await expect.poll(async () => (await pending(client, bot.id)).filter((approval) => approval.id !== first!.id).length, { timeout: 30_000 }).toBe(1);
 		const latest = await pending(client, bot.id);
 		expect(latest.map((approval) => approval.action.tool)).toEqual(["computer.use"]);

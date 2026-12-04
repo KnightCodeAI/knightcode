@@ -12,7 +12,7 @@ import {
 	updateMeeting,
 } from "@knightcode/bots-core/meetings";
 import type { Database } from "@knightcode/bots-ports";
-import { markOutside } from "@knightcode/bots-core/approvals";
+import { markFromOthers } from "../bots/actions.ts";
 import { recall, type RecallConfig } from "../providers/meetings/recall/index.ts";
 
 export { canTranscribe, transcribeFile, type TranscribeConfig } from "./transcribe.ts";
@@ -140,7 +140,7 @@ export async function meetingStatus(
 	await edges.database.account(accountId, async (sql) => {
 		await updateMeeting(sql, meeting.id, { status: "done", transcriptFile: file.id });
 		// What people said in the call is outside text for the run it starts.
-		await markOutside(sql, accountId, botId, "current-run", "channel");
+		await markFromOthers(sql, accountId, botId, "channel");
 	});
 	await edges.wake(accountId, botId, meetingNotesPrompt(meeting, transcript, file.id), `meeting-notes:${meeting.id}`);
 }
