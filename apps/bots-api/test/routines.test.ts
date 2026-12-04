@@ -610,9 +610,15 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		const { client, bot } = await owner("Conflicted");
 		const routine = await create(client, bot.id, { name: "Digest", prompt: "One.", triggers: [], grant: noGrant });
 		expect(routine.updatedAt).toBeTypeOf("number");
+		// Tab B's socket, through the other process: it hears each save, so its editor and calendar load the new copy.
+		const tabB = await uiSocket(other, await socketTicket(client));
 		// Tab A saves; tab B still holds the first copy.
 		const saved = await client.patch(`/api/routines/${routine.id}`, { prompt: "Two.", ifUpdatedAt: routine.updatedAt });
 		expect(saved.status).toBe(200);
+		await expect
+			.poll(() => tabB.events.filter((event) => event.kind === "routines" && (event as { botId?: string }).botId === bot.id).length, { timeout: 10_000 })
+			.toBeGreaterThan(0);
+		tabB.ws.close();
 		const stale = await client.patch(`/api/routines/${routine.id}`, { prompt: "Three.", ifUpdatedAt: routine.updatedAt });
 		expect(stale.status).toBe(409);
 		// From the newer copy it saves; without a copy (older clients) it always saves.

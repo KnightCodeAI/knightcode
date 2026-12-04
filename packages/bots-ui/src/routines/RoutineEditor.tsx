@@ -11,7 +11,7 @@ import {
 	type Trigger,
 } from "@knightcode/bots-protocol";
 import { ChevronLeft } from "../icons/index.ts";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { ModelPicker } from "../bot/ModelPicker.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
@@ -51,40 +51,114 @@ export function RoutineEditor({ bot, routineId }: { bot: Bot; routineId?: string
 	const { data: existing } = useResource(`routine:${routineId ?? "new"}`, (api) =>
 		routineId ? api.getRoutine({ id: routineId }) : Promise.resolve(undefined),
 	);
+	const store = useStore();
+	// Opening a routine always reads it again: a copy loaded earlier may be older than the one saved since.
+	useEffect(() => {
+		if (routineId) store.reload(`routine:${routineId}`);
+	}, [store, routineId]);
 	if (routineId && !existing) return null;
-	// A newer copy (Reload after a refused save) starts the fields over from it.
-	return <Editor key={`${routineId ?? "new"}:${existing?.updatedAt ?? ""}`} bot={bot} routine={existing} />;
+	// One editor per routine: a newer copy arriving while it is open is taken in by the editor itself (see Editor).
+	return <Editor key={routineId ?? "new"} bot={bot} routine={existing} />;
 }
+
+/** The editor's fields as a routine gives them, to start from and to tell whether the owner changed anything. */
+function formOf(routine: Routine | undefined, bot: Bot, skill: string | null) {
+	return {
+		name: routine?.name ?? "",
+		prompt: routine?.prompt ?? (skill ? `Use the "${skill}" skill.` : ""),
+		triggers: routine?.triggers ?? [],
+		grant: routine?.grant ?? EMPTY_GRANT,
+		active: routine?.active ?? true,
+		ownModel: routine?.model !== undefined,
+		model: routine?.model ?? bot.model,
+		endDate: routine?.endsAt ? dayOf(routine.endsAt) : "",
+		until: routine?.until ?? "",
+		tellOnly: routine?.tellOnly === true,
+		beside: routine?.whenBusy !== "wait",
+		color: routine?.color,
+	};
+}
+type Form = ReturnType<typeof formOf>;
 
 function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 	const store = useStore();
 	const toast = useToast();
 	const skill = useQueryParam("skill");
-	const [name, setName] = useState(routine?.name ?? "");
-	const [prompt, setPrompt] = useState(routine?.prompt ?? (skill ? `Use the "${skill}" skill.` : ""));
-	const [triggers, setTriggers] = useState<Trigger[]>(routine?.triggers ?? []);
-	const [grant, setGrant] = useState<Grant>(routine?.grant ?? EMPTY_GRANT);
-	const [active, setActive] = useState(routine?.active ?? true);
-	const [ownModel, setOwnModel] = useState(routine?.model !== undefined);
-	const [model, setModel] = useState(routine?.model ?? bot.model);
-	const [endDate, setEndDate] = useState(routine?.endsAt ? dayOf(routine.endsAt) : "");
-	const [until, setUntil] = useState(routine?.until ?? "");
-	const [tellOnly, setTellOnly] = useState(routine?.tellOnly === true);
-	const [beside, setBeside] = useState(routine?.whenBusy !== "wait");
+	const start = formOf(routine, bot, skill);
+	const [name, setName] = useState(start.name);
+	const [prompt, setPrompt] = useState(start.prompt);
+	const [triggers, setTriggers] = useState<Trigger[]>(start.triggers);
+	const [grant, setGrant] = useState<Grant>(start.grant);
+	const [active, setActive] = useState(start.active);
+	const [ownModel, setOwnModel] = useState(start.ownModel);
+	const [model, setModel] = useState(start.model);
+	const [endDate, setEndDate] = useState(start.endDate);
+	const [until, setUntil] = useState(start.until);
+	const [tellOnly, setTellOnly] = useState(start.tellOnly);
+	const [beside, setBeside] = useState(start.beside);
 	const { data: everyRoutine } = useResource("routines:all", (api) => api.listRoutines({}));
 	// A new routine starts on the colour it would get anyway: the account's least-used one.
-	const [color, setColor] = useState<RoutineColor | undefined>(routine?.color);
+	const [color, setColor] = useState<RoutineColor | undefined>(start.color);
 	const shownColor =
 		color ?? freeRoutineColor((everyRoutine?.routines ?? []).filter((r) => r.id !== routine?.id).map((r) => r.color));
 	const [busy, setBusy] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	// The copy this editor started from: a save from it is refused once the routine changed elsewhere.
 	const [version, setVersion] = useState(routine?.updatedAt);
+	const base = useRef<Form>(start);
+	// A newer copy saved elsewhere (another tab, the bot, a run) while the owner has unsaved changes here: theirs stay,
+	// and the owner picks.
+	const [newer, setNewer] = useState<Routine>();
+	const newerNote = useRef<HTMLDivElement>(null);
+	// The choice shows where the owner is looking: by the Save button they just pressed, or wherever the form is.
+	useEffect(() => {
+		if (newer) newerNote.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+	}, [newer]);
 	const runsKey = `runs:routine:${routine?.id}`;
 	const { data: runs } = useResource(runsKey, (api) =>
 		routine ? api.listRuns({ routineId: routine.id }) : Promise.resolve({ runs: [] }),
 	);
-	useEffect(() => setActive(routine?.active ?? true), [routine?.active]);
+	const current: Form = {
+		name,
+		prompt,
+		triggers,
+		grant,
+		active,
+		ownModel,
+		model,
+		endDate,
+		until,
+		tellOnly,
+		beside,
+		color,
+	};
+	const dirty = JSON.stringify(current) !== JSON.stringify(base.current);
+	/** Starts the fields over from `next`, as if the editor had just opened it. */
+	const take = (next: Routine) => {
+		const form = formOf(next, bot, skill);
+		base.current = form;
+		setName(form.name);
+		setPrompt(form.prompt);
+		setTriggers(form.triggers);
+		setGrant(form.grant);
+		setActive(form.active);
+		setOwnModel(form.ownModel);
+		setModel(form.model);
+		setEndDate(form.endDate);
+		setUntil(form.until);
+		setTellOnly(form.tellOnly);
+		setBeside(form.beside);
+		setColor(form.color);
+		setVersion(next.updatedAt);
+		setNewer(undefined);
+	};
+	// A copy newer than the one the fields came from: taken in at once when nothing was changed here, else offered.
+	useEffect(() => {
+		if (!routine || routine.updatedAt === undefined || routine.updatedAt === version) return;
+		if (dirty) setNewer(routine);
+		else take(routine);
+		// Only a new copy from the server starts this, not each keystroke.
+	}, [routine?.updatedAt]);
 
 	const fields = {
 		name: name.trim(),
@@ -101,29 +175,37 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 		until: until.trim() || (routine?.until ? null : undefined),
 	};
 	const back = () => navigate({ name: "bot", botId: bot.id, pane: "details" });
-	const save = async () => {
+	/** Saves the fields; `over` is the newer copy's time when the owner chose to keep their changes over it. */
+	const save = async (over?: number) => {
 		setBusy(true);
+		const seen = over ?? version;
 		try {
 			if (routine) {
 				const saved = await store.api.updateRoutine({
 					id: routine.id,
 					...fields,
-					...(version === undefined ? {} : { ifUpdatedAt: version }),
+					...(seen === undefined ? {} : { ifUpdatedAt: seen }),
 				});
+				// What was saved is now the copy the fields stand for.
+				base.current = current;
 				setVersion(saved.updatedAt);
+				setNewer(undefined);
+				store.reload(`routine:${routine.id}`);
 			} else {
 				const created = await store.api.createRoutine({ botId: bot.id, ...fields });
 				navigate(`/bots/${encodeURIComponent(bot.id)}/routines/${encodeURIComponent(created.id)}`, { replace: true });
 			}
 			store.reload(`routines:${bot.id}`);
 			store.reload("routines:all");
+			// Its next runs and history: the calendar shows the routine as saved.
+			store.reloadAll("routine-calendar:");
+			store.reloadAll("runs:");
 			toast({ text: `Saved "${fields.name}"` });
 		} catch (error) {
 			if (!(error instanceof ApiError && error.status === 409) || !routine) throw error;
-			toast({
-				text: error.message,
-				action: { label: "Reload", onAction: () => store.reload(`routine:${routine.id}`) },
-			});
+			// Saved elsewhere since this copy: read the latest, and the owner picks between it and their changes.
+			const latest = await store.api.getRoutine({ id: routine.id });
+			setNewer(latest);
 		} finally {
 			setBusy(false);
 		}
@@ -225,6 +307,28 @@ function Editor({ bot, routine }: { bot: Bot; routine?: Routine }) {
 				</p>
 			</section>
 			{routine?.ended && !active && <p className="kb-settings__hint">{endedText(routine)}</p>}
+			{newer && (
+				<div ref={newerNote} className="kb-routine__newer" role="status">
+					<p>This routine was changed elsewhere (in another tab, or by {bot.name}) while you were editing it.</p>
+					<div className="kb-routine__newer-actions">
+						<Button variant="secondary" size="sm" onClick={() => take(newer)}>
+							Use the latest
+						</Button>
+						<Button
+							variant="secondary"
+							size="sm"
+							disabled={busy || !fields.name}
+							onClick={() => {
+								// The owner's changes replace it: saved now, over the newer copy.
+								setVersion(newer.updatedAt);
+								void save(newer.updatedAt);
+							}}
+						>
+							Save my changes
+						</Button>
+					</div>
+				</div>
+			)}
 			<div className="kb-routine__head">
 				<span>Active</span>
 				<Toggle label="Active" checked={active} onCheckedChange={setActive} />

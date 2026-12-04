@@ -111,6 +111,7 @@ import type { BotComputersConfig } from "./computers.ts";
 import {
 	type BotRoutinesConfig,
 	rearmBot,
+	routinesChanged,
 	routineInputAdmitted,
 	routineOutcome,
 	runGrant,
@@ -560,6 +561,7 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					changed: async (appEvents) => {
 						await rearmBot(routines, accountId, botId);
 						await cardsChanged(pool, botId);
+						await routinesChanged(pool, accountId, botId);
 						if (appEvents) await routines.appEventsChanged?.(accountId);
 					},
 					// The routine run in that conversation: the one beside the chat in its own, else the chat's.

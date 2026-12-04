@@ -1262,3 +1262,36 @@ button.kb-calendar__cell:active {
 	outline: 2px solid var(--kb-color-accent);
 	outline-offset: 4px;
 }
+
+/* Changed elsewhere while being edited: the owner picks the latest copy or saves theirs over it. */
+.kb-routine__newer {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kb-space-8);
+	padding: var(--kb-space-12);
+	border: 1px solid color-mix(in srgb, rgb(245, 158, 36) 40%, transparent);
+	border-radius: var(--kb-radius-12, 12px);
+	background-color: color-mix(in srgb, rgb(245, 158, 36) 10%, var(--kb-color-surface));
+	animation: kb-routine-newer-in 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+.kb-routine__newer p {
+	margin: 0;
+	color: var(--kb-color-text);
+	font-size: var(--kb-font-size-sm);
+	line-height: var(--kb-line-height-sm);
+}
+.kb-routine__newer-actions {
+	display: flex;
+	gap: var(--kb-space-8);
+}
+@keyframes kb-routine-newer-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.kb-routine__newer {
+		animation: none;
+	}
+}

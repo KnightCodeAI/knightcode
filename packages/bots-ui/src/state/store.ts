@@ -143,7 +143,13 @@ export class BotsStore {
 			this.set<BotCursor>(cursorKey(event.botId), (prev) => stepCursor(prev, event, performance.now()));
 		else if (event.kind === "screen-step")
 			this.set<ScreenStep>(screenStepKey(event.botId), (prev) => stepScreen(prev, event.label, performance.now()));
-		else if (event.kind === "inbox") this.reload(INBOX);
+		else if (event.kind === "routines") {
+			// Saved here, in another tab or by the bot, or moved by a run: every view of routines loads them again.
+			this.reloadAll("routines:");
+			this.reloadAll("routine:");
+			this.reloadAll("routine-calendar:");
+			this.reloadAll("runs:");
+		} else if (event.kind === "inbox") this.reload(INBOX);
 		else if (event.kind === "approval") this.reload(INBOX);
 		else if (event.kind === "page") {
 			this.reload(`page:${event.pageId}`);

@@ -84,6 +84,11 @@ export const ServerEventSchema = Type.Union([
 	 * screen shows by the bot's pointer while it works.
 	 */
 	Type.Object({ kind: Type.Literal("screen-step"), botId: Id, label: Type.String({ maxLength: 80 }) }),
+	/**
+	 * A bot's routines changed (the owner or the bot saved one, or a run moved its schedule): clients showing its routines,
+	 * the calendar or run history load them again.
+	 */
+	Type.Object({ kind: Type.Literal("routines"), botId: Id }),
 	/** A page changed: clients showing it load the new version. */
 	Type.Object({ kind: Type.Literal("page"), pageId: Id, version: Type.Number() }),
 ]);

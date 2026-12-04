@@ -40,6 +40,7 @@ import { addHostEntry, routineRunShown, withoutRoomNotes } from "@knightcode/bot
 import type { Grant, Routine } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { type Harness, LiveDoc, type Wake } from "@knightcode/durable";
+import { appendAccountEvent } from "@knightcode/bots-db";
 import type pg from "pg";
 import type { JobAdder } from "../providers/jobs/graphile/index.ts";
 import { armBotAlarm } from "../runs/alarm.ts";
@@ -82,6 +83,8 @@ export async function fireRoutine(
 	await wakeBot(config.pool, config.runner(), accountId, routine.botId);
 	// A routine queued behind work under way has a handover due: the alarm covers it.
 	await rearmBot(config, accountId, routine.botId);
+	// The run moved its schedule and joined its history: the owner's open routines, calendar and history follow.
+	await routinesChanged(config.pool, accountId, routine.botId);
 	return true;
 }
 
@@ -464,6 +467,8 @@ export async function routineOutcome(config: BotRoutinesConfig, bot: RunningBot)
 		);
 		return routineNow() + wait;
 	});
+	// The run ended (or failed and waits, or paused the routine): its history and the routine's state change.
+	await routinesChanged(config.pool, accountId, botId);
 	if (!failed) return pending.routineId;
 	await cardsChanged(config.pool, botId);
 	if (paused) {
@@ -491,6 +496,16 @@ export async function storeWake(database: Database, accountId: string, botId: st
 			"wake",
 			JSON.stringify({ active: wake.active, ...(wake.at !== undefined ? { at: wake.at } : {}) }),
 		),
+	);
+}
+
+/**
+ * Tells the owner's open apps that a bot's routines changed, so its routine list, the calendar and run history load
+ * again. Never fails the change it reports.
+ */
+export async function routinesChanged(pool: pg.Pool, accountId: string, botId: string): Promise<void> {
+	await appendAccountEvent(pool, accountId, { kind: "routines", botId }).catch((error: unknown) =>
+		console.error(`bot ${botId}: routines event`, error),
 	);
 }
 

@@ -36,6 +36,7 @@ export {
 	fireRoutine,
 	rearmBot,
 	routineEvent,
+	routinesChanged,
 	routineInputAdmitted,
 	routineOutcome,
 	runGrant,

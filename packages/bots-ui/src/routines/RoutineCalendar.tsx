@@ -209,6 +209,13 @@ export function RoutineCalendar({ onClose }: { onClose: () => void }) {
 	const cells = useMemo(() => monthCells(start), [start]);
 	const from = Math.max(start, Math.min(now, end - 1));
 	const { data: bots } = useBots();
+	const store = useStore();
+	// Opening the calendar reads its routines and runs again: copies loaded earlier may predate a change made since.
+	useEffect(() => {
+		store.reload("routines:all");
+		store.reloadAll("routine-calendar:");
+		store.reloadAll("runs:month:");
+	}, [store]);
 	const { data: list } = useResource("routines:all", (api) => api.listRoutines({}));
 	const { data: upcoming } = useResource(now < end ? `routine-calendar:month:${start}` : null, (api) =>
 		api.routineCalendar({ from, to: end }),

@@ -2,7 +2,7 @@
 // and the cost of a watch. Copied from the Worker's api/work.ts (listRoutines to stopRun) and the BotObject methods
 // behind them; their edges changed from the bot object to bots-core's routines in the account's scope and the
 // routines' firing on Node. Each change re-indexes the routine's events and re-arms its bot's alarm.
-import { type BotRoutinesConfig, dispatchEvent, fireRoutine, rearmBot, stopCodingRun, wakeRun } from "@knightcode/bots-adapters";
+import { type BotRoutinesConfig, dispatchEvent, fireRoutine, rearmBot, routinesChanged, stopCodingRun, wakeRun } from "@knightcode/bots-adapters";
 import { codingClientRuns, codingRun } from "@knightcode/bots-core/runs";
 import { accountAllows } from "@knightcode/bots-core/billing";
 import type { Principal } from "@knightcode/bots-core/auth";
@@ -67,6 +67,7 @@ async function botRuns(sql: Sql, accountId: string, botId: string, routineId?: s
  */
 async function changed(deps: RouteDependencies, principal: Principal, botId: string, appEvents: boolean): Promise<void> {
 	await rearmBot(deps.routineRoutes.config, principal.accountId, botId);
+	await routinesChanged(deps.routineRoutes.config.pool, principal.accountId, botId);
 	if (appEvents) void deps.connectorRoutes.connectors(principal.accountId).syncAppTriggers();
 }
 

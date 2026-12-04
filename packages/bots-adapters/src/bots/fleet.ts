@@ -39,7 +39,7 @@ import { AgentDoc, type ToolRegistration } from "@knightcode/durable";
 import type { RunningBot } from "../runs/runner.ts";
 import { type BotInput, queueInput } from "../runs/wake.ts";
 import { type BotActionsConfig, cardsChanged, gateContext, RUN_KEY } from "./actions.ts";
-import { rearmBot } from "./routines.ts";
+import { rearmBot, routinesChanged } from "./routines.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -231,6 +231,7 @@ export function fleetDeps(config: BotActionsConfig, accountId: string, botId: st
 			// Its alarm follows the new schedule, and its chat shows the routine.
 			await rearmBot(config, accountId, managed);
 			await cardsChanged(pool, managed);
+			await routinesChanged(pool, accountId, managed);
 			return { id: routine.id };
 		},
 		archiveBot: async (managed, archived) => {

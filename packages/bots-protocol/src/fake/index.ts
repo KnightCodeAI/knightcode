@@ -1400,10 +1400,15 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 				...(until ? { until } : {}),
 			};
 			state.routines.push(routine);
+			hub.emit({ kind: "routines", botId: routine.botId });
 			return routine;
 		},
-		updateRoutine: ({ id, ifUpdatedAt: _seen, endsAt, until, ...patch }) => {
-			const routine = Object.assign(find(state.routines, id, "routine"), defined(patch), { updatedAt: Date.now() });
+		updateRoutine: ({ id, ifUpdatedAt, endsAt, until, ...patch }) => {
+			// As the server: a save from a copy older than the stored one is refused.
+			const stored = find(state.routines, id, "routine");
+			if (ifUpdatedAt !== undefined && stored.updatedAt !== undefined && stored.updatedAt !== ifUpdatedAt)
+				throw new FakeHttpError(409, "conflict", "This routine changed since you opened it.");
+			const routine = Object.assign(stored, defined(patch), { updatedAt: Date.now() });
 			// As the server: null clears an end or an outcome, and a later end (or turning it on) un-ends it.
 			if (endsAt === null) delete routine.endsAt;
 			else if (endsAt !== undefined) routine.endsAt = endsAt;
@@ -1411,10 +1416,13 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			else if (until !== undefined) routine.until = until;
 			if (patch.active === true || endsAt === null || (endsAt !== undefined && endsAt > Date.now()))
 				delete routine.ended;
+			hub.emit({ kind: "routines", botId: routine.botId });
 			return routine;
 		},
 		deleteRoutine: ({ id }) => {
+			const gone = state.routines.find((r) => r.id === id);
 			state.routines = state.routines.filter((r) => r.id !== id);
+			if (gone) hub.emit({ kind: "routines", botId: gone.botId });
 			return { ok: true };
 		},
 		testRoutine: ({ id }) => {
