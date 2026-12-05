@@ -13,7 +13,7 @@ import { NotesStore, OpenWork } from "@knightcode/bots-core/memory";
 import { setLimit } from "@knightcode/bots-core/payments";
 import { indexRoutine, RoutineStore } from "@knightcode/bots-core/routines";
 import { SkillLibrary } from "@knightcode/bots-core/skills";
-import { addHostEntry } from "@knightcode/bots-core/threads";
+import { addHostEntry, withAttachments } from "@knightcode/bots-core/threads";
 import { vaultPut, type VaultInput } from "@knightcode/bots-core/vault";
 import type { BotRunner } from "@knightcode/bots-adapters";
 import type { Database } from "@knightcode/bots-ports";
@@ -128,7 +128,21 @@ export async function importSeed(config: DevSeedConfig, accountId: string, seed:
 				if (entry.kind !== "message") continue;
 				await sql.query(
 					"INSERT INTO group_messages (account_id, group_id, seq, author, text, at) VALUES ($1, $2, $3, $4, $5, $6)",
-					[accountId, group.id, ++seq, entry.role === "user" ? "user" : (entry.botId ?? group.leadId), entry.text, entry.createdAt],
+					[
+						accountId,
+						group.id,
+						++seq,
+						entry.role === "user" ? "user" : (entry.botId ?? group.leadId),
+						// The owner's files are kept with the message, as a group message keeps them when sent.
+						entry.role === "user" && entry.attachments?.length
+							? withAttachments(
+									entry.text,
+									entry.attachments.map((file) => ({ ...file, kind: "attachment" as const })),
+									[],
+								)
+							: entry.text,
+						entry.createdAt,
+					],
 				);
 			}
 		}

@@ -138,6 +138,30 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		expect((await harness.database.query("SELECT 1 FROM group_messages WHERE group_id = $1", [group.id])).rowCount).toBe(0);
 	}, 90_000);
 
+	it("keeps the files the owner attaches in a group: shown on their message, read by the members, left out of the preview", async () => {
+		const { client, bots } = await team(["Iris", "Juno"]);
+		const [iris, juno] = bots;
+		const group = await groupOf(client, "Files", [iris!.id, juno!.id]);
+		const base64 = (text: string) => Buffer.from(text).toString("base64");
+		const note = (await (await client.post("/api/files", { name: "brief.txt", mime: "text/plain", kind: "attachment", data: base64("The launch is on the 14th.") })).json()) as { id: string };
+		await script({ forBot: { Iris: ["Read it."] } });
+		const socket = await uiSocket(front, await socketTicket(client));
+		socket.send({ type: "subscribe", groupId: group.id });
+		await expect.poll(() => socket.groupView(group.id), { timeout: 10_000 }).toBeDefined();
+		socket.send({ type: "submit", groupId: group.id, text: "@Iris read the brief", requestId: "r-group-file", attachments: [note.id] });
+		await expect.poll(() => socket.groupView(group.id)?.entries.some((entry) => entry.kind === "message" && entry.botId === iris!.id), { timeout: 30_000 }).toBe(true);
+		const mine = socket.groupView(group.id)!.entries.find((entry) => entry.kind === "message" && entry.role === "user");
+		expect(mine).toMatchObject({ text: "@Iris read the brief", attachments: [{ id: note.id, name: "brief.txt" }] });
+		// The member read the file's words with the message.
+		const requests = ((await (await fetch(`${models()}/__requests`)).json()) as { requests: { bot?: string; user: string; recent: string }[] }).requests;
+		expect(requests.some((request) => request.bot === "Iris" && `${request.user}${request.recent}`.includes("The launch is on the 14th."))).toBe(true);
+		// The sidebar row shows words, never the file list.
+		await script({ passInGroups: ["Iris", "Juno"] });
+		socket.send({ type: "submit", groupId: group.id, text: "thanks", requestId: "r-group-file-2", attachments: [note.id] });
+		await expect.poll(async () => ((await (await client.post("/api/bots/query", {})).json()) as { groups: Group[] }).groups[0]?.preview, { timeout: 30_000 }).toBe("thanks");
+		socket.ws.close();
+	}, 90_000);
+
 	it("with Auto answer, a message naming no one goes to the member the router picks, and to the lead when it picks none", async () => {
 		const { client, bots } = await team(["Quill", "Rover"]);
 		const [quill, rover] = bots;

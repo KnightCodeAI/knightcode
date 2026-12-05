@@ -5,6 +5,7 @@
 import type { ConversationView, Entry, Group } from "@knightcode/bots-protocol";
 import type { Sql } from "@knightcode/bots-ports";
 import { AccountState, type GroupFlags } from "../account/state.ts";
+import { splitAttachments } from "../threads/reply-context.ts";
 import { GROUP_EVENT } from "./turns.ts";
 
 type Row = {
@@ -35,7 +36,8 @@ const toGroup = (row: Row, flags: GroupFlags = {}): Group => ({
 	unread: flags.unread ?? 0,
 	needsYou: flags.needsYou ?? false,
 	createdAt: Number(row.created_at),
-	...(row.preview ? { preview: row.preview } : {}),
+	// The sidebar shows what the message says, never its file list.
+	...(row.preview && splitAttachments(row.preview).text ? { preview: splitAttachments(row.preview).text } : {}),
 });
 
 /** The account's groups, oldest first, with their sidebar flags. */
@@ -112,12 +114,15 @@ export async function groupEntries(
 			const id = `${groupId}-${row.seq}`;
 			// The group's own note (a handoff) is a line in the thread, not anyone's message.
 			if (row.author === GROUP_EVENT) return { kind: "event", id, text: row.text, createdAt: Number(row.at) };
+			// The owner's files ride ahead of their words, as in a bot's chat.
+			const { text, files } = row.author === "user" ? splitAttachments(row.text) : { text: row.text };
 			return {
 				kind: "message",
 				id,
 				role: row.author === "user" ? "user" : "assistant",
 				...(row.author === "user" ? {} : { botId: row.author }),
-				text: row.text,
+				text,
+				...(files?.length ? { attachments: files } : {}),
 				createdAt: Number(row.at),
 				...(reactions[id]?.length ? { reactions: reactions[id] } : {}),
 			};

@@ -26,7 +26,7 @@ import {
 import { reachedCap } from "@knightcode/bots-core/billing";
 import { modelHelper } from "@knightcode/bots-core/memory";
 import { AccountState, readDoc } from "@knightcode/bots-core/account";
-import type { Reactions } from "@knightcode/bots-core/threads";
+import { type Reactions, splitAttachments } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, LeaseHeldError, publish, topics, withLease } from "@knightcode/bots-db";
 import type { ConversationView } from "@knightcode/bots-protocol";
@@ -86,20 +86,22 @@ export async function groupChanged(config: BotGroupsConfig, accountId: string, g
 
 /**
  * The owner wrote in the group: their message is posted and the members take their turns. False when a run of the group
- * is already going (the message is not taken) or there is no such group.
+ * is already going (the message is not taken) or there is no such group. `posted` is the message as it is kept, with
+ * the files the owner attached (withAttachedFiles); `text` alone decides who answers.
  */
 export async function runGroup(
 	config: BotGroupsConfig,
 	accountId: string,
 	groupId: string,
 	text: string,
+	posted = text,
 ): Promise<boolean> {
 	const group = await config.database.account(accountId, (sql) => groupOf(sql, accountId, groupId));
 	if (!group) return false;
 	try {
 		await withLease(config.pool, leaseKey(groupId), { ttlMs: GROUP_LEASE_MS }, async () => {
 			const turns = new GroupTurns(config.database, accountId);
-			await turns.post(groupId, "user", text);
+			await turns.post(groupId, "user", posted);
 			const { rows } = await config.database.account(accountId, (sql) =>
 				sql.query<{ id: string; name: string }>(
 					"SELECT id, name FROM bots WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb))",
@@ -207,7 +209,9 @@ async function pickAnswerer(
 				"SELECT author, text FROM group_messages WHERE group_id = $1 AND author <> $2 ORDER BY seq DESC LIMIT $3",
 				[groupId, GROUP_EVENT, ROUTE_CONTEXT + 1],
 			);
-			return { route, model: judge ?? (await botModel(sql, leadId)), history: rows.reverse() };
+			// What the messages say, without the files attached to them.
+			const history = rows.reverse().map((row) => ({ ...row, text: splitAttachments(row.text).text }));
+			return { route, model: judge ?? (await botModel(sql, leadId)), history };
 		});
 		if (!model) return undefined;
 		// The newest row is the message being routed.

@@ -25,10 +25,13 @@ export interface UiSocketDependencies {
 	open(principal: SocketPrincipal, botId: string): Promise<void>;
 	/** The owner did something in the app: pushes wait while they are here. */
 	presence?(principal: SocketPrincipal): Promise<void>;
-	/** Group chats: a group's whole thread (undefined when the account has no such group), and the owner's message in it. */
+	/**
+	 * Group chats: a group's whole thread (undefined when the account has no such group), and the owner's message in it
+	 * with the ids of the files they attached.
+	 */
 	groups?: {
 		view(principal: SocketPrincipal, groupId: string): Promise<ConversationView | undefined>;
-		submit(principal: SocketPrincipal, groupId: string, text: string): Promise<void>;
+		submit(principal: SocketPrincipal, groupId: string, text: string, attachments?: readonly string[]): Promise<void>;
 	};
 }
 
@@ -92,7 +95,7 @@ export function uiSocket(socket: ServerSocket, dependencies: UiSocketDependencie
 		if (frame.type === "submit") {
 			// Received is enough here: the group's run starts from it.
 			send({ type: "ack", requestId: frame.requestId });
-			void dependencies.groups.submit(principal, groupId, frame.text).catch((error: unknown) => console.error(`ui socket: group ${groupId} run failed`, error));
+			void dependencies.groups.submit(principal, groupId, frame.text, frame.attachments).catch((error: unknown) => console.error(`ui socket: group ${groupId} run failed`, error));
 		}
 	};
 	const send = (frame: ServerFrame) => {

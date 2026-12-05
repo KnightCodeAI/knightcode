@@ -20,7 +20,14 @@ export {
 	withoutRoomNotes,
 } from "./live-view.ts";
 export { APPROVAL_WAITING, ASKED_OWNER, askedOwner, guardModelReply, reasoningGuard } from "./model-reply.ts";
-export { splitReplyContext, statusOf, withReplyContext, type ReplyContext } from "./reply-context.ts";
+export {
+	splitAttachments,
+	splitReplyContext,
+	statusOf,
+	withAttachments,
+	withReplyContext,
+	type ReplyContext,
+} from "./reply-context.ts";
 export { type Reactions, toggleReaction } from "./reactions.ts";
 export { decodeEntities } from "./entities.ts";
 export {

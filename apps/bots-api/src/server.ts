@@ -39,6 +39,7 @@ import { recordSecurityEvent } from "@knightcode/bots-core/account";
 import { answerClientApproval, botApprovals } from "@knightcode/bots-core/approvals";
 import { COMPUTER_DENIED_NOTE } from "@knightcode/bots-core/threads";
 import { groupOf } from "@knightcode/bots-core/groups";
+import { withAttachedFiles } from "@knightcode/bots-core/files";
 import { mailEvent } from "@knightcode/bots-core/routines";
 import { sessionLive, verifyTicket } from "@knightcode/bots-core/auth";
 import type { FakeSeed } from "@knightcode/bots-protocol";
@@ -491,7 +492,14 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 					const group = await database.account(principal.accountId, (sql) => groupOf(sql, principal.accountId, groupId));
 					return group && groupView(groupsConfig, principal.accountId, groupId, undefined, Number.MAX_SAFE_INTEGER);
 				},
-				submit: async (principal, groupId, text) => void (await runGroup(groupsConfig, principal.accountId, groupId, text)),
+				submit: async (principal, groupId, text, attachments) => {
+					// The files go with the message as they do in a bot's chat (named for the chat, small text files inline for the
+					// members); images are named, since the members' models differ.
+					const posted = attachments?.length
+						? await withAttachedFiles(files, principal.accountId, text, attachments, false)
+						: text;
+					await runGroup(groupsConfig, principal.accountId, groupId, text, typeof posted === "string" ? posted : text);
+				},
 			},
 		},
 	});
