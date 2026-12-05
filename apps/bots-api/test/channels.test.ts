@@ -518,18 +518,23 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await postTelegramUpdate(front, 8801, "Pixel, is the build green?");
 		await expect.poll(() => userMessages("Pixel"), { timeout: 20_000 }).toContain("Pixel, is the build green?");
 		await expect.poll(async () => (await telegramSent(8801)).map((m) => m.text), { timeout: 20_000 }).toContainEqual(expect.stringMatching(/Pixel:.*Pixel here/));
-		// A follow-up within two minutes stays with Pixel without asking the router.
+		// A follow-up the router is unsure of stays with Pixel: it is told the owner was just talking with it.
 		const before = (await routed()).length;
 		await postTelegramUpdate(front, 8801, "and the tests?");
 		await expect.poll(() => userMessages("Pixel"), { timeout: 20_000 }).toContain("and the tests?");
-		expect((await routed()).length).toBe(before);
+		expect((await routed()).length).toBe(before + 1);
+		expect((await routed()).at(-1)!.user).toMatch(/last talking with Pixel, just now/);
+		// A change of subject right after goes where the router places it.
+		await scriptRoute("what's for dinner", "Atlas");
+		await postTelegramUpdate(front, 8801, "what's for dinner tonight?");
+		await expect.poll(() => userMessages("Atlas"), { timeout: 20_000 }).toContain("what's for dinner tonight?");
 		// Later, a message naming no one is the router's: it is told who the owner was talking to, and picks Atlas.
 		await harness.database.query("UPDATE channel_links SET last_routed_at = $1 WHERE channel = 'telegram' AND external_chat = '8801'", [Date.now() - 10 * 60_000]);
 		await scriptRoute("book me a table for two", "Atlas");
 		await postTelegramUpdate(front, 8801, "book me a table for two");
 		await expect.poll(() => userMessages("Atlas"), { timeout: 20_000 }).toContain("book me a table for two");
 		const asked = (await routed()).at(-1)!;
-		expect(asked.user).toMatch(/last talking with Pixel, 10 minutes ago/);
+		expect(asked.user).toMatch(/last talking with Atlas, 10 minutes ago/);
 		expect(asked.system).toContain(`id: ${second.id}`);
 		await expect.poll(async () => (await telegramSent(8801)).map((m) => m.text), { timeout: 20_000 }).toContainEqual(expect.stringMatching(/Atlas:.*Atlas here/));
 		// Unsure: the main bot (the first) answers.

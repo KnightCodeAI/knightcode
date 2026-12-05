@@ -151,21 +151,35 @@ describe("pickBot", () => {
 			how: "pinned",
 		});
 	});
-	it("goes to the bot the message names, then follows up with it, without asking the router", async () => {
+	it("goes to the bot the message names without asking the router", async () => {
 		calls.length = 0;
 		expect(await pickBot(database, judge("{}"), { accountId: "a", text: "Pip, is CI green?" }, now)).toEqual({
 			botId: "b2",
 			how: "named",
 		});
+		expect(calls).toEqual([]);
+	});
+	it("keeps a conversation going with its bot when the router is unsure, but follows a change of subject", async () => {
+		const last = { botId: "b2", at: now - 30_000 };
+		expect(
+			await pickBot(database, judge('{"bot": "", "confidence": 0}'), { accountId: "a", text: "and main?", last }, now),
+		).toEqual({ botId: "b2", how: "follow-up", undecided: "unsure" });
+		expect(
+			await pickBot(database, judge(new Error("down")), { accountId: "a", text: "and main?", last }, now),
+		).toMatchObject({ botId: "b2", how: "follow-up" });
 		expect(
 			await pickBot(
 				database,
-				judge("{}"),
-				{ accountId: "a", text: "and main?", last: { botId: "b2", at: now - 30_000 } },
+				judge('{"bot": "b1", "confidence": 0.9}'),
+				{ accountId: "a", text: "plan my week", last },
 				now,
 			),
-		).toEqual({ botId: "b2", how: "follow-up" });
-		expect(calls).toEqual([]);
+		).toEqual({ botId: "b1", how: "router" });
+		// Without a router, a conversation going on stays with its bot.
+		expect(await pickBot(database, undefined, { accountId: "a", text: "and main?", last }, now)).toMatchObject({
+			botId: "b2",
+			how: "follow-up",
+		});
 	});
 	it("asks the router after the follow-up window, telling it who the owner was talking to", async () => {
 		calls.length = 0;

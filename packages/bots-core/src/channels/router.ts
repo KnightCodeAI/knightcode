@@ -1,10 +1,10 @@
 // Which of an account's bots a message in one of its shared chats is for (spec section 10). A chat app or the
 // account's mail address is linked once per account, not once per bot, so each message is routed: a chat the owner
-// pinned goes to its bot; a message that names a bot ("@Ada", "Ada, ...") goes to it; a quick follow-up stays with
-// the bot the chat was just talking to; anything else is read by the router model against what each bot is for and
-// the apps it can use. The router never decides by guessing: an answer that does not parse, names no bot of the
-// account, is unsure, fails or takes too long lands on the account's main bot, and says why in the log. The model
-// call is injected, so the decision is a plain function the tests drive without a network.
+// pinned goes to its bot; a message that names a bot ("@Ada", "Ada, ...") goes to it; anything else is read by the
+// router model against what each bot is for, the apps it can use, and who the owner was talking to. The router never
+// decides by guessing: an answer that does not parse, names no bot of the account, is unsure, fails or takes too long
+// stays with the bot of a conversation still going on, else lands on the account's main bot, and says why in the
+// log. The model call is injected, so the decision is a plain function the tests drive without a network.
 import type { ModelRef } from "@knightcode/bots-protocol";
 import type { Database, Sql } from "@knightcode/bots-ports";
 import { AccountState } from "../account/state.ts";
@@ -13,7 +13,7 @@ import { SettingsStore } from "../bots/settings.ts";
 import type { ChannelLink, StoredLink } from "./contract.ts";
 import { noteRouted } from "./linking.ts";
 
-/** A message this soon after the chat's last one stays with the same bot, without asking the router. */
+/** A message this soon after the chat's last one carries on its conversation, unless the router places it elsewhere. */
 export const FOLLOW_UP_MS = 2 * 60_000;
 /** Below this the router's pick is a guess, and a guess goes to the main bot instead. */
 export const ROUTER_MIN_CONFIDENCE = 0.6;
@@ -163,6 +163,8 @@ export function routerAnswer(
 		return { undecided: "unparsed" };
 	}
 	const said = typeof parsed.bot === "string" ? parsed.bot.trim() : "";
+	// No pick at all is the router saying it is not sure.
+	if (!said) return { undecided: "unsure" };
 	// The id, or the bot's name when the model gave that instead; anything else is never acted on.
 	const bot =
 		candidates.find((one) => one.id === said) ??
@@ -206,10 +208,15 @@ export async function pickBot(
 	const named = namedBot(input.text, candidates);
 	if (named) return { botId: named.id, how: "named" };
 	const lastBot = input.last && candidates.find((bot) => bot.id === input.last!.botId);
-	if (lastBot && input.last && now - input.last.at < FOLLOW_UP_MS) return { botId: lastBot.id, how: "follow-up" };
+	// A conversation going on: what the router is not sure of stays with the bot the owner is talking to. A change of
+	// subject still goes where it belongs (found live: "plan my week" right after a code question stayed with the
+	// reviewer).
+	const recent = lastBot && input.last && now - input.last.at < FOLLOW_UP_MS ? lastBot : undefined;
+	const unsure = (undecided: string): RoutePick =>
+		recent ? { botId: recent.id, how: "follow-up", undecided } : { botId: main.id, how: "main", undecided };
 	const awake = candidates.filter((bot) => !bot.paused);
 	if (awake.length <= 1) return { botId: (awake[0] ?? main).id, how: "only" };
-	if (input.ask === false || !judge || !model) return { botId: main.id, how: "main", undecided: "not asked" };
+	if (input.ask === false || !judge || !model) return unsure("not asked");
 	const { system, user } = routerPrompt(
 		awake,
 		input.text,
@@ -225,15 +232,15 @@ export async function pickBot(
 			}),
 		]);
 	} catch (error) {
-		console.warn("router: unreachable, sent to the main bot:", error instanceof Error ? error.message : error);
-		return { botId: main.id, how: "main", undecided: "unreachable" };
+		console.warn("router: unreachable:", error instanceof Error ? error.message : error);
+		return unsure("unreachable");
 	} finally {
 		clearTimeout(timer);
 	}
 	const decided = routerAnswer(answer, awake);
 	if ("bot" in decided) return { botId: decided.bot.id, how: "router" };
-	console.warn(`router: ${decided.undecided}, sent to the main bot`);
-	return { botId: main.id, how: "main", undecided: decided.undecided };
+	console.warn(`router: ${decided.undecided}`);
+	return unsure(decided.undecided);
 }
 
 /**
