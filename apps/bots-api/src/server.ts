@@ -356,8 +356,9 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			},
 			...(channels.mail.sender
 				? {
-						sendMail: (message: { to: string; subject: string; text: string }) =>
-							channels.mail.sender!.send({ ...message, from: `KnightCode Bots <signin@${channels.mail.domain}>` }),
+						sendMail: async (message: { to: string; subject: string; text: string }) => {
+							await channels.mail.sender!.send({ ...message, from: `KnightCode Bots <signin@${channels.mail.domain}>` });
+						},
 					}
 				: {}),
 			channels: {

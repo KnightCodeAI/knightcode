@@ -23,9 +23,9 @@ async function emailApi(status: number) {
 				authorization: request.headers.authorization,
 				body: JSON.parse(body) as Record<string, unknown>,
 			});
-			// As the real API: a Message-ID header is refused (email.sending.error.email.invalid).
+			// As the real API: a Message-ID or Reply-To header is refused (email.sending.error.email.invalid).
 			const headers = (seen.at(-1)!.body.headers ?? {}) as Record<string, string>;
-			if (Object.keys(headers).some((name) => name.toLowerCase() === "message-id")) {
+			if (Object.keys(headers).some((name) => ["message-id", "reply-to"].includes(name.toLowerCase()))) {
 				response
 					.writeHead(400, { "content-type": "application/json" })
 					.end('{"success":false,"errors":[{"code":10202,"message":"email.sending.error.email.invalid"}]}');
@@ -33,7 +33,11 @@ async function emailApi(status: number) {
 			}
 			response
 				.writeHead(status, { "content-type": "application/json" })
-				.end(status === 200 ? '{"success":true}' : '{"success":false,"errors":[{"message":"domain not onboarded"}]}');
+				.end(
+					status === 200
+						? '{"success":true,"result":{"message_id":"<cf-given@bots.knightcode.dev>","queued":["ada@example.com"]}}'
+						: '{"success":false,"errors":[{"message":"domain not onboarded"}]}',
+				);
 		});
 	});
 	await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
@@ -100,4 +104,23 @@ it("throws when the API refuses the mail", async () => {
 	await expect(
 		sender.send({ from: "a@bots.knightcode.dev", to: "b@example.com", subject: "Hi", text: "Hello" }),
 	).rejects.toThrow(/answered 403: .*domain not onboarded/);
+});
+
+it("sends Reply-To as its own field and says which Message-ID the API gave the mail", async () => {
+	const api = await emailApi(200);
+	const sender = cloudflareMail({ accountId: "cf-account", apiToken: "cf-token", apiUrl: api.url });
+	const sent = await sender.send({
+		from: "Ada <raghav@bots.knightcode.dev>",
+		to: "kim@example.com",
+		subject: "Hi",
+		text: "Hello",
+		headers: { "Message-ID": "<ours@bots.knightcode.dev>" },
+		replyTo: "raghav+ada@bots.knightcode.dev",
+	});
+	expect(api.seen[0]!.body).toMatchObject({
+		from: "Ada <raghav@bots.knightcode.dev>",
+		reply_to: "raghav+ada@bots.knightcode.dev",
+	});
+	expect(api.seen[0]!.body).not.toHaveProperty("headers");
+	expect(sent).toEqual({ messageId: "<cf-given@bots.knightcode.dev>" });
 });

@@ -290,7 +290,7 @@ export async function sendMail(
 		replyTo?: string;
 		references?: string[];
 		images?: OutboundImage[];
-		/** Where replies go (Reply-To), when not to `from`. */
+		/** Where replies go (Reply-To, a bare address), when not to `from`. */
 		replyAddress?: string;
 	},
 ): Promise<ChannelDelivery> {
@@ -298,22 +298,20 @@ export async function sendMail(
 	const admitted = await config.database.account(input.accountId, (sql) => admitSend(sql, input.accountId, input.to));
 	if (!admitted.ok) return { ok: false, error: admitted.error, retryable: false };
 	const id = messageId(config.domain);
-	await config.sender.send({
+	const sent = await config.sender.send({
 		to: input.to,
 		from: input.from,
 		subject: input.subject,
 		// A mail of only pictures still says what they are.
 		text: input.text.trim() || (input.images ?? []).map((image) => `[Chart: ${image.alt}]`).join("\n"),
-		headers: {
-			"Message-ID": id,
-			...threadHeaders(input.replyTo, input.references),
-			...(input.replyAddress ? { "Reply-To": input.replyAddress } : {}),
-		},
+		headers: { "Message-ID": id, ...threadHeaders(input.replyTo, input.references) },
+		...(input.replyAddress ? { replyTo: input.replyAddress } : {}),
 		...(input.images?.length
 			? { attachments: input.images.map((image) => ({ filename: image.name, type: "image/png", content: image.png })) }
 			: {}),
 	});
-	return { ok: true, messageId: id };
+	// A provider that gives its own Message-ID: replies carry that one.
+	return { ok: true, messageId: (sent && sent.messageId) || id };
 }
 
 /**
@@ -337,7 +335,7 @@ export async function botSender(
 	const tag = botPart(name);
 	return {
 		from: namedAddress(name, accountAddress(handle, domain)),
-		...(tag ? { replyAddress: namedAddress(name, `${handle.toLowerCase()}+${tag}@${domain}`) } : {}),
+		...(tag ? { replyAddress: `${handle.toLowerCase()}+${tag}@${domain}` } : {}),
 	};
 }
 

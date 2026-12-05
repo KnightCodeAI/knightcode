@@ -604,7 +604,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await expect.poll(() => mail.length, { timeout: 30_000 }).toBe(1);
 		expect(mail[0]).toMatchObject({ from: `Writer <${address}>`, to: "kim@example.com", text: "Writer here" });
 		// Replies go to the account's address tagged with the bot, so they find it whatever ids the provider gives.
-		expect(mail[0]!.headers!["Reply-To"]).toBe(`Writer <${handle}+writer@bots.knightcode.dev>`);
+		expect(mail[0]!.replyTo).toBe(`${handle}+writer@bots.knightcode.dev`);
 		const sentId = mail[0]!.headers!["Message-ID"]!;
 		// Kim's reply to it goes back to Writer by its References, without the router.
 		const asks = (await routed()).length;
