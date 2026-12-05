@@ -148,7 +148,9 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		if (typeof reply !== "string" && "fail" in reply) return json(reply.status ?? 400, { error: { message: reply.fail } });
 		// A model slow to start: nothing at all for `delay` ms, then an ordinary reply.
 		if (typeof reply !== "string" && "delay" in reply) {
-			await new Promise((resolve) => setTimeout(resolve, reply.delay));
+			// Read before the callback: `reply` is reassigned, so its narrowing does not reach inside it.
+			const delay = reply.delay;
+			await new Promise((resolve) => setTimeout(resolve, delay));
 			reply = "text" in reply ? reply.text : { tool: reply.tool, args: reply.args };
 		}
 		if (typeof reply !== "string") {

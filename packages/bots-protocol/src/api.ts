@@ -1243,7 +1243,14 @@ export const ROUTES = [
 		"/api/prepared/:id",
 		Obj({
 			id: Id,
-			action: Type.Union(["dismiss", "handled", "useful", "not_useful", "snooze"].map((value) => Type.Literal(value))),
+			// Written out: literals made by .map() widen to string, and the union's type came out as never.
+			action: Type.Union([
+				Type.Literal("dismiss"),
+				Type.Literal("handled"),
+				Type.Literal("useful"),
+				Type.Literal("not_useful"),
+				Type.Literal("snooze"),
+			]),
 			/** For snooze: how long, 15 minutes to a week. */
 			minutes: Opt(Type.Integer({ minimum: 15, maximum: 10080 })),
 		}),

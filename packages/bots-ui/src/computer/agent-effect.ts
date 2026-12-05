@@ -51,14 +51,14 @@ export class Tween {
 	private from: number;
 	private to: number;
 	private at = Number.NEGATIVE_INFINITY;
+	private readonly duration: number;
+	private readonly ease: (q: number) => number;
 
-	constructor(
-		value: number,
-		private readonly duration: number,
-		private readonly ease: (q: number) => number = controlEase,
-	) {
+	constructor(value: number, duration: number, ease: (q: number) => number = controlEase) {
 		this.from = value;
 		this.to = value;
+		this.duration = duration;
+		this.ease = ease;
 	}
 
 	get target(): number {
@@ -259,12 +259,14 @@ export class AgentEffect {
 	private width = 0;
 	private height = 0;
 	private ratio = 1;
+	private readonly canvas: HTMLCanvasElement;
+	private readonly gl: WebGLRenderingContext;
+	private readonly density: number;
 
-	private constructor(
-		private readonly canvas: HTMLCanvasElement,
-		private readonly gl: WebGLRenderingContext,
-		private readonly density: number,
-	) {
+	private constructor(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, density: number) {
+		this.canvas = canvas;
+		this.gl = gl;
+		this.density = density;
 		const program = gl.createProgram()!;
 		for (const [type, source] of [
 			[gl.VERTEX_SHADER, VERTEX],
