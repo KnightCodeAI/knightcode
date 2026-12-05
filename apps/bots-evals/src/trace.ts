@@ -145,14 +145,14 @@ const context = BACKGROUND_CONTEXT;
 export async function collect(stack: Stack, session: Session, world: World, started: number): Promise<Run> {
 	const { client, botId } = stack;
 	const api = (method: string, path: string, body?: unknown) => client.request(method, path, body);
-	const history = ((await api("GET", `/api/bots/${botId}/history?limit=500`)).body as { entries: Entry[] }).entries ?? [];
+	const history = ((await api("POST", `/api/bots/${botId}/history`, { limit: 500 })).body as { entries: Entry[] }).entries ?? [];
 	const messages: ChatMessage[] = history.flatMap((entry) =>
 		entry.kind === "message" && !entry.streaming
 			? [{ role: entry.role, text: entry.text, at: entry.createdAt, turnId: entry.requestId ?? "" }]
 			: [],
 	);
 	const cards = history.flatMap((entry) => (entry.kind === "card" ? [entry.card] : []));
-	const cardApprovals = ((await api("GET", `/api/approvals?botId=${botId}`)).body as { approvals: Approval[] }).approvals ?? [];
+	const cardApprovals = ((await api("POST", "/api/approvals", { botId })).body as { approvals: Approval[] }).approvals ?? [];
 	const saved = new Map(
 		(
 			await stack.query<{ id: string; intent: { args?: unknown } }>(
@@ -170,7 +170,7 @@ export async function collect(stack: Stack, session: Session, world: World, star
 		title: approval.action.title,
 		...(approval.why ? { why: approval.why } : {}),
 	}));
-	const botRuns = ((await api("GET", `/api/runs?botId=${botId}`)).body as { runs?: BotRun[] }).runs ?? [];
+	const botRuns = ((await api("POST", "/api/runs", { botId })).body as { runs?: BotRun[] }).runs ?? [];
 	const SOURCE: Record<BotRun["startedBy"], string> = { user: "user", channel: "user", routine: "schedule", email: "schedule", webhook: "schedule", bot: "task" };
 	const RUN_STATUS: Record<BotRun["status"], string> = { queued: "queued", running: "running", succeeded: "succeeded", failed: "failed", stopped: "cancelled" };
 	const checks = (
@@ -218,7 +218,7 @@ export async function collect(stack: Stack, session: Session, world: World, star
 			...(check.finished_at ? { finishedAt: new Date(check.finished_at).getTime() } : {}),
 		})),
 	].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
-	const routines = ((await api("GET", `/api/routines?botId=${botId}`)).body as { routines?: Routine[] }).routines ?? [];
+	const routines = ((await api("POST", "/api/routines/query", { botId })).body as { routines?: Routine[] }).routines ?? [];
 	const schedules: Schedule[] = routines.flatMap((routine) =>
 		routine.triggers.flatMap((trigger) =>
 			trigger.kind === "schedule"
@@ -239,7 +239,7 @@ export async function collect(stack: Stack, session: Session, world: World, star
 	const scheduleRuns = botRuns
 		.filter((item) => item.routineId)
 		.map((item) => ({ title: routines.find((routine) => routine.id === item.routineId)?.name ?? item.title, observation: undefined, turnId: item.id }));
-	const library = ((await api("GET", `/api/files?botId=${botId}`)).body as { files?: FileRef[] }).files ?? [];
+	const library = ((await api("POST", "/api/files/query", { botId })).body as { files?: FileRef[] }).files ?? [];
 	const home: Record<string, Buffer> = {};
 	for (const file of library) {
 		const got = (await api("GET", `/api/files/${file.id}`)).body as { url?: string };

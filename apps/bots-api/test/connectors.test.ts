@@ -59,7 +59,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		await legacy?.close();
 	});
 
-	const catalog = async (client: Browser) => ((await (await client.get("/api/catalog")).json()) as { entries: CatalogEntry[] }).entries;
+	const catalog = async (client: Browser) => ((await (await client.post("/api/catalog", {})).json()) as { entries: CatalogEntry[] }).entries;
 	const entryOf = async (client: Browser, id: string) => (await catalog(client)).find((entry) => entry.id === id);
 	const held = (accountId: string) =>
 		harness.database.query<{ id: string; app_id: string }>(
@@ -68,7 +68,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		);
 	const allow = (authorizeUrl: string) => fetch(`${authorizeUrl}&allow=1`, { redirect: "manual" });
 	const approvalsOf = async (client: Browser, botId: string) =>
-		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals;
+		((await (await client.post("/api/approvals", { botId })).json()) as { approvals: Approval[] }).approvals;
 
 	/** Sends the owner's `text` and waits for the bot's scripted run to end. */
 	async function turnText(client: Browser, botId: string, text: string) {
@@ -757,7 +757,7 @@ describe.skipIf(!testServerUrl)("connectors", () => {
 		expect(result).toContain("Pune: 31°C");
 		// The panel-only tool is not offered to the model; the model-only one is.
 		expect(offered).not.toContain("weather_refresh_weather");
-		const history = (await (await client.get(`/api/bots/${bot.id}/history`)).json()) as { entries: { id: string; kind: string; card?: Record<string, unknown> }[] };
+		const history = (await (await client.post(`/api/bots/${bot.id}/history`, {})).json()) as { entries: { id: string; kind: string; card?: Record<string, unknown> }[] };
 		const panel = history.entries.find((entry) => entry.kind === "card" && entry.card?.type === "app-panel")!;
 		expect(panel.card).toMatchObject({ appId: "weather", tool: "show_weather" });
 		expect(panel.card!.resource).toMatch(/^[0-9a-f]{64}$/);

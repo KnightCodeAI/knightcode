@@ -66,9 +66,9 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 		// Another person's memory arrives marked as outside text; the routine left unticked does not arrive.
 		const notes = await scopedDatabase(pool).account(accountId, (sql) => new NotesStore(sql, accountId, imported.bot.id).list());
 		expect(notes.map((note) => [note.body, note.outside])).toEqual([["The owner is a nurse in Leeds.", true]]);
-		const routines = await json<{ routines: Routine[] }>(await client.get(`/api/routines?botId=${imported.bot.id}`));
+		const routines = await json<{ routines: Routine[] }>(await client.post("/api/routines/query", { botId: imported.bot.id }));
 		expect(routines.routines).toEqual([]);
-		const skills = await json<{ skills: Skill[] }>(await client.get("/api/skills?scope=user"));
+		const skills = await json<{ skills: Skill[] }>(await client.post("/api/skills/query", { scope: "user" }));
 		expect(skills.skills.map((skill) => skill.name)).toContain("Cite sources");
 	}, 60_000);
 
@@ -93,7 +93,7 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 				runSetup: false,
 			}),
 		);
-		const routines = (await json<{ routines: Routine[] }>(await client.get(`/api/routines?botId=${imported.bot.id}`))).routines;
+		const routines = (await json<{ routines: Routine[] }>(await client.post("/api/routines/query", { botId: imported.bot.id }))).routines;
 		const byName = Object.fromEntries(routines.map((item) => [item.name, item]));
 		expect(byName.morning).toMatchObject({ active: false, triggers: [{ kind: "schedule", cron: "0 8 * * 1-5", timeZone: "Asia/Kolkata" }] });
 		expect(byName.broken?.triggers).toEqual([]);
@@ -155,9 +155,9 @@ describe.skipIf(!testServerUrl)("recipes and exports", () => {
 		const [newWriter, newEditor] = added.bots;
 		expect(added.bots.map((bot) => [bot.name, bot.purpose])).toEqual([["Writer", "drafts posts"], ["Editor", ""]]);
 		expect(added.groups).toEqual([expect.objectContaining({ name: "Desk", memberIds: [newWriter!.id, newEditor!.id], leadId: newWriter!.id })]);
-		const skills = await json<{ skills: Skill[] }>(await other.client.get("/api/skills"));
+		const skills = await json<{ skills: Skill[] }>(await other.client.post("/api/skills/query", {}));
 		expect(skills.skills.find((skill) => skill.name === "House style")).toMatchObject({ scope: "bot", botId: newWriter!.id });
-		const routines = await json<{ routines: Routine[] }>(await other.client.get(`/api/routines?botId=${newEditor!.id}`));
+		const routines = await json<{ routines: Routine[] }>(await other.client.post("/api/routines/query", { botId: newEditor!.id }));
 		expect(routines.routines).toEqual([expect.objectContaining({ name: "Morning edit", active: false, triggers: [{ kind: "schedule", cron: "0 9 * * 1-5", timeZone: "Europe/London" }] })]);
 		// Added again with one bot ticked: it takes the next free name, and the group, missing a bot, is not made.
 		const again = await json<{ bots: Bot[]; groups: unknown[] }>(await other.client.post("/api/teams/import", { team, bots: [0] }));

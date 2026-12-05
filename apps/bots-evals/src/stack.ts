@@ -164,7 +164,7 @@ export async function startStack(options: { model: Model; world: World; timeZone
 		}
 		const appIds = [...(world.apps?.services ?? []), ...remote.map((app) => app.appId)];
 		if (appIds.length) {
-			const catalog = (await ok("GET", "/api/catalog")) as { entries: Array<{ id: string; connection?: { status: string } }> };
+			const catalog = (await ok("POST", "/api/catalog", {})) as { entries: Array<{ id: string; connection?: { status: string } }> };
 			for (const app of remote) {
 				const status = catalog.entries.find((entry) => entry.id === app.appId)?.connection?.status;
 				if (status !== "connected") throw new Error(`${app.appId} is ${status} after its sign-in.`);

@@ -75,7 +75,7 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		// A member that does not answer in time: its turn times out.
 		expect((await turns.requestTurn(group.id, bea!, { since: 0, peers, deadline: Date.now() + 50, windingDown: false }, () => new Promise<TurnAnswer>(() => undefined))).outcome).toBe("timeout");
 		// The thread shows the pass and the timeout as turn rows.
-		const history = (await (await client.get(`/api/groups/${group.id}/history`)).json()) as { entries: Entry[] };
+		const history = (await (await client.post(`/api/groups/${group.id}/history`, {})).json()) as { entries: Entry[] };
 		expect(history.entries.flatMap((entry) => (entry.kind === "turn" ? [`${entry.botId}:${entry.outcome}`] : []))).toEqual([`${bea}:pass`, `${bea}:timeout`]);
 	}, 60_000);
 
@@ -99,7 +99,7 @@ describe.skipIf(!testServerUrl)("groups", () => {
 	it("lists a group with no messages without a preview", async () => {
 		const { client, bots } = await team(["Quill", "Rook"]);
 		const group = await groupOf(client, "Quiet", bots.map((bot) => bot.id));
-		const listed = ((await (await client.get("/api/bots")).json()) as { groups: Group[] }).groups.find((candidate) => candidate.id === group.id);
+		const listed = ((await (await client.post("/api/bots/query", {})).json()) as { groups: Group[] }).groups.find((candidate) => candidate.id === group.id);
 		expect(listed).toBeDefined();
 		expect(listed).not.toHaveProperty("preview");
 	}, 60_000);
@@ -120,7 +120,7 @@ describe.skipIf(!testServerUrl)("groups", () => {
 			.toEqual(["user: Draft the launch post", `${nova!.id}: Draft is ready.`, "event: Nova handed the next step to Finley", `${finley!.id}: Reviewed: looks good.`]);
 		await expect.poll(() => latest()?.running, { timeout: 10_000 }).toBe(false);
 		// The sidebar row has the latest message, and the account's groups are listed with the bots.
-		expect(((await (await client.get("/api/bots")).json()) as { groups: Group[] }).groups).toEqual([expect.objectContaining({ id: group.id, preview: "Reviewed: looks good." })]);
+		expect(((await (await client.post("/api/bots/query", {})).json()) as { groups: Group[] }).groups).toEqual([expect.objectContaining({ id: group.id, preview: "Reviewed: looks good." })]);
 		// A member set to pass: a turn row, no message.
 		await script({ passInGroups: ["Nova"] });
 		socket.send({ type: "submit", groupId: group.id, text: "anything else?", requestId: "r-group-2" });
@@ -382,7 +382,7 @@ describe.skipIf(!testServerUrl)("groups", () => {
 		expect(await send(["~/missing.csv"])).toEqual({ ok: false, reason: "Nothing was sent. ~/missing.csv: no such file" });
 		expect(await sendBotMessage(messages, accountId, a!.id, { toBot: b!.id, text: "x", intent: "status", paths: ["~/report.csv"] })).toMatchObject({ ok: false, reason: expect.stringMatching(/no computer/) });
 		expect(await send(["~/report.csv"])).toMatchObject({ ok: true });
-		const files = (await (await client.get(`/api/files?botId=${b!.id}`)).json()) as { files: { name: string; botId?: string }[] };
+		const files = (await (await client.post("/api/files/query", { botId: b!.id })).json()) as { files: { name: string; botId?: string }[] };
 		expect(files.files).toMatchObject([{ name: "report.csv", botId: b!.id }]);
 		await expect
 			.poll(async () => (await (await fetch(`${models()}/__requests`)).json() as { requests: { bot?: string; user: string }[] }).requests.find((request) => request.bot === "FileB")?.user, { timeout: 20_000 })

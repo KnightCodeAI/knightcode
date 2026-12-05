@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, createApiClient, matchRoute, queryToRequest, ROUTES } from "../src/index.ts";
+import { ApiError, createApiClient, matchRoute, ROUTES } from "../src/index.ts";
 
 type Call = { method: string; url: string; body: unknown };
 
@@ -21,14 +21,19 @@ describe("createApiClient", () => {
 		]);
 	});
 
-	it("sends GET fields as the query string", async () => {
+	it("never puts a field in the address beyond the path's ids", async () => {
 		const { calls, fetch } = recordingFetch(() => Response.json({ runs: [] }));
-		await createApiClient(fetch, "https://bots.test").listRuns({ botId: "b 1", status: "failed" });
-		expect(calls[0]).toMatchObject({
-			method: "GET",
-			url: "https://bots.test/api/runs?botId=b+1&status=failed",
-			body: undefined,
-		});
+		const client = createApiClient(fetch, "https://bots.test");
+		await client.listRuns({ botId: "b 1", status: "failed" });
+		await client.getBot({ botId: "b 1" });
+		await client.deleteSkillFile({ id: "s1", path: "notes/a.md" });
+		await client.deleteFile({ id: "f1" });
+		expect(calls).toEqual([
+			{ method: "POST", url: "https://bots.test/api/runs", body: JSON.stringify({ botId: "b 1", status: "failed" }) },
+			{ method: "GET", url: "https://bots.test/api/bots/b%201", body: undefined },
+			{ method: "DELETE", url: "https://bots.test/api/skills/s1/file", body: JSON.stringify({ path: "notes/a.md" }) },
+			{ method: "DELETE", url: "https://bots.test/api/files/f1", body: undefined },
+		]);
 	});
 
 	it("throws ApiError carrying the status and the server's error code", async () => {
@@ -68,13 +73,28 @@ describe("matchRoute", () => {
 		expect(matchRoute("GET", "/api/nope")).toBeUndefined();
 	});
 
-	it("reads a query back into the request shape without turning string ids into numbers", () => {
-		const { route } = matchRoute("GET", "/api/runs")!;
-		expect(queryToRequest(route, new URLSearchParams("botId=12&from=5&status=failed"))).toEqual({
-			botId: "12",
-			from: 5,
-			status: "failed",
-		});
+	it("gives a GET nothing but its path's ids: options travel in a POST's body", () => {
+		const extra = ROUTES.filter((route) => route.method === "GET")
+			.map((route) => {
+				const ids = new Set([...route.path.matchAll(/:(\w+)/g)].map((m) => m[1]));
+				return [route.name, Object.keys(route.request.properties).filter((field) => !ids.has(field))] as const;
+			})
+			.filter(([, fields]) => fields.length > 0);
+		expect(extra).toEqual([]);
+	});
+
+	it("never lets two routes answer the same address, so the order they are registered in decides nothing", () => {
+		const clashes: string[] = [];
+		for (const [i, a] of ROUTES.entries())
+			for (const b of ROUTES.slice(i + 1)) {
+				if (a.method !== b.method) continue;
+				const x = a.path.split("/");
+				const y = b.path.split("/");
+				// A static segment and a param can both take the same text; two static segments must be equal.
+				if (x.length === y.length && x.every((s, k) => s === y[k] || s.startsWith(":") || y[k]!.startsWith(":")))
+					clashes.push(`${a.method} ${a.path} (${a.name}) / ${b.path} (${b.name})`);
+			}
+		expect(clashes).toEqual([]);
 	});
 
 	it("covers the routes the screens name", () => {

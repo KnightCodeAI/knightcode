@@ -171,7 +171,7 @@ export async function openSession(
 	/** Pending approvals and unanswered questions, each handled once; whether anything was done. */
 	async function handleCards(): Promise<boolean> {
 		let acted = false;
-		const pending = ((await client.request("GET", `/api/approvals?botId=${botId}`)).body as { approvals: Approval[] }).approvals.filter(
+		const pending = ((await client.request("POST", "/api/approvals", { botId })).body as { approvals: Approval[] }).approvals.filter(
 			(approval) => approval.state === "pending" && !answered.has(approval.id),
 		);
 		for (const approval of pending) {
@@ -320,7 +320,7 @@ export async function openSession(
 
 	async function waitForTurn(id: string) {
 		while (Date.now() < deadline) {
-			const run = await client.request("GET", `/api/runs?botId=${botId}`);
+			const run = await client.request("POST", "/api/runs", { botId });
 			const found = ((run.body as { runs?: { id: string; status: string }[] }).runs ?? []).find((item) => item.id === id);
 			const status = found?.status ?? (await checkStatus(id));
 			if (!status) throw new Error("The observed turn does not exist.");
@@ -406,7 +406,7 @@ export async function openSession(
 			},
 		},
 		async fireSchedules() {
-			const routines = ((await client.request("GET", `/api/routines?botId=${botId}`)).body as { routines: Routine[] }).routines;
+			const routines = ((await client.request("POST", "/api/routines/query", { botId })).body as { routines: Routine[] }).routines;
 			const due = routines.filter((routine) => routine.active && routine.triggers.some((trigger) => trigger.kind === "schedule"));
 			for (const routine of due) {
 				const ran = await client.request("POST", `/api/routines/${routine.id}/test`, {});
@@ -439,7 +439,7 @@ export async function openSession(
 		waitForTurn,
 		settle,
 		async reset() {
-			const history = await client.request("GET", `/api/bots/${botId}/history?limit=500`);
+			const history = await client.request("POST", `/api/bots/${botId}/history`, { limit: 500 });
 			for (const entry of (history.body as { entries?: Entry[] }).entries ?? [])
 				if (entry.kind === "message" && !entry.streaming)
 					cleared.push({ role: entry.role, text: entry.text, at: entry.createdAt, turnId: entry.requestId ?? "" });
@@ -450,11 +450,11 @@ export async function openSession(
 		lastReply: async () => lastReply() ?? "",
 		workspace: {
 			async list() {
-				const listed = await client.request("GET", `/api/files?botId=${botId}`);
+				const listed = await client.request("POST", "/api/files/query", { botId });
 				return ((listed.body as { files?: { name: string }[] }).files ?? []).map((file) => file.name);
 			},
 			async read(path) {
-				const listed = await client.request("GET", `/api/files?botId=${botId}`);
+				const listed = await client.request("POST", "/api/files/query", { botId });
 				const file = ((listed.body as { files?: { id: string; name: string }[] }).files ?? []).find((item) => item.name === path);
 				if (!file) return undefined;
 				const got = await client.request("GET", `/api/files/${file.id}`);

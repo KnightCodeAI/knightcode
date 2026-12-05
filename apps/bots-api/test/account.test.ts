@@ -79,9 +79,9 @@ describe.skipIf(!testServerUrl)("account", () => {
 	it("finds bots, pages and skills by what they say", async () => {
 		const { client, bot } = await accountWithBot(front, "Searchable Owl");
 		await json(await client.post("/api/skills", { name: "Owl care", description: "Feeding owls", content: "Mice." }));
-		const hits = (await json<{ hits: SearchHit[] }>(await client.get("/api/search?q=owl"))).hits;
+		const hits = (await json<{ hits: SearchHit[] }>(await client.post("/api/search", { q: "owl" }))).hits;
 		expect(hits).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "bot", id: bot.id }), expect.objectContaining({ kind: "skill", title: "Owl care" })]));
-		expect((await json<{ hits: SearchHit[] }>(await client.get("/api/search?q=nothing-matches-this"))).hits).toEqual([]);
+		expect((await json<{ hits: SearchHit[] }>(await client.post("/api/search", { q: "nothing-matches-this" }))).hits).toEqual([]);
 	}, 60_000);
 
 	it("deletes the account from its route once the owner types their handle, computers and all", async () => {

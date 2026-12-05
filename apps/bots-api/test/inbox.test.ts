@@ -229,7 +229,7 @@ describe.skipIf(!testServerUrl)("inbox", () => {
 		// A subscription that is not https is refused at the route.
 		expect((await shown.client.post("/api/push", { subscription: { endpoint: "http://push.example/x", keys: { p256dh: "a", auth: "b" } } })).status).toBe(400);
 		await db().account(shown.accountId, (sql) => addSubscription(sql, shown.accountId, { endpoint: "https://push.example/y", keys: { p256dh: "a", auth: "b" } }));
-		expect((await shown.client.delete(`/api/push?endpoint=${encodeURIComponent("https://push.example/y")}`)).status).toBe(200);
+		expect((await shown.client.delete("/api/push", { endpoint: "https://push.example/y" })).status).toBe(200);
 		expect((await harness.database.query("SELECT 1 FROM push_subscriptions WHERE account_id = $1", [shown.accountId])).rowCount).toBe(0);
 	}, 60_000);
 });

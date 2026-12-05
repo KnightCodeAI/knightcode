@@ -148,8 +148,8 @@ describe.skipIf(!testServerUrl)("billing", () => {
 		expect(tried.status).toBe(402);
 		expect((await harness.database.query("SELECT 1 FROM routine_runs WHERE routine_id = $1", [routine.id])).rowCount).toBe(0);
 		// Signing in and reading the bots and their history still work.
-		expect((await client.get("/api/bots")).status).toBe(200);
-		expect((await client.get(`/api/bots/${bot.id}/history`)).status).toBe(200);
+		expect((await client.post("/api/bots/query", {})).status).toBe(200);
+		expect((await client.post(`/api/bots/${bot.id}/history`, {})).status).toBe(200);
 	}, 60_000);
 
 	it("records usage per bot, routine and model, and a real run's on the usage page", async () => {
@@ -173,7 +173,7 @@ describe.skipIf(!testServerUrl)("billing", () => {
 		socket.send({ type: "subscribe", botId: bot.id });
 		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 		socket.send({ type: "submit", botId: bot.id, text: "hello", requestId: "r-usage" });
-		const rows = async () => ((await (await client.get("/api/usage")).json()) as { rows: UsageRow[] }).rows.filter((row) => row.botId === bot.id);
+		const rows = async () => ((await (await client.post("/api/usage", {})).json()) as { rows: UsageRow[] }).rows.filter((row) => row.botId === bot.id);
 		await expect.poll(rows, { timeout: 30_000 }).toEqual([expect.objectContaining({ botId: bot.id, model: { provider: "fake", modelId: "fake-model" }, runs: 1, inputTokens: expect.any(Number) })]);
 		expect((await rows())[0]!.inputTokens).toBeGreaterThan(0);
 		socket.ws.close();

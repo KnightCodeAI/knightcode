@@ -82,7 +82,7 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 		};
 	};
 	const pending = async (client: Browser, botId: string) =>
-		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
+		((await (await client.post("/api/approvals", { botId })).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
 	const answer = async (client: Browser, approvalId: string) =>
 		((await (await client.post(`/api/approvals/${approvalId}`, { decision: "allow" })).json()) as { result: string }).result;
 	const say = async (client: Browser, botId: string, text: string, requestId: string) => {

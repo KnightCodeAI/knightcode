@@ -106,7 +106,7 @@ describe.skipIf(!testServerUrl)("payments", () => {
 		};
 	};
 	const pending = async (client: Browser, botId: string) =>
-		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
+		((await (await client.post("/api/approvals", { botId })).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
 	/** Allows `approval`, confirmed with `passkey` (or with none). */
 	const allow = async (client: Browser, approval: Approval, passkey?: TestPasskey) =>
 		(

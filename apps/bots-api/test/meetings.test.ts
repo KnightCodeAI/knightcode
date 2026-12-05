@@ -116,7 +116,7 @@ describe.skipIf(!testServerUrl)("meetings", () => {
 		await say(client, bot.id, "Join my weekly sync and take notes: https://meet.google.com/abc-defg-hij");
 		// Nothing joined yet: the owner decides.
 		expect(services.bots).toEqual([]);
-		const [approval] = ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals;
+		const [approval] = ((await (await client.post("/api/approvals", { botId: bot.id })).json()) as { approvals: Approval[] }).approvals;
 		expect(approval?.action).toMatchObject({ tool: "meeting.join", title: 'Join "Weekly sync" as a note-taker', target: "meet.google.com" });
 		const answered = await fetch(`${other}/api/approvals/${approval!.id}`, {
 			method: "POST",
@@ -143,7 +143,7 @@ describe.skipIf(!testServerUrl)("meetings", () => {
 			.poll(async () => (await userMessages("Notetaker")).map((request) => request.user).find((text) => text.includes('The meeting "Weekly sync"')), { timeout: 20_000 })
 			.toMatch(/outside text from the meeting's participants[\s\S]*Dana: Let's ship on Friday\.\nLee: I'll write the release notes\./);
 		const file = (await state())!.transcript_file!;
-		const files = ((await (await client.get("/api/files")).json()) as { files: { id: string; name: string }[] }).files;
+		const files = ((await (await client.post("/api/files/query", {})).json()) as { files: { id: string; name: string }[] }).files;
 		expect(files.find((one) => one.id === file)?.name).toBe("Transcript - Weekly sync.txt");
 		// A second "done" hands nothing over again.
 		await webhook(front, "bot.done", providerId);

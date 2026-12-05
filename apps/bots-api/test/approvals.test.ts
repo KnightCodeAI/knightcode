@@ -36,7 +36,7 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 	});
 
 	const approvalsOf = async (client: Awaited<ReturnType<typeof accountWithBot>>["client"], botId: string) =>
-		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals;
+		((await (await client.post("/api/approvals", { botId })).json()) as { approvals: Approval[] }).approvals;
 
 	it("shows an approval card in the chat, answers it from another process, and sends the action once", async () => {
 		const { client, bot } = await accountWithBot(front, "Mailer");
@@ -65,7 +65,7 @@ describe.skipIf(!testServerUrl)("approvals", () => {
 			.toMatchObject({ card: { approval: { state: "allowed" } } });
 		// Another account sees neither the approval nor a way to answer it.
 		const stranger = await accountWithBot(front, "Other");
-		expect(((await (await stranger.client.get("/api/approvals")).json()) as { approvals: Approval[] }).approvals).toEqual([]);
+		expect(((await (await stranger.client.post("/api/approvals", {})).json()) as { approvals: Approval[] }).approvals).toEqual([]);
 		expect((await stranger.client.post(`/api/approvals/${approval!.id}`, { decision: "allow" })).status).toBe(404);
 		socket.ws.close();
 	}, 60_000);

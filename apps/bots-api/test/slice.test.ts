@@ -56,7 +56,7 @@ describe.skipIf(!testServerUrl)("the first working slice", () => {
 		expect(((await missing.json()) as { message: string }).message).toBe("That section does not exist.");
 		await client.put("/api/sections", { sections: [{ id: "work", name: "Work", itemIds: [] }] });
 		expect(((await (await client.patch(`/api/bots/${bot.id}`, { sectionId: "work" })).json()) as { sectionId?: string }).sectionId).toBe("work");
-		const list = (await (await client.get("/api/bots")).json()) as { bots: { id: string }[] };
+		const list = (await (await client.post("/api/bots/query", {})).json()) as { bots: { id: string }[] };
 		expect(list.bots.map((b) => b.id)).toEqual([bot.id]);
 		// Another account's bot is no bot at all.
 		const stranger = browser(front.base);
@@ -95,7 +95,7 @@ describe.skipIf(!testServerUrl)("the first working slice", () => {
 		expect(socket.messages(bot.id).some((line) => line.includes("x199"))).toBe(false);
 
 		// The thread after a reload: the history route, served from what any process stored.
-		const history = (await (await client.get(`/api/bots/${bot.id}/history`)).json()) as ConversationView;
+		const history = (await (await client.post(`/api/bots/${bot.id}/history`, {})).json()) as ConversationView;
 		const texts = history.entries.flatMap((entry) => (entry.kind === "message" ? [entry.text] : []));
 		expect(texts).toEqual(expect.arrayContaining(["Hello there, Echo", reply, "and make it short", "Steered and done."]));
 		socket.ws.close();

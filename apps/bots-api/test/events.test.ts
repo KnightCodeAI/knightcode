@@ -61,7 +61,7 @@ describe.skipIf(!testServerUrl)("routine events", () => {
 
 	const create = async (client: Browser, botId: string, fields: Pick<Routine, "name" | "prompt" | "triggers"> & { active?: boolean }) =>
 		(await (await client.post("/api/routines", { botId, active: true, grant, ...fields })).json()) as Routine;
-	const runsOf = async (client: Browser, routineId: string) => ((await (await client.get(`/api/runs?routineId=${routineId}`)).json()) as { runs: Run[] }).runs;
+	const runsOf = async (client: Browser, routineId: string) => ((await (await client.post("/api/runs", { routineId })).json()) as { runs: Run[] }).runs;
 
 	// ─── GitHub ───────────────────────────────────────────────────────────────
 
@@ -213,7 +213,7 @@ describe.skipIf(!testServerUrl)("routine events", () => {
 	const connectGmail = async (client: Browser, accountId: string) => {
 		const started = (await (await client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
 		await fetch(`${started.authorizeUrl}&allow=1`, { redirect: "manual" });
-		await client.get("/api/catalog");
+		await client.post("/api/catalog", {});
 		// The owner opens the event list in the routine editor.
 		await client.get("/api/catalog/gmail/events");
 		const { rows } = await harness.database.query<{ id: string }>("SELECT connected_account_id AS id FROM integration_accounts WHERE account_id = $1 ORDER BY seq DESC LIMIT 1", [accountId]);

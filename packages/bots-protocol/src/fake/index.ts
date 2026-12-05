@@ -1,5 +1,5 @@
 // An in-memory KnightCode Bots backend that serves every route and frame, for UI work and tests.
-import { matchRoute, queryToRequest, type RouteName, type RouteRequest, type RouteResponse } from "../api.ts";
+import { matchRoute, type RouteName, type RouteRequest, type RouteResponse } from "../api.ts";
 import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarShape } from "../avatars.ts";
 import { freeRoutineColor } from "../routine-colors.ts";
 import {
@@ -1835,10 +1835,18 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		if (!match) return Response.json({ error: "not_found" }, { status: 404 });
 		const { route, params } = match;
 		try {
-			const hasBody = route.method !== "GET" && route.method !== "DELETE";
-			const body: unknown = hasBody
-				? await request.json().catch(() => undefined)
-				: queryToRequest(route, url.searchParams);
+			// A GET has only path params; every other field is the JSON body (a DELETE may send none).
+			const text = route.method === "GET" ? "" : await request.text();
+			const body: unknown =
+				text === ""
+					? {}
+					: (() => {
+							try {
+								return JSON.parse(text) as unknown;
+							} catch {
+								return undefined;
+							}
+						})();
 			if (typeof body !== "object" || body === null || Array.isArray(body))
 				throw new FakeHttpError(400, "invalid", "expected a JSON object");
 			const input = parse(route.request, { ...body, ...params });

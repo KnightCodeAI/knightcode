@@ -419,7 +419,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 	const script = (name: string, replies: unknown[]) =>
 		fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { [name]: replies } }) });
 	const pending = async (client: Browser, botId: string) =>
-		((await (await client.get(`/api/approvals?botId=${botId}`)).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
+		((await (await client.post("/api/approvals", { botId })).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
 	const answer = async (client: Browser, approvalId: string, decision: "allow" | "always" | "deny") =>
 		((await (await client.post(`/api/approvals/${approvalId}`, { decision })).json()) as { result: string }).result;
 	const fills = (computer: string) => fakeOf(computer).browserRequests.filter((request) => request.action === "fill");
@@ -477,7 +477,7 @@ describe.skipIf(!testServerUrl)("computers", () => {
 		);
 		const card = () => socket.view(bot.id)?.entries.find((entry) => entry.kind === "card" && entry.card.type === "takeover");
 		const controller = async () =>
-			((await (await client.get(`/api/computer?botId=${bot.id}`)).json()) as { screens: { botId: string; controller: string }[] }).screens.find(
+			((await (await client.post("/api/computer", { botId: bot.id })).json()) as { screens: { botId: string; controller: string }[] }).screens.find(
 				(screen) => screen.botId === bot.id,
 			)?.controller;
 		await expect.poll(card, { timeout: 30_000 }).toBeDefined();

@@ -160,7 +160,7 @@ describe.skipIf(!testServerUrl)("secret requests and credentialed calls", () => 
 		]);
 		const socket = await open(client, bot.id, "order tea from the shop");
 		const pending = async () =>
-			((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
+			((await (await client.post("/api/approvals", { botId: bot.id })).json()) as { approvals: Approval[] }).approvals.filter((approval) => approval.state === "pending");
 		await expect.poll(async () => (await pending()).map((approval) => approval.action.tool), { timeout: 30_000 }).toEqual(["vault.call"]);
 		// Nothing goes out before the owner says yes, and the turn ended at the card.
 		expect(received).toEqual([]);

@@ -96,7 +96,7 @@ describe.skipIf(!testServerUrl)("board", () => {
 		await fetch(`${models()}/__script`, { method: "POST", body: JSON.stringify({ byBot: { Builder: "On it.", Helper: "On it." } }) });
 		const { client } = await accountWithBot(front, "Builder");
 		const helper = await json<Bot>(await client.post("/api/bots", { name: "Helper" }));
-		const bots = (await json<{ bots: Bot[] }>(await client.get("/api/bots"))).bots;
+		const bots = (await json<{ bots: Bot[] }>(await client.post("/api/bots/query", {}))).bots;
 		const builder = bots.find((bot) => bot.name === "Builder")!;
 		const design = await json<Ticket>(await client.post("/api/board/tickets", { title: "Design the page" }));
 		const build = await json<Ticket>(await client.post("/api/board/tickets", { title: "Build the page", assigneeBotId: builder.id, waitsOn: [design.ref], priority: "high" }));

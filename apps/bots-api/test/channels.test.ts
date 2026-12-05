@@ -150,7 +150,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		const notice = (await telegramSent(558)).find((m) => m.text.startsWith("Email dana@example.com"))!;
 		expect(notice.text).toMatch(new RegExp(`\\nReply yes or no here, or answer in KnightCode Bots: https?://\\S+/bots/${bot.id}$`));
 		// Answered in the app on the other process: the mail fails, the bot is told, and its answer reaches the chat.
-		const [approval] = ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals;
+		const [approval] = ((await (await client.post("/api/approvals", { botId: bot.id })).json()) as { approvals: Approval[] }).approvals;
 		const answered = await fetch(`${other}/api/approvals/${approval!.id}`, { method: "POST", headers: { cookie: client.cookie(), origin: other, "content-type": "application/json" }, body: JSON.stringify({ decision: "allow" }) });
 		expect(answered.status).toBe(200);
 		await expect.poll(async () => (await telegramSent(558)).map((m) => m.text), { timeout: 30_000 }).toContain("Sorry, the mail could not go.");
@@ -170,7 +170,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await setLink(accountId, bot.id, "telegram", "564");
 		await setLink(accountId, bot.id, "telegram", "-4104", "listen");
 		const sent = async () => (await telegramSent(564)).map((m) => m.text);
-		const pending = async () => ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals.filter((a) => a.state === "pending");
+		const pending = async () => ((await (await client.post("/api/approvals", { botId: bot.id })).json()) as { approvals: Approval[] }).approvals.filter((a) => a.state === "pending");
 		await postTelegramUpdate(front, 564, "Mail Dana");
 		await expect.poll(async () => (await sent()).some((t) => t.startsWith("Email dana@example.com")), { timeout: 20_000 }).toBe(true);
 		// Yes in the owner's own chat allows it, as the app's Allow does: the mail fails (no address) and the bot says so.
@@ -187,7 +187,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		// A no in another language, with words after it, declines.
 		await postTelegramUpdate(front, 564, "Não, não envies.");
 		await expect.poll(sent, { timeout: 30_000 }).toEqual(expect.arrayContaining([expect.stringMatching(/^Declined: Email erin@example\.com/)]));
-		expect(((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals.map((a) => a.state).sort()).toEqual(["allowed", "denied"].sort());
+		expect(((await (await client.post("/api/approvals", { botId: bot.id })).json()) as { approvals: Approval[] }).approvals.map((a) => a.state).sort()).toEqual(["allowed", "denied"].sort());
 	}, 90_000);
 
 	it("tells a Telegram chat it can reply to a question, and sends the answer that follows the owner's answer", async () => {
@@ -299,7 +299,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		const group = (text: string) => postTelegramUpdate(front, -4101, text, undefined, { type: "group", from: 77 });
 		const preview = async () => ((await (await client.get(`/api/bots/${bot.id}`)).json()) as { preview?: string }).preview;
 		// Its usage is recorded after its preview: two runs counted means the quiet one has ended.
-		const runs = async () => ((await (await client.get("/api/usage")).json()) as { rows: { botId: string; runs: number }[] }).rows.filter((row) => row.botId === bot.id).reduce((sum, row) => sum + row.runs, 0);
+		const runs = async () => ((await (await client.post("/api/usage", {})).json()) as { rows: { botId: string; runs: number }[] }).rows.filter((row) => row.botId === bot.id).reduce((sum, row) => sum + row.runs, 0);
 		await group("good morning, bot");
 		await expect.poll(async () => (await telegramSent(-4101)).map((message) => message.text), { timeout: 30_000 }).toEqual(["Morning, all."]);
 		await expect.poll(preview, { timeout: 30_000 }).toBe("Morning, all.");

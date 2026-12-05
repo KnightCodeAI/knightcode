@@ -28,6 +28,7 @@ describe.skipIf(!testServerUrl)("dev seed", () => {
 	const post = (cookie: string, path: string, body: unknown) =>
 		fetch(`${base}${path}`, { method: "POST", headers: { cookie, origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
 	const get = async <T>(cookie: string, path: string) => (await (await fetch(`${base}${path}`, { headers: { cookie } })).json()) as T;
+	const read = async <T>(cookie: string, path: string, body: unknown = {}) => (await (await post(cookie, path, body)).json()) as T;
 
 	it("loads the fake's world into the account, and loads it again for the next account once the first is deleted", async () => {
 		const seed: FakeSeed = defaultSeed();
@@ -37,17 +38,17 @@ describe.skipIf(!testServerUrl)("dev seed", () => {
 			expect(seeded.status, await seeded.clone().text()).toBe(200);
 			expect(await seeded.json()).toEqual({ bots: seed.bots.length });
 			type Listed = { bots: { id: string; name: string }[]; groups: { id: string }[]; sections: { id: string }[] };
-			const listed = await get<Listed>(cookie, "/api/bots");
-			const archived = await get<Listed>(cookie, "/api/bots?archived=true");
+			const listed = await read<Listed>(cookie, "/api/bots/query");
+			const archived = await read<Listed>(cookie, "/api/bots/query", { archived: true });
 			expect(listed.bots.map((bot) => bot.id).sort()).toEqual(seed.bots.filter((bot) => !bot.archived).map((bot) => bot.id).sort());
 			expect(archived.bots.map((bot) => bot.id).sort()).toEqual(seed.bots.filter((bot) => bot.archived).map((bot) => bot.id).sort());
 			expect(listed.groups.map((group) => group.id).sort()).toEqual(seed.groups.map((group) => group.id).sort());
 			expect(listed.sections.map((section) => section.id)).toEqual(seed.sections.map((section) => section.id));
 			expect((await get<{ handle?: string }>(cookie, "/api/account")).handle).toBeTruthy();
-			const pages = await get<{ pages: { id: string }[] }>(cookie, "/api/pages");
+			const pages = await read<{ pages: { id: string }[] }>(cookie, "/api/pages");
 			expect(pages.pages.map((page) => page.id).sort()).toEqual(seed.pages.map((page) => page.id).sort());
 			const pending = seed.approvals.filter((approval) => approval.state === "pending").length;
-			expect((await get<{ approvals: unknown[] }>(cookie, "/api/approvals")).approvals).toHaveLength(pending);
+			expect((await read<{ approvals: unknown[] }>(cookie, "/api/approvals")).approvals).toHaveLength(pending);
 			const deleted = await post(cookie, "/__dev/delete", { accountId });
 			expect(deleted.status, await deleted.clone().text()).toBe(200);
 		}

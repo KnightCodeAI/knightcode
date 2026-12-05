@@ -41,12 +41,12 @@ describe.skipIf(!testServerUrl)("files", () => {
 		const pieces: Uint8Array[] = [];
 		for await (const piece of stored!) pieces.push(piece);
 		expect(Buffer.concat(pieces).toString("latin1")).not.toContain("Use teal");
-		const listed = (await (await client.get(`/api/files?botId=${bot.id}&kind=knowledge`)).json()) as { files: FileRef[] };
+		const listed = (await (await client.post("/api/files/query", { botId: bot.id, kind: "knowledge" })).json()) as { files: FileRef[] };
 		expect(listed.files.map((file) => file.name)).toEqual(["brand.md"]);
 		// Only the account's own bots take files.
 		const stranger = await accountWithBot(base, "Other");
 		expect((await stranger.client.post("/api/files", { name: "x.md", mime: "text/markdown", kind: "knowledge", botId: bot.id, data: base64("x") })).status).toBe(404);
-		expect(((await (await stranger.client.get("/api/files")).json()) as { files: FileRef[] }).files.some((file) => file.id === ref.id)).toBe(false);
+		expect(((await (await stranger.client.post("/api/files/query", {})).json()) as { files: FileRef[] }).files.some((file) => file.id === ref.id)).toBe(false);
 		expect((await stranger.client.get(`/api/files/${ref.id}`)).status).toBe(404);
 		expect((await stranger.client.get(`/api/files/${ref.id}/content`)).status).toBe(404);
 	});
@@ -55,7 +55,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 		const { client } = await accountWithBot(base, "Library");
 		const file = (await (await client.post("/api/files", { name: "Wikipedia’s History section.png", mime: "image/png", kind: "bot-output", data: base64("png") })).json()) as FileRef;
 		expect(((await (await client.put(`/api/files/${file.id}/pin`, { pinned: true })).json()) as FileRef).pinned).toBe(true);
-		const outputs = (await (await client.get("/api/files?kind=bot-output")).json()) as { files: FileRef[] };
+		const outputs = (await (await client.post("/api/files/query", { kind: "bot-output" })).json()) as { files: FileRef[] };
 		expect(outputs.files.find((f) => f.id === file.id)?.pinned).toBe(true);
 		expect(((await (await client.put(`/api/files/${file.id}/pin`, { pinned: false })).json()) as FileRef).pinned).toBeUndefined();
 		// A caption's curly quote survives into the download name.
@@ -68,7 +68,7 @@ describe.skipIf(!testServerUrl)("files", () => {
 		expect(got).toEqual({ file: expect.objectContaining({ id: file.id }), url: `/api/files/${file.id}/content` });
 		// Deleted: gone from the list, the bucket and the download.
 		expect((await client.delete(`/api/files/${file.id}`)).status).toBe(200);
-		expect(((await (await client.get("/api/files")).json()) as { files: FileRef[] }).files).toEqual([]);
+		expect(((await (await client.post("/api/files/query", {})).json()) as { files: FileRef[] }).files).toEqual([]);
 		expect(harness.storage.keys().some((key) => key.endsWith(file.id))).toBe(false);
 		expect((await client.get(`/api/files/${file.id}/content`)).status).toBe(404);
 	});

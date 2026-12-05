@@ -83,7 +83,7 @@ describe.skipIf(!testServerUrl)("public api", () => {
 		expect(work.status).toBe("waiting");
 		expect(work.note).toMatch(/^Email dana@example.com[\s\S]*\nWaiting for the owner's answer in KnightCode Bots: https?:\/\/\S+\/bots\//);
 		// "yes" through the key answers nothing: it is work for the bot like any other.
-		const [approval] = ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals;
+		const [approval] = ((await (await client.post("/api/approvals", { botId: bot.id })).json()) as { approvals: Approval[] }).approvals;
 		expect(approval?.state).toBe("pending");
 		const answered = await fetch(`${other}/api/approvals/${approval!.id}`, {
 			method: "POST",
@@ -107,7 +107,7 @@ describe.skipIf(!testServerUrl)("public api", () => {
 			work: { id: string; status: string };
 		};
 		expect(work.status).toBe("waiting");
-		const [approval] = ((await (await client.get(`/api/approvals?botId=${bot.id}`)).json()) as { approvals: Approval[] }).approvals;
+		const [approval] = ((await (await client.post("/api/approvals", { botId: bot.id })).json()) as { approvals: Approval[] }).approvals;
 		const answered = await fetch(`${other}/api/approvals/${approval!.id}`, {
 			method: "POST",
 			headers: { cookie: client.cookie(), origin: other, "content-type": "application/json" },

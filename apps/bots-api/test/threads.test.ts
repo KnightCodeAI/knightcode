@@ -69,7 +69,7 @@ describe.skipIf(!testServerUrl)("threads", () => {
 		const group = await json<Group>(await client.post("/api/groups", { name: "Pair", memberIds: [bot.id, other.id], leadId: bot.id }));
 		await harness.database.query("INSERT INTO group_messages (account_id, group_id, seq, author, text, at) VALUES ((SELECT account_id FROM bot_groups WHERE id = $1), $1, 1, 'user', 'hello group', $2)", [group.id, Date.now()]);
 		await json(await client.post(`/api/groups/${group.id}/entries/${group.id}-1/reactions`, { emoji: "🎉" }));
-		const view = await json<ConversationView>(await client.get(`/api/groups/${group.id}/history`));
+		const view = await json<ConversationView>(await client.post(`/api/groups/${group.id}/history`, {}));
 		expect(view.entries[0]).toMatchObject({ id: `${group.id}-1`, reactions: [{ emoji: "🎉", count: 1, mine: true }] });
 		expect((await client.post(`/api/groups/${group.id}/entries/nowhere/reactions`, { emoji: "🎉" })).status).toBe(404);
 	}, 60_000);
@@ -110,7 +110,7 @@ describe.skipIf(!testServerUrl)("threads", () => {
 		const waiting = async () => (await json<{ items: InboxItem[] }>(await client.get("/api/inbox"))).items.some((item) => item.kind === "question" && !item.done);
 		expect(await waiting()).toBe(true);
 		await json(await client.post(`/api/bots/${bot.id}/clear`, {}));
-		const history = await json<ConversationView>(await client.get(`/api/bots/${bot.id}/history`));
+		const history = await json<ConversationView>(await client.post(`/api/bots/${bot.id}/history`, {}));
 		expect(history.entries).toEqual([]);
 		expect(await waiting()).toBe(false);
 		const socket = await run(client, bot.id, "hello again", "r-2");
@@ -172,8 +172,8 @@ describe.skipIf(!testServerUrl)("threads", () => {
 		expect(decodeEntities("&bogus; &#0; stays")).toBe("&bogus; &#0; stays");
 		const { client } = await accountWithBot(front, "Linker");
 		// A private address is never fetched: the preview is the host alone.
-		expect(await json(await client.get(`/api/link-preview?url=${encodeURIComponent("http://127.0.0.1:1/x")}`))).toEqual({ site: "127.0.0.1:1" });
-		expect((await client.get(`/api/link-preview?url=${encodeURIComponent("not a url")}`)).status).toBe(400);
+		expect(await json(await client.post("/api/link-preview", { url: "http://127.0.0.1:1/x" }))).toEqual({ site: "127.0.0.1:1" });
+		expect((await client.post("/api/link-preview", { url: "not a url" })).status).toBe(400);
 		expect((await fetch(`${front}/api/favicon/github.com`)).status).toBe(401);
 		for (const host of ["localhost", "127.0.0.1", "10.0.0.1"]) expect((await client.get(`/api/favicon/${host}`)).status).toBe(404);
 		expect((await client.get("/api/favicon/a_b")).status).toBe(404);

@@ -46,7 +46,7 @@ describe.skipIf(!testServerUrl)("nudges", () => {
 		const account = await accountWithBot(front, name);
 		const started = (await (await account.client.post("/api/connections/gmail", { skills: false })).json()) as { authorizeUrl: string };
 		await fetch(`${started.authorizeUrl}&allow=1`, { redirect: "manual" });
-		await account.client.get("/api/catalog");
+		await account.client.post("/api/catalog", {});
 		await account.client.put(`/api/bots/${account.bot.id}/apps`, { appIds: ["gmail"] });
 		await account.client.patch(`/api/bots/${account.bot.id}`, { preparation: true });
 		return account;

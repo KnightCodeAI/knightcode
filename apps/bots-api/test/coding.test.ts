@@ -106,7 +106,7 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		return { client, accountId, bot, token };
 	}
 
-	const history = async (client: Browser, botId: string) => ((await (await client.get(`/api/bots/${botId}/history`)).json()) as { entries: Entry[] }).entries;
+	const history = async (client: Browser, botId: string) => ((await (await client.post(`/api/bots/${botId}/history`, {})).json()) as { entries: Entry[] }).entries;
 	/** The run's card as stored (the chat shows it once the bot's view is open). */
 	const card = async (client: Browser, botId: string) => {
 		const accountId = ((await (await client.get("/api/account")).json()) as { id: string }).id;
@@ -120,7 +120,7 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		const seen = fakeServices();
 		const { client, accountId, bot, token } = await liveRun("Coder", "code_aaaaaaaaaaaaaaaa");
 		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { Coder: ["The pull request is open."] } }) });
-		const ask = (provider: string, bearer = token) => fetch(`${front}/api/coding/credential?provider=${provider}`, { headers: { authorization: `Bearer ${bearer}` } });
+		const ask = (provider: string, bearer = token) => fetch(`${front}/api/coding/credential`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" }, body: JSON.stringify({ provider }) });
 
 		// Five agents asking at once: one refresh.
 		const answers = await Promise.all(Array.from({ length: 5 }, () => ask("anthropic")));
@@ -137,7 +137,8 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		// Only the run's own providers, and only with a genuine token.
 		expect((await ask("openai")).status).toBe(403);
 		expect((await ask("anthropic", "not-a-token")).status).toBe(401);
-		expect((await fetch(`${front}/api/coding/credential?provider=anthropic`)).status).toBe(401);
+		// With no token at all it is a POST that is neither bearer nor from the site: refused before the route.
+		expect((await fetch(`${front}/api/coding/credential`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: "anthropic" }) })).status).toBe(403);
 
 		expect((await report(token, { state: "running" })).status).toBe(200);
 		expect((await card(client, bot.id))?.state).toBe("running");
@@ -155,7 +156,7 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		expect(JSON.stringify(await history(client, bot.id))).not.toContain("coding-result");
 
 		// Activity lists the coding task with how it ended.
-		const runs = ((await (await client.get(`/api/runs?botId=${bot.id}`)).json()) as { runs: Run[] }).runs;
+		const runs = ((await (await client.post("/api/runs", { botId: bot.id })).json()) as { runs: Run[] }).runs;
 		expect(runs).toMatchObject([{ id: "code_aaaaaaaaaaaaaaaa", title: "Coding task in ada/site: Fix the footer link on the About page", startedBy: "bot", status: "succeeded" }]);
 
 		// GitHub says the pull request was closed: the card says so, but only for the installation of the bot's own account.
@@ -222,7 +223,7 @@ describe.skipIf(!testServerUrl)("coding", () => {
 		expect((await card(stopped.client, stopped.bot.id))?.state).toBe("stopped");
 		// Stopped: its token opens nothing.
 		expect((await report(stopped.token, { state: "running" })).status).toBe(401);
-		const runs = ((await (await stopped.client.get(`/api/runs?botId=${stopped.bot.id}`)).json()) as { runs: Run[] }).runs;
+		const runs = ((await (await stopped.client.post("/api/runs", { botId: stopped.bot.id })).json()) as { runs: Run[] }).runs;
 		expect(runs.map((run) => run.status)).toEqual(["stopped"]);
 	}, 90_000);
 

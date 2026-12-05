@@ -67,7 +67,7 @@ describe.skipIf(!testServerUrl)("pages", () => {
 		// Another account sees none of it.
 		const stranger = await accountWithBot(front, "Stranger");
 		expect((await stranger.client.get(`/api/pages/${page.id}`)).status).toBe(404);
-		expect((await json<{ pages: PageSummary[] }>(await stranger.client.get("/api/pages"))).pages).toEqual([]);
+		expect((await json<{ pages: PageSummary[] }>(await stranger.client.post("/api/pages", {}))).pages).toEqual([]);
 	}, 60_000);
 
 	it("pins, shares and deletes a page, as the Library's menu does, and serves the shared page to anyone with the link", async () => {
@@ -116,7 +116,7 @@ describe.skipIf(!testServerUrl)("pages", () => {
 		socket.send({ type: "subscribe", botId: bot.id });
 		await expect.poll(() => socket.view(bot.id), { timeout: 10_000 }).toBeDefined();
 		socket.send({ type: "submit", botId: bot.id, text: "Make me a sales page", requestId: "r-sales" });
-		const pages = async () => (await json<{ pages: PageSummary[] }>(await client.get("/api/pages"))).pages;
+		const pages = async () => (await json<{ pages: PageSummary[] }>(await client.post("/api/pages", {}))).pages;
 		await expect.poll(async () => (await pages()).map((page) => page.title), { timeout: 20_000 }).toEqual(["Sales"]);
 		const [summary] = await pages();
 		expect(summary).toMatchObject({ icon: "📈", ownerBotId: bot.id });
@@ -128,7 +128,7 @@ describe.skipIf(!testServerUrl)("pages", () => {
 		// read_page listed the bot's own pages to the model.
 		const seen = async () => ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__seen?text=${encodeURIComponent(summary!.id)}`)).json()) as { count: number }).count;
 		await expect.poll(seen, { timeout: 20_000 }).toBeGreaterThan(0);
-		const exported = await json<{ fileId: string }>(await client.get(`/api/pages/${summary!.id}/export?format=markdown`));
+		const exported = await json<{ fileId: string }>(await client.post(`/api/pages/${summary!.id}/export`, { format: "markdown" }));
 		const file = await client.get(`/api/files/${exported.fileId}/content`);
 		expect(await file.text()).toBe("# Sales\n\nSales\n Up 3%\n");
 		socket.ws.close();
@@ -147,12 +147,12 @@ describe.skipIf(!testServerUrl)("pages", () => {
 		expect(pressed.runId).toEqual(expect.any(String));
 		const chart = async () => (await json<Page>(await client.get(`/api/pages/${page.id}`))).blocks[0] as { data?: unknown };
 		await expect.poll(async () => (await chart()).data, { timeout: 20_000 }).toEqual(spec);
-		expect((await json<{ runs: Run[] }>(await client.get(`/api/runs?routineId=${routine.id}`))).runs).toHaveLength(1);
+		expect((await json<{ runs: Run[] }>(await client.post("/api/runs", { routineId: routine.id }))).runs).toHaveLength(1);
 
 		// A button running a Composio-backed app's action: asked first, run once allowed.
 		const started = await json<{ authorizeUrl: string }>(await client.post("/api/connections/gmail", { skills: false }));
 		await fetch(`${started.authorizeUrl}&allow=1`, { redirect: "manual" });
-		await client.get("/api/catalog");
+		await client.post("/api/catalog", {});
 		await client.put(`/api/bots/${bot.id}/apps`, { appIds: ["gmail"] });
 		const send = { kind: "connector", appId: "gmail", tool: "GMAIL_SEND_EMAIL", args: { to: "team@example.com" } };
 		const code = await inPages(accountId, (pages) => pages.create(bot.id, "Report", [{ type: "html", id: "page", html: "<button>Send</button>" }], bot.id));

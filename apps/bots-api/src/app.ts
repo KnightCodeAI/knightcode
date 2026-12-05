@@ -1,13 +1,13 @@
-// The API's HTTP app: health, sign-in (`/auth/*`), the routes of the first working slice (`/api/*`), the development
-// routes (`/__dev/*`, only when enabled) and the web app's files with the single-page fallback. Copied in order and
-// behaviour from the Worker's worker.ts (handle, api, auth, crossOrigin, signedIn); its edges changed from `env` and
-// the objects to `AppDependencies`. Routes outside the slice answer 501 until their topic lands.
+// The API's HTTP app: health, sign-in (`/auth/*`), the app's routes (`/api/*`, one registration per route of the
+// protocol's table, so the router matches them and each can carry its own middleware), the webhooks, the development
+// routes (`/__dev/*`, only when enabled) and the web app's files with the single-page fallback. A route's ids are its
+// path params; everything else it takes is its JSON body, never the address.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { type FakeSeed, matchRoute, PAGE_CSP, pageDocument, parse, ProtocolError, queryToRequest, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
+import { type FakeSeed, PAGE_CSP, pageDocument, parse, ProtocolError, type Route, ROUTES, type RouteName, type RouteRequest } from "@knightcode/bots-protocol";
 import { deleteAccountRows, markDeleted, recordSecurityEvent, revokeIntegrations } from "@knightcode/bots-core/account";
 import {
 	addInboxItem,
@@ -226,7 +226,12 @@ export function createApp(dependencies: AppDependencies): Hono {
 		});
 		app.get("/api/files/:id/content", (c) => fileContent(c, routes));
 		app.get("/api/mcp/callback", (c) => serverSignedIn(c, routes));
-		app.all("/api/*", (c) => api(c, routes));
+		// The protocol's routes, each its own registration; one served above (deleting the account) has no handler here.
+		for (const route of ROUTES) {
+			const handler = HANDLERS[route.name] as Handler<RouteName> | undefined;
+			if (handler) app.on(route.method, route.path, (c) => api(c, routes, route, handler));
+		}
+		app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
 		// Scripts and other agents, with an API key (never the cookie).
 		mountPublicApi(app, { pool: routes.pool, database: routes.database, toBot: routes.channels.routing.toBot, appOrigin: routes.appOrigin });
 		app.get("/p/:token{[A-Za-z0-9_-]{16,64}}", (c) => sharedPageResponse(c, routes));
@@ -718,26 +723,27 @@ async function fileContent(c: Context, routes: Routes): Promise<Response> {
 	});
 }
 
-async function api(c: Context, routes: Routes): Promise<Response> {
-	const url = new URL(c.req.url);
-	const match = matchRoute(c.req.method, url.pathname);
-	if (!match) return c.json({ error: "not_found" }, 404);
-	const handler = HANDLERS[match.route.name] as Handler<RouteName> | undefined;
+/** One protocol route: who is asking, then its path params and JSON body checked against its request, then its handler. */
+async function api(c: Context, routes: Routes, route: Route, handler: Handler<RouteName>): Promise<Response> {
 	// The cookie, the desktop main process's bearer session, or the desktop renderer's short-lived ticket.
 	const ticket = /^Ticket (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
 	const principal: Principal | undefined = ticket
 		? await verifyTicket(routes.sessionSecret, routes.database, ticket, "api")
 		: await readSession(routes.database, credentials(c));
 	if (!principal) return c.json({ error: "unauthorized" }, 401);
-	// A route whose topic has not landed yet: the UI shows its usual load error, nothing pretends to work.
-	if (!handler) return c.json({ error: "not_implemented", message: `${match.route.name} is not served yet` }, 501);
-	const body =
-		c.req.method === "GET" || c.req.method === "DELETE"
-			? queryToRequest(match.route, url.searchParams)
-			: ((await c.req.json().catch(() => ({}))) as Record<string, unknown>);
+	// A GET has only its path params; any other route's fields are its body (a DELETE may send none).
+	const text = c.req.method === "GET" ? "" : await c.req.text();
+	let body: unknown = {};
+	if (text !== "")
+		try {
+			body = JSON.parse(text);
+		} catch {
+			return c.json({ error: "bad_request", path: "" }, 400);
+		}
+	if (typeof body !== "object" || body === null || Array.isArray(body)) return c.json({ error: "bad_request", path: "" }, 400);
 	let input: RouteRequest<RouteName>;
 	try {
-		input = parse(match.route.request, { ...body, ...match.params }) as RouteRequest<RouteName>;
+		input = parse(route.request, { ...body, ...c.req.param() }) as RouteRequest<RouteName>;
 	} catch (error) {
 		return c.json({ error: "bad_request", path: error instanceof ProtocolError ? error.path : "" }, 400);
 	}
@@ -747,7 +753,7 @@ async function api(c: Context, routes: Routes): Promise<Response> {
 		if (error instanceof HttpError) return c.json({ error: error.code, message: error.message }, error.status as 400);
 		// A bot the account does not own, from a handler that checks it in passing.
 		if (error instanceof BotError) return c.json({ error: error.code, message: error.message }, error.status as 400);
-		console.error("api", match.route.name, error);
+		console.error("api", route.name, error);
 		return c.json({ error: "failed" }, 500);
 	}
 }
@@ -775,7 +781,7 @@ async function readiness({ pool, expectedMigrations }: AppDependencies): Promise
 const CODING_STATES = new Set(["running", "pushed", "no_changes", "failed"]);
 
 /**
- * The two routes a coding run on the computer calls, with its run token: GET /api/coding/credential?provider=<id> and
+ * The two routes a coding run on the computer calls, with its run token: POST /api/coding/credential { provider } and
  * POST /api/coding/status. A token that is not genuine, has expired, or names a run that is no longer live opens
  * nothing.
  */
@@ -786,10 +792,11 @@ function mountCodingRuns(app: Hono, deps: Routes, sessionSecret: string): void {
 		const claims = token ? await verifyRunToken(sessionSecret, token) : undefined;
 		return claims && (await codingRunLive(deps.database, claims)) ? claims : undefined;
 	};
-	app.get("/api/coding/credential", async (c) => {
+	app.post("/api/coding/credential", async (c) => {
 		const claims = await liveClaims(c.req.raw);
 		if (!claims) return json({ error: "unauthorized" }, 401);
-		const provider = c.req.query("provider") ?? "";
+		const body = (await c.req.json().catch(() => undefined)) as { provider?: unknown } | undefined;
+		const provider = typeof body?.provider === "string" ? body.provider : "";
 		if (!claims.providers.includes(provider)) return json({ error: "forbidden" }, 403);
 		try {
 			const credential = await codingCredential(accountCredentials(deps.database, deps.kek, claims.accountId), provider);

@@ -55,7 +55,7 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		const body = (await response.json()) as T & { error?: string; message?: string };
 		return Object.assign(body, { status: response.status });
 	};
-	const skillsOf = async (client: Browser, query = "") => ((await (await client.get(`/api/skills${query}`)).json()) as { skills: Skill[] }).skills;
+	const skillsOf = async (client: Browser, filter: { scope?: string; botId?: string } = {}) => ((await (await client.post("/api/skills/query", filter)).json()) as { skills: Skill[] }).skills;
 
 	it("stores a skill's files with it, all or nothing, within the limits, and deletes them with it", async () => {
 		const { client } = await accountWithBot(front, "Filer");
@@ -77,7 +77,7 @@ describe.skipIf(!testServerUrl)("skills", () => {
 			{ path: "references/forms.md", size: 7 },
 			{ path: "scripts/fill.py", size: 12 },
 		]);
-		expect(await json(await client.get(`/api/skills/${skill.id}/file?path=${encodeURIComponent("assets/logo.png")}`))).toMatchObject({ path: "assets/logo.png", size: PNG.length, base64: base64(PNG) });
+		expect(await json(await client.post(`/api/skills/${skill.id}/file`, { path: "assets/logo.png" }))).toMatchObject({ path: "assets/logo.png", size: PNG.length, base64: base64(PNG) });
 		// Replacing a file moves the skill's time (a bot's copy on its computer is then refreshed).
 		await new Promise((resolve) => setTimeout(resolve, 5));
 		const replaced = await json<Skill>(await client.put(`/api/skills/${skill.id}/file`, { file: { path: "scripts/fill.py", content: "print('v2')\n" } }));
@@ -91,7 +91,7 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		expect(await json(await add("broken", [{ path: "a.bin", content: "%%%", encoding: "base64" }]))).toMatchObject({ status: 400, message: expect.stringMatching(/bad base64/) });
 		expect(await json(await client.put(`/api/skills/${skill.id}/file`, { file: { path: "scripts", content: "x" } }))).toMatchObject({ status: 400, message: expect.stringMatching(/clashes/) });
 		expect(await skillsOf(client)).toHaveLength(count);
-		const trimmed = await json<Skill>(await client.delete(`/api/skills/${skill.id}/file?path=${encodeURIComponent("assets/logo.png")}`));
+		const trimmed = await json<Skill>(await client.delete(`/api/skills/${skill.id}/file`, { path: "assets/logo.png" }));
 		expect(trimmed.files?.map((file) => file.path)).toEqual(["references/forms.md", "scripts/fill.py"]);
 		await client.delete(`/api/skills/${skill.id}`);
 		expect((await harness.database.query("SELECT 1 FROM skill_files WHERE skill_id = $1", [skill.id])).rowCount).toBe(0);
@@ -110,13 +110,13 @@ describe.skipIf(!testServerUrl)("skills", () => {
 				],
 			}),
 		);
-		const file = (path: string) => client.get(`/api/skills/${skill.id}/file?path=${encodeURIComponent(path)}`);
+		const file = (path: string) => client.post(`/api/skills/${skill.id}/file`, { path });
 		expect(await (await file("references/voice.md")).json()).toEqual({ path: "references/voice.md", size: 12, text: "Warm, short." });
 		expect((await file("nope.md")).status).toBe(404);
 		expect((await client.put("/api/skills/skill_missing/file", { file: { path: "a.md", content: "y" } })).status).toBe(404);
 		// Another account sees none of it.
 		const stranger = await accountWithBot(front, "Stranger");
-		expect((await stranger.client.get(`/api/skills/${skill.id}/file?path=${encodeURIComponent("references/voice.md")}`)).status).toBe(404);
+		expect((await stranger.client.post(`/api/skills/${skill.id}/file`, { path: "references/voice.md" })).status).toBe(404);
 		expect(await skillsOf(stranger.client)).toEqual([]);
 	}, 60_000);
 
@@ -125,7 +125,7 @@ describe.skipIf(!testServerUrl)("skills", () => {
 		const other = (await (await client.post("/api/bots", { name: "Other" })).json()) as { id: string };
 		const saved = await json<Skill>(await client.post("/api/skills", { name: "Weekly CRM export", description: "export the list", content: "1. Open the CRM", botId: bot.id }));
 		await client.post("/api/skills", { name: "House style", description: "how to write", content: "Short sentences." });
-		const names = async (botId: string) => (await skillsOf(client, `?botId=${botId}`)).map((skill) => skill.name).sort();
+		const names = async (botId: string) => (await skillsOf(client, { botId })).map((skill) => skill.name).sort();
 		expect(await names(bot.id)).toEqual(["House style", "Weekly CRM export"]);
 		expect(await names(other.id)).toEqual(["House style"]);
 		await client.post(`/api/skills/${saved.id}/share`, {});
@@ -419,7 +419,7 @@ describe.skipIf(!testServerUrl)("skills", () => {
 			"INSERT INTO plugin_catalog (id, marketplace, entry, servers, skills, inert, indexed_at) VALUES ('pr-tools', 'claude-plugins-official', $1, '[]', $2, '[]', $3) ON CONFLICT (id) DO NOTHING",
 			[JSON.stringify(entry), JSON.stringify([...parts, { kind: "command", name: "escape", path: "../../etc/passwd" }]), Date.now()],
 		);
-		const appSkills = async () => (await skillsOf(client, "?scope=app")).filter((skill) => skill.appId === "pr-tools");
+		const appSkills = async () => (await skillsOf(client, { scope: "app" })).filter((skill) => skill.appId === "pr-tools");
 		const presets = async () => ((await (await client.get("/api/helper-presets")).json()) as { presets: unknown[] }).presets;
 		const connected = (await (await client.post("/api/connections/pr-tools", { skills: true })).json()) as { entry: { connection?: { status: string } } };
 		expect(connected.entry.connection?.status).toBe("connected");

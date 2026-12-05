@@ -1,6 +1,5 @@
 // Every HTTP call a KnightCode Bots client makes, as one table, plus the typed client and the server-side matcher.
 import { type Static, type TObject, type TProperties, type TSchema, Type } from "typebox";
-import { Value } from "typebox/value";
 import {
 	AccountSchema,
 	ApprovalSchema,
@@ -82,7 +81,11 @@ import { TeamFileSchema } from "./team.ts";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
-/** One HTTP call. Path params (`:name`) are fields of `request`; GET and DELETE send the rest as the query. */
+/**
+ * One HTTP call. Path params (`:name`) are the ids that name what the call acts on, and are fields of `request`; every
+ * other field travels in the JSON body, never in the address. A GET takes nothing but its path params, so a read with
+ * options (a search, a filter, a page) is a POST.
+ */
 export interface RouteDef<N extends string = string, Q extends TObject = TObject, S extends TSchema = TSchema> {
 	readonly name: N;
 	readonly method: HttpMethod;
@@ -240,7 +243,7 @@ export const ROUTES = [
 	),
 	route("getOnboarding", "GET", "/api/onboarding", None, OnboardingSchema),
 	route("getCatchUp", "GET", "/api/catch-up", None, Obj({ catchUp: Type.Union([CatchUpSchema, Type.Null()]) })),
-	route("search", "GET", "/api/search", Obj({ q: Type.String() }), Obj({ hits: Type.Array(SearchHitSchema) })),
+	route("search", "POST", "/api/search", Obj({ q: Type.String() }), Obj({ hits: Type.Array(SearchHitSchema) })),
 	// Web Push: the server's VAPID public key, then this device's subscription; unsubscribing names the device's endpoint.
 	route("getPushKey", "GET", "/api/push/key", None, Obj({ publicKey: Type.String() })),
 	route("subscribePush", "POST", "/api/push", Obj({ subscription: Type.Unknown() }), Ok),
@@ -288,8 +291,8 @@ export const ROUTES = [
 	// Bots and the sidebar
 	route(
 		"listBots",
-		"GET",
-		"/api/bots",
+		"POST",
+		"/api/bots/query",
 		Obj({ archived: Opt(Type.Boolean()) }),
 		Obj({
 			bots: Type.Array(BotSchema),
@@ -513,14 +516,14 @@ export const ROUTES = [
 	// Conversations, files, approvals
 	route(
 		"getHistory",
-		"GET",
+		"POST",
 		"/api/bots/:botId/history",
 		Obj({ botId: Id, before: Opt(Id), limit: Opt(Type.Number()) }),
 		ConversationViewSchema,
 	),
 	route(
 		"getGroupHistory",
-		"GET",
+		"POST",
 		"/api/groups/:groupId/history",
 		Obj({ groupId: Id, before: Opt(Id), limit: Opt(Type.Number()) }),
 		ConversationViewSchema,
@@ -615,7 +618,7 @@ export const ROUTES = [
 	),
 	route(
 		"linkPreview",
-		"GET",
+		"POST",
 		"/api/link-preview",
 		Obj({ url: Type.String() }),
 		Obj({
@@ -640,8 +643,8 @@ export const ROUTES = [
 	),
 	route(
 		"listFiles",
-		"GET",
-		"/api/files",
+		"POST",
+		"/api/files/query",
 		Obj({ botId: Opt(Id), kind: Opt(FileKindSchema) }),
 		Obj({ files: Type.Array(FileRefSchema) }),
 	),
@@ -652,7 +655,7 @@ export const ROUTES = [
 	route("getFile", "GET", "/api/files/:id", Obj({ id: Id }), Obj({ file: FileRefSchema, url: Type.String() })),
 	route(
 		"listApprovals",
-		"GET",
+		"POST",
 		"/api/approvals",
 		Obj({ botId: Opt(Id) }),
 		Obj({ approvals: Type.Array(ApprovalSchema) }),
@@ -721,7 +724,7 @@ export const ROUTES = [
 
 	// The computer
 	/** The shared computer; with `botId`, the computer that bot runs on (its own, when it has one). */
-	route("getComputer", "GET", "/api/computer", Obj({ botId: Opt(Id) }), ComputerStateSchema),
+	route("getComputer", "POST", "/api/computer", Obj({ botId: Opt(Id) }), ComputerStateSchema),
 	route(
 		"getScreen",
 		"POST",
@@ -737,7 +740,7 @@ export const ROUTES = [
 		Obj({ action: MaintenanceActionSchema, botId: Opt(Id) }),
 		ComputerStateSchema,
 	),
-	route("getSetupScript", "GET", "/api/computer/setup", Obj({ botId: Opt(Id) }), Obj({ script: Type.String() })),
+	route("getSetupScript", "POST", "/api/computer/setup", Obj({ botId: Opt(Id) }), Obj({ script: Type.String() })),
 	route(
 		"putSetupScript",
 		"PUT",
@@ -766,7 +769,7 @@ export const ROUTES = [
 	// Connectors
 	route(
 		"listCatalog",
-		"GET",
+		"POST",
 		"/api/catalog",
 		Obj({ q: Opt(Type.String()), category: Opt(CatalogCategorySchema) }),
 		Obj({ entries: Type.Array(CatalogEntrySchema) }),
@@ -848,7 +851,7 @@ export const ROUTES = [
 	/** Servers the public MCP registry lists for the owner's search words (only those KnightCode can connect to). */
 	route(
 		"searchServerRegistry",
-		"GET",
+		"POST",
 		"/api/servers/registry",
 		Obj({ q: Type.String({ minLength: 2, maxLength: 100 }) }),
 		Obj({
@@ -896,8 +899,8 @@ export const ROUTES = [
 	),
 	route(
 		"listSkills",
-		"GET",
-		"/api/skills",
+		"POST",
+		"/api/skills/query",
 		Obj({ scope: Opt(SkillScopeSchema), botId: Opt(Id), q: Opt(Type.String()) }),
 		Obj({ skills: Type.Array(SkillSchema) }),
 	),
@@ -937,7 +940,7 @@ export const ROUTES = [
 	/** One of a skill's files: `text` when it is UTF-8 text, else `base64`. */
 	route(
 		"readSkillFile",
-		"GET",
+		"POST",
 		"/api/skills/:id/file",
 		Obj({ id: Id, path: Type.String() }),
 		Obj({ path: Type.String(), size: Type.Number(), text: Opt(Type.String()), base64: Opt(Type.String()) }),
@@ -962,14 +965,20 @@ export const ROUTES = [
 	),
 
 	// Routines, runs, usage
-	route("listRoutines", "GET", "/api/routines", Obj({ botId: Opt(Id) }), Obj({ routines: Type.Array(RoutineSchema) })),
+	route(
+		"listRoutines",
+		"POST",
+		"/api/routines/query",
+		Obj({ botId: Opt(Id) }),
+		Obj({ routines: Type.Array(RoutineSchema) }),
+	),
 	route("getRoutine", "GET", "/api/routines/:id", Obj({ id: Id }), RoutineSchema),
 	/** Every usage cap that is set, the account's and each bot's, with its use this day or month. */
 	route("usageCaps", "GET", "/api/usage-caps", None, Obj({ caps: Type.Array(CapStateSchema) })),
 	/** The runs the account's routines have scheduled from `from` to `to` (up to six weeks), in time order. */
 	route(
 		"routineCalendar",
-		"GET",
+		"POST",
 		"/api/routine-calendar",
 		Obj({ from: Type.Number(), to: Type.Number() }),
 		Obj({ runs: Type.Array(Obj({ routineId: Id, botId: Id, at: Type.Number() })) }),
@@ -1024,7 +1033,7 @@ export const ROUTES = [
 	),
 	route(
 		"listRuns",
-		"GET",
+		"POST",
 		"/api/runs",
 		Obj({
 			botId: Opt(Id),
@@ -1038,7 +1047,7 @@ export const ROUTES = [
 	route("stopRun", "POST", "/api/runs/:id/stop", Obj({ id: Id }), RunSchema),
 	route(
 		"listUsage",
-		"GET",
+		"POST",
 		"/api/usage",
 		Obj({ from: Opt(Type.Number()), to: Opt(Type.Number()) }),
 		Obj({ rows: Type.Array(UsageRowSchema) }),
@@ -1047,7 +1056,7 @@ export const ROUTES = [
 	// Pages
 	route(
 		"listPages",
-		"GET",
+		"POST",
 		"/api/pages",
 		Obj({ q: Opt(Type.String()) }),
 		Obj({ pages: Type.Array(PageSummarySchema) }),
@@ -1110,7 +1119,7 @@ export const ROUTES = [
 	),
 	route(
 		"exportPage",
-		"GET",
+		"POST",
 		"/api/pages/:id/export",
 		Obj({ id: Id, format: Type.Union([Type.Literal("markdown"), Type.Literal("pdf")]) }),
 		Obj({ fileId: Id }),
@@ -1478,10 +1487,9 @@ async function call(
 		return encodeURIComponent(String(value));
 	});
 	const url = new URL(path, base);
-	const hasBody = route.method !== "GET" && route.method !== "DELETE";
-	if (!hasBody)
-		for (const [key, value] of Object.entries(rest))
-			if (value !== undefined) url.searchParams.set(key, typeof value === "string" ? value : JSON.stringify(value));
+	// A GET has only path params (the route table's rule); a DELETE without fields sends no body.
+	const hasBody =
+		route.method !== "GET" && (route.method !== "DELETE" || Object.values(rest).some((value) => value !== undefined));
 	const response = await fetch(url.toString(), {
 		method: route.method,
 		headers: hasBody ? { "content-type": "application/json" } : undefined,
@@ -1512,7 +1520,7 @@ async function call(
 	}
 }
 
-/** Finds the route for a request, with its path params. Query and body values are the caller's to parse. */
+/** Finds the route for a request, with its path params. The body is the caller's to parse. */
 export function matchRoute(
 	method: string,
 	pathname: string,
@@ -1537,29 +1545,6 @@ function matchPath(pattern: string[], parts: string[]): Record<string, string> |
 		else params[segment.slice(1)] = decodeURIComponent(part);
 	}
 	return params;
-}
-
-/**
- * Reads a GET or DELETE query into the route's request shape. A value the field's schema accepts as a string
- * stays a string (so an id of "12" stays "12"); otherwise it is the JSON the client encoded. Validation of the
- * whole request is the caller's, with `parse`.
- */
-export function queryToRequest(route: Route, search: URLSearchParams): Record<string, unknown> {
-	const properties: Record<string, TSchema | undefined> = route.request.properties;
-	const request: Record<string, unknown> = {};
-	for (const [key, value] of search) {
-		const schema = properties[key];
-		request[key] = schema && Value.Check(schema, value) ? value : decodeJson(value);
-	}
-	return request;
-}
-
-function decodeJson(value: string): unknown {
-	try {
-		return JSON.parse(value);
-	} catch {
-		return value;
-	}
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
