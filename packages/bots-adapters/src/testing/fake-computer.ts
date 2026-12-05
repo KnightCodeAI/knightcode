@@ -51,6 +51,47 @@ export class FakeComputerProvider implements ComputerProvider {
 	/** The bytes each open screen sent the display, after the screen's filter. */
 	readonly vncReceived: Uint8Array[] = [];
 
+	/**
+	 * What a real machine keeps whichever process reaches it: its disk and users, whether it runs, its save and its
+	 * snapshots. The calls and requests logged for tests stay with the process that made them.
+	 */
+	saveState(): string {
+		return JSON.stringify({
+			running: this.running,
+			provisioned: this.provisioned,
+			files: [...this.files],
+			users: [...this.users],
+			workspace: new TextDecoder().decode(this.workspace),
+			snapshots: this.snapshots,
+			snapshotDisks: [...this.#snapshotDisks],
+			loadedTitles: [...this.#loadedTitles],
+		});
+	}
+	loadState(saved: string): void {
+		const state = JSON.parse(saved) as {
+			running: boolean;
+			provisioned: boolean;
+			files: [string, FakeFile][];
+			users: string[];
+			workspace: string;
+			snapshots: SnapshotHandle[];
+			snapshotDisks: [string, string][];
+			loadedTitles: [string, string][];
+		};
+		this.running = state.running;
+		this.provisioned = state.provisioned;
+		this.files.clear();
+		for (const [path, file] of state.files) this.files.set(path, file);
+		this.users.clear();
+		for (const user of state.users) this.users.add(user);
+		this.workspace = new TextEncoder().encode(state.workspace);
+		this.snapshots.splice(0, this.snapshots.length, ...state.snapshots);
+		this.#snapshotDisks.clear();
+		for (const [id, disk] of state.snapshotDisks) this.#snapshotDisks.set(id, disk);
+		this.#loadedTitles.clear();
+		for (const [key, title] of state.loadedTitles) this.#loadedTitles.set(key, title);
+	}
+
 	async provision(id: string) {
 		this.calls.push(`provision:${id}`);
 		this.provisioned = true;

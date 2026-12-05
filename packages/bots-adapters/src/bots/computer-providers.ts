@@ -11,9 +11,38 @@ import {
 	setComputerMeta,
 } from "@knightcode/bots-core/computers";
 import type { Database } from "@knightcode/bots-ports";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DockerComputerProvider } from "../providers/computer/docker/index.ts";
 import { type E2BHandle, E2BComputerProvider } from "../providers/computer/e2b/index.ts";
 import { FakeComputerProvider } from "../testing/fake-computer.ts";
+
+/**
+ * A fake computer whose state is read from `file` before each call and written back after it, so every process works
+ * on the same machine. The calls of one process do not overlap another's in the browser tests, which run one at a time.
+ */
+function sharedFake(fake: FakeComputerProvider, file: string): FakeComputerProvider {
+	const load = () => {
+		if (existsSync(file)) fake.loadState(readFileSync(file, "utf8"));
+	};
+	const save = () => {
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, fake.saveState());
+	};
+	return new Proxy(fake, {
+		get(target, property) {
+			const value = Reflect.get(target, property, target) as unknown;
+			if (typeof value !== "function" || property === "saveState" || property === "loadState") return value;
+			return (...args: unknown[]) => {
+				load();
+				const result = (value as (...args: unknown[]) => unknown).apply(target, args);
+				if (result instanceof Promise) return result.finally(save);
+				save();
+				return result;
+			};
+		},
+	});
+}
 
 /** The computers' settings. */
 export interface ComputerSettings {
@@ -24,6 +53,11 @@ export interface ComputerSettings {
 	supervisor?: { url: string; token: string };
 	/** Development servers only (BOTS_DEV_SEED with BOTS_DEV_COMPUTER_IDLE_MS): a shorter idle time for browser tests. */
 	idleMs?: number;
+	/**
+	 * Development servers only (BOTS_DEV_SEED with BOTS_DEV_FAKE_COMPUTER_DIR): where fake computers keep their state, so
+	 * the API and the worker reach the same machine, as they reach one E2B sandbox.
+	 */
+	fakeStateDir?: string;
 }
 
 /** The settings from the environment. */
@@ -49,6 +83,9 @@ export function computerSettingsFrom(env: Readonly<Record<string, string | undef
 			? { supervisor: { url: supervisorUrl.replace(/\/$/, ""), token: supervisorToken } }
 			: {}),
 		...(idle > 0 ? { idleMs: idle } : {}),
+		...(env.BOTS_DEV_SEED === "1" && env.BOTS_DEV_FAKE_COMPUTER_DIR?.trim()
+			? { fakeStateDir: env.BOTS_DEV_FAKE_COMPUTER_DIR.trim() }
+			: {}),
 	};
 }
 
@@ -62,7 +99,9 @@ export function computerProviders(
 		if (settings.provider === "fake") {
 			const fake = fakes.get(computer) ?? new FakeComputerProvider();
 			fakes.set(computer, fake);
-			return fake;
+			return settings.fakeStateDir
+				? sharedFake(fake, join(settings.fakeStateDir, `${encodeURIComponent(computer)}.json`))
+				: fake;
 		}
 		const { accountId } = parseComputerName(computer);
 		const bridgeToken = () =>

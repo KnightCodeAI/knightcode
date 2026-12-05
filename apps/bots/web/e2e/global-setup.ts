@@ -128,6 +128,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 		BOTS_DEV_MODEL_URL: models.url,
 		BOTS_DEV_MODEL_IDS: FAKE_MODELS.join(","),
 		BOTS_DEV_COMPUTER_IDLE_MS: "15000",
+		// The API and the worker reach the same fake computer (state cleared with the rest of .e2e above).
+		BOTS_DEV_FAKE_COMPUTER_DIR: `${state}/computers`,
 		BOTS_DEV_VAULT_ORIGINS: new URL(models.url).origin,
 		S3_ENDPOINT: `${bucket.protocol}//${bucket.host}`,
 		S3_BUCKET: bucket.pathname.replace(/^\/+|\/+$/g, ""),

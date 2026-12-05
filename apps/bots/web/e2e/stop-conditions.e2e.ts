@@ -698,8 +698,14 @@ test("A bot builds a page, a chart on it refreshes when its routine runs, and a 
 	test.setTimeout(180_000);
 	const api = apiOf(context.request);
 	const tag = Date.now().toString(36).slice(-4);
+	// Gmail signs in on the hosted page of the service holding its tokens (2026-11-21): the owner allows it there, and the
+	// next read of the catalog finds it connected, so the bot made after it has it.
+	const { authorizeUrl } = await api.connectApp({ appId: "gmail", skills: false });
+	if (authorizeUrl) {
+		expect((await context.request.get(`${authorizeUrl}&allow=1`, { maxRedirects: 0 })).status()).toBe(302);
+		await until(async () => (await api.listCatalog({})).entries.find((entry) => entry.id === "gmail")?.connection?.status === "connected", "Gmail connected");
+	}
 	const bot = await api.createBot({ name: `Analyst${tag}`, purpose: "Reports on growth" });
-	await api.connectApp({ appId: "gmail", skills: false });
 	const routine = await api.createRoutine({ botId: bot.id, name: "Weekly signups", prompt: "Count this week's signups as a chart.", triggers: [], grant: { actions: [], targets: [], limits: {} }, active: true });
 	const blocks: PageBlock[] = [
 		{ type: "text", id: "intro", text: "Signups this week." },

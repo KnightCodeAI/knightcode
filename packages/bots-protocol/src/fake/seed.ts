@@ -1124,7 +1124,16 @@ export function defaultSeed(): FakeSeed {
 	};
 }
 
-/** A seed from a partial one (a JSON file, say): the fields it leaves out come from the default seed. */
+/**
+ * A seed from a partial one (a JSON file, say): the fields it leaves out come from the default seed, and a bot or the
+ * account written before a field existed gets that field's default, so an older seed file still loads.
+ */
 export function seedFrom(fields: Partial<FakeSeed>): FakeSeed {
-	return { ...defaultSeed(), ...fields };
+	const defaults = defaultSeed();
+	return {
+		...defaults,
+		...fields,
+		...(fields.account ? { account: { ...defaults.account, ...fields.account } } : {}),
+		...(fields.bots ? { bots: fields.bots.map((one) => bot(one)) } : {}),
+	};
 }

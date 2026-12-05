@@ -71,6 +71,8 @@ test("profile and bots use diagonal, triangle and square layouts without overflo
 
 	for (const count of [1, 2, 3, 4, 7]) {
 		await sidebar.locator(`a[href="/groups/avatars-${count}"]`).click();
+		// A group opens with its details closed (2026-11-13).
+		await page.getByRole("button", { name: "View group details" }).click();
 		const avatar = page.getByRole("complementary", { name: "Group details" }).locator(".kb-group-avatar");
 		await expect(avatar.locator(".kb-group-avatar__profile")).toHaveText("R");
 		await expect(avatar.locator("[data-avatar]")).toHaveCount(Math.min(count, 3));
@@ -87,8 +89,9 @@ test("profile and bots use diagonal, triangle and square layouts without overflo
 });
 
 test("normal one-to-one chats show only a full-size bot avatar", async ({ page }) => {
-	await page.goto("/bots/reviewer");
-	const row = page.getByRole("navigation", { name: "Bots", exact: true }).locator('a[href="/bots/reviewer"]');
+	// A bot that is not pinned: a pinned one is a larger tile in the pins rail (2026-11-28).
+	await page.goto("/bots/inbox");
+	const row = page.getByRole("navigation", { name: "Bots", exact: true }).locator('a[href="/bots/inbox"]');
 	await expect(row.locator("[data-avatar]")).toHaveCount(1);
 	await expect(row.locator(".kb-group-avatar__profile")).toHaveCount(0);
 	expect((await row.locator("[data-avatar]").boundingBox())!.width).toBe(36);
