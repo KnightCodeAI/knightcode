@@ -11,7 +11,7 @@ import type {
 	ChannelSender,
 	OutboundImage,
 } from "@knightcode/bots-core/channels";
-import { splitMarkdown, toSlackMrkdwn } from "@knightcode/bots-core/channels";
+import { speakerLine, splitMarkdown, toSlackMrkdwn } from "@knightcode/bots-core/channels";
 
 /** The Slack app (SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, SLACK_SIGNING_SECRET), and in tests the emulator. */
 export interface SlackConfig {
@@ -25,18 +25,22 @@ export interface SlackConfig {
 	appOrigin: string;
 	/** The app's bot token for the account's install in `team`. */
 	token(accountId: string, team: string): Promise<string | undefined>;
+	/** Whether the install in `team` may post under another name (chat:write.customize); false when unknown. */
+	canRename?(accountId: string, team: string): Promise<boolean>;
 }
 
 // files:write: chart pictures. A workspace installed before it was asked for gets charts as text until reinstalled.
 // channels:read: a linked channel's name in Settings (shown by its id until reinstalled).
 // reactions:read: routines on an emoji reaction (the reaction_added event is not sent without it).
+// chat:write.customize: in a chat shared by the bots, each answer goes under its bot's name (until reinstalled, the
+// name leads the message instead).
 const SCOPES =
-	"app_mentions:read,channels:history,channels:read,chat:write,files:write,im:history,im:write,reactions:read,users:read";
+	"app_mentions:read,channels:history,channels:read,chat:write,chat:write.customize,files:write,im:history,im:write,reactions:read,users:read";
 const STATE_TTL_MS = 10 * 60_000;
 
 /** A finished install: the workspace, the account that started it, the app's token and the installing Slack user. */
 export type SlackInstall =
-	| { outcome: "installed"; accountId: string; team: string; token: string; ownerUserId?: string }
+	| { outcome: "installed"; accountId: string; team: string; token: string; scope?: string; ownerUserId?: string }
 	| { outcome: "failed" | "expired" };
 
 /** Slack over `config`. */
@@ -62,11 +66,14 @@ export function slack(config: SlackConfig) {
 			if (!token) return { ok: false, error: "the Slack app is not installed for this workspace", retryable: false };
 			const [channel] = (message.replyTo ?? "").split(":");
 			const target = channel || link.externalChat.split(":")[1]!;
+			// A bot speaking in a shared chat posts under its own name, where the install allows it; else its name leads.
+			const renamed = message.speaker ? ((await config.canRename?.(link.accountId, team!)) ?? false) : false;
+			const said = message.speaker && !renamed ? speakerLine(message.speaker, message.text) : message.text;
 			const post = async (text: string) => {
 				const response = await fetch(`${api}/chat.postMessage`, {
 					method: "POST",
 					headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=utf-8" },
-					body: JSON.stringify({ channel: target, text }),
+					body: JSON.stringify({ channel: target, text, ...(renamed ? { username: message.speaker } : {}) }),
 				});
 				return {
 					status: response.status,
@@ -76,7 +83,7 @@ export function slack(config: SlackConfig) {
 			let ts: string | undefined;
 			// A reply that is only a picture has no text to post first.
 			// In order; Slack cuts a long message, so a long reply goes as several, each whole mrkdwn.
-			for (const piece of message.text.trim() ? splitMarkdown(message.text, 3_500) : []) {
+			for (const piece of said.trim() ? splitMarkdown(said, 3_500) : []) {
 				const { status, body } = await post(toSlackMrkdwn(piece));
 				if (!body.ok)
 					return { ok: false, error: `Slack: ${body.error ?? status}`, retryable: status >= 500 || status === 429 };
@@ -138,6 +145,7 @@ export function slack(config: SlackConfig) {
 			const body = (await response.json().catch(() => ({}))) as {
 				ok?: boolean;
 				access_token?: string;
+				scope?: string;
 				team?: { id?: string };
 				authed_user?: { id?: string };
 			};
@@ -147,6 +155,7 @@ export function slack(config: SlackConfig) {
 				accountId,
 				team: body.team.id,
 				token: body.access_token,
+				...(body.scope ? { scope: body.scope } : {}),
 				...(body.authed_user?.id ? { ownerUserId: body.authed_user.id } : {}),
 			};
 		},

@@ -103,6 +103,8 @@ export const AccountSchema = Type.Object({
 		memory: Opt(ModelRefSchema),
 		catchUp: Opt(ModelRefSchema),
 		groupJudge: Opt(ModelRefSchema),
+		/** Picks which bot a message in a shared chat (a chat app, the account's mail address) is for. */
+		router: Opt(ModelRefSchema),
 	}),
 	favoriteModels: FavoriteModelsSchema,
 	/**
@@ -1148,7 +1150,8 @@ export type ChatAppId = Static<typeof ChatAppIdSchema>;
 export const ChannelLinkSchema = Type.Object({
 	id: Id,
 	channel: Lit(["telegram", "slack", "email", "discord", "whatsapp", "teams", "googlechat", "imessage"] as const),
-	botId: Id,
+	/** The bot the conversation is pinned to; absent when it is shared by every bot and each message is routed. */
+	botId: Opt(Id),
 	externalId: Type.String(),
 	label: Type.String(),
 	/** For group conversations. */
@@ -1165,7 +1168,9 @@ export const ChannelsSchema = Type.Object({
 	chatApps: Opt(Type.Array(Type.Object({ id: ChatAppIdSchema, name: Type.String(), how: Type.String() }))),
 	/** The owner's own iMessage server (BlueBubbles on their Mac), when connected. */
 	imessage: Opt(Type.Object({ url: Type.String() })),
-	/** Every address of every bot, archived ones too (their mail still arrives), with the bot's name. */
+	/** The account's one mail address (its handle at the mail domain), when it has a handle. Every bot sends from it. */
+	address: Opt(Type.String()),
+	/** The bots' own older addresses, archived bots' too (their mail still arrives), with the bot's name. */
 	addresses: Type.Array(Type.Object({ botId: Id, address: Type.String(), name: Type.Optional(Type.String()) })),
 });
 export type Channels = Static<typeof ChannelsSchema>;

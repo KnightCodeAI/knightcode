@@ -227,7 +227,7 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 		expect((await botOf(client, other.id)).purpose).toBe("now managed");
 	}, 60_000);
 
-	it("a bot its manager renames claims its new name's address, as the owner's rename does", async () => {
+	it("a bot its manager makes or renames gets no address of its own: it sends from the account's", async () => {
 		const { client, accountId, bot: renamer } = await account("Renamer", true);
 		const handle = `h${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
 		expect(await (await client.post("/api/account/handle", { handle })).json()).toEqual({ result: "ok" });
@@ -240,7 +240,8 @@ describe.skipIf(!testServerUrl)("fleet", () => {
 		await call("edit_bot_profile", { botId: created.id, name: "Ledger" });
 		expect((await botOf(client, created.id)).name).toBe("Ledger");
 		const addresses = (await harness.database.query<{ address: string }>("SELECT address FROM bot_addresses WHERE bot_id = $1", [created.id])).rows.map((row) => row.address);
-		expect(addresses).toContain(`ledger.${handle}@bots.knightcode.dev`);
+		expect(addresses).toEqual([]);
+		expect(((await (await client.get("/api/channels")).json()) as { address?: string }).address).toBe(`${handle}@bots.knightcode.dev`);
 	}, 60_000);
 
 	it("tells the owner's open apps about a bot or group a manager made, so the sidebar shows it", async () => {

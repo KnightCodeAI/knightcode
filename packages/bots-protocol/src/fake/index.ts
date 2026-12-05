@@ -1719,19 +1719,19 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		// Channels
 		getChannels: () => state.channels,
 		createTelegramCode: ({ botId }) => ({
-			code: `KC-${bot(botId).id.slice(0, 3).toUpperCase()}-${String(4821 + counter++).padStart(4, "0")}`,
+			code: `KC-${(botId ? bot(botId).id : "all").slice(0, 3).toUpperCase()}-${String(4821 + counter++).padStart(4, "0")}`,
 			expiresAt: now() + 10 * 60_000,
 		}),
 		slackInstall: () => ({ url: "/__fake/slack-install" }),
 		createSlackChannelCode: ({ botId }) => ({
-			code: `KC${bot(botId).id.slice(0, 2).toUpperCase()}${String(4821 + counter++).padStart(4, "0")}`,
+			code: `KC${(botId ? bot(botId).id : "all").slice(0, 2).toUpperCase()}${String(4821 + counter++).padStart(4, "0")}`,
 			expiresAt: now() + 10 * 60_000,
 		}),
 		linkSlackDms: ({ botId }) => {
 			const link = {
 				id: newId("ch"),
 				channel: "slack" as const,
-				botId: bot(botId).id,
+				...(botId ? { botId: bot(botId).id } : {}),
 				externalId: "slack:U123",
 				label: "Slack direct messages",
 				createdAt: now(),
@@ -1739,8 +1739,13 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			state.channels.links.push(link);
 			return link;
 		},
-		updateChannelLink: ({ id, ...patch }) =>
-			Object.assign(find(state.channels.links, id, "channel link"), defined(patch)),
+		updateChannelLink: ({ id, botId, ...patch }) => {
+			const link = Object.assign(find(state.channels.links, id, "channel link"), defined(patch));
+			// A pin to a bot, or null: shared by every bot again.
+			if (botId === null) delete link.botId;
+			else if (botId !== undefined) link.botId = botId;
+			return link;
+		},
 		deleteChannelLink: ({ id }) => {
 			state.channels.links = state.channels.links.filter((l) => l.id !== id);
 			return { ok: true };

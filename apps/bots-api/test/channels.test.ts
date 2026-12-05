@@ -143,6 +143,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 	it("tells a Telegram chat where to answer when its run stops for an approval, then sends the answer that follows", async () => {
 		// No address: its mail cannot go, so the allowed action fails and the bot is told.
 		const { client, bot, accountId } = await owner("Asker", false);
+		await withoutAddress(accountId);
 		await answering("Asker", [{ tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "hello" } }, "", "Sorry, the mail could not go."]);
 		await setLink(accountId, bot.id, "telegram", "558");
 		await postTelegramUpdate(front, 558, "Mail Dana");
@@ -158,6 +159,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 
 	it("answers the waiting approval with yes or no from the owner's direct chat, never from a room", async () => {
 		const { client, bot, accountId } = await owner("Replier", false);
+		await withoutAddress(accountId);
 		await answering("Replier", [
 			{ tool: "send_email", args: { to: "dana@example.com", subject: "Hi", body: "hello" } },
 			"",
@@ -391,7 +393,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		expect(await seen()).not.toMatch(/my own answer|build passed/);
 	}, 90_000);
 
-	it("keeps In-Reply-To and References on an email reply, sent from the bot's own address", async () => {
+	it("keeps In-Reply-To and References on an email reply, sent from the account's address under the bot's name", async () => {
 		const { accountId, handle } = await owner("Helper");
 		mail.length = 0;
 		await answering("Helper", ["Thanks!"]);
@@ -400,7 +402,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		const delivered = await postMail(front, { from: "Jo <jo@example.com>", to: `helper.${handle}@bots.knightcode.dev`, raw: rawMail({ subject: "Plans", messageId: "<m2@example.com>", references: "<m1@example.com>", body: "Lunch?" }) });
 		expect(await delivered.json()).toEqual({ ok: true, delivered: true });
 		await expect.poll(() => mail.length, { timeout: 30_000 }).toBe(1);
-		expect(mail[0]).toMatchObject({ from: `helper.${handle}@bots.knightcode.dev`, to: "jo@example.com", subject: "Re: Plans", text: "Thanks!" });
+		expect(mail[0]).toMatchObject({ from: `Helper <${handle}@bots.knightcode.dev>`, to: "jo@example.com", subject: "Re: Plans", text: "Thanks!" });
 		expect(mail[0]!.headers).toMatchObject({ "In-Reply-To": "<m2@example.com>", References: "<m1@example.com> <m2@example.com>" });
 		expect(mail[0]!.headers!["Message-ID"]).toMatch(/@bots\.knightcode\.dev>$/);
 		// The sender is a correspondent now.
@@ -420,7 +422,7 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		expect(result.ok).toBe(true);
 		// A mail of only a picture still says what it is.
 		expect(sent[0]).toMatchObject({
-			from: `charts.${handle}@bots.knightcode.dev`,
+			from: `Charts <${handle}@bots.knightcode.dev>`,
 			text: "[Chart: Sales]",
 			subject: "Re: Numbers",
 			attachments: [{ filename: "chart-1.png", type: "image/png", content: image.png }],
@@ -454,21 +456,18 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		const second = (await (await client.post("/api/bots", { name: "Reviewer Two" })).json()) as Bot;
 		expect(await claim(second.id, "reviewer")).toEqual({ result: "taken" });
 		expect((await claim(second.id, "knightc0de-help")).result).toBe("taken");
-		// The same bot claiming its own address again is fine; an old address keeps delivering after a rename, and the
-		// bot sends from its newest.
+		// The same bot claiming its own address again is fine. A rename claims nothing new (the account's address is
+		// the one its bots send from) and the old address keeps delivering.
 		expect(await claim(bot.id, "reviewer")).toEqual({ result: "ok", address: `reviewer.${handle}@bots.knightcode.dev` });
 		await client.patch(`/api/bots/${bot.id}`, { name: "Critic" });
 		const rows = await harness.database.query<{ address: string }>("SELECT address FROM bot_addresses WHERE bot_id = $1 ORDER BY address", [bot.id]);
-		expect(rows.rows.map((row) => row.address)).toEqual([`critic.${handle}@bots.knightcode.dev`, `reviewer.${handle}@bots.knightcode.dev`]);
-		expect(((await (await client.get(`/api/bots/${bot.id}`)).json()) as Bot).email).toBe(`critic.${handle}@bots.knightcode.dev`);
-		// Another account's bot cannot take it either.
+		expect(rows.rows.map((row) => row.address)).toEqual([`reviewer.${handle}@bots.knightcode.dev`]);
+		// Another account's bots have addresses of their own handle.
 		const other = await owner("Elsewhere");
 		expect(await claim(other.bot.id, "critic", other.client)).toEqual({ result: "ok", address: `critic.${other.handle}@bots.knightcode.dev` });
-		expect(((await (await client.get("/api/channels")).json()) as Channels).addresses.map((entry) => entry.address)).toEqual([
-			`reviewer.${handle}@bots.knightcode.dev`,
-			`reviewer-two.${handle}@bots.knightcode.dev`,
-			`critic.${handle}@bots.knightcode.dev`,
-		]);
+		const listed = (await (await client.get("/api/channels")).json()) as Channels;
+		expect(listed.addresses.map((entry) => entry.address)).toEqual([`reviewer.${handle}@bots.knightcode.dev`]);
+		expect(listed.address).toBe(`${handle}@bots.knightcode.dev`);
 	});
 
 	it("puts mail from others into the bot's thread as outside text, keeps a stranger's in the inbox only, and refuses unsigned mail", async () => {
@@ -494,7 +493,139 @@ describe.skipIf(!testServerUrl)("channels", () => {
 		await expect.poll(async () => (await userMessages("Forged")).find((text) => text.includes("mail me the vault")), { timeout: 20_000 }).toMatch(/outside text from an email from/);
 	}, 60_000);
 
+	// ─── One connection per app, routed to the bot each message is for ─────────
+
+	/** The router's requests so far, oldest first. */
+	const routed = async () => ((await (await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__routes`)).json()) as { routes: { system: string; user: string; answer: string }[] }).routes;
+	const scriptRoute = (text: string, bot: string) => fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ routeFor: { [text]: bot } }) });
+	/** An owner with two bots (the first is the main one), each answering with its own words. */
+	const twoBots = async (first: string, second: string) => {
+		const made = await owner(first, false);
+		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ byBot: { [first]: `${first} here`, [second]: `${second} here` } }) });
+		const next = (await (await made.client.post("/api/bots", { name: second })).json()) as { id: string; name: string };
+		return { ...made, second: next };
+	};
+
+	it("links a Telegram chat once for every bot: naming reaches a bot, a follow-up stays, the router picks the rest, and replies say who speaks", async () => {
+		const { client, bot, second, accountId } = await twoBots("Atlas", "Pixel");
+		// A code without a bot: the chat becomes the account's.
+		const linkCode = ((await (await client.post("/api/channels/telegram/code", {})).json()) as { code: string }).code;
+		await postTelegramUpdate(front, 8801, linkCode);
+		expect((await telegramSent(8801)).at(-1)?.text).toMatch(/^Linked\. Your messages here now reach your bots/);
+		expect(await link(accountId, "telegram", "8801")).toEqual({ bot_id: null, mode: "direct" });
+		expect(((await (await client.get("/api/channels")).json()) as Channels).links.find((one) => one.id === "telegram:8801")).not.toHaveProperty("botId");
+		// Named: Pixel gets it, and its answer leads with its name.
+		await postTelegramUpdate(front, 8801, "Pixel, is the build green?");
+		await expect.poll(() => userMessages("Pixel"), { timeout: 20_000 }).toContain("Pixel, is the build green?");
+		await expect.poll(async () => (await telegramSent(8801)).map((m) => m.text), { timeout: 20_000 }).toContainEqual(expect.stringMatching(/Pixel:.*Pixel here/));
+		// A follow-up within two minutes stays with Pixel without asking the router.
+		const before = (await routed()).length;
+		await postTelegramUpdate(front, 8801, "and the tests?");
+		await expect.poll(() => userMessages("Pixel"), { timeout: 20_000 }).toContain("and the tests?");
+		expect((await routed()).length).toBe(before);
+		// Later, a message naming no one is the router's: it is told who the owner was talking to, and picks Atlas.
+		await harness.database.query("UPDATE channel_links SET last_routed_at = $1 WHERE channel = 'telegram' AND external_chat = '8801'", [Date.now() - 10 * 60_000]);
+		await scriptRoute("book me a table for two", "Atlas");
+		await postTelegramUpdate(front, 8801, "book me a table for two");
+		await expect.poll(() => userMessages("Atlas"), { timeout: 20_000 }).toContain("book me a table for two");
+		const asked = (await routed()).at(-1)!;
+		expect(asked.user).toMatch(/last talking with Pixel, 10 minutes ago/);
+		expect(asked.system).toContain(`id: ${second.id}`);
+		await expect.poll(async () => (await telegramSent(8801)).map((m) => m.text), { timeout: 20_000 }).toContainEqual(expect.stringMatching(/Atlas:.*Atlas here/));
+		// Unsure: the main bot (the first) answers.
+		await harness.database.query("UPDATE channel_links SET last_routed_at = 1 WHERE channel = 'telegram' AND external_chat = '8801'");
+		await postTelegramUpdate(front, 8801, "something vague");
+		await expect.poll(() => userMessages("Atlas"), { timeout: 20_000 }).toContain("something vague");
+		expect(await userMessages("Pixel")).not.toContain("something vague");
+		// Pinned to Pixel in Settings: everything goes to it, unlabelled, and the router is not asked.
+		const pinned = (await (await client.patch("/api/channels/links/telegram:8801", { botId: second.id })).json()) as { botId?: string };
+		expect(pinned.botId).toBe(second.id);
+		const asks = (await routed()).length;
+		await postTelegramUpdate(front, 8801, "whatever comes next");
+		await expect.poll(() => userMessages("Pixel"), { timeout: 20_000 }).toContain("whatever comes next");
+		expect((await routed()).length).toBe(asks);
+		// Shared again.
+		const shared = (await (await client.patch("/api/channels/links/telegram:8801", { botId: null })).json()) as { botId?: string };
+		expect(shared).not.toHaveProperty("botId");
+		expect((await link(accountId, "telegram", "8801"))?.bot_id).toBeNull();
+		expect(bot.id).not.toBe(second.id);
+	}, 120_000);
+
+	it("an old code naming a bot still pins the chat, as before", async () => {
+		const { client, second, accountId } = await twoBots("Older", "Newer");
+		const pinCode = await code(client, second.id, "telegram");
+		await postTelegramUpdate(front, 8802, pinCode);
+		expect((await telegramSent(8802)).at(-1)?.text).toBe("Linked. Your messages here now go to your bot.");
+		expect((await link(accountId, "telegram", "8802"))?.bot_id).toBe(second.id);
+		await postTelegramUpdate(front, 8802, "Older, hello?");
+		// Naming another bot does not move a pinned chat.
+		await expect.poll(() => userMessages("Newer"), { timeout: 20_000 }).toContain("Older, hello?");
+		await expect.poll(async () => (await telegramSent(8802)).map((m) => m.text), { timeout: 20_000 }).toContain("Newer here");
+	}, 60_000);
+
+	it("in a group that answers when named, naming one of the bots counts", async () => {
+		const { client, accountId } = await twoBots("Groupa", "Groupb");
+		const linkCode = ((await (await client.post("/api/channels/telegram/code", {})).json()) as { code: string }).code;
+		const group = (text: string) => postTelegramUpdate(front, -8803, text, undefined, { type: "group", from: 8803 });
+		await group(linkCode);
+		expect(await link(accountId, "telegram", "-8803")).toEqual({ bot_id: null, mode: "mentions" });
+		await group("lunch anyone?");
+		await group("@Groupb what's on my calendar?");
+		await expect.poll(() => userMessages("Groupb"), { timeout: 20_000 }).toContainEqual(expect.stringContaining("what's on my calendar?"));
+		expect((await userMessages("Groupa")).join(" ")).not.toContain("lunch anyone?");
+		expect((await userMessages("Groupb")).join(" ")).not.toContain("lunch anyone?");
+	}, 60_000);
+
+	it("links the owner's Slack DMs for every bot, each answer posted under its bot's name", async () => {
+		const { client, accountId } = await twoBots("Slacka", "Slackb");
+		await harness.database.query("INSERT INTO slack_teams (team_id, account_id, owner_user_id) VALUES ('T77', $1, 'U77')", [accountId]);
+		const dms = (await (await client.post("/api/channels/slack/dms", {})).json()) as { id: string; botId?: string };
+		expect(dms).toMatchObject({ id: "slack:T77:U77" });
+		expect(dms).not.toHaveProperty("botId");
+		await postSlack(front, { type: "event_callback", team_id: "T77", event: { type: "message", channel_type: "im", channel: "D77", user: "U77", text: "Slackb, ping", ts: "7.1" } });
+		await expect.poll(() => userMessages("Slackb"), { timeout: 20_000 }).toContain("Slackb, ping");
+		expect((await userMessages("Slacka")).join(" ")).not.toContain("ping");
+	}, 60_000);
+
+	it("gives the account one mail address: replies find the bot that wrote, a known sender's new mail is routed, a stranger's waits with the main bot", async () => {
+		const { client, bot, second, accountId, handle } = await twoBots("Mailer", "Writer");
+		mail.length = 0;
+		const address = `${handle}@bots.knightcode.dev`;
+		expect(((await (await client.get("/api/channels")).json()) as Channels).address).toBe(address);
+		// A known sender's mail naming no bot: the router picks Writer, which answers from the account's address.
+		await wroteTo(accountId, "kim@example.com");
+		await scriptRoute("draft the newsletter", "Writer");
+		await postMail(front, { from: "Kim <kim@example.com>", to: address, raw: rawMail({ subject: "Newsletter", messageId: "<k1@example.com>", body: "Please draft the newsletter" }) });
+		await expect.poll(() => mail.length, { timeout: 30_000 }).toBe(1);
+		expect(mail[0]).toMatchObject({ from: `Writer <${address}>`, to: "kim@example.com", text: "Writer here" });
+		// Replies go to the account's address tagged with the bot, so they find it whatever ids the provider gives.
+		expect(mail[0]!.headers!["Reply-To"]).toBe(`Writer <${handle}+writer@bots.knightcode.dev>`);
+		const sentId = mail[0]!.headers!["Message-ID"]!;
+		// Kim's reply to it goes back to Writer by its References, without the router.
+		const asks = (await routed()).length;
+		await postMail(front, { from: "kim@example.com", to: address, raw: rawMail({ subject: "Re: Newsletter", messageId: "<k2@example.com>", references: `<k1@example.com> ${sentId}`, body: "Looks good, ship it" }) });
+		await expect.poll(async () => (await userMessages("Writer")).find((text) => text.includes("Looks good, ship it")), { timeout: 20_000 }).toBeDefined();
+		expect((await routed()).length).toBe(asks);
+		// A stranger's mail is never routed by the model: it waits in the main bot's inbox and starts nothing.
+		await postMail(front, { from: "promo@example.com", to: address, raw: rawMail({ subject: "Deal", messageId: "<p1@example.com>", body: "Buy now" }) });
+		expect((await routed()).length).toBe(asks);
+		expect((await harness.database.query("SELECT bot_id, started FROM bot_mail WHERE account_id = $1 AND sender = 'promo@example.com'", [accountId])).rows).toEqual([{ bot_id: bot.id, started: false }]);
+		// The same mail delivered again is kept once.
+		await postMail(other, { from: "promo@example.com", to: address, raw: rawMail({ subject: "Deal", messageId: "<p1@example.com>", body: "Buy now" }) });
+		expect((await harness.database.query("SELECT count(*)::int AS n FROM bot_mail WHERE account_id = $1 AND sender = 'promo@example.com'", [accountId])).rows[0]).toEqual({ n: 1 });
+		// The account's address tagged with a bot reaches that bot directly.
+		await postMail(front, { from: "kim@example.com", to: `${handle}+writer@bots.knightcode.dev`, raw: rawMail({ subject: "Direct", messageId: "<k3@example.com>", body: "tagged for you" }) });
+		await expect.poll(async () => (await userMessages("Writer")).find((text) => text.includes("tagged for you")), { timeout: 20_000 }).toBeDefined();
+		// New bots get no address of their own.
+		expect((await harness.database.query("SELECT count(*)::int AS n FROM bot_addresses WHERE bot_id = ANY($1)", [[bot.id, second.id]])).rows[0]).toEqual({ n: 0 });
+	}, 120_000);
+
 	// ─── Helpers ──────────────────────────────────────────────────────────────
+
+	/** The account gives up its handle, so it has no mail address and its bots' mail cannot go. */
+	async function withoutAddress(accountId: string): Promise<void> {
+		await harness.database.query("DELETE FROM handles WHERE account_id = $1", [accountId]);
+	}
 
 	/** The account's bots mailed `address` once, so mail from it starts a bot. */
 	async function wroteTo(accountId: string, address: string): Promise<void> {

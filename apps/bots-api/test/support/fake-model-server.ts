@@ -15,6 +15,9 @@
 //                                        /__requests.
 //   { memoryFor: { [text]: string } }   the notes-after-a-run helper's answer for the run whose transcript has <text>,
 //                                        once (another bot's late helper call never takes it)
+//   { routeFor: { [text]: string } }    the router's pick (a bot's name, confident) for the message holding <text>,
+//                                        once; unscripted it answers that it is unsure. Its requests are listed at
+//                                        GET /__routes, not /__requests.
 // A Reply is text, { tool, args, say? } for a tool call (with words said before it), or { calls: [{ tool, args }, ...] } for calls side by side, or { error, status } for a refused request, or { text, delayMs } for a slow answer (delayMs on a tool reply slows the call); an argument "{{last.<field>}}" takes that field of the previous tool
 // result (JSON). With nothing scripted the server answers "You said: <message>" (its first 300 characters: a
 // compaction request carries a whole transcript).
@@ -73,6 +76,9 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 	// The finish check's answers, by text of the request it checks, and what each check was asked.
 	const finishFor = new Map<string, string>();
 	const finishChecks: { input: string; answer: string }[] = [];
+	// The router's picks, by text of the message it routes, and what each routing was asked.
+	const routeFor = new Map<string, string>();
+	const routes: { system: string; user: string; answer: string }[] = [];
 	/** Every chat request's body, as sent. */
 	const bodies: string[] = [];
 	const requests: { bot?: string; model: string; user: string; recent: string; system: string; tool?: string; tools: string[]; toolBytes: number; start: number; end?: number }[] = [];
@@ -94,6 +100,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 			for (const [text, reply] of Object.entries(script.forText ?? {})) forText.set(text, reply);
 			for (const name of script.passInGroups ?? []) passing.add(name);
 			for (const [text, reply] of Object.entries((script as { finishFor?: Record<string, string> }).finishFor ?? {})) finishFor.set(text, reply);
+			for (const [text, bot] of Object.entries((script as { routeFor?: Record<string, string> }).routeFor ?? {})) routeFor.set(text, bot);
 			if (script.reset) {
 				finishFor.clear();
 				finishChecks.length = 0;
@@ -102,6 +109,7 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 		}
 		if (request.method === "GET" && url.pathname === "/__requests") return json(200, { requests });
 		if (request.method === "GET" && url.pathname === "/__finish") return json(200, { checks: finishChecks });
+		if (request.method === "GET" && url.pathname === "/__routes") return json(200, { routes });
 		if (request.method === "GET" && url.pathname === "/__echo") return json(200, { headers: request.headers });
 		if (request.method === "GET" && url.pathname === "/__seen") return json(200, { count: bodies.filter((text) => text.includes(url.searchParams.get("text") ?? "\u0000")).length });
 		if (request.method === "GET" && url.pathname === "/v1/models")
@@ -123,6 +131,22 @@ export async function startFakeModelServer(port = 0): Promise<{ url: string; ser
 			if (body.stream) {
 				response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
 				const chunk = (delta: unknown, finish: string | null) => response.write(`data: ${JSON.stringify({ id: "chatcmpl-finish", object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}) })}\n\n`);
+				chunk({ role: "assistant", content: answer }, null);
+				chunk({}, "stop");
+				return response.end("data: [DONE]\n\n");
+			}
+			return json(200, { id: `chatcmpl-${Date.now()}`, object: "chat.completion", model: body.model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: answer } }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
+		}
+		// The router of chats shared by the bots: its scripted pick, else unsure; kept apart from the bots' requests.
+		if (system.startsWith("You route the owner's message")) {
+			const input = textOf(lastUser);
+			const key = [...routeFor.keys()].find((text) => input.includes(text));
+			const answer = key === undefined ? '{"bot": "", "confidence": 0}' : JSON.stringify({ bot: routeFor.get(key), confidence: 0.9 });
+			if (key !== undefined) routeFor.delete(key);
+			routes.push({ system, user: input, answer });
+			if (body.stream) {
+				response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+				const chunk = (delta: unknown, finish: string | null) => response.write(`data: ${JSON.stringify({ id: "chatcmpl-route", object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}) })}\n\n`);
 				chunk({ role: "assistant", content: answer }, null);
 				chunk({}, "stop");
 				return response.end("data: [DONE]\n\n");

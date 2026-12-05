@@ -1111,6 +1111,7 @@ export function defaultSeed(): FakeSeed {
 				},
 			],
 			slackInstalled: true,
+			address: "raghav@bots.knightcode.dev",
 			addresses: bots.map((b) => ({ botId: b.id, address: b.email ?? "" })),
 		},
 		billing: {

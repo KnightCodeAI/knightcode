@@ -164,3 +164,37 @@ export async function addressOwner(
 	);
 	return rows[0] && { botId: rows[0].bot_id, accountId: rows[0].account_id };
 }
+
+/** The account's one mail address: its handle at the mail domain. Its bots all send from it, each under its name. */
+export const accountAddress = (handle: string, domain: string) => `${handle.toLowerCase()}@${domain}`;
+
+/** `Ada <raghav@domain>`: a bot's name, with what would break the header taken out, in front of the address. */
+export const namedAddress = (name: string, address: string) => {
+	const clean = name.replace(/[<>"\\\r\n,;]/g, "").trim();
+	return clean ? `${clean} <${address}>` : address;
+};
+
+/**
+ * Who mail to `address` is for (system scope: mail arrives before the account is known): a bot's own address, the
+ * account's address (its handle), or the account's address tagged with a bot ("raghav+ada@"), which goes to that bot.
+ * Without `botId`, the mail is routed to the bot it is for.
+ */
+export async function mailOwner(sql: Sql, address: string): Promise<{ accountId: string; botId?: string } | undefined> {
+	const own = await addressOwner(sql, address);
+	if (own) return own;
+	const [local] = address.trim().toLowerCase().split("@");
+	const [handle, tag] = (local ?? "").split("+");
+	if (!handle || handle.includes(".")) return undefined;
+	const { rows } = await sql.query<{ account_id: string }>("SELECT account_id FROM handles WHERE handle = $1", [
+		handle,
+	]);
+	const accountId = rows[0]?.account_id;
+	if (!accountId) return undefined;
+	if (!tag) return { accountId };
+	const bots = await sql.query<{ id: string; name: string }>(
+		"SELECT id, name FROM bots WHERE account_id = $1 ORDER BY sort_order, created_at",
+		[accountId],
+	);
+	const bot = bots.rows.find((row) => botPart(row.name) === tag);
+	return bot ? { accountId, botId: bot.id } : { accountId };
+}

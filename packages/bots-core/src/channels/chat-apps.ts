@@ -1,6 +1,6 @@
 // More chat apps (Discord, WhatsApp, Microsoft Teams, Google Chat, iMessage), all linked the way Telegram is: the owner
-// picks a bot in Settings, Chat apps, and sends the code shown from the chat they want linked. A direct chat then
-// carries the owner's words; in a group, words from anyone but the owner are outside text, and the bot answers only
+// gets a code in Settings, Chat apps, and sends it from the chat they want linked; the chat is then the account's, and
+// each message goes to the bot it is for (or the bot the owner pinned the chat to). A direct chat carries the owner's words; in a group, words from anyone but the owner are outside text, and the bot answers only
 // when named unless the owner chose Listen. iMessage runs through the owner's own Mac, so its codes and chats belong to
 // that account alone. Where an app needs more than a chat's id to answer it (a Discord DM channel, a Teams service
 // address, a Google Chat space), the address heard last is kept in `chat_addresses`.
@@ -10,7 +10,8 @@ import { sha256 } from "../auth/util.ts";
 import type { ChannelId, InboundMessage } from "./contract.ts";
 import { consumeLinkCode, linkFor } from "./linking.ts";
 import { setChannelTitle } from "./settings.ts";
-import type { ChannelRouting } from "./inbound.ts";
+import { type ChannelRouting, linkedText, namedInRoom } from "./inbound.ts";
+import { routeChat } from "./router.ts";
 
 /** The chat apps linked by a code, by id, as Settings names them. */
 export const CHAT_APPS = {
@@ -36,7 +37,7 @@ export const CHAT_APP_HOW: Record<ChatAppId, string> = {
 };
 
 /** What a chat app's messages need: the routing, and a way to answer a chat outside any bot's thread. */
-export type ChatAppRouting = Pick<ChannelRouting, "database" | "toBot"> & {
+export type ChatAppRouting = Pick<ChannelRouting, "database" | "toBot" | "judge"> & {
 	notice(channel: ChatAppId, externalChat: string, text: string): Promise<void>;
 };
 
@@ -79,10 +80,17 @@ export async function chatAppMessages(
 		const found = linked
 			? undefined
 			: await database.system("chat app: route", (sql) => linkFor(sql, message.channel, message.externalChat));
-		const link = found && (!accountId || found.accountId === accountId) ? found : undefined;
-		if (link) {
-			// "Mentions only": the rest of a group's talk is not for the bot.
-			if (link.mode === "mentions" && message.group && message.mentioned === false) continue;
+		const stored = found && (!accountId || found.accountId === accountId) ? found : undefined;
+		if (stored) {
+			// "Mentions only": the rest of a group's talk is not for the bots.
+			if (message.group && !(await namedInRoom(database, stored, message))) continue;
+			const link = await routeChat(database, routing.judge, stored, message.text);
+			if (!link) {
+				await routing
+					.notice(message.channel, message.externalChat, "Make a bot in KnightCode Bots first.")
+					.catch((error: unknown) => console.error(`${message.channel}: notice`, error));
+				continue;
+			}
 			const outside =
 				message.group &&
 				(await database.system("chat app: sender", (sql) => linkFor(sql, message.channel, message.directChat)))
@@ -104,9 +112,9 @@ export async function chatAppMessages(
 				message.externalChat,
 				!linked
 					? `Send the link code shown in KnightCode Bots, Settings, Chat apps.`
-					: linked.mode === "mentions"
+					: linked.botId && linked.mode === "mentions"
 						? "Linked. Mention me here to reach your bot. To have it follow the whole conversation, choose Listen in KnightCode Bots, Settings, Chat apps."
-						: "Linked. Your messages here now go to your bot.",
+						: linkedText(linked),
 			)
 			.catch((error: unknown) => console.error(`${message.channel}: notice`, error));
 	}

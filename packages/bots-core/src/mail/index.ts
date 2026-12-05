@@ -1,6 +1,7 @@
 // The mail topic (spec section 10): bots' addresses on the mail domain, mail read as text, and sending within the
 // account's limits through the mail port.
 export {
+	accountAddress,
 	AddressRefused,
 	addressOwner,
 	botAddress,
@@ -9,6 +10,8 @@ export {
 	claimBotAddress,
 	claimNameAddress,
 	DEFAULT_MAIL_DOMAIN,
+	mailOwner,
+	namedAddress,
 	refusal,
 } from "./addresses.ts";
 export {
@@ -24,7 +27,10 @@ export {
 export {
 	admitSend,
 	BOUNCE_RATE,
+	botSender,
 	emailSender,
+	MAIL_CONVERSATION_MS,
+	mailConversationBot,
 	htmlToText,
 	type MailConfig,
 	type MailAttachment,
@@ -35,6 +41,7 @@ export {
 	NEW_RECIPIENTS_PER_DAY,
 	recordBounce,
 	recordCorrespondent,
+	recordMailRoute,
 	sendMail,
 	threadHeaders,
 	verifyInboundMail,

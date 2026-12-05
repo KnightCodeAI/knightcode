@@ -6,7 +6,8 @@
 // D1 ran one send's check and record without another send between them; here the account's `mail_health` row is
 // locked for the transaction that checks and records, so two processes cannot both take the 50th place.
 import type { Database, MailSender, Sql } from "@knightcode/bots-ports";
-import { botEmail } from "./addresses.ts";
+import { SettingsStore } from "../bots/settings.ts";
+import { accountAddress, botEmail, botPart, namedAddress } from "./addresses.ts";
 import { hmacHex, sameSignature } from "../channels/slack-events.ts";
 import type {
 	ChannelDelivery,
@@ -289,6 +290,8 @@ export async function sendMail(
 		replyTo?: string;
 		references?: string[];
 		images?: OutboundImage[];
+		/** Where replies go (Reply-To), when not to `from`. */
+		replyAddress?: string;
 	},
 ): Promise<ChannelDelivery> {
 	if (!config.sender) return { ok: false, error: "email sending is not set up", retryable: false };
@@ -301,7 +304,11 @@ export async function sendMail(
 		subject: input.subject,
 		// A mail of only pictures still says what they are.
 		text: input.text.trim() || (input.images ?? []).map((image) => `[Chart: ${image.alt}]`).join("\n"),
-		headers: { "Message-ID": id, ...threadHeaders(input.replyTo, input.references) },
+		headers: {
+			"Message-ID": id,
+			...threadHeaders(input.replyTo, input.references),
+			...(input.replyAddress ? { "Reply-To": input.replyAddress } : {}),
+		},
 		...(input.images?.length
 			? { attachments: input.images.map((image) => ({ filename: image.name, type: "image/png", content: image.png })) }
 			: {}),
@@ -309,20 +316,89 @@ export async function sendMail(
 	return { ok: true, messageId: id };
 }
 
-/** The email channel: a bot's reply goes from its own address to whoever wrote. */
+/**
+ * Where a bot's mail goes from: the account's one address under the bot's name ("Ada <raghav@domain>"), with replies
+ * to the account's address tagged with the bot ("raghav+ada@domain"), so they come back to it whatever ids the mail
+ * provider gives; or, for an account without a handle, the bot's own older address.
+ */
+export async function botSender(
+	sql: Sql,
+	domain: string,
+	accountId: string,
+	botId: string,
+): Promise<{ from: string; replyAddress?: string } | undefined> {
+	const { rows } = await sql.query<{ handle: string }>("SELECT handle FROM handles WHERE account_id = $1", [accountId]);
+	const handle = rows[0]?.handle;
+	if (!handle) {
+		const own = await botEmail(sql, botId);
+		return own ? { from: own } : undefined;
+	}
+	const name = (await new SettingsStore(sql, accountId, botId).read()).name;
+	const tag = botPart(name);
+	return {
+		from: namedAddress(name, accountAddress(handle, domain)),
+		...(tag ? { replyAddress: namedAddress(name, `${handle.toLowerCase()}+${tag}@${domain}`) } : {}),
+	};
+}
+
+/** Keeps which bot a mail belongs to, so a reply to it (or the next mail from that person) finds the bot. */
+export async function recordMailRoute(
+	sql: Sql,
+	input: { messageId: string; accountId: string; botId: string; correspondent: string },
+	now = Date.now(),
+): Promise<void> {
+	await sql.query(
+		"INSERT INTO mail_routes (message_id, account_id, bot_id, correspondent, created_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (message_id) DO NOTHING",
+		[input.messageId, input.accountId, input.botId, input.correspondent.toLowerCase(), now],
+	);
+}
+
+/** How long the last bot to write with someone keeps their next mail, when it answers nothing in particular. */
+export const MAIL_CONVERSATION_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * The bot mail from `from` belongs to: the one whose mail it answers (by In-Reply-To and References), else the last
+ * one to write with that person lately. Undefined when neither says.
+ */
+export async function mailConversationBot(
+	sql: Sql,
+	accountId: string,
+	from: string,
+	references: readonly string[],
+	now = Date.now(),
+): Promise<string | undefined> {
+	if (references.length) {
+		const { rows } = await sql.query<{ bot_id: string }>(
+			"SELECT bot_id FROM mail_routes WHERE account_id = $1 AND message_id = ANY(SELECT jsonb_array_elements_text($2::jsonb)) ORDER BY created_at DESC LIMIT 1",
+			[accountId, JSON.stringify(references)],
+		);
+		if (rows[0]) return rows[0].bot_id;
+	}
+	const { rows } = await sql.query<{ bot_id: string }>(
+		"SELECT bot_id FROM mail_routes WHERE account_id = $1 AND correspondent = $2 AND created_at > $3 ORDER BY created_at DESC LIMIT 1",
+		[accountId, from.toLowerCase(), now - MAIL_CONVERSATION_MS],
+	);
+	return rows[0]?.bot_id;
+}
+
+/** The email channel: a bot's mail goes from the account's address, under the bot's name, to whoever it is for. */
 export function emailSender(config: MailConfig): ChannelSender {
 	return {
 		async send(link: ChannelLink, message: ChannelOutbound): Promise<ChannelDelivery> {
-			const from = await config.database.account(link.accountId, (sql) => botEmail(sql, link.botId));
-			if (!from) return { ok: false, error: "the bot has no email address", retryable: false };
+			const sender = await config.database.account(link.accountId, (sql) =>
+				botSender(sql, config.domain, link.accountId, link.botId),
+			);
+			if (!sender)
+				return { ok: false, error: "the bot has no email address: set your handle in Settings", retryable: false };
 			// A reply's subject is "Re: …" of the mail it answers; a new mail keeps its own.
 			const subject =
 				message.replyTo && message.subject && !/^re:/i.test(message.subject)
 					? `Re: ${message.subject}`
 					: (message.subject ?? "Message from your bot");
-			return sendMail(config, {
+			const sent = await sendMail(config, {
 				accountId: link.accountId,
-				from,
+				from: sender.from,
+				...(sender.replyAddress ? { replyAddress: sender.replyAddress } : {}),
 				to: link.externalChat,
 				subject,
 				text: message.text,
@@ -330,6 +406,20 @@ export function emailSender(config: MailConfig): ChannelSender {
 				...(message.replyTo ? { replyTo: message.replyTo } : {}),
 				...(message.references ? { references: message.references } : {}),
 			});
+			if (sent.ok && sent.messageId) {
+				const messageId = sent.messageId;
+				await config.database
+					.account(link.accountId, (sql) =>
+						recordMailRoute(sql, {
+							messageId,
+							accountId: link.accountId,
+							botId: link.botId,
+							correspondent: link.externalChat,
+						}),
+					)
+					.catch((error: unknown) => console.error("mail: route not kept", error));
+			}
+			return sent;
 		},
 	};
 }

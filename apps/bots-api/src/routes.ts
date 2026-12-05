@@ -41,7 +41,6 @@ import {
 	vaultPut,
 } from "@knightcode/bots-core/vault";
 import { listGroups } from "@knightcode/bots-core/groups";
-import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { RoutineStore } from "@knightcode/bots-core/routines";
 import { addHostEntry, COMPUTER_DENIED_NOTE, historyPage, viewOfFrames } from "@knightcode/bots-core/threads";
 import { answerClientApproval, approvalSettings, botApprovals, clientApproval, type GateContext, getApproval, replayRule, updateApprovalSettings } from "@knightcode/bots-core/approvals";
@@ -235,8 +234,6 @@ export async function newBot(deps: RouteDependencies, principal: Principal, { te
 				...(model ? { model } : {}),
 				name: fields.name,
 			});
-			// Its address from its name, when that makes a free one.
-			await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, created.id, principal.accountId, fields.name);
 			// A Chief of Staff (spec section 11) is the template that uses the management tools.
 			if (template?.manager) {
 				const store = new SettingsStore(sql, principal.accountId, created.id);
@@ -437,14 +434,7 @@ export const HANDLERS: Handlers = {
 	updateBot: async (deps, principal, { botId, ...patch }) => {
 		await refuseUnknownModel(deps, principal, patch.model);
 		const bot = await botCall(() =>
-			inAccount(deps, principal, async (sql) => {
-				const before = patch.name !== undefined ? (await botEntity(sql, principal.accountId, await ownedBot(sql, botId))).name : undefined;
-				const updated = await updateBot(sql, principal.accountId, botId, defined(patch) as Partial<Bot>);
-				if (before === undefined || updated.name === before) return updated;
-				// A new name brings its address; the old one keeps delivering.
-				await claimNameAddress(sql, deps.channelRoutes.mailDomain, (await readAccount(sql, principal.accountId)).handle, botId, principal.accountId, updated.name);
-				return botEntity(sql, principal.accountId, botId);
-			}),
+			inAccount(deps, principal, (sql) => updateBot(sql, principal.accountId, botId, defined(patch) as Partial<Bot>)),
 		);
 		if (patch.model !== undefined) await deps.modelChanged(principal, botId, bot.model);
 		// Its tools follow its powers and the owner's switches, from its next request.

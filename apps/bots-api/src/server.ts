@@ -50,7 +50,8 @@ import { jobKeys } from "@knightcode/bots-ports";
 import { scopedDatabase } from "@knightcode/bots-db";
 import { createApp } from "./app.ts";
 import { holdDiscordGateway, meetingStatus } from "@knightcode/bots-adapters";
-import { type ChatAppRouting } from "@knightcode/bots-core/channels";
+import { type ChatAppRouting, type RouteJudge } from "@knightcode/bots-core/channels";
+import { modelHelper } from "@knightcode/bots-core/memory";
 import { botFrame, botModelChanged, type BotWork } from "./bot-frames.ts";
 import type { ApiComposition } from "./composition.ts";
 import { stopAccountBots } from "./stop-bots.ts";
@@ -94,10 +95,15 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 	const tellBot = (accountId: string, botId: string, note: string, requestId: string) =>
 		wakeRun(pool, runnerRef!, accountId, botId, { requestId, content: note, whenBusy: "followUp", afterCard: true });
 	const channels = openChannels(composition.channels, { database, kek: composition.kek, sessionSecret: composition.sessionSecret, appOrigin: composition.appOrigin });
+	// A message in a chat shared by the account's bots that names none of them: the router model (the owner's Routing
+	// helper, else the main bot's model) picks the bot it is for.
+	const judge: RouteJudge = (accountId, model, system, user) =>
+		modelHelper(accountModels(composition.models, accountCredentials(database, composition.kek, accountId)), model)(system, user);
 	// The chat apps linked by a code hand their messages to bots as Telegram's do; Discord's arrive over its gateway,
 	// which one process holds at a time.
 	const chatRouting: ChatAppRouting = {
 		database,
+		judge,
 		toBot: (link, inbound, options) =>
 			channelToBot(pool, database, runnerRef!, link, inbound, options, {
 				senders: channels.senders,
@@ -357,6 +363,7 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 			channels: {
 				routing: {
 					database,
+					judge,
 					toBot: (link, inbound, options) =>
 						channelToBot(pool, database, runner, link, inbound, options, {
 							senders: channels.senders,
@@ -407,7 +414,8 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 							[install.team, install.accountId, install.ownerUserId ?? null],
 						),
 					);
-					await credentials(install.accountId).modify(`slack:${install.team}`, async () => ({ type: "api_key", key: install.token }));
+					// The scopes granted say whether answers may go under each bot's name.
+					await credentials(install.accountId).modify(`slack:${install.team}`, async () => ({ type: "api_key", key: install.token, ...(install.scope ? { scope: install.scope } : {}) }));
 					return "installed";
 				},
 			},

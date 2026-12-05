@@ -115,3 +115,13 @@ export function toSlackMrkdwn(markdown: string): string {
 		.replace(/^(\s*)[-*]\s+/gm, "$1• ");
 	return restore(out);
 }
+
+/**
+ * A message led by the name of the bot speaking ("**Ada:** ..."), for chats shared by the account's bots. A message
+ * starting with a block (a heading, list, quote or code) keeps it on its own line under the name.
+ */
+export function speakerLine(name: string, markdown: string): string {
+	if (!markdown.trim()) return markdown;
+	const block = /^\s*(?:#|```|[-*+] |\d+[.)] |>|\|)/.test(markdown);
+	return `**${name}:**${block ? "\n" : " "}${markdown.trimStart()}`;
+}

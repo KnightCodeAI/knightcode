@@ -301,13 +301,14 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect(await runsOf(client, routine.id)).toHaveLength(2);
 	}, 60_000);
 
-	it("fires an email routine at an address the bot got from its name, and at an older one", async () => {
+	it("fires an email routine at the account's address, tagged with the bot, and at the bot's older address", async () => {
 		const { client, bot, address, handle } = await owner("Named");
 		const routine = await create(client, bot.id, { name: "Inbox", prompt: "Read it.", triggers: [{ kind: "email" }], grant: reviewGrant });
 		await client.patch(`/api/bots/${bot.id}`, { name: "Renamed" });
-		await mailTo(`renamed.${handle}@bots.knightcode.dev`, "hi");
+		await mailTo(`${handle}@bots.knightcode.dev`, "hi");
+		await mailTo(`${handle}+renamed@bots.knightcode.dev`, "tagged");
 		await mailTo(address, "again");
-		expect((await runsOf(client, routine.id)).map((run) => run.startedBy)).toEqual(["email", "email"]);
+		expect((await runsOf(client, routine.id)).map((run) => run.startedBy)).toEqual(["email", "email", "email"]);
 	}, 60_000);
 
 	it("coalesces missed schedule firings into one catch-up run, and arms the bot's alarm for the next", async () => {

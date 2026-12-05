@@ -1371,7 +1371,8 @@ export const ROUTES = [
 		"createTelegramCode",
 		"POST",
 		"/api/channels/telegram/code",
-		Obj({ botId: Id }),
+		/** Without a bot the chat is shared by all of them; with one it is pinned to it. */
+		Obj({ botId: Opt(Id) }),
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
 	route("slackInstall", "POST", "/api/channels/slack/install", None, Url),
@@ -1379,16 +1380,16 @@ export const ROUTES = [
 		"createSlackChannelCode",
 		"POST",
 		"/api/channels/slack/code",
-		Obj({ botId: Id }),
+		Obj({ botId: Opt(Id) }),
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
-	route("linkSlackDms", "POST", "/api/channels/slack/dms", Obj({ botId: Id }), ChannelLinkSchema),
-	/** A code to link a chat in Discord, WhatsApp, Teams, Google Chat or iMessage to a bot. */
+	route("linkSlackDms", "POST", "/api/channels/slack/dms", Obj({ botId: Opt(Id) }), ChannelLinkSchema),
+	/** A code to link a chat in Discord, WhatsApp, Teams, Google Chat or iMessage: shared by the bots, or pinned to one. */
 	route(
 		"createChatAppCode",
 		"POST",
 		"/api/channels/apps/:app/code",
-		Obj({ app: ChatAppIdSchema, botId: Id }),
+		Obj({ app: ChatAppIdSchema, botId: Opt(Id) }),
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
 	/** The owner's iMessage server (BlueBubbles on their Mac): checked, kept, and its webhook registered. */
@@ -1407,7 +1408,13 @@ export const ROUTES = [
 		"updateChannelLink",
 		"PATCH",
 		"/api/channels/links/:id",
-		Obj({ id: Id, botId: Opt(Id), mode: Opt(ChannelLinkSchema.properties.mode), rules: Opt(Type.String()) }),
+		/** `botId` pins the conversation to a bot; null shares it with every bot again. */
+		Obj({
+			id: Id,
+			botId: Opt(Type.Union([Id, Type.Null()])),
+			mode: Opt(ChannelLinkSchema.properties.mode),
+			rules: Opt(Type.String()),
+		}),
 		ChannelLinkSchema,
 	),
 	route("deleteChannelLink", "DELETE", "/api/channels/links/:id", Obj({ id: Id }), Ok),

@@ -41,6 +41,19 @@ export interface ChannelLink {
 	accountId: string;
 	botId: string;
 	mode: "direct" | "mentions" | "listen";
+	/**
+	 * The chat is the account's, shared by its bots, and this message was routed to `botId`: replies say which bot
+	 * is speaking. Absent for a chat pinned to one bot.
+	 */
+	routed?: boolean;
+}
+
+/** A linked chat as stored: the account's, pinned to `botId` or (without it) routed message by message. */
+export interface StoredLink extends Omit<ChannelLink, "botId" | "routed"> {
+	botId?: string;
+	/** The bot a routed chat was talking to last, and when. */
+	lastBotId?: string;
+	lastRoutedAt?: number;
 }
 
 /** A picture to send with a message, and the text to send in its place where the picture cannot go. */
@@ -66,6 +79,8 @@ export interface ChannelOutbound {
 	 * or that it was not taken (paused, a cap reached). Chat apps send each alike; work sent through the API records it.
 	 */
 	purpose?: "reply" | "progress" | "waiting" | "refused";
+	/** The bot speaking in a chat shared by the account's bots: Slack posts under its name, other apps lead with it. */
+	speaker?: string;
 }
 
 export type ChannelDelivery = { ok: true; messageId?: string } | { ok: false; error: string; retryable: boolean };

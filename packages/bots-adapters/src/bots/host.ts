@@ -438,7 +438,6 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 							database,
 							models: config.models,
 							kek: config.kek,
-							...(config.channels?.mailDomain ? { mailDomain: config.channels.mailDomain } : {}),
 							...(config.desktop ? { relay: config.desktop } : {}),
 						},
 						accountId,
@@ -470,7 +469,9 @@ export function createBotHost(pool: pg.Pool, config: BotHostConfig): BotHost {
 					: []),
 				...memory.tools,
 				// Its mailbox, where a bot has mail at all.
-				...(config.channels?.mailDomain ? (inboxTools({ database, accountId, botId }) as ToolRegistration[]) : []),
+				...(config.channels?.mailDomain
+					? (inboxTools({ database, accountId, botId, mailDomain: config.channels.mailDomain }) as ToolRegistration[])
+					: []),
 				...skills.tools,
 				messageBotTool({
 					directory: { bots: () => otherBots(database, accountId, botId) },

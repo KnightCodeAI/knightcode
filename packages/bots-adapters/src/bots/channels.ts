@@ -59,7 +59,7 @@ export interface BotChannelsConfig {
 	 * the chat is told, or undefined when no approval waits (the message then goes to the bot).
 	 */
 	approvals?: (link: ChannelLink, decision: "allow" | "deny") => Promise<string | undefined>;
-	/** The domain bots' addresses are on (a renamed bot claims its new name's address). */
+	/** The bots' mail domain: with it, each bot has its inbox tools (its mail arrives at the account's address). */
 	mailDomain?: string;
 }
 

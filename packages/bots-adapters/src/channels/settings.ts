@@ -7,7 +7,15 @@
 // (TEAMS_TENANT_ID for a single-tenant app) Microsoft Teams; GOOGLE_CHAT_AUDIENCE (the project number) and
 // GOOGLE_CHAT_SERVICE_ACCOUNT (the key file's JSON) Google Chat. iMessage is each owner's own server, set in Settings. TELEGRAM_API_URL, SLACK_API_URL, SLACK_OAUTH_URL and
 // CLOUDFLARE_EMAIL_API_URL point at emulators in tests and development. A channel not set up answers "not set up".
-import { type ChannelSenders, type ChatAppId, notSetUp } from "@knightcode/bots-core/channels";
+import {
+	type ChannelId,
+	type ChannelSender,
+	type ChannelSenders,
+	type ChatAppId,
+	notSetUp,
+	speakerLine,
+} from "@knightcode/bots-core/channels";
+import { SettingsStore } from "@knightcode/bots-core/bots";
 import { DEFAULT_MAIL_DOMAIN, emailSender, type MailConfig } from "@knightcode/bots-core/mail";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import type { Database, MailSender } from "@knightcode/bots-ports";
@@ -174,6 +182,15 @@ export function openChannels(
 				(await accountCredentials(edges.database, edges.kek, accountId).read(`slack:${team}`)) as
 					{ key?: string } | undefined
 			)?.key,
+		canRename: async (accountId, team) =>
+			(
+				(
+					(await accountCredentials(edges.database, edges.kek, accountId).read(`slack:${team}`)) as
+						{ scope?: string } | undefined
+				)?.scope ?? ""
+			)
+				.split(",")
+				.includes("chat:write.customize"),
 	});
 	const mail: MailConfig = { database: edges.database, sender: settings.mail, domain: settings.mailDomain };
 	const dc = settings.discord ? discord(settings.discord, edges.database) : undefined;
@@ -185,17 +202,18 @@ export function openChannels(
 		appOrigin: edges.appOrigin,
 	});
 	const apps = { discord: dc, whatsapp: wa, teams: ms, googlechat: gc, imessage: im } as const;
+	const said = (channel: ChannelId, sender: ChannelSender) => speaking(edges.database, channel, sender);
 	return {
 		senders: {
-			telegram: tg?.sender ?? notSetUp("Telegram is not set up"),
-			slack: sl.sender,
+			telegram: said("telegram", tg?.sender ?? notSetUp("Telegram is not set up")),
+			slack: said("slack", sl.sender),
 			email: emailSender(mail),
 			api: apiSender(edges.database),
-			discord: dc?.sender ?? notSetUp("Discord is not set up"),
-			whatsapp: wa?.sender ?? notSetUp("WhatsApp is not set up"),
-			teams: ms?.sender ?? notSetUp("Microsoft Teams is not set up"),
-			googlechat: gc?.sender ?? notSetUp("Google Chat is not set up"),
-			imessage: im.sender,
+			discord: said("discord", dc?.sender ?? notSetUp("Discord is not set up")),
+			whatsapp: said("whatsapp", wa?.sender ?? notSetUp("WhatsApp is not set up")),
+			teams: said("teams", ms?.sender ?? notSetUp("Microsoft Teams is not set up")),
+			googlechat: said("googlechat", gc?.sender ?? notSetUp("Google Chat is not set up")),
+			imessage: said("imessage", im.sender),
 		},
 		...(dc ? { discord: dc } : {}),
 		...(wa ? { whatsapp: wa } : {}),
@@ -212,5 +230,25 @@ export function openChannels(
 		slack: sl,
 		mail,
 		...(settings.inboundMailSecret ? { inboundMailSecret: settings.inboundMailSecret } : {}),
+	};
+}
+
+/**
+ * A chat app's sender that says which bot is speaking in a chat shared by the account's bots: Slack gets the bot's
+ * name to post under, every other app has the message lead with it. A chat pinned to one bot is sent as it is.
+ */
+function speaking(database: Database, channel: ChannelId, sender: ChannelSender): ChannelSender {
+	return {
+		async send(link, message) {
+			if (!link.routed || !link.botId) return sender.send(link, message);
+			const name = await database
+				.account(link.accountId, async (sql) => (await new SettingsStore(sql, link.accountId, link.botId).read()).name)
+				.catch(() => undefined);
+			if (!name) return sender.send(link, message);
+			return sender.send(
+				link,
+				channel === "slack" ? { ...message, speaker: name } : { ...message, text: speakerLine(name, message.text) },
+			);
+		},
 	};
 }

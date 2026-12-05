@@ -4,7 +4,6 @@
 // shows as one card with Undo. Copied from the Worker's BotObject (#settingsRules, #changedFromChat, undoSettings,
 // #settingsChanged); their edges changed to the account's Postgres scope, the bot's queued input and the fanout.
 import { getSupportedThinkingLevels } from "@knightcode/ai/models";
-import { readAccount } from "@knightcode/bots-core/account";
 import { isOutside } from "@knightcode/bots-core/approvals";
 import {
 	accountModels,
@@ -17,7 +16,6 @@ import {
 	modelCostNote,
 	updateBotFromChat,
 } from "@knightcode/bots-core/bots";
-import { claimNameAddress } from "@knightcode/bots-core/mail";
 import { addCard } from "@knightcode/bots-core/threads";
 import { accountCredentials } from "@knightcode/bots-core/vault";
 import { appendAccountEvent, publish, topics } from "@knightcode/bots-db";
@@ -33,8 +31,6 @@ export interface SelfSettingsConfig {
 	database: Database;
 	models: ModelsConfig;
 	kek: CryptoKey;
-	/** The domain bots' addresses are on, for a new name's address. */
-	mailDomain?: string;
 	/** The desktop relay, so a model on a local server counts as the owner's. */
 	relay?: DesktopRelay;
 }
@@ -104,7 +100,7 @@ export async function undoOwnSettings(
 	return changed.restored;
 }
 
-/** In the change's transaction: the new model queued for the run, and a new name's address claimed. */
+/** In the change's transaction: the new model queued for the run. */
 async function applied(
 	config: SelfSettingsConfig,
 	sql: Sql,
@@ -113,15 +109,6 @@ async function applied(
 	before: BotSettings,
 	next: BotSettings,
 ): Promise<void> {
-	if (next.name !== before.name && config.mailDomain)
-		await claimNameAddress(
-			sql,
-			config.mailDomain,
-			(await readAccount(sql, accountId)).handle,
-			botId,
-			accountId,
-			next.name,
-		);
 	const modelChanged = JSON.stringify(next.model) !== JSON.stringify(before.model);
 	if ((modelChanged && next.model) || next.thinking !== before.thinking)
 		await queueInput(sql, accountId, botId, {

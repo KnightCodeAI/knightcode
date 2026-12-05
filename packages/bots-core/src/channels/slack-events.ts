@@ -9,6 +9,8 @@ const WINDOW_SECONDS = 5 * 60;
 type SlackEventBody = {
 	type?: string;
 	team_id?: string;
+	/** The app the delivery is for: a post by it (under a bot's name) is its own. */
+	api_app_id?: string;
 	authorizations?: { user_id?: string }[];
 	event?: {
 		type?: string;
@@ -20,7 +22,8 @@ type SlackEventBody = {
 		bot_id?: string;
 		subtype?: string;
 		username?: string;
-		bot_profile?: { name?: string };
+		app_id?: string;
+		bot_profile?: { name?: string; app_id?: string };
 	};
 };
 
@@ -92,6 +95,9 @@ export function slackChannelMessages(raw: string): InboundMessage[] {
 	if ((event.subtype && event.subtype !== "bot_message") || !event.channel || !event.text) return [];
 	const self = body.authorizations?.[0]?.user_id;
 	if (self && event.user === self) return [];
+	// A bot's reply goes out under the bot's name, from this same app: never heard again as someone's post.
+	const app = event.app_id ?? event.bot_profile?.app_id;
+	if (app && app === body.api_app_id) return [];
 	const author = event.bot_id ? `bot:${event.bot_profile?.name ?? event.username ?? event.bot_id}` : (event.user ?? "");
 	const mentioned = !!self && event.text.includes(`<@${self}>`);
 	// The app's own mention is how the message reached the bot, not part of what was said.

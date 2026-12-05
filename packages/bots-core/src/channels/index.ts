@@ -22,6 +22,7 @@ export {
 	type InboundMessage,
 	notSetUp,
 	type OutboundImage,
+	type StoredLink,
 } from "./contract.ts";
 export {
 	CHAT_APP_HOW,
@@ -35,16 +36,33 @@ export {
 	saveChatAddress,
 	toPlainText,
 } from "./chat-apps.ts";
-export { splitMarkdown, toSlackMrkdwn, toTelegramHtml } from "./format.ts";
+export { speakerLine, splitMarkdown, toSlackMrkdwn, toTelegramHtml } from "./format.ts";
 export {
 	type ChannelRouting,
 	type InboundMail,
+	linkedText,
+	namesABot,
 	receiveMail,
 	slackChannelPost,
 	slackDirect,
 	telegramMessages,
 } from "./inbound.ts";
-export { consumeLinkCode, issueLinkCode, linkFor, setLink, slackInstaller } from "./linking.ts";
+export { consumeLinkCode, issueLinkCode, linkFor, noteRouted, setLink, slackInstaller } from "./linking.ts";
+export {
+	FOLLOW_UP_MS,
+	mainBot,
+	namedBot,
+	pickBot,
+	type RouteCandidate,
+	routeCandidates,
+	routeChat,
+	type RouteHow,
+	type RouteJudge,
+	type RoutePick,
+	routerAnswer,
+	routerPrompt,
+	ROUTER_MIN_CONFIDENCE,
+} from "./router.ts";
 export {
 	channelInputText,
 	channelRequestId,

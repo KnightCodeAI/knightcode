@@ -210,7 +210,7 @@ export const THREAD_HANDLERS: Handlers = {
 				throw new HttpError(400, "invalid", "that card is not a settings change");
 		});
 		await undoOwnSettings(
-			{ pool: deps.pool, database: deps.database, models: deps.models, kek: deps.kek, mailDomain: deps.channelRoutes.mailDomain },
+			{ pool: deps.pool, database: deps.database, models: deps.models, kek: deps.kek },
 			principal.accountId,
 			botId,
 		);
