@@ -78,7 +78,9 @@ export function AddServer({ onClose }: { onClose: () => void }) {
 	};
 
 	const address = url.trim();
-	const https = /^https:\/\/[^\s/]+/.test(address);
+	// A plain-http address on this machine goes to the server, which takes it only in development (its allowed private
+	// hosts) and says why otherwise; anything else must be https.
+	const https = /^https:\/\/[^\s/]+/.test(address) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(address);
 	const auth: ServerAuth = {
 		kind,
 		...(kind === "token" || kind === "header" ? { token } : {}),
