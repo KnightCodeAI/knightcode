@@ -1,6 +1,6 @@
 // apps/bots/web/e2e/skill-files.e2e.ts: a skill's files in the skills library: added in the editor, kept when the skill
 // is saved, opened again from the server, and listed in a GitHub preview before they are brought.
-import { expect, test } from "./fixtures.ts";
+import { expect, REAL, test } from "./fixtures.ts";
 
 test("a skill keeps the files added in its editor, and they open again after saving", async ({ page }) => {
 	await page.goto("/skills");
@@ -32,7 +32,7 @@ test("a skill keeps the files added in its editor, and they open again after sav
 	await editor.getByRole("button", { name: "Save" }).click();
 
 	// Listed with its files, and they open from the server.
-	await expect(page.getByRole("button", { name: /csv-report 2 files · Summarize a CSV file/ })).toBeVisible();
+	await expect(page.getByRole("button", { name: /csv-report .*2 files · .*Summarize a CSV file/ })).toBeVisible();
 	await page.getByRole("button", { name: "Edit csv-report" }).click();
 	const saved = page.getByRole("dialog", { name: "csv-report" });
 	// Saved: no longer marked new.
@@ -46,10 +46,11 @@ test("a skill keeps the files added in its editor, and they open again after sav
 	await saved.getByRole("button", { name: "Remove scripts/summarize.py" }).click();
 	await expect(saved.getByText("1 file is removed when you save.")).toBeVisible();
 	await saved.getByRole("button", { name: "Save" }).click();
-	await expect(page.getByRole("button", { name: /csv-report 1 file · / })).toBeVisible();
+	await expect(page.getByRole("button", { name: /csv-report .*1 file · / })).toBeVisible();
 });
 
 test("a GitHub preview lists each skill's files, and adding brings them", async ({ page }) => {
+	test.skip(REAL, "the real backend reads the real GitHub, where acme/skills has no skills");
 	await page.goto("/skills");
 	await page.getByRole("button", { name: "From GitHub" }).click();
 	const dialog = page.getByRole("dialog", { name: "Add skills from GitHub" });
@@ -57,5 +58,5 @@ test("a GitHub preview lists each skill's files, and adding brings them", async 
 	await dialog.getByRole("button", { name: "Preview" }).click();
 	await expect(dialog.getByText(/2 files · /)).toBeVisible();
 	await dialog.getByRole("button", { name: "Add 1 skill" }).click();
-	await expect(page.getByRole("button", { name: /release-notes 2 files · / })).toBeVisible();
+	await expect(page.getByRole("button", { name: /release-notes .*2 files · / })).toBeVisible();
 });

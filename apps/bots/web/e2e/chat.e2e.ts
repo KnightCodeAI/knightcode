@@ -24,7 +24,9 @@ test("approval card answers once and stays answerable while chatting", async ({ 
 	// KnightCode's own baseline of the approval card (the reference has none to compare with).
 	await expect(page.locator('[data-card="approval"]').first()).toHaveScreenshot("approval-card.png");
 	await page.getByRole("button", { name: "Allow", exact: true }).click();
-	await expect(page.getByTestId("approval-state")).toHaveText("Allowed");
+	// Answered once. What became of the action follows "Allowed" when the server knows it (2026-11-25): the seeded
+	// action has no sender behind it on the real backend, so there it stays "Allowed, sending".
+	await expect(page.getByTestId("approval-state")).toHaveText(/^Allowed/);
 });
 test("takeover card asks for the user's hand on the screen", async ({ page }) => {
 	await page.goto("/bots/social?pane=closed");

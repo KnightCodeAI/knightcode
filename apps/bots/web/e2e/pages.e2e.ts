@@ -6,7 +6,8 @@ test("page blocks render safely and the inbox spans bots", async ({ page }) => {
 	await expect(page.locator("script[data-from-page]")).toHaveCount(0);
 	await expect(page.getByRole("img", { name: /chart/i })).toBeVisible();
 	await page.goto("/inbox");
-	await expect(page.getByRole("listitem")).toContainText(["Reviewer", "Inbox"]);
+	// Each bot's items sit under its own heading (2026-11-28), in sidebar order.
+	await expect(page.getByRole("heading", { level: 2 })).toContainText(["Reviewer", "Inbox"]);
 	await page.goto("/?away=5h");
 	await expect(page.getByRole("heading", { name: "While you were away" })).toBeVisible();
 });

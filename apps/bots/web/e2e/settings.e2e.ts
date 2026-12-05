@@ -7,11 +7,12 @@ test("billing enforces the $5 minimum and shows the fee", async ({ page }) => {
 	await expect(page.getByRole("button", { name: "Add credits" })).toBeDisabled();
 	for (const amount of ["$5", "$15", "$25"]) await expect(page.getByRole("button", { name: amount })).toBeVisible();
 });
-test("vault never shows values and bot emails are human-friendly", async ({ page }) => {
+test("vault never shows values and the bots' one email address is human-friendly", async ({ page }) => {
 	await page.goto("/settings/vault");
 	await expect(page.getByTestId("vault-value")).toHaveCount(0);
 	await page.goto("/settings/channels");
-	await expect(page.getByText(/^reviewer\.[a-z0-9-]{3,20}@bots\.knightcode\.dev$/)).toBeVisible();
+	// One address per account, the owner's handle: every bot sends from it under its own name.
+	await expect(page.getByText(/^[a-z0-9-]{3,20}@bots\.knightcode\.dev$/)).toBeVisible();
 });
 test("onboarding checklist items disappear when done", async ({ page }) => {
 	await page.goto("/?onboarding=1");

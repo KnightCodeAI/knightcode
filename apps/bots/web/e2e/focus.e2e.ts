@@ -73,7 +73,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 			await expect(input).toHaveCSS("outline-style", "none");
 			const border = await input.evaluate((element) => {
 				const style = getComputedStyle(element);
-				return style.getPropertyValue("--kb-color-border-strong").trim();
+				return style.getPropertyValue("--kb-color-text-tertiary").trim();
 			});
 			await expect(input).toHaveCSS("border-top-color", border);
 		});

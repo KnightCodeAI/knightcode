@@ -44,6 +44,8 @@ export class FakeComputerProvider implements ComputerProvider {
 	readonly stepsActs: { do: string; name: string; text?: string }[] = [];
 	/** Each bot user's visits to the steps site, in hundreds: its refs start at 101 on its first visit. */
 	readonly #stepsVisits = new Map<string, number>();
+	/** The titles of pages that really loaded (through the home route), by bot user and address. */
+	readonly #loadedTitles = new Map<string, string>();
 	/** When each bot user's tab video started, while one runs. */
 	readonly #recording = new Map<string, number>();
 	/** The bytes each open screen sent the display, after the screen's filter. */
@@ -340,7 +342,13 @@ export class FakeComputerProvider implements ComputerProvider {
 		}
 		// A page that really loaded (through the home route): its own title.
 		const loaded = page && /<title>([^<]*)<\/title>/i.exec(page.body)?.[1];
-		if (loaded) return { url, title: loaded };
+		if (loaded) {
+			this.#loadedTitles.set(`${botUser} ${url}`, loaded);
+			return { url, title: loaded };
+		}
+		// Read again (browser_navigate reads the page it opened), it keeps its title, as Chrome's tab does.
+		const kept = request.action === "snapshot" ? this.#loadedTitles.get(`${botUser} ${url}`) : undefined;
+		if (kept) return { url, title: kept };
 		// A sign-in page, until its site is signed in: /login shows a password box, /verify a box for a code.
 		const path = new URL(url).pathname;
 		const signIn =

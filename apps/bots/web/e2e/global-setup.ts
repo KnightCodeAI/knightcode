@@ -141,6 +141,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 		CLOUDFLARE_EMAIL_API_URL: mailUrl,
 		INBOUND_MAIL_SECRET: inboundMailSecret,
 		STRIPE_WEBHOOK_SECRET: "e2e-stripe-webhook-secret",
+		// Stripe test mode's single-use cards (the published test card, nothing charged): live Stripe issues none
+		// until agent payments access is granted.
+		BOTS_DEV_PAYMENTS: "test",
 		GITHUB_APP_ID: "4242",
 		GITHUB_APP_PRIVATE_KEY: appKey,
 		GITHUB_APP_WEBHOOK_SECRET: githubWebhookSecret,

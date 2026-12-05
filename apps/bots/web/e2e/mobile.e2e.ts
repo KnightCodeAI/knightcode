@@ -10,6 +10,8 @@ test("phone layout has no horizontal scroll and is installable", async ({ page }
 	await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
 	await page.goto("/bots/reviewer");
 	await expect(page.getByRole("textbox", { name: "Message" })).toBeInViewport();
+	// The chat as it reads once loaded: the real backend sends the history over the socket after the page opens.
+	await expect(page.getByRole("log").getByText("I left both as review comments.")).toBeVisible();
 	await expect(page).toHaveScreenshot("phone-chat.png");
 });
 

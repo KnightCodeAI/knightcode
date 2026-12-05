@@ -1,5 +1,5 @@
 // Behaviours the Part 1 review found missing or broken, each driven the way a person would hit it.
-import { expect, test } from "./fixtures.ts";
+import { expect, REAL, test } from "./fixtures.ts";
 
 test("a bot's computer access can be turned off, with the warning about connector blocks", async ({ page }) => {
 	await page.goto("/bots/reviewer/settings?edit=1");
@@ -43,6 +43,7 @@ test("an archived bot stays findable after the list reloads", async ({ page }) =
 });
 
 test("discarding a recording mid-way stops it and hands control back", async ({ page }) => {
+	test.skip(REAL, "the real backend seeds no running computer and serves no fake screen viewer");
 	await page.goto("/bots/reviewer/computer?teach=1");
 	await page.getByRole("button", { name: "Start recording" }).click();
 	await expect(page.getByText("You're in control")).toBeVisible();

@@ -3,6 +3,7 @@ import { defaultSeed } from "@knightcode/bots-protocol";
 import { expect, REAL, shownView, test } from "./fixtures.ts";
 import { compareToReference } from "./reference/compare.ts";
 test("take control, release, maintenance and teach", async ({ page }) => {
+	test.skip(REAL, "the real backend seeds no running computer and serves no fake screen viewer");
 	await page.goto("/bots/reviewer/computer");
 	await page.getByRole("button", { name: "Open computer" }).click();
 	// The full view holds only Exit fullscreen, as the reference does; the tools stay in the tab.
@@ -44,6 +45,7 @@ test("pressing the screen while watching pulses Take control and says how to cli
 	await expect(page.locator(".kb-computer-full__hint[data-shown]")).toHaveCount(0, { timeout: 4000 });
 });
 test("a takeover opens in control, and Done answers the card and hands the screen back in view", async ({ page }) => {
+	test.skip(REAL, "the real backend seeds no running computer and serves no fake screen viewer");
 	await page.goto("/bots/reviewer/computer?control=1&handoff=card-1");
 	await expect(page.getByText("You're in control")).toBeVisible();
 	await page.getByRole("button", { name: "Done, return to Reviewer" }).click();
@@ -108,6 +110,7 @@ test("the pane's frame offers Take over when the bot asks for the owner", async 
 	await expect.poll(() => shownView(page)).toMatch(/control=1&handoff=/);
 });
 test("teaching: the banner records, the pane shows the recording, Stop & save drafts the skill into the chat", async ({ page }) => {
+	test.skip(REAL, "the real backend seeds no running computer and serves no fake screen viewer; the real path is the stop-condition teaching test");
 	await page.goto("/bots/reviewer/computer?teach=1");
 	await page.getByRole("button", { name: "Start recording" }).click();
 	await expect(page.getByText("Reviewer is watching and learning")).toBeVisible();
