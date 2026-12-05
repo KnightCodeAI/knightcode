@@ -128,6 +128,7 @@ export function Sidebar({ route, onSearch, header }: SidebarProps) {
 				text: `Couldn't ${item.pinned === pin ? "move" : pin ? "pin" : "unpin"} ${item.name}`,
 				detail: "Try again.",
 				tone: "error",
+				bot: isGroup(item) ? undefined : item,
 			});
 		}
 	};
@@ -605,8 +606,15 @@ function BotMenu({
 }) {
 	const store = useStore();
 	const toast = useToast();
-	const patch = async (update: Promise<Bot>) => {
-		const next = await update;
+	/** Applies a change to the bot; if it fails, says so with the bot's sad face and gives back nothing. */
+	const patch = async (update: Promise<Bot>, failed: string): Promise<Bot | undefined> => {
+		let next: Bot;
+		try {
+			next = await update;
+		} catch {
+			toast({ text: failed, detail: "Try again.", tone: "error", bot });
+			return undefined;
+		}
 		store.set<BotList>(BOTS, (list) => list && { ...list, bots: list.bots.map((b) => (b.id === next.id ? next : b)) });
 		// Archiving and restoring move a bot between the two lists.
 		store.reload(BOTS);
@@ -632,13 +640,23 @@ function BotMenu({
 		>
 			<MenuItem
 				icon={bot.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-				onSelect={() => void patch(store.api.updateBot({ botId: bot.id, pinned: !bot.pinned }))}
+				onSelect={() =>
+					void patch(
+						store.api.updateBot({ botId: bot.id, pinned: !bot.pinned }),
+						`Couldn't ${bot.pinned ? "unpin" : "pin"} ${bot.name}`,
+					)
+				}
 			>
 				{bot.pinned ? "Unpin" : "Pin"}
 			</MenuItem>
 			<MenuItem
 				icon={<Inbox size={14} />}
-				onSelect={() => void patch(store.api.markUnread({ botId: bot.id, unread: bot.unread === 0 }))}
+				onSelect={() =>
+					void patch(
+						store.api.markUnread({ botId: bot.id, unread: bot.unread === 0 }),
+						`Couldn't mark ${bot.name} ${bot.unread === 0 ? "unread" : "read"}`,
+					)
+				}
 			>
 				{bot.unread === 0 ? "Mark unread" : "Mark read"}
 			</MenuItem>
@@ -674,20 +692,26 @@ function BotMenu({
 			<MenuSeparator />
 			{!bot.archived &&
 				(bot.paused ? (
-					<MenuItem icon={<Play size={14} />} onSelect={() => void patch(store.api.resumeBot({ botId: bot.id }))}>
+					<MenuItem
+						icon={<Play size={14} />}
+						onSelect={() => void patch(store.api.resumeBot({ botId: bot.id }), `${bot.name} did not resume`)}
+					>
 						Resume
 					</MenuItem>
 				) : (
 					<MenuItem
 						icon={<Pause size={14} />}
 						onSelect={async () => {
-							await patch(store.api.pauseBot({ botId: bot.id }));
+							if (!(await patch(store.api.pauseBot({ botId: bot.id }), `${bot.name} did not pause`))) return;
 							toast({
 								text: `${bot.name} paused`,
 								detail: "Nothing new starts until you resume it.",
 								bot,
 								mood: "sleeping",
-								action: { label: "Resume", onAction: () => void patch(store.api.resumeBot({ botId: bot.id })) },
+								action: {
+									label: "Resume",
+									onAction: () => void patch(store.api.resumeBot({ botId: bot.id }), `${bot.name} did not resume`),
+								},
 							});
 						}}
 					>
@@ -700,19 +724,25 @@ function BotMenu({
 				</MenuItem>
 			)}
 			{bot.archived ? (
-				<MenuItem icon={<Undo2 size={14} />} onSelect={() => void patch(store.api.restoreBot({ botId: bot.id }))}>
+				<MenuItem
+					icon={<Undo2 size={14} />}
+					onSelect={() => void patch(store.api.restoreBot({ botId: bot.id }), `${bot.name} was not restored`)}
+				>
 					Restore
 				</MenuItem>
 			) : (
 				<MenuItem
 					icon={<Archive size={14} />}
 					onSelect={async () => {
-						await patch(store.api.archiveBot({ botId: bot.id }));
+						if (!(await patch(store.api.archiveBot({ botId: bot.id }), `${bot.name} was not archived`))) return;
 						toast({
 							text: `${bot.name} archived`,
 							bot,
 							mood: "drowsy",
-							action: { label: "Undo", onAction: () => void patch(store.api.restoreBot({ botId: bot.id })) },
+							action: {
+								label: "Undo",
+								onAction: () => void patch(store.api.restoreBot({ botId: bot.id }), `${bot.name} was not restored`),
+							},
 						});
 					}}
 				>

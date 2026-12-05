@@ -317,7 +317,9 @@ export function Thread({
 					void store.api
 						.updateBot({ botId: chatBot.id, model })
 						.then(refreshBots)
-						.catch(() => toast({ text: "The model did not change", detail: "Try again.", tone: "error" }));
+						.catch(() =>
+							toast({ text: "The model did not change", detail: "Try again.", tone: "error", bot: chatBot }),
+						);
 				}}
 			/>
 		) : undefined;

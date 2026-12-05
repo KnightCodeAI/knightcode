@@ -5,7 +5,7 @@
 import { type Page, type PageTheme, pageDocument, pageMessage } from "@knightcode/bots-protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "../primitives/Toast.tsx";
-import { useStore } from "../state/store.ts";
+import { useBot, useStore } from "../state/store.ts";
 import { useResolvedTheme } from "../theme.ts";
 
 /** Frames are given scripts and nothing else: no same-origin, forms, popups or top navigation. */
@@ -55,6 +55,7 @@ export interface PageFrameProps {
 export function PageFrame({ page, preview, className }: PageFrameProps) {
 	const store = useStore();
 	const toast = useToast();
+	const bot = useBot(page.ownerBotId);
 	const scheme = useResolvedTheme();
 	const frame = useRef<HTMLIFrameElement>(null);
 	const code = pageCode(page);
@@ -93,7 +94,7 @@ export function PageFrame({ page, preview, className }: PageFrameProps) {
 						),
 					)
 					.catch(() =>
-						toast({ text: "That did not start", detail: "Ask the bot about it in the chat.", tone: "error" }),
+						toast({ text: "That did not start", detail: "Ask the bot about it in the chat.", tone: "error", bot }),
 					);
 		};
 		window.addEventListener("message", listener);

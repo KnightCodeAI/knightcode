@@ -7,11 +7,12 @@ import { Button } from "../../primitives/Button.tsx";
 import { useToast } from "../../primitives/Toast.tsx";
 import { routineState } from "../../routines/RoutineList.tsx";
 import { navigate } from "../../shell/routes.ts";
-import { useResource, useStore } from "../../state/store.ts";
+import { useBot, useResource, useStore } from "../../state/store.ts";
 
 export function RoutineCard({ card }: { card: Extract<Card, { type: "routine" }> }) {
 	const store = useStore();
 	const toast = useToast();
+	const bot = useBot(card.botId);
 	const key = `routines:${card.botId}`;
 	const { data } = useResource(key, (api) => api.listRoutines({ botId: card.botId }));
 	// The list may have been read before the bot made this routine: read it again once, and only then call it removed.
@@ -38,7 +39,7 @@ export function RoutineCard({ card }: { card: Extract<Card, { type: "routine" }>
 		try {
 			await work();
 		} catch {
-			toast({ text: failed, tone: "error" });
+			toast({ text: failed, tone: "error", bot });
 		} finally {
 			setBusy(false);
 			store.reload(key);
@@ -62,9 +63,7 @@ export function RoutineCard({ card }: { card: Extract<Card, { type: "routine" }>
 						<Button
 							variant="secondary"
 							disabled={busy}
-							onClick={() =>
-								void act(() => store.api.deleteRoutine({ id: routine.id }), "The routine was not removed.")
-							}
+							onClick={() => void act(() => store.api.deleteRoutine({ id: routine.id }), "The routine was not removed")}
 						>
 							Undo
 						</Button>
@@ -79,7 +78,7 @@ export function RoutineCard({ card }: { card: Extract<Card, { type: "routine" }>
 											active: !routine.active,
 											ifUpdatedAt: routine.updatedAt,
 										}),
-									routine.active ? "The routine was not paused." : "The routine was not resumed.",
+									routine.active ? "The routine was not paused" : "The routine was not resumed",
 								)
 							}
 						>

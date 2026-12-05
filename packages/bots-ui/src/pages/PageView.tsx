@@ -130,7 +130,7 @@ export function PageView({ pageId }: { pageId: string }) {
 								key={block.id}
 								fallback={<p className="kb-settings__hint">This block could not be shown.</p>}
 							>
-								<BlockView block={block} pageId={page.id} />
+								<BlockView block={block} pageId={page.id} botId={page.ownerBotId} />
 							</ErrorBoundary>
 						))}
 					</div>

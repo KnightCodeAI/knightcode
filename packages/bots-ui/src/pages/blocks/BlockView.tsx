@@ -9,7 +9,8 @@ import { TableBlock } from "./TableBlock.tsx";
 import { TextBlock } from "./TextBlock.tsx";
 import { WidgetBlock } from "./WidgetBlock.tsx";
 
-export function BlockView({ block, pageId }: { block: PageBlock; pageId: string }) {
+/** `botId`: the bot that made the page, whose face a button's notices show. */
+export function BlockView({ block, pageId, botId }: { block: PageBlock; pageId: string; botId?: string }) {
 	switch (block.type) {
 		case "text":
 			return <TextBlock block={block} />;
@@ -24,7 +25,7 @@ export function BlockView({ block, pageId }: { block: PageBlock; pageId: string 
 		case "widget":
 			return <WidgetBlock block={block} />;
 		case "button":
-			return <ButtonBlock block={block} pageId={pageId} />;
+			return <ButtonBlock block={block} pageId={pageId} botId={botId} />;
 		case "html":
 			return null;
 	}

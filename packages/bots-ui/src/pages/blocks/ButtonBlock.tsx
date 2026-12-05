@@ -4,11 +4,20 @@ import { Play } from "../../icons/index.ts";
 import { useState } from "react";
 import { Button } from "../../primitives/Button.tsx";
 import { useToast } from "../../primitives/Toast.tsx";
-import { useStore } from "../../state/store.ts";
+import { useBot, useStore } from "../../state/store.ts";
 
-export function ButtonBlock({ block, pageId }: { block: Extract<PageBlock, { type: "button" }>; pageId: string }) {
+export function ButtonBlock({
+	block,
+	pageId,
+	botId,
+}: {
+	block: Extract<PageBlock, { type: "button" }>;
+	pageId: string;
+	botId?: string;
+}) {
 	const store = useStore();
 	const toast = useToast();
+	const bot = useBot(botId);
 	const [busy, setBusy] = useState(false);
 	const press = async () => {
 		setBusy(true);
@@ -19,6 +28,8 @@ export function ButtonBlock({ block, pageId }: { block: Extract<PageBlock, { typ
 					? { text: "That needs your approval first", detail: "It is in the bot's chat.", tone: "warning" }
 					: { text: "Started", tone: "success" },
 			);
+		} catch {
+			toast({ text: "That did not start", detail: "Ask the bot about it in the chat.", tone: "error", bot });
 		} finally {
 			setBusy(false);
 		}
