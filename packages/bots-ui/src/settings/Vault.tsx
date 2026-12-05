@@ -9,7 +9,7 @@ import { Dialog } from "../primitives/Dialog.tsx";
 import { Input } from "../primitives/Input.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { Select } from "../primitives/Select.tsx";
-import { navigate, useQueryParam } from "../shell/routes.ts";
+import { navigate, useViewParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { OnePassword } from "./OnePassword.tsx";
 import { SettingsCard, SettingsRow, SettingsSection } from "./parts.tsx";
@@ -57,7 +57,7 @@ export function Vault() {
 	const [query, setQuery] = useState("");
 	// A stored credential goes for good: deleting one is asked first.
 	const [deleting, setDeleting] = useState<VaultItem>();
-	const creating = useQueryParam("new");
+	const creating = useViewParam("new");
 	const items = data?.items ?? [];
 	const needle = query.trim().toLowerCase();
 	const shown = items.filter(

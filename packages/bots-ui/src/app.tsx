@@ -37,7 +37,7 @@ import { InfoPane } from "./shell/InfoPane.tsx";
 import { RoutineEditor } from "./routines/RoutineEditor.tsx";
 import { type DesktopHost, DesktopHostContext, PlatformContext } from "./platform.ts";
 import { MobileNav, useIsPhone } from "./shell/MobileNav.tsx";
-import { formatRoute, navigate, type Route, routeInMemory, useQueryParam, useRoute } from "./shell/routes.ts";
+import { formatRoute, navigate, type Route, routeInMemory, useViewParam, useRoute } from "./shell/routes.ts";
 import { Sidebar, sidebarBotOrder } from "./shell/Sidebar.tsx";
 import { ThreadSocket } from "./state/socket.ts";
 import { BotsStore, StoreContext, useBots, useResource } from "./state/store.ts";
@@ -188,10 +188,10 @@ function Shell({ sidebarHeader }: { sidebarHeader?: ReactNode }) {
 	const [navOpen, setNavOpen] = useState(false);
 	const path = formatRoute(route);
 	useEffect(() => setNavOpen(false), [path]);
-	const edit = useQueryParam("edit");
-	const avatar = useQueryParam("avatar");
+	const edit = useViewParam("edit");
+	const avatar = useViewParam("avatar");
 	const editing = edit !== null || avatar !== null;
-	const clearing = useQueryParam("clear") !== null;
+	const clearing = useViewParam("clear") !== null;
 	const backToChat = () =>
 		botId ? navigate({ name: "bot", botId, pane: route.name === "bot" ? route.pane : "closed" }) : navigate("/");
 
@@ -305,7 +305,7 @@ function MainContent({
 
 /** On the home screen, the onboarding items still to do (unless skipped; ?onboarding=1 shows them anyway); null when none. */
 function useOnboarding(home: boolean): OnboardingItem[] | null | undefined {
-	const forced = useQueryParam("onboarding") !== null;
+	const forced = useViewParam("onboarding") !== null;
 	// Skip with no bot yet stays on home, which must stop showing the list: the skip is state, not only storage.
 	const [skipped, setSkipped] = useState(onboardingSkipped);
 	useEffect(() => {
@@ -324,7 +324,7 @@ function useOnboarding(home: boolean): OnboardingItem[] | null | undefined {
 
 /** On the home screen after a long absence, the catch-up if something happened; null when there is none to show. */
 function useCatchUp(home: boolean): CatchUpData | null | undefined {
-	const away = useQueryParam("away");
+	const away = useViewParam("away");
 	const [gap] = useState(() => awayFor(away));
 	const { data } = useResource(home && isAway(away ? awayFor(away) : gap) ? "catch-up" : null, (api) =>
 		api.getCatchUp({}),

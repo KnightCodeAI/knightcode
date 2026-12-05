@@ -9,7 +9,7 @@ import {
 	seedFrom,
 	type WebSocketLike,
 } from "@knightcode/bots-protocol";
-import { TEMPLATES } from "@knightcode/bots-ui";
+import { TEMPLATES, viewParam } from "@knightcode/bots-ui";
 
 export interface Client {
 	api: ApiClient;
@@ -35,7 +35,7 @@ export async function createClient(): Promise<Client> {
 }
 
 async function chooseSeed(): Promise<FakeSeed> {
-	const name = new URLSearchParams(location.search).get("seed");
+	const name = viewParam("seed");
 	if (!name || !/^[a-z][a-z-]*$/.test(name)) return defaultSeed();
 	const response = await fetch(`/__seed/${name}.json`);
 	if (!response.ok) throw new Error("the reference seed is not available");

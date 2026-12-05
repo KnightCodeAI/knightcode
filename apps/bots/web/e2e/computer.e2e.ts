@@ -1,6 +1,6 @@
 // apps/bots/web/e2e/computer.e2e.ts
 import { defaultSeed } from "@knightcode/bots-protocol";
-import { expect, REAL, test } from "./fixtures.ts";
+import { expect, REAL, shownView, test } from "./fixtures.ts";
 import { compareToReference } from "./reference/compare.ts";
 test("take control, release, maintenance and teach", async ({ page }) => {
 	await page.goto("/bots/reviewer/computer");
@@ -48,7 +48,7 @@ test("a takeover opens in control, and Done answers the card and hands the scree
 	await expect(page.getByText("You're in control")).toBeVisible();
 	await page.getByRole("button", { name: "Done, return to Reviewer" }).click();
 	// The view stays open, so the owner sees the bot take its screen back.
-	await expect(page).toHaveURL(/\/bots\/reviewer\/computer\?full=1$/);
+	await expect.poll(() => shownView(page)).toMatch(/\/bots\/reviewer\/computer\?full=1$/);
 	await expect(page.getByRole("dialog")).toBeVisible();
 });
 test("while the bot works its screen it is in control: its pointer says what it does, Take over and Return", async ({
@@ -90,10 +90,10 @@ test("the bot asking for the owner hands them its screen in the open full view, 
 	// The run ends asking to sign in: the screen is the owner's at once, saying why.
 	await expect(bar).toContainText("You're in control", { timeout: 25_000 });
 	await expect(bar).toContainText("Sign in to example.com");
-	await expect(page).toHaveURL(/handoff=/);
+	await expect.poll(() => shownView(page)).toMatch(/handoff=/);
 	await bar.getByRole("button", { name: "Done, return to Reviewer" }).click();
 	await expect(bar).toContainText("Watching");
-	await expect(page).toHaveURL(/\?full=1$/);
+	await expect.poll(() => shownView(page)).toMatch(/\?full=1$/);
 });
 test("the pane's frame offers Take over when the bot asks for the owner", async ({ page }) => {
 	test.skip(REAL, "the fake backend asks to sign in when told to");
@@ -105,7 +105,7 @@ test("the pane's frame offers Take over when the bot asks for the owner", async 
 	await expect(page.locator(".kb-computer__cursor-box .kb-agent")).toHaveAttribute("data-mode", "asking");
 	await pane.getByRole("button", { name: "Take over" }).click();
 	await expect(page.locator(".kb-computer-full__control")).toContainText("You're in control");
-	await expect(page).toHaveURL(/control=1&handoff=/);
+	await expect.poll(() => shownView(page)).toMatch(/control=1&handoff=/);
 });
 test("teaching: the banner records, the pane shows the recording, Stop & save drafts the skill into the chat", async ({ page }) => {
 	await page.goto("/bots/reviewer/computer?teach=1");

@@ -45,3 +45,73 @@ describe("routes", () => {
 		} satisfies Route);
 	});
 });
+
+describe("the address", () => {
+	/** A browser's address and history, enough for routes.ts: entries hold a path and a state. */
+	function fakeBrowser(start: string) {
+		const first = new URL(start, "http://local");
+		const entries: { path: string; search: string; state: unknown }[] = [
+			{ path: first.pathname, search: first.search, state: null },
+		];
+		let at = 0;
+		const write = (state: unknown, url: string, push: boolean) => {
+			const next = new URL(url, "http://local");
+			if (push) entries.splice(++at, entries.length, { path: next.pathname, search: next.search, state });
+			else entries[at] = { path: next.pathname, search: next.search, state };
+		};
+		const g = globalThis as Record<string, unknown>;
+		g.location = {
+			get pathname() {
+				return entries[at]!.path;
+			},
+			get search() {
+				return entries[at]!.search;
+			},
+			hash: "",
+		};
+		g.history = {
+			get state() {
+				return entries[at]!.state;
+			},
+			pushState: (state: unknown, _: string, url: string) => write(state, url, true),
+			replaceState: (state: unknown, _: string, url: string) => write(state, url, false),
+		};
+		g.window = { dispatchEvent: () => true, addEventListener: () => undefined, removeEventListener: () => undefined };
+		return {
+			address: () => `${entries[at]!.path}${entries[at]!.search}`,
+			back: () => void at--,
+			restore: () => {
+				delete g.location;
+				delete g.history;
+				delete g.window;
+			},
+		};
+	}
+
+	it("shows only the path; the pane, sheets and filters live in the history entry, which back and reload restore", async () => {
+		const browser = fakeBrowser("/bots/reviewer?pane=details&entry=e1");
+		try {
+			const { adoptAddress, currentHref, navigate, setViewParam, viewParam } = await import("../src/shell/routes.ts");
+			adoptAddress();
+			expect(browser.address()).toBe("/bots/reviewer");
+			expect(viewParam("pane")).toBe("details");
+			expect(viewParam("entry")).toBe("e1");
+			navigate("/bots/reviewer/settings?edit=1");
+			expect(browser.address()).toBe("/bots/reviewer/settings");
+			expect(viewParam("edit")).toBe("1");
+			setViewParam("avatar", "1");
+			expect(browser.address()).toBe("/bots/reviewer/settings");
+			expect(currentHref()).toBe("/bots/reviewer/settings?edit=1&avatar=1");
+			browser.back();
+			expect(currentHref()).toBe("/bots/reviewer/settings?edit=1");
+			browser.back();
+			expect(parseRoute(location.pathname, `?${new URLSearchParams({ pane: viewParam("pane") ?? "" })}`)).toEqual({
+				name: "bot",
+				botId: "reviewer",
+				pane: "details",
+			});
+		} finally {
+			browser.restore();
+		}
+	});
+});

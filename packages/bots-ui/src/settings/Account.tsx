@@ -16,6 +16,7 @@ import { formatDay } from "../chat/layout.ts";
 import { usePlatform } from "../platform.ts";
 import { type Prefs, setPref, usePref } from "../prefs.ts";
 import { Toggle } from "../primitives/Toggle.tsx";
+import { viewParam } from "../shell/routes.ts";
 import { signOut } from "../shell/signOut.ts";
 import { importAccount, readAccountExport } from "./account-import.ts";
 import { DevicePush } from "./DevicePush.tsx";
@@ -51,8 +52,7 @@ export function Account() {
 	const web = usePlatform() === "web";
 	// A link from below that could not be made comes back here saying why.
 	const [linkError] = useState(() => {
-		const query = new URLSearchParams(location.search);
-		return query.get("link_error") ? query.get("link") : null;
+		return viewParam("link_error") ? viewParam("link") : null;
 	});
 	useEffect(() => setName(account?.name ?? ""), [account?.name]);
 	const update = (patch: Parameters<typeof store.api.updateAccount>[0]) =>

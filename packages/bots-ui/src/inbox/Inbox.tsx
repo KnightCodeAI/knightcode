@@ -7,7 +7,7 @@ import { formatStamp } from "../chat/layout.ts";
 import { Chips } from "../connectors/Catalog.tsx";
 import { Button } from "../primitives/Button.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
-import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
+import { navigate, setViewParam, useViewParam } from "../shell/routes.ts";
 import { INBOX, useBots, useResource, useStore } from "../state/store.ts";
 import { TaskList } from "./TaskList.tsx";
 
@@ -49,9 +49,9 @@ export function Inbox() {
 	const { data } = useResource(INBOX, (api) => api.listInbox({}));
 	const { data: bots } = useBots();
 	// In the address, so Back from an opened item returns to the same filter.
-	const show = useQueryParam("show");
+	const show = useViewParam("show");
 	const filter: Filter = show === "unread" || show === "done" ? show : "open";
-	const setFilter = (next: Filter) => setQueryParam("show", next === "open" ? null : next, { replace: true });
+	const setFilter = (next: Filter) => setViewParam("show", next === "open" ? null : next, { replace: true });
 	const groups = groupInbox(data?.items ?? [], bots?.bots ?? [], filter);
 	const update = (item: InboxItem, patch: Partial<Pick<InboxItem, "pinned" | "done" | "read">>) =>
 		void store.api.updateInboxItem({ id: item.id, ...patch }).then(() => store.reload(INBOX));

@@ -1,6 +1,8 @@
 // Text shared to the app from another app (Android's share sheet, through the web app's share target): it arrives as
-// /share?title=&text=&url=, is taken off the address at once, and waits here until the person picks the bot whose
-// message box it goes into. Kept in memory only.
+// /share?title=&text=&url=, moves off the address at startup, is taken off the history entry at once, and waits here
+// until the person picks the bot whose message box it goes into. Kept in memory only.
+import { viewParam } from "./routes.ts";
+
 type Listener = (text: string) => void;
 
 let shared: string | undefined;
@@ -17,7 +19,14 @@ export function sharedText(params: URLSearchParams): string | undefined {
 /** Called once at startup: takes a share off the address (leaving "/"), so it is neither kept in history nor sent again. */
 export function takeShareFromLocation(): string | undefined {
 	if (typeof location === "undefined" || location.pathname !== "/share") return undefined;
-	shared = sharedText(new URLSearchParams(location.search));
+	shared = sharedText(
+		new URLSearchParams(
+			["title", "text", "url"].flatMap((name) => {
+				const value = viewParam(name);
+				return value === null ? [] : [[name, value]];
+			}),
+		),
+	);
 	history.replaceState(null, "", "/");
 	return shared;
 }

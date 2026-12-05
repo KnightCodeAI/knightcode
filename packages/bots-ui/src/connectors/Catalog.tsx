@@ -6,7 +6,7 @@ import { type ReactNode, useState } from "react";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { Dialog } from "../primitives/Dialog.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
-import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
+import { navigate, setViewParam, useViewParam } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
 import { AddServer } from "./AddServer.tsx";
 import { ConnectorPage } from "./ConnectorPage.tsx";
@@ -102,13 +102,13 @@ export const catalogHref = () => lastCatalog;
 
 function CatalogBrowser({ entries }: { entries: CatalogEntry[] }) {
 	// The search and filter live in the address, so going back from an app's page (or the browser's Back) returns to them.
-	const query = useQueryParam("q") ?? "";
-	const view = useQueryParam("view");
-	const setQuery = (value: string) => setQueryParam("q", value || null, { replace: true });
-	const setFilter = (next: Filter) => setQueryParam("view", next === "all" ? null : next);
+	const query = useViewParam("q") ?? "";
+	const view = useViewParam("view");
+	const setQuery = (value: string) => setViewParam("q", value || null, { replace: true });
+	const setFilter = (next: Filter) => setViewParam("view", next === "all" ? null : next);
 	const [adding, setAdding] = useState(false);
 	// A sign-in that did not finish comes back here with what went wrong.
-	const problem = useQueryParam("problem");
+	const problem = useViewParam("problem");
 	const needle = query.trim().toLowerCase();
 	const matches = (e: CatalogEntry) =>
 		!needle || `${e.name} ${e.maker} ${e.description}`.toLowerCase().includes(needle);

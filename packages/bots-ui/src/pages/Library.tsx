@@ -2,7 +2,7 @@
 import { ChevronRight, FileText, Pin, Search } from "../icons/index.ts";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
 import { formatDay } from "../chat/layout.ts";
-import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
+import { navigate, setViewParam, useViewParam } from "../shell/routes.ts";
 import { useBots, useResource } from "../state/store.ts";
 import { NotLoaded } from "../settings/parts.tsx";
 
@@ -12,8 +12,8 @@ export const pagesHref = () => lastPages;
 
 /** The view at /pages. The search lives in the address, so coming back from a page keeps it. */
 export function PagesLibrary() {
-	const query = useQueryParam("q") ?? "";
-	const setQuery = (value: string) => setQueryParam("q", value || null, { replace: true });
+	const query = useViewParam("q") ?? "";
+	const setQuery = (value: string) => setViewParam("q", value || null, { replace: true });
 	lastPages = query ? `/pages?${new URLSearchParams({ q: query })}` : "/pages";
 	const { data, error, reload } = useResource("pages", (api) => api.listPages({}));
 	const { data: bots } = useBots();

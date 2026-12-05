@@ -1,4 +1,8 @@
-// Every screen's URL: parsing a location into a route, formatting a route back, and navigating.
+// Every screen's URL: parsing a location into a route, formatting a route back, and navigating. The address shows only
+// the path (the screen and the bot, group, page or section it is about). What the screen shows on top of that (the
+// pane, a sheet, an open page, a filter, a search) is written as a query internally, `/bots/b1?pane=details`, but is
+// kept in the browser's history entry, never in the address: back and forward and a reload still restore it, and a
+// copied link opens the screen plain.
 import { useSyncExternalStore } from "react";
 
 /** The tabs of a bot's details pane, and the pages pushed inside it. */
@@ -128,11 +132,31 @@ export function formatRoute(route: Route): string {
 	}
 }
 
-// Query parameters that describe the session rather than the screen (the seed, test switches) survive navigation.
+// View parameters that describe the session rather than the screen (the seed, test switches) survive navigation.
 const STICKY = ["seed"];
 
-/** In memory, the current path and query; unset, routes live in the browser's address. */
+/** In memory, the current path and query; unset, routes live in the browser's address and history entry. */
 let memoryHref: string | undefined;
+
+/** The history entry's field that holds the query the address leaves out. */
+const VIEW = "kbView";
+
+function viewOf(state: unknown): string {
+	const view = typeof state === "object" && state !== null ? (state as Record<string, unknown>)[VIEW] : undefined;
+	return typeof view === "string" ? view : "";
+}
+
+/**
+ * Called once at startup by the web app: a query in the address (a link from an email or a notification, a sign-in
+ * redirect, an old bookmark) moves into the history entry, so the address shows only the path from the first frame.
+ */
+export function adoptAddress(): void {
+	if (memoryHref !== undefined || typeof location === "undefined" || location.search === "") return;
+	const view = new URLSearchParams(viewOf(history.state));
+	for (const [key, value] of new URLSearchParams(location.search)) view.set(key, value);
+	const search = view.toString();
+	history.replaceState({ [VIEW]: search ? `?${search}` : "" }, "", `${location.pathname}${location.hash}`);
+}
 
 /** Keeps routes in memory from now on: for a host that owns the window's address (the desktop app). */
 export function routeInMemory(initial = "/"): void {
@@ -147,10 +171,9 @@ export function navigate(to: Route | string, options: { replace?: boolean } = {}
 		const value = current.get(key);
 		if (value !== null && !target.searchParams.has(key)) target.searchParams.set(key, value);
 	}
-	const href = `${target.pathname}${target.search}`;
-	if (memoryHref !== undefined) memoryHref = href;
-	else if (options.replace) history.replaceState(null, "", href);
-	else history.pushState(null, "", href);
+	if (memoryHref !== undefined) memoryHref = `${target.pathname}${target.search}`;
+	else if (options.replace) history.replaceState({ [VIEW]: target.search }, "", target.pathname);
+	else history.pushState({ [VIEW]: target.search }, "", target.pathname);
 	window.dispatchEvent(new Event("kb:navigate"));
 }
 
@@ -163,7 +186,13 @@ function subscribe(onChange: () => void): () => void {
 	};
 }
 
-const snapshot = () => memoryHref ?? `${location.pathname}${location.search}`;
+const snapshot = () => memoryHref ?? `${location.pathname}${viewOf(history.state)}`;
+
+/** The current path with its view query: what a screen is showing, including what the address leaves out. */
+export const currentHref = (): string => snapshot();
+
+/** One view parameter of the current screen, read once (outside React). */
+export const viewParam = (name: string): string | null => new URL(snapshot(), "http://local").searchParams.get(name);
 
 /** The current route; re-renders on navigation. */
 export function useRoute(): Route {
@@ -172,16 +201,16 @@ export function useRoute(): Route {
 	return parseRoute(url.pathname, url.search);
 }
 
-/** Stays on the current screen with one query parameter set, or removed when `value` is null. */
-export function setQueryParam(name: string, value: string | null, options: { replace?: boolean } = {}): void {
+/** Stays on the current screen with one view parameter set, or removed when `value` is null. */
+export function setViewParam(name: string, value: string | null, options: { replace?: boolean } = {}): void {
 	const url = new URL(snapshot(), "http://local");
 	if (value === null) url.searchParams.delete(name);
 	else url.searchParams.set(name, value);
 	navigate(`${url.pathname}${url.search}`, options);
 }
 
-/** A query parameter of the current location; re-renders on navigation. */
-export function useQueryParam(name: string): string | null {
+/** A view parameter of the current screen; re-renders on navigation. */
+export function useViewParam(name: string): string | null {
 	const href = useSyncExternalStore(subscribe, snapshot, snapshot);
 	return new URL(href, "http://local").searchParams.get(name);
 }

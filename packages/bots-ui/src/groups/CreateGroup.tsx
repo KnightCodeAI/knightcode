@@ -2,7 +2,7 @@
 import { X } from "../icons/index.ts";
 import { useEffect, useId, useRef, useState } from "react";
 import { BotAvatar } from "../avatar/BotAvatar.tsx";
-import { navigate, useQueryParam } from "../shell/routes.ts";
+import { navigate, useViewParam } from "../shell/routes.ts";
 import { BOTS, type BotList, useBots, useStore } from "../state/store.ts";
 
 export const MIN_MEMBERS = 2;
@@ -20,7 +20,7 @@ export function membersProblem(memberIds: string[], leadId: string): string | un
 export function CreateGroup({ onClose }: { onClose: () => void }) {
 	const store = useStore();
 	const { data, loading, error: loadError } = useBots();
-	const start = useQueryParam("with");
+	const start = useViewParam("with");
 	const [memberIds, setMemberIds] = useState<string[]>(start ? [start] : []);
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState<number | null>(null);

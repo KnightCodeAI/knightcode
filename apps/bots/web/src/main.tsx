@@ -2,7 +2,7 @@
 // Worker it first checks the session: signed out shows sign-in, a new account chooses its handle.
 import "@knightcode/bots-ui/styles.css";
 import { type Account, ApiError } from "@knightcode/bots-protocol";
-import { BotsApp } from "@knightcode/bots-ui";
+import { adoptAddress, BotsApp } from "@knightcode/bots-ui";
 import { type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient } from "./client.ts";
@@ -15,6 +15,8 @@ const show = (node: ReactNode) => root.render(<StrictMode>{node}</StrictMode>);
 if (import.meta.env.DEV && location.pathname === "/__gallery") {
 	show(<Gallery />);
 } else {
+	// The address shows only the path: a query a link or redirect brought moves into the history entry first.
+	adoptAddress();
 	// Web Push needs a service worker; it caches nothing, so a failed registration changes nothing else.
 	navigator.serviceWorker?.register("/sw.js").catch(() => undefined);
 	const client = await createClient();

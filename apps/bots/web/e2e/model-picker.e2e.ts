@@ -28,7 +28,13 @@ async function open(page: Page, url: string, change?: (seed: FakeSeed) => void) 
 /** Moves within the app without reloading it, so the fake's state stays. */
 const go = (page: Page, path: string) =>
 	page.evaluate((to) => {
-		history.pushState(null, "", `${to}${location.search}`);
+		// As the app navigates: the path in the address, its query (and the session's seed) in the history entry.
+		const target = new URL(to, location.origin);
+		const view = new URLSearchParams((history.state as { kbView?: string } | null)?.kbView ?? "");
+		const next = new URLSearchParams(target.search);
+		const seed = view.get("seed");
+		if (seed !== null && !next.has("seed")) next.set("seed", seed);
+		history.pushState({ kbView: next.size > 0 ? `?${next}` : "" }, "", target.pathname);
 		dispatchEvent(new PopStateEvent("popstate"));
 	}, path);
 

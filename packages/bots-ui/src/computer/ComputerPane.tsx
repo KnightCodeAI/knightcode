@@ -18,7 +18,7 @@ import { createPortal } from "react-dom";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { useResolvedTheme } from "../theme.ts";
 import { colors } from "../tokens/tokens.ts";
-import { navigate, useQueryParam } from "../shell/routes.ts";
+import { navigate, useViewParam } from "../shell/routes.ts";
 import { type ScreenStep, screenStepKey } from "../state/cursor.ts";
 import { computerKey, INBOX, useLive, useResource, useStore } from "../state/store.ts";
 import { type ControlMode, openTakeover, useControlMode } from "./agent-control.ts";
@@ -98,10 +98,10 @@ export function ComputerPane({ bot }: { bot: Bot }) {
 		error: stateError,
 		reload: reloadState,
 	} = useResource(computerKey(bot), (api) => api.getComputer(bot.privateComputer ? { botId: bot.id } : {}));
-	const askControl = useQueryParam("control") !== null;
-	const handoff = useQueryParam("handoff");
-	const armed = useQueryParam("teach") !== null;
-	const full = useQueryParam("full") !== null || askControl || armed;
+	const askControl = useViewParam("control") !== null;
+	const handoff = useViewParam("handoff");
+	const armed = useViewParam("teach") !== null;
+	const full = useViewParam("full") !== null || askControl || armed;
 	const recording = useRecording();
 	const recordingHere = recording?.botId === bot.id ? recording : undefined;
 	const [dock, setDock] = useState<Dock>();

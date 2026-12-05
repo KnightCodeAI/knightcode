@@ -9,7 +9,7 @@ import { BotAvatar, EMOJI_REACTIONS, threadState, useAvatarReaction, useMoment }
 import type { AvatarState } from "../avatar/sequencer.ts";
 import { useToast } from "../primitives/Toast.tsx";
 import { PageStage } from "../pages/PageStage.tsx";
-import { navigate, setQueryParam, useQueryParam } from "../shell/routes.ts";
+import { navigate, setViewParam, useViewParam } from "../shell/routes.ts";
 import type { ThreadTarget } from "../state/socket.ts";
 import { BOTS, INBOX, useBots, useConversation, useResource, useStore } from "../state/store.ts";
 import { ChatHistory, type HistoryMessage } from "./ChatHistory.tsx";
@@ -36,7 +36,7 @@ export function ChatView({ bot, paneOpen }: ChatViewProps) {
 	const [isUploading, setUploading] = useState(false);
 	const [reaction, react] = useAvatarReaction();
 	// A bot-to-bot row opened: the exchange covers the chat until it is closed.
-	const exchange = useQueryParam("exchange");
+	const exchange = useViewParam("exchange");
 	const { data: botList } = useBots();
 	const bots = useMemo(() => new Map((botList?.bots ?? []).map((b) => [b.id, b])), [botList]);
 	// The pill pops in when a chat opens, but not when an exchange closes: the exchange tail has already shrunk back
@@ -158,12 +158,12 @@ export function Thread({
 		text?: string;
 		nonce: number;
 	}>();
-	const entry = useQueryParam("entry");
+	const entry = useViewParam("entry");
 	// Pins are a bot chat's own; a group chat has none.
 	const pinIds = new Set(usePins(botId && "botId" in target ? botId : undefined).map((pin) => pin.entryId));
 	const pin = usePinAction(botId && "botId" in target ? botId : undefined);
 	// A page open over the chat (from a page card); the composer stays, so changes can be asked for while it shows.
-	const openPage = useQueryParam("page");
+	const openPage = useViewParam("page");
 	const [pageOpenedAt, setPageOpenedAt] = useState(0);
 	useEffect(() => setPageOpenedAt(Date.now()), [openPage]);
 	const transcript = useRef<HTMLDivElement>(null);
@@ -356,7 +356,7 @@ export function Thread({
 			{/* Under a cover: kept as it was (scroll, draft), out of reach until the cover closes. */}
 			<div inert={cover !== undefined} style={{ display: "contents" }}>
 				{openPage ? (
-					<PageStage pageId={openPage} onClose={() => setQueryParam("page", null)} />
+					<PageStage pageId={openPage} onClose={() => setViewParam("page", null)} />
 				) : (
 					// A card's chosen option goes as the owner's reply, as if typed.
 					<AnswerSend.Provider value={(text) => void send(text, { files: [] })}>
@@ -471,7 +471,7 @@ function PageActivity({ view, since, bot }: { view: ConversationView | undefined
 			aria-live="polite"
 			title="Show in chat"
 			data-ref="page-activity"
-			onClick={() => setQueryParam("page", null)}
+			onClick={() => setViewParam("page", null)}
 		>
 			{bot && (
 				<span className="kb-page-activity__avatar" data-avatar-box="">

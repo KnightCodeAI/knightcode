@@ -3,7 +3,7 @@
 import type { PinnedMessage } from "@knightcode/bots-protocol";
 import { Pin } from "../icons/index.ts";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
-import { setQueryParam } from "../shell/routes.ts";
+import { setViewParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { formatStamp } from "./layout.ts";
 
@@ -37,7 +37,7 @@ export function usePinAction(botId: string | undefined) {
 /** Scrolls the chat to a message and highlights it; one not loaded opens the chat at it instead. */
 function showEntry(entryId: string) {
 	const row = document.querySelector(`[data-ref="transcript"] [data-entry="${CSS.escape(entryId)}"]`);
-	if (!row) return setQueryParam("entry", entryId);
+	if (!row) return setViewParam("entry", entryId);
 	row.removeAttribute("data-highlighted");
 	// A fresh attribute restarts the highlight's animation.
 	requestAnimationFrame(() => row.setAttribute("data-highlighted", ""));

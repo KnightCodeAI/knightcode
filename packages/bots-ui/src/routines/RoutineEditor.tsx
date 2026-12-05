@@ -18,7 +18,7 @@ import { Sheet } from "../primitives/Sheet.tsx";
 import { Input, Textarea } from "../primitives/Input.tsx";
 import { Toggle } from "../primitives/Toggle.tsx";
 import { useToast } from "../primitives/Toast.tsx";
-import { useQueryParam } from "../shell/routes.ts";
+import { useViewParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { GrantEditor } from "./GrantEditor.tsx";
 import { RunHistory } from "./RunHistory.tsx";
@@ -136,7 +136,7 @@ function Editor({
 }) {
 	const store = useStore();
 	const toast = useToast();
-	const skill = useQueryParam("skill");
+	const skill = useViewParam("skill");
 	const start = formOf(routine, bot, skill);
 	const [name, setName] = useState(start.name);
 	const [prompt, setPrompt] = useState(start.prompt);

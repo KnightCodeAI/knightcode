@@ -2,7 +2,7 @@
 // earlier card for a page that changed again further down shrinks to its title and "Updated below".
 import type { Card } from "@knightcode/bots-protocol";
 import { PageFrame } from "../../pages/PageFrame.tsx";
-import { setQueryParam } from "../../shell/routes.ts";
+import { setViewParam } from "../../shell/routes.ts";
 import { useResource } from "../../state/store.ts";
 
 type PageCardProps = { card: Extract<Card, { type: "page" }>; updatedBelow?: boolean };
@@ -52,7 +52,7 @@ function OpenPage({ id, title }: { id: string; title: string }) {
 			type="button"
 			className="kb-page-card__open"
 			aria-label={`Open ${title}`}
-			onClick={() => setQueryParam("page", id)}
+			onClick={() => setViewParam("page", id)}
 		/>
 	);
 }

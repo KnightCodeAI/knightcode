@@ -1,11 +1,11 @@
 // Signing in to the web app (spec section 4): GitHub, Google or a one-time email code, and choosing the handle a new
 // account's bots' addresses use. Passkeys sign in from the same screen once one is added in Settings.
 import { type ApiClient, ApiError } from "@knightcode/bots-protocol";
-import { Button, Input } from "@knightcode/bots-ui";
+import { Button, currentHref, Input, viewParam } from "@knightcode/bots-ui";
 import { type FormEvent, useState } from "react";
 import "./signin.css";
 
-const next = () => new URLSearchParams(location.search).get("next") ?? (location.pathname === "/signin" ? "/" : location.pathname + location.search);
+const next = () => viewParam("next") ?? (location.pathname === "/signin" ? "/" : currentHref());
 
 const ERRORS: Record<string, string> = {
 	state: "That sign-in expired. Try again.",
@@ -23,7 +23,7 @@ export function SignIn() {
 	// The address the code went to: verification and the code step use it, whatever the field holds later.
 	const [sentTo, setSentTo] = useState<string>();
 	const sent = sentTo !== undefined;
-	const [error, setError] = useState(() => ERRORS[new URLSearchParams(location.search).get("error") ?? ""] ?? "");
+	const [error, setError] = useState(() => ERRORS[viewParam("error") ?? ""] ?? "");
 	// A request in flight: its button says so and the form cannot be sent twice.
 	// "send" is a code on its way (first or again), "verify" the code being checked: each says so on its own control.
 	const [busy, setBusy] = useState<"passkey" | "send" | "verify">();

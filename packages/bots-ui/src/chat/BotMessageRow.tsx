@@ -3,7 +3,7 @@
 import type { Bot } from "@knightcode/bots-protocol";
 import { BotAvatarView } from "../avatar/BotAvatarView.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
-import { setQueryParam } from "../shell/routes.ts";
+import { setViewParam } from "../shell/routes.ts";
 import type { BotMessageEntry } from "./layout.ts";
 
 export type ExchangeSummary =
@@ -30,7 +30,7 @@ export function summaryLabel(summary: ExchangeSummary): string {
 export function BotMessageRow({ run, bots }: { run: readonly BotMessageEntry[]; bots: ReadonlyMap<string, Bot> }) {
 	const summary = summarize(run);
 	// The exchange is every message with that bot; any of its rows opens it, so the latest one does.
-	const open = (peer: string) => setQueryParam("exchange", run.findLast((entry) => entry.peerBotId === peer)!.id);
+	const open = (peer: string) => setViewParam("exchange", run.findLast((entry) => entry.peerBotId === peer)!.id);
 	const [first, second] = summary.peers;
 	return (
 		<div className="kb-event kb-event--exchange" data-ref="system-event">

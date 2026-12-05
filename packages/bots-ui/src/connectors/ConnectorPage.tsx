@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { formatAge } from "../chat/layout.ts";
 import { Button } from "../primitives/Button.tsx";
 import { Input } from "../primitives/Input.tsx";
-import { navigate, useQueryParam } from "../shell/routes.ts";
+import { navigate, useViewParam } from "../shell/routes.ts";
 import { useResource, useStore } from "../state/store.ts";
 import { AppAccounts } from "./AppAccounts.tsx";
 import { AppTile, catalogHref } from "./Catalog.tsx";
@@ -20,7 +20,7 @@ export function ConnectorPage({ appId }: { appId: string }) {
 	const store = useStore();
 	const key = `catalog:${appId}`;
 	const { data: entry } = useResource(key, (api) => api.getCatalogEntry({ appId }));
-	const [connecting, setConnecting] = useState(useQueryParam("connect") !== null);
+	const [connecting, setConnecting] = useState(useViewParam("connect") !== null);
 	const refresh = () => {
 		store.reload(key);
 		store.reload("catalog");

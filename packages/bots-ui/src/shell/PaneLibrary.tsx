@@ -14,7 +14,7 @@ import { Dialog } from "../primitives/Dialog.tsx";
 import { useLayer } from "../primitives/layer.tsx";
 import { Menu, MenuItem } from "../primitives/Menu.tsx";
 import { useResource, useStore } from "../state/store.ts";
-import { setQueryParam } from "./routes.ts";
+import { setViewParam } from "./routes.ts";
 
 type Item = { key: string; at: number; pinned: boolean } & ({ page: PageSummary } | { file: FileRef });
 
@@ -92,7 +92,7 @@ function PageRow({ page, bot }: { page: PageSummary; bot: Bot }) {
 	const [sharing, setSharing] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	const { data: share } = useResource(`page-share:${page.id}`, (api) => api.getPageShare({ id: page.id }));
-	const open = () => setQueryParam("page", page.id);
+	const open = () => setViewParam("page", page.id);
 	const pin = async () => {
 		await store.api.pinPage({ id: page.id, pinned: !page.pinned });
 		store.reload("pages");

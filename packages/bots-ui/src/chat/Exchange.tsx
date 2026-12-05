@@ -4,7 +4,7 @@ import type { Bot, Entry } from "@knightcode/bots-protocol";
 import { ArrowLeftRight } from "../icons/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../primitives/Button.tsx";
-import { setQueryParam } from "../shell/routes.ts";
+import { setViewParam } from "../shell/routes.ts";
 import { useResource } from "../state/store.ts";
 import { PeerAvatar } from "./BotMessageRow.tsx";
 import { formatStamp, layoutEntries } from "./layout.ts";
@@ -71,7 +71,7 @@ export function ExchangeSheet({
 	const exchange = useExchange(botId, entryId);
 	const [closing, setClosing] = useState(false);
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-	const close = () => (reducedMotion ? setQueryParam("exchange", null) : setClosing(true));
+	const close = () => (reducedMotion ? setViewParam("exchange", null) : setClosing(true));
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
 		window.addEventListener("keydown", onKey);
@@ -98,7 +98,7 @@ export function ExchangeSheet({
 			aria-label="Bot exchange"
 			data-closing={closing ? "" : undefined}
 			data-ref="exchange-sheet"
-			onAnimationEnd={(event) => closing && event.target === event.currentTarget && setQueryParam("exchange", null)}
+			onAnimationEnd={(event) => closing && event.target === event.currentTarget && setViewParam("exchange", null)}
 		>
 			<div className="kb-transcript kb-exchange-sheet__messages" role="log" aria-label="Bot exchange transcript">
 				<div className="kb-transcript__inner">

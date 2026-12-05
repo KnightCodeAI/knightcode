@@ -5,7 +5,7 @@ import { defaultSeed, type FakeSeed, seedFrom } from "@knightcode/bots-protocol"
 import { TEMPLATES } from "@knightcode/bots-ui/templates";
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 
 export const REAL = process.env.BOTS_BACKEND === "real";
 
@@ -68,3 +68,17 @@ export const test = base.extend<{ seedName: string | undefined; extendSeed: ((se
 });
 
 export { expect };
+
+/**
+ * What the screen shows: its path and the view query the app keeps in the history entry (the pane, a sheet, a filter).
+ * The address itself never carries the query: this fails if it does.
+ */
+export async function shownView(page: Page): Promise<string> {
+	const { search, view, path } = await page.evaluate(() => ({
+		path: location.pathname,
+		search: location.search,
+		view: (history.state as { kbView?: string } | null)?.kbView ?? "",
+	}));
+	if (search !== "") throw new Error(`the address shows a query: ${path}${search}`);
+	return `${path}${view}`;
+}
