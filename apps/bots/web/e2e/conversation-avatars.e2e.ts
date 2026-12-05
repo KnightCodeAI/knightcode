@@ -100,16 +100,27 @@ test("normal one-to-one chats show only a full-size bot avatar", async ({ page }
 	await expect(header.locator(".kb-group-avatar__profile")).toHaveCount(0);
 });
 
-test("group initials update when the profile name changes", async ({ page }) => {
-	await page.goto("/groups/launch");
+test("a named account shows its name fixed in Settings and nothing above the sidebar's account button", async ({ page }) => {
+	await page.goto("/settings/account");
+	await expect(page.locator("[data-ref=account-card-name]")).toHaveText("Raghav");
+	await expect(page.getByRole("textbox", { name: "Your name" })).toHaveCount(0);
+	await expect(page.locator("[data-ref=account-name]")).toHaveCount(0);
+});
+
+test("an account with no name enters it once, and then the prompt and the field are gone", async ({ page }) => {
+	test.skip(REAL, "the real backend's test account is always named");
+	const seed = defaultSeed();
+	seed.account.name = "";
+	await page.route("**/__seed/no-name.json", (route) => route.fulfill({ json: seed }));
+	await page.goto("/groups/launch?seed=no-name");
 	const avatars = page.locator(".kb-group-avatar__profile");
 	await expect(avatars.first()).toHaveText("R");
-	await page.getByRole("button", { name: "Raghav", exact: true }).click();
-	const name = page.locator(".kb-account-card__name");
+	await page.locator("[data-ref=account-name]").click();
+	const name = page.getByRole("textbox", { name: "Your name" });
 	await name.fill("  Vera  ");
-	await name.press("Tab");
+	await name.press("Enter");
+	await expect(page.locator("[data-ref=account-card-name]")).toHaveText("Vera");
+	await expect(name).toHaveCount(0);
+	await expect(page.locator("[data-ref=account-name]")).toHaveCount(0);
 	await expect(avatars.first()).toHaveText("V");
-	await name.fill("");
-	await name.press("Tab");
-	await expect(avatars.first()).toHaveText("R");
 });

@@ -870,23 +870,23 @@ function Footer({ collapsed, onShowArchived }: { collapsed: boolean; onShowArchi
 	const web = usePlatform() === "web";
 	return (
 		<div className="kb-sidebar__footer" data-ref="sidebar-footer">
-			<div hidden={collapsed}>
-				{/* Hidden until the account loads, so a named account never flashes the empty prompt. */}
-				<button
-					type="button"
-					className="kb-account-name"
-					data-ref="account-name"
-					style={account ? undefined : { visibility: "hidden" }}
-					onClick={() => navigate({ name: "settings", section: "account" })}
-				>
-					<span className={account?.name ? undefined : "kb-account-name__text--empty"}>
-						{account?.name || "Enter your name"}
-					</span>
-					<span className="kb-account-name__icon" aria-hidden>
-						<SquarePen size={14} strokeWidth={1.75} />
-					</span>
-				</button>
-			</div>
+			{/* Only a prompt to give the account its name, which is entered once; a named account shows nothing here. Nothing
+			    until the account loads, so a named account never flashes it. */}
+			{account && !account.name && (
+				<div hidden={collapsed}>
+					<button
+						type="button"
+						className="kb-account-name"
+						data-ref="account-name"
+						onClick={() => navigate({ name: "settings", section: "account" })}
+					>
+						<span className="kb-account-name__text--empty">Enter your name</span>
+						<span className="kb-account-name__icon" aria-hidden>
+							<SquarePen size={14} strokeWidth={1.75} />
+						</span>
+					</button>
+				</div>
+			)}
 			<div className="kb-sidebar__account-row">
 				{collapsed && (
 					<>
@@ -977,7 +977,7 @@ function Footer({ collapsed, onShowArchived }: { collapsed: boolean; onShowArchi
 						data-ref="connect-apps"
 						onClick={() => navigate({ name: "connectors" })}
 					>
-						<span>Connect apps</span>
+						<span className="kb-connect-apps__label">Connect apps</span>
 						<span className="kb-app-logos" aria-hidden>
 							{shown.map((entry) => (
 								<span key={entry.id} className="kb-app-logo">

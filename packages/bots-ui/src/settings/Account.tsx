@@ -125,14 +125,23 @@ export function Account() {
 							{(account?.name || account?.email || "?").slice(0, 1).toUpperCase()}
 						</span>
 						<div className="kb-account-card__body">
-							<input
-								className="kb-account-card__name"
-								aria-label="Your name"
-								placeholder="Enter your name"
-								value={name}
-								onChange={(e) => setName(e.target.value)}
-								onBlur={() => name.trim() !== (account?.name ?? "") && update({ name: name.trim() })}
-							/>
+							{/* The name is entered once: after that it is shown, with no way to change it. */}
+							{account?.name ? (
+								<span className="kb-account-card__name" data-ref="account-card-name">
+									{account.name}
+								</span>
+							) : (
+								<input
+									className="kb-account-card__name"
+									aria-label="Your name"
+									placeholder="Enter your name"
+									value={name}
+									disabled={!account}
+									onChange={(e) => setName(e.target.value)}
+									onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+									onBlur={() => name.trim() && update({ name: name.trim() })}
+								/>
+							)}
 							<span className="kb-account-card__meta">
 								{account?.email}
 								{account?.handle && ` · ${account.handle}`}
