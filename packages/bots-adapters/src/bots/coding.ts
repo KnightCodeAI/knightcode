@@ -11,7 +11,7 @@ import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
 import type { Gate, WriteAdapter } from "@knightcode/bots-core/actions";
 import { markOutside } from "@knightcode/bots-core/approvals";
 import { botModel, SettingsStore } from "@knightcode/bots-core/bots";
-import { botEmail } from "@knightcode/bots-core/mail";
+import { botAddress } from "@knightcode/bots-core/mail";
 import {
 	branchFor,
 	CLI_TIMEOUT_SECONDS,
@@ -169,7 +169,7 @@ export async function startCoding(
 		};
 		await insertCodingRun(sql, accountId, run);
 		const name = (await new SettingsStore(sql, accountId, botId).read()).name;
-		return { run, name, email: await botEmail(sql, botId) };
+		return { run, name, email: await botAddress(sql, config.mailDomain, accountId, botId) };
 	});
 	await cardsChanged(config.pool, botId);
 	try {

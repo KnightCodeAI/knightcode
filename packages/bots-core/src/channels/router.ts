@@ -275,7 +275,8 @@ export async function routeChat(
 		botId: pick.botId,
 		mode: stored.mode,
 	};
-	if (pick.how === "pinned") return link;
+	// Pinned, or the only bot that can answer: nothing to remember, and no name to put on its replies.
+	if (pick.how === "pinned" || pick.how === "only") return link;
 	await database.system("chat: routed", (sql) => noteRouted(sql, stored.channel, stored.externalChat, pick.botId, now));
 	return { ...link, routed: true };
 }

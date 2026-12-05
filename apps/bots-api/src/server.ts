@@ -431,7 +431,6 @@ export async function startApi(composition: ApiComposition, options: ApiServerOp
 								{
 									database,
 									kek: composition.kek,
-									mailDomain: composition.channels.mailDomain,
 									devVaultOrigins: composition.devVaultOrigins,
 									runner: () => runner,
 								},

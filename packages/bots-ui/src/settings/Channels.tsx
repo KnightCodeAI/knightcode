@@ -61,19 +61,6 @@ export function Channels() {
 							hint="Choose your handle in Settings, Account: your address is your handle at the bots' mail domain."
 						/>
 					)}
-					{data.addresses.length > 0 && (
-						<details className="kb-set-pad kb-set-older">
-							<summary className="kb-set-row__hint">Older bot addresses (still delivered to their bot)</summary>
-							{data.addresses.map((a) => (
-								<SettingsRow
-									key={a.address}
-									title={a.name ?? name(a.botId)}
-									hint={<Address address={a.address} />}
-									control={<CopyButton text={a.address} />}
-								/>
-							))}
-						</details>
-					)}
 				</SettingsCard>
 			</SettingsSection>
 			<SettingsSection

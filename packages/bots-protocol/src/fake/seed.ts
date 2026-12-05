@@ -123,7 +123,6 @@ function bot(fields: Pick<Bot, "id" | "name" | "purpose" | "instructions" | "ava
 		archived: false,
 		unread: 0,
 		needsYou: false,
-		email: `${fields.id}.raghav@bots.knightcode.dev`,
 		lastActivityAt: minutes(30),
 		createdAt: days(12),
 		...fields,
@@ -221,7 +220,6 @@ export function defaultSeed(): FakeSeed {
 				"Each weekday at 8am, tell me what every bot did, what waits on me and what is still open. Hand work to the right bot.",
 			avatar: { shape: "shield", color: "green" },
 			appIds: ["slack", "notion"],
-			email: "chief-of-staff.raghav@bots.knightcode.dev",
 			preparation: true,
 			lastActivityAt: hours(1),
 		}),
@@ -1112,7 +1110,6 @@ export function defaultSeed(): FakeSeed {
 			],
 			slackInstalled: true,
 			address: "raghav@bots.knightcode.dev",
-			addresses: bots.map((b) => ({ botId: b.id, address: b.email ?? "" })),
 		},
 		billing: {
 			plan: "trial",

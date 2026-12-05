@@ -1,18 +1,13 @@
-// The mail topic (spec section 10): bots' addresses on the mail domain, mail read as text, and sending within the
-// account's limits through the mail port.
+// The mail topic (spec section 10): the account's address on the mail domain, shared by its bots, mail read as text,
+// and sending within the account's limits through the mail port.
 export {
 	accountAddress,
-	AddressRefused,
-	addressOwner,
 	botAddress,
-	botEmail,
 	botPart,
-	claimBotAddress,
-	claimNameAddress,
 	DEFAULT_MAIL_DOMAIN,
 	mailOwner,
 	namedAddress,
-	refusal,
+	taggedAddress,
 } from "./addresses.ts";
 export {
 	INBOX_DAILY_LIMIT,

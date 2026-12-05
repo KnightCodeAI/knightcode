@@ -7,7 +7,7 @@
 // locked for the transaction that checks and records, so two processes cannot both take the 50th place.
 import type { Database, MailSender, Sql } from "@knightcode/bots-ports";
 import { SettingsStore } from "../bots/settings.ts";
-import { accountAddress, botEmail, botPart, namedAddress } from "./addresses.ts";
+import { accountAddress, namedAddress, taggedAddress } from "./addresses.ts";
 import { hmacHex, sameSignature } from "../channels/slack-events.ts";
 import type {
 	ChannelDelivery,
@@ -327,16 +327,10 @@ export async function botSender(
 ): Promise<{ from: string; replyAddress?: string } | undefined> {
 	const { rows } = await sql.query<{ handle: string }>("SELECT handle FROM handles WHERE account_id = $1", [accountId]);
 	const handle = rows[0]?.handle;
-	if (!handle) {
-		const own = await botEmail(sql, botId);
-		return own ? { from: own } : undefined;
-	}
+	if (!handle) return undefined;
 	const name = (await new SettingsStore(sql, accountId, botId).read()).name;
-	const tag = botPart(name);
-	return {
-		from: namedAddress(name, accountAddress(handle, domain)),
-		...(tag ? { replyAddress: `${handle.toLowerCase()}+${tag}@${domain}` } : {}),
-	};
+	const replyAddress = taggedAddress(handle, name, domain);
+	return { from: namedAddress(name, accountAddress(handle, domain)), ...(replyAddress ? { replyAddress } : {}) };
 }
 
 /** Keeps which bot a mail belongs to, so a reply to it (or the next mail from that person) finds the bot. */

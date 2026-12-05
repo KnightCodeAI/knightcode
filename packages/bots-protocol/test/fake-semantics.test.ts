@@ -110,12 +110,10 @@ describe("review fixes", () => {
 		expect(fake.executed("appr-dana")).toBe(0);
 	});
 
-	it("gives a new bot an address only when it is free and valid", async () => {
+	it("shows the account's one mail address, shared by its bots", async () => {
 		const { api } = client();
-		expect((await api.createBot({ name: "Reviewer" })).email).toBeUndefined();
-		const helper = await api.createBot({ name: "Helper" });
-		expect(helper.email).toBe("helper.raghav@bots.knightcode.dev");
-		expect((await api.getChannels({})).addresses).toContainEqual({ botId: helper.id, address: helper.email });
+		await api.createBot({ name: "Helper" });
+		expect((await api.getChannels({})).address).toBe("raghav@bots.knightcode.dev");
 	});
 
 	it("ends a streamed reply with the full text and the run stopped", async () => {

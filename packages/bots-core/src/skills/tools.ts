@@ -240,18 +240,16 @@ export function skillTools(context: AbilitiesContext): {
 				const routines = await database.account(accountId, (sql) => new RoutineStore(sql, accountId, botId).list());
 				const apps = await context.apps();
 				const presets = await context.presets();
-				// The chats routed to this bot and its email addresses: where the owner can reach it, and it them.
+				// The chats that reach this bot: those pinned to it, and those all the owner's bots share (a message there
+				// comes to it when it names it or is for it).
 				const reach = await database.account(accountId, (sql) => channels(sql, accountId));
 				const APP = CHANNEL_TITLES;
-				const chats = [
-					...reach.links
-						.filter((link) => link.botId === botId)
-						.map(
-							(link) =>
-								`- ${link.channel === "email" ? "Email" : (APP[link.channel] ?? link.channel)}: ${link.label}${link.mode ? ` (${link.mode === "mentions" ? "answers when mentioned" : "listens only"})` : ""}`,
-						),
-					...reach.addresses.filter((item) => item.botId === botId).map((item) => `- Email: ${item.address}`),
-				];
+				const chats = reach.links
+					.filter((link) => !link.botId || link.botId === botId)
+					.map(
+						(link) =>
+							`- ${link.channel === "email" ? "Email" : (APP[link.channel] ?? link.channel)}: ${link.label}${link.mode ? ` (${link.mode === "mentions" ? "answers when mentioned" : "listens only"})` : ""}${link.botId ? "" : " (shared by all your bots)"}`,
+					);
 				const owner = (skill: { scope: string; botId?: string; ownerEdited?: boolean }) =>
 					skill.scope === "bot"
 						? skill.botId === botId

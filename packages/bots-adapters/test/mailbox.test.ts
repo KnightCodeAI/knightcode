@@ -52,17 +52,13 @@ describe.skipIf(!testServerUrl)("mailbox", () => {
 			ACCOUNT,
 			"Owner@Example.com",
 		]);
-		for (const bot of ["mb", "flood", "other"]) {
-			await owner.query("INSERT INTO bots (id, account_id, name, purpose, created_at) VALUES ($1, $2, 'Bot', '', 0)", [
+		// The account's address is its handle; each bot is reached at it tagged with its name ("box+mb@").
+		await owner.query("INSERT INTO handles (handle, account_id, created_at) VALUES ('box', $1, 0)", [ACCOUNT]);
+		for (const bot of ["mb", "flood", "other"])
+			await owner.query("INSERT INTO bots (id, account_id, name, purpose, created_at) VALUES ($1, $2, $1, '', 0)", [
 				bot,
 				ACCOUNT,
 			]);
-			await owner.query("INSERT INTO bot_addresses (address, bot_id, account_id) VALUES ($1, $2, $3)", [
-				`${bot}@bots.example`,
-				bot,
-				ACCOUNT,
-			]);
-		}
 		await owner.end();
 		pool = new pg.Pool({ connectionString: database.runtimeUrl, max: 4 });
 		db = scopedDatabase(pool);
@@ -77,22 +73,22 @@ describe.skipIf(!testServerUrl)("mailbox", () => {
 		woken.length = 0;
 		await receiveMail(routing(), {
 			from: "spam@else.com",
-			to: "mb@bots.example",
+			to: "box+mb@bots.example",
 			raw: raw("spam@else.com", "Win", "prize"),
 		});
 		expect(woken).toEqual([]);
-		await receiveMail(routing(), { from: OWNER, to: "mb@bots.example", raw: raw(OWNER, "Hi", "from the owner") });
+		await receiveMail(routing(), { from: OWNER, to: "box+mb@bots.example", raw: raw(OWNER, "Hi", "from the owner") });
 		await db.account(ACCOUNT, (sql) => admitSend(sql, ACCOUNT, "Friend@Else.com"));
 		await receiveMail(routing(), {
 			from: "friend@else.com",
-			to: "mb@bots.example",
+			to: "box+mb@bots.example",
 			raw: raw("friend@else.com", "Re: x", "a reply"),
 		});
 		expect(woken).toEqual(["from the owner", "a reply"]);
 		// Writing first does not make a stranger someone the bot wrote to.
 		await receiveMail(routing(), {
 			from: "spam@else.com",
-			to: "mb@bots.example",
+			to: "box+mb@bots.example",
 			raw: raw("spam@else.com", "Again", "more"),
 		});
 		expect(woken).toHaveLength(2);
@@ -110,7 +106,7 @@ describe.skipIf(!testServerUrl)("mailbox", () => {
 		routinesTake = 1;
 		const mail = {
 			from: "shop@else.com",
-			to: "other@bots.example",
+			to: "box+other@bots.example",
 			raw: raw("shop@else.com", "Order", "shipped", "<same@x>"),
 		};
 		await receiveMail(routing(), mail);
@@ -153,7 +149,7 @@ describe.skipIf(!testServerUrl)("mailbox", () => {
 			if (++polls === 2)
 				await receiveMail(routing(), {
 					from: "noreply@site.com",
-					to: "mb@bots.example",
+					to: "box+mb@bots.example",
 					raw: raw("noreply@site.com", "Your code", "123456"),
 				});
 			await new Promise((resolve) => setTimeout(resolve, 5));
@@ -191,7 +187,7 @@ describe.skipIf(!testServerUrl)("mailbox", () => {
 	it("replies to an inbox mail in its thread, and refuses a reply to a mail that is not there", async () => {
 		await receiveMail(routing(), {
 			from: "jo@else.com",
-			to: "mb@bots.example",
+			to: "box+mb@bots.example",
 			raw: `From: jo@else.com
 Subject: Plans
 Message-ID: <m2@else.com>
@@ -244,7 +240,10 @@ Lunch?`,
 				"--b--",
 			].join("\r\n");
 		woken.length = 0;
-		await receiveMail({ ...routing(), files }, { from: OWNER, to: "mb@bots.example", raw: withFile(OWNER, "Notes") });
+		await receiveMail(
+			{ ...routing(), files },
+			{ from: OWNER, to: "box+mb@bots.example", raw: withFile(OWNER, "Notes") },
+		);
 		const listed = JSON.parse((await call("mb", "read_email", { query: "notes" })).text).mails;
 		expect(listed[0].files).toEqual(["notes.txt"]);
 		const full = JSON.parse((await call("mb", "read_email", { id: listed[0].id })).text);
@@ -260,7 +259,7 @@ Lunch?`,
 
 		await receiveMail(
 			{ ...routing(), files },
-			{ from: "x@else.com", to: "mb@bots.example", raw: withFile("x@else.com", "Spam file") },
+			{ from: "x@else.com", to: "box+mb@bots.example", raw: withFile("x@else.com", "Spam file") },
 		);
 		const spam = JSON.parse((await call("mb", "read_email", { query: "spam file" })).text).mails[0];
 		const spamFull = JSON.parse((await call("mb", "read_email", { id: spam.id })).text);

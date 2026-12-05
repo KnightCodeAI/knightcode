@@ -24,7 +24,6 @@ const ACCOUNT_TABLES = [
 	"channel_links",
 	"link_codes",
 	"slack_teams",
-	"bot_addresses",
 	"mail_correspondents",
 	"mail_sends",
 	"mail_health",

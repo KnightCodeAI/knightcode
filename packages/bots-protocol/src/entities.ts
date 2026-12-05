@@ -368,7 +368,6 @@ export const BotSchema = Type.Object({
 	manager: Opt(Type.Boolean()),
 	/** The account's main bot (its first), marked in the sidebar. */
 	main: Opt(Type.Boolean()),
-	email: Opt(Type.String()),
 	/** The bot's latest reply as one plain line, under its name in the sidebar. */
 	preview: Opt(Type.String()),
 	lastActivityAt: Opt(Time),
@@ -1170,8 +1169,6 @@ export const ChannelsSchema = Type.Object({
 	imessage: Opt(Type.Object({ url: Type.String() })),
 	/** The account's one mail address (its handle at the mail domain), when it has a handle. Every bot sends from it. */
 	address: Opt(Type.String()),
-	/** The bots' own older addresses, archived bots' too (their mail still arrives), with the bot's name. */
-	addresses: Type.Array(Type.Object({ botId: Id, address: Type.String(), name: Type.Optional(Type.String()) })),
 });
 export type Channels = Static<typeof ChannelsSchema>;
 

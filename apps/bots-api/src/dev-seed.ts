@@ -9,7 +9,6 @@ import { applyBilling, grantCredits, setCountry } from "@knightcode/bots-core/bi
 import { botModel, createBot, setMeta, SettingsStore } from "@knightcode/bots-core/bots";
 import { curatedEntries } from "@knightcode/bots-core/connectors";
 import { Inbox } from "@knightcode/bots-core/inbox";
-import { claimBotAddress } from "@knightcode/bots-core/mail";
 import { NotesStore, OpenWork } from "@knightcode/bots-core/memory";
 import { setLimit } from "@knightcode/bots-core/payments";
 import { indexRoutine, RoutineStore } from "@knightcode/bots-core/routines";
@@ -26,7 +25,6 @@ import { AssistantEntry, UserEntry } from "@knightcode/durable";
 export interface DevSeedConfig {
 	database: Database;
 	kek: CryptoKey;
-	mailDomain: string;
 	/** Local origins a seeded credential may name (BOTS_DEV_VAULT_ORIGINS). */
 	devVaultOrigins: readonly string[];
 	runner: () => BotRunner;
@@ -102,10 +100,6 @@ export async function importSeed(config: DevSeedConfig, accountId: string, seed:
 				});
 				await sql.query("UPDATE actions SET approval_id = $1 WHERE id = $2", [created.id, record.id]);
 			}
-			if (bot.email)
-				await claimBotAddress(sql, config.mailDomain, { address: bot.email, botId: bot.id, accountId }).catch(
-					() => undefined,
-				);
 		});
 		await seedHistory(config, accountId, bot.id, seed.history?.[bot.id] ?? []);
 	}

@@ -1,10 +1,7 @@
-// The channels' routes (spec section 10): Settings' chat apps (links, codes, Slack's install and DMs) and a bot's
-// email address. Copied from the Worker's api/settings.ts (getChannels to deleteChannelLink) and api/bots.ts
-// (claimBotAddress); their edges changed from the user object and D1 to bots-core's channels and mail in the
-// account's scope.
-import { checkName } from "@knightcode/bots-protocol";
-import { readAccount } from "@knightcode/bots-core/account";
-import { botEntity, BotError, ownedBot } from "@knightcode/bots-core/bots";
+// The channels' routes (spec section 10): Settings' chat apps (links, codes, Slack's install and DMs, each for all the
+// account's bots) and its mail address. Copied from the Worker's api/settings.ts (getChannels to deleteChannelLink);
+// their edges changed from the user object and D1 to bots-core's channels in the account's scope.
+import { BotError, ownedBot } from "@knightcode/bots-core/bots";
 import {
 	CHAT_APP_HOW,
 	CHAT_APPS,
@@ -16,8 +13,6 @@ import {
 	updateChannelLink,
 } from "@knightcode/bots-core/channels";
 import { recordSecurityEvent } from "@knightcode/bots-core/account";
-import { AddressRefused, claimBotAddress } from "@knightcode/bots-core/mail";
-import { appendAccountEvent } from "@knightcode/bots-db";
 import type { Sql } from "@knightcode/bots-ports";
 import type { Principal } from "@knightcode/bots-core/auth";
 import type { Handlers, RouteDependencies } from "./routes.ts";
@@ -59,10 +54,10 @@ export const CHANNEL_HANDLERS: Handlers = {
 			...(imessage ? { imessage } : {}),
 		};
 	},
-	createChatAppCode: async (deps, principal, { app, botId }) => {
+	createChatAppCode: async (deps, principal, { app }) => {
 		if (app === "imessage" ? !(await deps.channelRoutes.imessage.status(principal.accountId)) : !deps.channelRoutes.chatApps.includes(app))
 			throw new HttpError(503, "unavailable", app === "imessage" ? "Connect your iMessage server first." : `${CHAT_APPS[app]} is not set up here.`);
-		return inAccount(deps, principal, async (sql) => linkCode(sql, principal.accountId, app, botId ? await ownedBot(sql, botId) : undefined));
+		return inAccount(deps, principal, async (sql) => linkCode(sql, principal.accountId, app));
 	},
 	connectIMessage: async (deps, principal, { url, password }) => {
 		try {
@@ -81,17 +76,14 @@ export const CHANNEL_HANDLERS: Handlers = {
 		});
 		return { ok: true };
 	},
-	createTelegramCode: async (deps, principal, { botId }) =>
-		inAccount(deps, principal, async (sql) => linkCode(sql, principal.accountId, "telegram", botId ? await ownedBot(sql, botId) : undefined)),
-	createSlackChannelCode: async (deps, principal, { botId }) =>
-		inAccount(deps, principal, async (sql) => linkCode(sql, principal.accountId, "slack", botId ? await ownedBot(sql, botId) : undefined)),
+	createTelegramCode: async (deps, principal) => inAccount(deps, principal, async (sql) => linkCode(sql, principal.accountId, "telegram")),
+	createSlackChannelCode: async (deps, principal) => inAccount(deps, principal, async (sql) => linkCode(sql, principal.accountId, "slack")),
 	slackInstall: async (deps, principal) => {
 		const installUrl = deps.channelRoutes.slackInstallUrl;
 		if (!installUrl) throw new HttpError(503, "unavailable", "Slack is not set up");
 		return { url: await installUrl(principal.accountId) };
 	},
-	linkSlackDms: async (deps, principal, { botId }) =>
-		inAccount(deps, principal, async (sql) => linkSlackDms(sql, principal.accountId, botId ? await ownedBot(sql, botId) : undefined)),
+	linkSlackDms: async (deps, principal) => inAccount(deps, principal, async (sql) => linkSlackDms(sql, principal.accountId)),
 	updateChannelLink: async (deps, principal, { id, botId, mode, rules }) => {
 		const link = await inAccount(deps, principal, async (sql) => {
 			if (botId) await ownedBot(sql, botId);
@@ -109,22 +101,4 @@ export const CHANNEL_HANDLERS: Handlers = {
 		return { ok: true };
 	},
 
-	claimBotAddress: async (deps, principal, { botId, local }) => {
-		const result = checkName(local);
-		if (result !== "ok") return { result };
-		const claimed = await inAccount(deps, principal, async (sql) => {
-			const owned = await ownedBot(sql, botId);
-			const handle = (await readAccount(sql, principal.accountId)).handle ?? "you";
-			try {
-				const address = await claimBotAddress(sql, deps.channelRoutes.mailDomain, { address: `${local}.${handle}@${deps.channelRoutes.mailDomain}`, botId: owned, accountId: principal.accountId });
-				return { address, bot: await botEntity(sql, principal.accountId, owned) };
-			} catch (error) {
-				if (error instanceof AddressRefused) return undefined;
-				throw error;
-			}
-		});
-		if (!claimed) return { result: "taken" as const };
-		await appendAccountEvent(deps.pool, principal.accountId, { kind: "bot", bot: claimed.bot });
-		return { result: "ok" as const, address: claimed.address };
-	},
 };

@@ -110,11 +110,7 @@ export async function chatAppMessages(
 			.notice(
 				message.channel,
 				message.externalChat,
-				!linked
-					? `Send the link code shown in KnightCode Bots, Settings, Chat apps.`
-					: linked.botId && linked.mode === "mentions"
-						? "Linked. Mention me here to reach your bot. To have it follow the whole conversation, choose Listen in KnightCode Bots, Settings, Chat apps."
-						: linkedText(linked),
+				!linked ? `Send the link code shown in KnightCode Bots, Settings, Chat apps.` : linkedText(linked),
 			)
 			.catch((error: unknown) => console.error(`${message.channel}: notice`, error));
 	}

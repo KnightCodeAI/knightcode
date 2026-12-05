@@ -32,8 +32,8 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 	const answering = (bot: string, replies: string[]) => fetch(models("/__script"), { method: "POST", body: JSON.stringify({ forBot: { [bot]: replies } }) });
 	const userMessages = async (bot: string) =>
 		((await (await fetch(models("/__requests"))).json()) as { requests: { bot?: string; user: string }[] }).requests.filter((r) => r.bot === bot).map((r) => r.user);
-	const code = async (client: Browser, app: string, botId: string) =>
-		((await (await client.post(`/api/channels/apps/${app}/code`, { botId })).json()) as { code: string }).code;
+	const code = async (client: Browser, app: string) =>
+		((await (await client.post(`/api/channels/apps/${app}/code`, {})).json()) as { code: string }).code;
 	const sentTo = (app: string, to: string) => apps.sent.filter((one) => one.app === app && one.to === to).map((one) => one.text);
 
 	it("lists the apps set up here, with where each code goes", async () => {
@@ -48,7 +48,7 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 		await answering("Disco", ["hi from discord", "on it in the channel"]);
 		// Exactly one process holds the gateway.
 		await expect.poll(() => apps.gatewayConnections(), { timeout: 15_000 }).toBe(1);
-		const dmCode = await code(client, "discord", bot.id);
+		const dmCode = await code(client, "discord");
 		apps.discordMessage({ id: "m1", channel_id: "c-dm-1", author: { id: "u-owner" }, content: dmCode });
 		await expect.poll(() => sentTo("discord", "c-dm-1"), { timeout: 15_000 }).toEqual([expect.stringMatching(/^Linked/)]);
 		apps.discordMessage({ id: "m2", channel_id: "c-dm-1", author: { id: "u-owner" }, content: "hello bot" });
@@ -58,7 +58,7 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 		expect(reply.body).toMatchObject({ message_reference: { message_id: "m2" }, allowed_mentions: { parse: [] } });
 
 		// A server channel: linked by mentioning the app with a code, then only mentions reach the bot.
-		const roomCode = await code(client, "discord", bot.id);
+		const roomCode = await code(client, "discord");
 		apps.discordMessage({ id: "g1", channel_id: "g-chan", guild_id: "guild", author: { id: "u-owner" }, content: `<@${DISCORD_BOT_ID}> ${roomCode}`, mentions: [{ id: DISCORD_BOT_ID }] });
 		await expect.poll(() => sentTo("discord", "g-chan"), { timeout: 15_000 }).toEqual([expect.stringMatching(/^Linked\. Mention me/)]);
 		apps.discordMessage({ id: "g2", channel_id: "g-chan", guild_id: "guild", author: { id: "u-other" }, content: "chatting among ourselves" });
@@ -88,7 +88,7 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 			});
 		};
 		expect((await deliver("hello", "w0", "00ff")).status).toBe(401);
-		expect((await deliver(await code(client, "whatsapp", bot.id), "w1")).status).toBe(200);
+		expect((await deliver(await code(client, "whatsapp"), "w1")).status).toBe(200);
 		expect(sentTo("whatsapp", "15551234567")).toEqual([expect.stringMatching(/^Linked/)]);
 		await deliver("Can you **confirm** the booking?", "w2");
 		await expect.poll(() => userMessages("Whats"), { timeout: 20_000 }).toContain("Can you **confirm** the booking?");
@@ -122,7 +122,7 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 		// A token for another service address than the message names.
 		expect((await post(activity("hi", "t0"), { serviceurl: "https://evil.example/" })).status).toBe(401);
 		expect((await fetch(`${front}/hooks/teams`, { method: "POST", body: JSON.stringify(activity("hi", "t0")) })).status).toBe(401);
-		expect((await post(activity(await code(client, "teams", bot.id), "t1"))).status).toBe(200);
+		expect((await post(activity(await code(client, "teams"), "t1"))).status).toBe(200);
 		expect(sentTo("teams", "a:personal-1")).toEqual([expect.stringMatching(/^Linked/)]);
 		await post(activity("What's next?", "t2"));
 		await expect.poll(() => sentTo("teams", "a:personal-1"), { timeout: 20_000 }).toContain("Here is **the plan**.");
@@ -146,7 +146,7 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 				body: JSON.stringify(body),
 			});
 		expect((await post(event("hi", "0"), { iss: "someone@example.com" })).status).toBe(401);
-		expect((await post(event(await code(client, "googlechat", bot.id), "1"))).status).toBe(200);
+		expect((await post(event(await code(client, "googlechat"), "1"))).status).toBe(200);
 		expect(sentTo("googlechat", "spaces/DM1")).toEqual([expect.stringMatching(/^Linked/)]);
 		await post(event("Remind me on Friday", "2"));
 		await expect.poll(() => sentTo("googlechat", "spaces/DM1"), { timeout: 20_000 }).toContain("Noted for Friday.");
@@ -173,7 +173,7 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 		// Anyone can have Google sign a token for our address; only the project's add-on account counts.
 		expect((await post(event("hi", "0"), "someone@attacker.iam.gserviceaccount.com")).status).toBe(401);
 		const addon = `service-${CHAT_AUDIENCE}@gcp-sa-gsuiteaddons.iam.gserviceaccount.com`;
-		expect((await post(event(await code(client, "googlechat", bot.id), "1"), addon)).status).toBe(200);
+		expect((await post(event(await code(client, "googlechat"), "1"), addon)).status).toBe(200);
 		expect(sentTo("googlechat", "spaces/DM7")).toEqual([expect.stringMatching(/^Linked/)]);
 		await post(event("Say hello", "2"), addon);
 		await expect.poll(() => sentTo("googlechat", "spaces/DM7"), { timeout: 20_000 }).toContain("Hello from the add-on.");
@@ -196,11 +196,11 @@ describe.skipIf(!testServerUrl)("chat apps", () => {
 		expect((await post(hook.replace(/\/[^/]+$/, "/wrong-secret"), message("hi", "x"))).status).toBe(401);
 		// Another account's code, sent to this account's Apple ID, links nothing.
 		const stranger = await accountWithBot(front, "Strange");
-		await post(hook, message(await code(stranger.client, "discord", stranger.bot.id), "s1"));
+		await post(hook, message(await code(stranger.client, "discord"), "s1"));
 		expect(((await (await stranger.client.get("/api/channels")).json()) as Channels).links).toEqual([]);
-		await post(hook, message(await code(client, "imessage", bot.id), "i1"));
+		await post(hook, message(await code(client, "imessage"), "i1"));
 		await expect.poll(() => sentTo("imessage", "iMessage;-;+15557654321"), { timeout: 15_000 }).toContain("Send the link code shown in KnightCode Bots, Settings, Chat apps.");
-		await expect.poll(() => sentTo("imessage", "iMessage;-;+15557654321"), { timeout: 15_000 }).toContain("Linked. Your messages here now go to your bot.");
+		await expect.poll(() => sentTo("imessage", "iMessage;-;+15557654321"), { timeout: 15_000 }).toContainEqual(expect.stringMatching(/^Linked\. Your messages here now reach your bots/));
 		// The owner's own messages sent from the Mac are not messages to the bot.
 		await post(hook, { type: "new-message", data: { ...message("note to self", "i2").data, isFromMe: true } });
 		await post(hook, message("Did you get the milk?", "i3"));

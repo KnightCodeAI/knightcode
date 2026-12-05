@@ -1,7 +1,7 @@
 // The mail topic's pure parts, from apps/bots/test/channels.test.ts: what a mail says, read as text, and the
-// address rules (the database half of the address case is in apps/bots-api/test/channels.test.ts).
+// account's addresses (the database half is in apps/bots-api/test/channels.test.ts).
 import { expect, it } from "vitest";
-import { botAddress, mailAttachments, mailText, refusal, threadHeaders } from "../src/mail/index.ts";
+import { accountAddress, mailAttachments, mailText, taggedAddress, threadHeaders } from "../src/mail/index.ts";
 
 it("reads a mail's own words: no headers, the plain part of multipart mail, transfer encodings undone", () => {
 	expect(mailText("From: a@b.c\r\nSubject: Hi\r\n\r\nWhat is 7 times 6?\r\n")).toBe("What is 7 times 6?");
@@ -31,12 +31,10 @@ it("reads a mail's own words: no headers, the plain part of multipart mail, tran
 	expect(mailText(html)).toBe("Hello there");
 });
 
-it("makes a bot's address from its name and refuses reserved words and lookalikes", () => {
-	expect(botAddress("Reviewer", "Raghav", "bots.knightcode.dev")).toBe("reviewer.raghav@bots.knightcode.dev");
-	expect(botAddress("Reviewer", "Raghav", "mail.example")).toBe("reviewer.raghav@mail.example");
-	expect(refusal("admin.raghav")).toMatch(/reserved/);
-	expect(refusal("knightc0de-help.raghav")).toMatch(/brand/);
-	expect(refusal("reviewer.raghav")).toBeUndefined();
+it("gives the account one address, and each bot that address tagged with its name", () => {
+	expect(accountAddress("Raghav", "bots.knightcode.dev")).toBe("raghav@bots.knightcode.dev");
+	expect(taggedAddress("Raghav", "PR Reviewer", "mail.example")).toBe("raghav+pr-reviewer@mail.example");
+	expect(taggedAddress("raghav", "!!!", "mail.example")).toBeUndefined();
 });
 
 it("threads a reply: In-Reply-To the message, References its chain plus it", () => {

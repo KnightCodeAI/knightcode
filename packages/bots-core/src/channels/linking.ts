@@ -13,17 +13,18 @@ const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export async function issueLinkCode(
 	sql: Sql,
-	/** With `botId`, the chat the code links is pinned to that bot. */
-	input: { channel: ChannelId; accountId: string; botId?: string },
+	input: { channel: ChannelId; accountId: string },
 	now = Date.now(),
 ): Promise<{ code: string; expiresAt: number }> {
 	const bytes = crypto.getRandomValues(new Uint8Array(8));
 	const code = [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join("");
 	const expiresAt = now + CODE_TTL_MS;
-	await sql.query(
-		"INSERT INTO link_codes (code_hash, channel, account_id, bot_id, expires_at) VALUES ($1, $2, $3, $4, $5)",
-		[await sha256(code), input.channel, input.accountId, input.botId ?? null, expiresAt],
-	);
+	await sql.query("INSERT INTO link_codes (code_hash, channel, account_id, expires_at) VALUES ($1, $2, $3, $4)", [
+		await sha256(code),
+		input.channel,
+		input.accountId,
+		expiresAt,
+	]);
 	return { code, expiresAt };
 }
 
@@ -35,8 +36,8 @@ export async function consumeLinkCode(
 ): Promise<StoredLink | undefined> {
 	const code = input.code.trim().toUpperCase();
 	if (!/^[A-Z2-9]{8}$/.test(code)) return undefined;
-	const { rows } = await sql.query<{ account_id: string; bot_id: string | null }>(
-		"DELETE FROM link_codes WHERE code_hash = $1 AND channel = $2 AND expires_at > $3 RETURNING account_id, bot_id",
+	const { rows } = await sql.query<{ account_id: string }>(
+		"DELETE FROM link_codes WHERE code_hash = $1 AND channel = $2 AND expires_at > $3 RETURNING account_id",
 		[await sha256(code), input.channel, now],
 	);
 	const row = rows[0];
@@ -47,7 +48,6 @@ export async function consumeLinkCode(
 		channel: input.channel,
 		externalChat: input.externalChat,
 		accountId: row.account_id,
-		...(row.bot_id ? { botId: row.bot_id } : {}),
 		mode,
 	});
 }

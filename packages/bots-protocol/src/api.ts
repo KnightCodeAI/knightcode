@@ -385,21 +385,6 @@ export const ROUTES = [
 		BotSchema,
 	),
 	route("setBotApps", "PUT", "/api/bots/:botId/apps", Obj({ botId: Id, appIds: Type.Array(Id) }), BotSchema),
-	route(
-		"claimBotAddress",
-		"PUT",
-		"/api/bots/:botId/address",
-		Obj({ botId: Id, local: Type.String() }),
-		Obj({
-			result: Type.Union([
-				Type.Literal("ok"),
-				Type.Literal("taken"),
-				Type.Literal("invalid"),
-				Type.Literal("reserved"),
-			]),
-			address: Opt(Type.String()),
-		}),
-	),
 	route("listTemplates", "GET", "/api/templates", None, Obj({ templates: Type.Array(TemplateSchema) })),
 	route("exportBot", "GET", "/api/bots/:botId/recipe", Obj({ botId: Id }), RecipeSchema),
 	route(
@@ -1371,8 +1356,8 @@ export const ROUTES = [
 		"createTelegramCode",
 		"POST",
 		"/api/channels/telegram/code",
-		/** Without a bot the chat is shared by all of them; with one it is pinned to it. */
-		Obj({ botId: Opt(Id) }),
+		/** The chat it links is the account's, shared by all its bots. */
+		None,
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
 	route("slackInstall", "POST", "/api/channels/slack/install", None, Url),
@@ -1380,16 +1365,16 @@ export const ROUTES = [
 		"createSlackChannelCode",
 		"POST",
 		"/api/channels/slack/code",
-		Obj({ botId: Opt(Id) }),
+		None,
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
-	route("linkSlackDms", "POST", "/api/channels/slack/dms", Obj({ botId: Opt(Id) }), ChannelLinkSchema),
-	/** A code to link a chat in Discord, WhatsApp, Teams, Google Chat or iMessage: shared by the bots, or pinned to one. */
+	route("linkSlackDms", "POST", "/api/channels/slack/dms", None, ChannelLinkSchema),
+	/** A code to link a chat in Discord, WhatsApp, Teams, Google Chat or iMessage for all the account's bots. */
 	route(
 		"createChatAppCode",
 		"POST",
 		"/api/channels/apps/:app/code",
-		Obj({ app: ChatAppIdSchema, botId: Opt(Id) }),
+		Obj({ app: ChatAppIdSchema }),
 		Obj({ code: Type.String(), expiresAt: Type.Number() }),
 	),
 	/** The owner's iMessage server (BlueBubbles on their Mac): checked, kept, and its webhook registered. */

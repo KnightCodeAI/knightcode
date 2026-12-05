@@ -317,13 +317,6 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			...fields,
 		};
 		state.bots.push(created);
-		// The address comes from the name only when it is valid and free; otherwise the user picks one.
-		const local = slug(created.name, () => false);
-		const address = `${local}.${state.account.handle ?? "you"}@bots.knightcode.dev`;
-		if (!created.email && checkName(local) === "ok" && !state.channels.addresses.some((a) => a.address === address)) {
-			created.email = address;
-			state.channels.addresses.push({ botId: id, address });
-		}
 		state.instructionVersions[id] = [
 			{ version: 1, text: created.instructions, createdAt: now(), author: { kind: "user" } },
 		];
@@ -574,7 +567,7 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 		getBot: ({ botId }) => bot(botId),
 		updateBot: ({ botId, ...patch }) => updateBot(botId, patch),
 		duplicateBot: ({ botId }) => {
-			const { id: _id, email: _email, manager: _manager, ...source } = bot(botId);
+			const { id: _id, manager: _manager, ...source } = bot(botId);
 			return makeBot({
 				...structuredClone(source),
 				name: `${source.name} copy`,
@@ -654,15 +647,6 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 			return updateBot(botId, { instructions: found.text });
 		},
 		setBotApps: ({ botId, appIds }) => updateBot(botId, { appIds }),
-		claimBotAddress: ({ botId, local }) => {
-			const result = checkName(local);
-			if (result !== "ok") return { result };
-			const address = `${local}.${state.account.handle ?? "you"}@bots.knightcode.dev`;
-			if (state.bots.some((b) => b.id !== botId && b.email === address)) return { result: "taken" };
-			updateBot(botId, { email: address });
-			state.channels.addresses = state.channels.addresses.filter((a) => a.botId !== botId).concat({ botId, address });
-			return { result: "ok", address };
-		},
 		listTemplates: () => ({ templates: state.templates }),
 		exportBot: ({ botId }) => {
 			const source = bot(botId);
@@ -1718,20 +1702,19 @@ export function createFakeBackend(seed: FakeSeed = defaultSeed(), options: { clo
 
 		// Channels
 		getChannels: () => state.channels,
-		createTelegramCode: ({ botId }) => ({
-			code: `KC-${(botId ? bot(botId).id : "all").slice(0, 3).toUpperCase()}-${String(4821 + counter++).padStart(4, "0")}`,
+		createTelegramCode: () => ({
+			code: `KC-ALL-${String(4821 + counter++).padStart(4, "0")}`,
 			expiresAt: now() + 10 * 60_000,
 		}),
 		slackInstall: () => ({ url: "/__fake/slack-install" }),
-		createSlackChannelCode: ({ botId }) => ({
-			code: `KC${(botId ? bot(botId).id : "all").slice(0, 2).toUpperCase()}${String(4821 + counter++).padStart(4, "0")}`,
+		createSlackChannelCode: () => ({
+			code: `KCAL${String(4821 + counter++).padStart(4, "0")}`,
 			expiresAt: now() + 10 * 60_000,
 		}),
-		linkSlackDms: ({ botId }) => {
+		linkSlackDms: () => {
 			const link = {
 				id: newId("ch"),
 				channel: "slack" as const,
-				...(botId ? { botId: bot(botId).id } : {}),
 				externalId: "slack:U123",
 				label: "Slack direct messages",
 				createdAt: now(),

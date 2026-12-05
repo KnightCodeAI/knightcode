@@ -41,12 +41,8 @@ export interface ChannelRouting {
 	judge?: RouteJudge;
 }
 
-/** What a chat says once it is linked: pinned to one bot, or shared by all the account's bots. */
+/** What a chat says once it is linked for all the account's bots. */
 export function linkedText(linked: StoredLink, room: "chat" | "channel" = "chat"): string {
-	if (linked.botId)
-		return linked.mode === "mentions"
-			? `Linked. Mention me here to reach your bot. To have it follow the whole ${room}, choose Listen in KnightCode Bots, Settings, Chat apps.`
-			: "Linked. Your messages here now go to your bot.";
 	return linked.mode === "mentions"
 		? `Linked. Mention me or name one of your bots here ("Ada, ...") to reach it. To have them follow the whole ${room}, choose Listen in KnightCode Bots, Settings, Chat apps.`
 		: 'Linked. Your messages here now reach your bots: name one ("Ada, ...") to reach it, or each message goes to the bot it is for.';
@@ -107,11 +103,7 @@ export async function telegramMessages(routing: ChannelRouting, messages: Inboun
 			});
 		await routing.telegramNotice(
 			message.externalChat,
-			!linked
-				? "Send the link code shown in KnightCode Bots, Settings, Chat apps."
-				: linked.botId && linked.mode === "mentions"
-					? "Linked. Mention me or reply to me here to reach your bot. To have it follow the whole chat, choose Listen in KnightCode Bots, Settings, Chat apps."
-					: linkedText(linked),
+			!linked ? "Send the link code shown in KnightCode Bots, Settings, Chat apps." : linkedText(linked),
 		);
 	}
 }
@@ -160,7 +152,7 @@ export async function slackChannelPost(routing: ChannelRouting, message: Inbound
 				if (name) await setChannelTitle(sql, linked.accountId, `slack:${message.externalChat}`, name);
 			});
 			// The notice speaks for the app, not for a bot.
-			await routing.slack.send({ ...linked, botId: linked.botId ?? "" }, { text: linkedText(linked, "channel") });
+			await routing.slack.send({ ...linked, botId: "" }, { text: linkedText(linked, "channel") });
 			return;
 		}
 	}
@@ -187,7 +179,7 @@ export interface InboundMail {
 const addressOf = (value: string) => (/<([^>]+)>/.exec(value)?.[1] ?? value).trim().toLowerCase();
 
 /**
- * Mail to the account's address (or a bot's own older address, or the account's tagged with a bot). Mail to the
+ * Mail to the account's address, or to it tagged with a bot ("raghav+ada@"), which goes to that bot. Mail to the
  * account's address goes to the bot whose mail it answers, else the last bot to write with the sender lately, else
  * (from someone the account already knows) the bot the router picks, else the main bot's inbox: a stranger's mail
  * never spends the owner's money on routing. Bounce reports count against the account's sending health. The sender becomes a

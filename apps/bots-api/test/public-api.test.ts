@@ -100,7 +100,6 @@ describe.skipIf(!testServerUrl)("public api", () => {
 		const { client, bot } = await accountWithBot(front, "Sender");
 		const handle = `h${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
 		await client.post("/api/account/handle", { handle });
-		expect((await client.put(`/api/bots/${bot.id}/address`, { local: "sender" })).status).toBe(200);
 		await answering("Sender", [{ tool: "send_email", args: { to: "lee@example.com", subject: "Friday", body: "See you Friday" } }, "", "Sent Lee the note."]);
 		const { key } = await makeKey(client, { name: "Agent", scope: "work" });
 		const { work } = (await (await v1(front, key, `/v1/bots/${bot.id}/work`, { method: "POST", body: { text: "Tell Lee see you Friday", wait: 30 } })).json()) as {

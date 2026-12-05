@@ -50,14 +50,13 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		await harness?.close();
 	});
 
-	/** A signed-in account with a handle and a bot with the address its name gives. */
+	/** A signed-in account with a handle and a bot, with the bot's own address (the account's, tagged with its name). */
 	const owner = async (name: string, base = front) => {
 		await fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ byBot: { [name]: "ok" } }) });
 		const made = await accountWithBot(base, name);
 		const handle = `h${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
 		await made.client.post("/api/account/handle", { handle });
-		await made.client.put(`/api/bots/${made.bot.id}/address`, { local: name.toLowerCase() });
-		return { ...made, handle, address: `${name.toLowerCase()}.${handle}@bots.knightcode.dev` };
+		return { ...made, handle, address: `${handle}+${name.toLowerCase()}@bots.knightcode.dev` };
 	};
 	const answering = (bot: string, replies: (string | { tool: string; args: Record<string, unknown>; delayMs?: number })[]) =>
 		fetch(`${harness.models.url.replace(/\/v1$/, "")}/__script`, { method: "POST", body: JSON.stringify({ forBot: { [bot]: replies } }) });
@@ -301,14 +300,13 @@ describe.skipIf(!testServerUrl)("routines", () => {
 		expect(await runsOf(client, routine.id)).toHaveLength(2);
 	}, 60_000);
 
-	it("fires an email routine at the account's address, tagged with the bot, and at the bot's older address", async () => {
-		const { client, bot, address, handle } = await owner("Named");
+	it("fires an email routine at the account's address, and at it tagged with the bot's name as it is now", async () => {
+		const { client, bot, handle } = await owner("Named");
 		const routine = await create(client, bot.id, { name: "Inbox", prompt: "Read it.", triggers: [{ kind: "email" }], grant: reviewGrant });
 		await client.patch(`/api/bots/${bot.id}`, { name: "Renamed" });
 		await mailTo(`${handle}@bots.knightcode.dev`, "hi");
 		await mailTo(`${handle}+renamed@bots.knightcode.dev`, "tagged");
-		await mailTo(address, "again");
-		expect((await runsOf(client, routine.id)).map((run) => run.startedBy)).toEqual(["email", "email", "email"]);
+		expect((await runsOf(client, routine.id)).map((run) => run.startedBy)).toEqual(["email", "email"]);
 	}, 60_000);
 
 	it("coalesces missed schedule firings into one catch-up run, and arms the bot's alarm for the next", async () => {
