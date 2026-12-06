@@ -269,7 +269,11 @@ export function resolveAgent<Tool extends ToolRegistration>(
 	const modelCallable = enabled.filter(callableBy("model"));
 	const tools = offeredTools(modelCallable, state?.modelTools);
 	const offered = new Set(tools);
-	const deferred = modelCallable.filter((tool) => tool.deferred === true && !offered.has(tool));
+	// A deferred tool the filter removed is not searchable: tool_search would load it and lift the removal.
+	const removed = new Set(Array.isArray(state?.modelTools) ? [] : (state?.modelTools?.remove ?? []));
+	const deferred = modelCallable.filter(
+		(tool) => tool.deferred === true && !offered.has(tool) && !removed.has(tool.name),
+	);
 	const callable = enabled.filter(callableBy("tools"));
 
 	const instructions = state?.instructions;

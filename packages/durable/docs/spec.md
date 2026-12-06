@@ -6284,6 +6284,18 @@ Schema shape, WAL checkpoint cadence, and synchronous defaults are backend
 implementation choices validated by conformance, reopen, query-plan, and storage
 benchmarks.
 
+### 11.2a Postgres
+
+The SQLite design over Postgres: one SQL transaction per storage call, the same
+tables and checks, with every row keyed by the storage's `storageKey`, so many
+storages share one set of tables. A commit locks its storage's metadata row
+first, so two commits of one key never interleave. The host applies the schema
+(`POSTGRES_SCHEMA_VERSIONS`) with its own migrations; opening a storage creates
+only its metadata row. Indexed strings are stored JSON-encoded, as in SQLite,
+which also keeps lone surrogates and NUL that Postgres text cannot hold. The
+adapter takes a driver-neutral `PostgresDatabase`; one process owns a
+`storageKey` at a time, fenced by the host.
+
 ### 11.3 JSONL
 
 JSONL depends on the portable `FileSystem` capability, not the broader
