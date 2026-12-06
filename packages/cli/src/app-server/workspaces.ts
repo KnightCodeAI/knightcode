@@ -33,7 +33,7 @@ import {
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../core/trust-manager.ts";
 import { resolvePath } from "../utils/paths.ts";
-import { getShellConfig, type ShellConfig } from "../utils/shell.ts";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR, type ShellConfig } from "../utils/shell.ts";
 import { type Static, Type } from "typebox";
 import { Compile } from "typebox/compile";
 import { readSettings } from "./config.ts";
@@ -768,16 +768,17 @@ export async function runEnvironmentScript(
 	} catch (error) {
 		return { ok: false, tail: error instanceof Error ? error.message : String(error), reason: "noShell" };
 	}
-	const stdin = config.commandTransport === "stdin";
+	const transport = config.commandTransport ?? "argv";
 	try {
-		const result = await runProcess(config.shell, stdin ? config.args : [...config.args, run.script], {
+		const result = await runProcess(config.shell, transport === "argv" ? [...config.args, run.script] : config.args, {
 			cwd: run.projectCwd,
-			input: stdin ? run.script : undefined,
+			input: transport === "stdin" ? run.script : undefined,
 			// The user's script globs its own pathspecs: the server's literal-pathspec setting is not for it.
 			env: {
 				KNIGHTCODE_SOURCE_TREE_PATH: run.sourceCwd,
 				KNIGHTCODE_WORKTREE_PATH: run.worktreeCwd,
 				GIT_LITERAL_PATHSPECS: "0",
+				...(transport === "env" ? { [SHELL_COMMAND_ENV_VAR]: run.script } : {}),
 			},
 			timeoutMs: run.timeoutMs,
 			signal: run.signal,

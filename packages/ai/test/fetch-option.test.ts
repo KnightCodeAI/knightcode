@@ -7,7 +7,8 @@ import { streamSimple as streamMistral } from "../src/api/mistral-conversations.
 import { streamSimple as streamOpenAICodexResponses } from "../src/api/openai-codex-responses.ts";
 import { streamSimple as streamOpenAICompletions } from "../src/api/openai-completions.ts";
 import { streamSimple as streamOpenAIResponses } from "../src/api/openai-responses.ts";
-import { generateImages } from "../src/api/openrouter-images.ts";
+import { generateImages as generateOpenRouterChatImages } from "../src/api/openrouter-chat-images.ts";
+import { generateImages as generateOpenRouterImages } from "../src/api/openrouter-images.ts";
 import { streamSimple as streamKnightCodeMessages } from "../src/api/knightcode-messages.ts";
 import type { Api, FetchFunction, ImageModel, Model } from "../src/types.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
@@ -22,7 +23,7 @@ function createModel<TApi extends Api>(api: TApi): Model<TApi> {
 		name: "Test Model",
 		api,
 		provider: "test-provider",
-		baseUrl: "https://upstream.test/v1",
+		baseUrl: "https://gateway.test/v1",
 		reasoning: false,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -37,7 +38,7 @@ function mockFetches() {
 	});
 	const custom = vi.fn<FetchFunction>(
 		async () =>
-			new Response(JSON.stringify({ error: { message: "upstream rejected request" } }), {
+			new Response(JSON.stringify({ error: { message: "gateway rejected request" } }), {
 				status: 401,
 				headers: { "content-type": "application/json" },
 			}),
@@ -121,53 +122,65 @@ describe("fetch stream option", () => {
 		expect(globalThis.fetch).toBe(fallback);
 	});
 
-	it("rejects custom fetch for Google adapters instead of silently bypassing it", async () => {
+	// Regression: the Google adapters rejected a custom fetch.
+	it("passes fetch through streamSimple to the Google GenAI SDK adapters", async () => {
 		const { custom, fallback } = mockFetches();
 		const google = await streamGoogleGenerativeAI(createModel("google-generative-ai"), context, {
 			apiKey: "test-key",
 			fetch: custom,
+			maxRetries: 0,
 		}).result();
 		const vertex = await streamGoogleVertex(createModel("google-vertex"), context, {
 			apiKey: "test-key",
 			fetch: custom,
+			maxRetries: 0,
 		}).result();
 
-		expect(google.errorMessage).toContain("Custom fetch is not supported by the Google Generative AI adapter");
-		expect(vertex.errorMessage).toContain("Custom fetch is not supported by the Google Vertex adapter");
-		expect(custom).not.toHaveBeenCalled();
+		expect(google.errorMessage).toContain("gateway rejected request");
+		expect(vertex.errorMessage).toContain("gateway rejected request");
+		expect(custom).toHaveBeenCalledTimes(2);
+		expect(custom.mock.calls[0]?.[0].toString()).toContain("https://gateway.test/v1");
+		expect(custom.mock.calls[1]?.[0].toString()).toContain("https://gateway.test/v1");
 		expect(fallback).not.toHaveBeenCalled();
 		expect(globalThis.fetch).toBe(fallback);
 	});
 
-	it("allows Google adapters to receive globalThis.fetch explicitly", async () => {
+	// Without a fetch, @google/genai adds a per-request dispatcher that disables the
+	// global dispatcher's header and body timeouts.
+	it("keeps the global dispatcher for Google adapters when no fetch is given", async () => {
 		const ambient = vi.fn<FetchFunction>(
 			async () =>
-				new Response(JSON.stringify({ error: { message: "upstream rejected request" } }), {
+				new Response(JSON.stringify({ error: { message: "gateway rejected request" } }), {
 					status: 401,
 					headers: { "content-type": "application/json" },
 				}),
 		);
 		vi.stubGlobal("fetch", ambient);
-		const result = await streamGoogleGenerativeAI(createModel("google-generative-ai"), context, {
-			apiKey: "test-key",
-			fetch: ambient,
-		}).result();
+		await streamGoogleGenerativeAI(createModel("google-generative-ai"), context, { apiKey: "test-key" }).result();
+		await streamGoogleVertex(createModel("google-vertex"), context, { apiKey: "test-key" }).result();
 
-		expect(ambient).toHaveBeenCalledOnce();
-		expect(result.errorMessage).not.toContain("Custom fetch is not supported");
-		expect(globalThis.fetch).toBe(ambient);
+		expect(ambient).toHaveBeenCalledTimes(2);
+		for (const [, init] of ambient.mock.calls) {
+			expect(init).not.toHaveProperty("dispatcher");
+		}
 	});
 
 	it("uses fetch for image generation", async () => {
 		const { custom, fallback } = mockFetches();
-		const model: ImageModel<"openrouter-images"> = {
+		const chatImageModel: ImageModel<"openrouter-chat-images"> = {
+			...createModel("openrouter-chat-images"),
+			type: "image",
+			provider: "openrouter",
+			output: ["image"],
+		};
+		const imagesModel: ImageModel<"openrouter-images"> = {
 			...createModel("openrouter-images"),
 			type: "image",
 			provider: "openrouter",
 			output: ["image"],
 		};
-		await generateImages(
-			model,
+		await generateOpenRouterChatImages(
+			chatImageModel,
 			{ input: [{ type: "text", text: "draw" }] },
 			{
 				apiKey: "test-key",
@@ -175,6 +188,17 @@ describe("fetch stream option", () => {
 				maxRetries: 0,
 			},
 		);
-		expectOnlyCustomFetch(custom, fallback);
+		await generateOpenRouterImages(
+			imagesModel,
+			{ input: [{ type: "text", text: "draw" }] },
+			{
+				apiKey: "test-key",
+				fetch: custom,
+				maxRetries: 0,
+			},
+		);
+		expect(custom).toHaveBeenCalledTimes(2);
+		expect(fallback).not.toHaveBeenCalled();
+		expect(globalThis.fetch).toBe(fallback);
 	});
 });

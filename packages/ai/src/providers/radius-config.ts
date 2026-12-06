@@ -1,5 +1,5 @@
 import type { OAuthCredential } from "../auth/types.ts";
-import type { Model, ThinkingLevelMap } from "../types.ts";
+import type { ClassifierModel, ImageModel, Model, ThinkingLevelMap } from "../types.ts";
 import { ownedSlice } from "../utils/text.ts";
 
 // Radius is a third-party hosted service; its hostname is not ours to rebrand.
@@ -16,9 +16,27 @@ export type RadiusGatewayModel = {
 	maxTokens: number;
 };
 
+export type RadiusGatewayClassifierModel = {
+	id: string;
+	name: string;
+	input: ("text" | "image")[];
+	cost: ClassifierModel<"knightcode-decision">["cost"];
+	contextWindow: number;
+};
+
+export type RadiusGatewayImageModel = {
+	id: string;
+	name: string;
+	input: ("text" | "image")[];
+	output: ("text" | "image")[];
+	cost: ImageModel<"knightcode-image">["cost"];
+};
+
 export type RadiusGatewayConfig = {
 	baseUrl: string;
 	models: RadiusGatewayModel[];
+	decision?: RadiusGatewayClassifierModel[];
+	images?: RadiusGatewayImageModel[];
 };
 
 export type RadiusOAuthCredential = OAuthCredential & {
@@ -47,23 +65,46 @@ function isRadiusGatewayCost(value: unknown): boolean {
 	);
 }
 
-function isRadiusGatewayModel(value: unknown): value is RadiusGatewayModel {
+function isRadiusGatewayClassifierModel(value: unknown): value is RadiusGatewayClassifierModel {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-	const model = value as Partial<RadiusGatewayModel>;
+	const model = value as Partial<RadiusGatewayClassifierModel>;
 	return (
 		typeof model.id === "string" &&
 		typeof model.name === "string" &&
-		typeof model.reasoning === "boolean" &&
 		Array.isArray(model.input) &&
 		isRadiusGatewayCost(model.cost) &&
-		typeof model.contextWindow === "number" &&
-		typeof model.maxTokens === "number"
+		typeof model.contextWindow === "number"
 	);
+}
+
+function sanitizeModalities(values: readonly unknown[]): ("text" | "image")[] {
+	return values.filter((value): value is "text" | "image" => value === "text" || value === "image");
+}
+
+function isRadiusGatewayImageModel(value: unknown): value is RadiusGatewayImageModel {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+	const model = value as Partial<RadiusGatewayImageModel>;
+	return (
+		typeof model.id === "string" &&
+		typeof model.name === "string" &&
+		Array.isArray(model.input) &&
+		Array.isArray(model.output) &&
+		model.output.includes("image") &&
+		typeof model.cost === "object" &&
+		model.cost !== null &&
+		!Array.isArray(model.cost)
+	);
+}
+
+function isRadiusGatewayModel(value: unknown): value is RadiusGatewayModel {
+	if (!isRadiusGatewayClassifierModel(value)) return false;
+	const model = value as Partial<RadiusGatewayModel>;
+	return typeof model.reasoning === "boolean" && typeof model.maxTokens === "number";
 }
 
 function sanitizeRadiusGatewayConfig(config: unknown): RadiusGatewayConfig | undefined {
 	if (typeof config !== "object" || config === null || Array.isArray(config)) return undefined;
-	const { baseUrl, models } = config as Partial<RadiusGatewayConfig>;
+	const { baseUrl, models, decision, images } = config as Partial<RadiusGatewayConfig>;
 	if (typeof baseUrl !== "string" || !Array.isArray(models)) return undefined;
 	// An empty list is a real catalog: the organization disabled every model, and refresh replaces the
 	// shipped baseline with it. A config that contains an invalid entry is still rejected whole, so a
@@ -72,6 +113,18 @@ function sanitizeRadiusGatewayConfig(config: unknown): RadiusGatewayConfig | und
 	return {
 		baseUrl,
 		models: models.map((model) => ({ ...model })),
+		...(Array.isArray(decision)
+			? { decision: decision.filter(isRadiusGatewayClassifierModel).map((model) => ({ ...model })) }
+			: {}),
+		...(Array.isArray(images)
+			? {
+					images: images.filter(isRadiusGatewayImageModel).map((model) => ({
+						...model,
+						input: sanitizeModalities(model.input),
+						output: sanitizeModalities(model.output),
+					})),
+				}
+			: {}),
 	};
 }
 
@@ -94,6 +147,43 @@ export function getRadiusModelsFromConfig(
 		provider: providerId,
 		baseUrl: config.baseUrl,
 	}));
+}
+
+export function getRadiusClassifierModelsFromConfig(
+	providerId: string,
+	config: RadiusGatewayConfig,
+): ClassifierModel<"knightcode-decision">[] {
+	return (config.decision ?? []).map((model) => ({
+		...model,
+		type: "classifier",
+		api: "knightcode-decision",
+		provider: providerId,
+		baseUrl: config.baseUrl,
+	}));
+}
+
+export function getRadiusImageModelsFromConfig(
+	providerId: string,
+	config: RadiusGatewayConfig,
+): ImageModel<"knightcode-image">[] {
+	return (config.images ?? []).map((model) => ({
+		...model,
+		type: "image",
+		api: "knightcode-image",
+		provider: providerId,
+		baseUrl: config.baseUrl,
+	}));
+}
+
+export function getRadiusAllModelsFromConfig(
+	providerId: string,
+	config: RadiusGatewayConfig,
+): (Model<"knightcode-messages"> | ClassifierModel<"knightcode-decision"> | ImageModel<"knightcode-image">)[] {
+	return [
+		...getRadiusModelsFromConfig(providerId, config),
+		...getRadiusClassifierModelsFromConfig(providerId, config),
+		...getRadiusImageModelsFromConfig(providerId, config),
+	];
 }
 
 export function getRadiusModels(

@@ -1,4 +1,4 @@
-import { createHost, memoryLinkPair, replicatedState } from "@knightcode/chord";
+import { createHost, memoryLinkPair } from "@knightcode/chord";
 import { createAssistantMessageEventStream, validateToolArguments } from "@knightcode/ai";
 import { complete, getModel, getProviders, streamSimple } from "@knightcode/ai/compat";
 import { Agent, streamProxy } from "@knightcode/agent";
@@ -28,5 +28,4 @@ console.log(
 	typeof streamProxy,
 	typeof createHost,
 	typeof memoryLinkPair,
-	replicatedState({ browser: true }).value.browser,
 );

@@ -72,6 +72,12 @@ function remoteModels(entry: ModelsStoreEntry | undefined, localGeneratedAt: num
 	return entry && isNewer(entry.lastModified, localGeneratedAt) ? entry.models : [];
 }
 
+/**
+ * Request one provider's catalog from knightcode.dev. The User-Agent carries the KnightCode version, and
+ * knightcode.dev serves the newest catalog whose minimum version is at or below it (`selectModelCatalog()` in
+ * `scripts/model-catalog-protocol.ts`, minimum in `scripts/publish-model-catalog.mjs`). A client receives catalogs
+ * published after its release, and those catalogs must work with this client's code.
+ */
 function requestCatalog(
 	providerId: string,
 	catalogBaseUrl: string,
@@ -116,6 +122,8 @@ export function withRemoteCatalog(
 				dynamicModels.filter((model) => isModelType(model, "chat")),
 			),
 		getAllModels: () => mergeModels(provider.getAllModels?.() ?? provider.getModels(), dynamicModels),
+		// knightcode.dev serves the catalog, so a stale provider login must not block or fail its refresh.
+		refreshModelsAuth: "configured",
 		refreshModels: async (context) => {
 			const stored = context.stored;
 			const restored = remoteModels(stored, localGeneratedAt).filter((model) => model.provider === provider.id);
@@ -185,6 +193,24 @@ export function withRemoteCatalog(
 }
 
 /**
+ * Rewrite an OpenRouter list from KnightCode 0.26.0 or older, where `openrouter-images` was the API of every image
+ * model and `compat.endpoint: "images"` marked the ones on `POST /images`. The unmarked ones used chat completions,
+ * which is now `openrouter-chat-images`; left alone, a stale list would send them to `POST /images` until the next
+ * network refresh, which print mode never runs. A list saved after the rename always holds `openrouter-chat-images`
+ * models, so a list with image models but none of those is old.
+ */
+function migrateOpenRouterChatImageApi(models: readonly AnyModel[]): readonly AnyModel[] {
+	if (!models.some((model) => model.api === "openrouter-images")) return models;
+	if (models.some((model) => model.api === "openrouter-chat-images")) return models;
+	return models.map((model) => {
+		if (model.api !== "openrouter-images") return model;
+		// Saved data: the field is gone from the type.
+		if ((model as { compat?: { endpoint?: string } }).compat?.endpoint === "images") return model;
+		return { ...model, api: "openrouter-chat-images" };
+	});
+}
+
+/**
  * Like `withRemoteCatalog`, but on each network refresh the catalog (built-in models plus a newer
  * knightcode.dev catalog) is passed through `personalize` and the result is saved. The saved entry holds
  * the personalized list, not the knightcode.dev catalog, and replaces the catalog, including offline.
@@ -207,7 +233,9 @@ export function withPersonalizedCatalog(
 		getModels: () => getAllModels().filter((model) => isModelType(model, "chat")),
 		getAllModels,
 		refreshModels: async (context) => {
-			const restored = (context.stored?.models ?? []).filter((model) => model.provider === provider.id);
+			const restored = migrateOpenRouterChatImageApi(
+				(context.stored?.models ?? []).filter((model) => model.provider === provider.id),
+			);
 			if (
 				!(await context.publish({
 					update: () => {
@@ -225,7 +253,7 @@ export function withPersonalizedCatalog(
 			if (response.status !== 404 && response.status !== 501) {
 				if (!response.ok) throw new Error(`Model catalog request failed for ${provider.id}: ${response.status}`);
 				const catalog = await readCatalog(provider.id, response);
-				if (isNewer(catalog.lastModified, localGeneratedAt)) remote = catalog.models;
+				if (isNewer(catalog.lastModified, localGeneratedAt)) remote = migrateOpenRouterChatImageApi(catalog.models);
 			}
 			const personalized = await personalize(mergeModels(builtinModels(), remote), context);
 			if (context.signal.aborted) return;

@@ -2,6 +2,7 @@
   "name": "@knightcode/chord",
   "version": "0.1.0",
   "private": true,
+  "description": "Object runtime for apps across processes: contracts, documents, a store, links, plugins with hot reload, HTTP, workers, web and terminal clients",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -11,12 +12,28 @@
     "./context": "./src/context/index.ts",
     "./output": "./src/output.ts",
     "./delta": "./src/delta/index.ts",
-    "./node": "./src/node.ts",
-    "./next": "./src/next/index.ts",
+    "./json": "./src/json.ts",
+    "./watch": "./src/watch.ts",
     "./telemetry-sqlite": "./src/telemetry-sqlite/index.ts",
+    "./telemetry-sqlite/node": "./src/telemetry-sqlite/node.ts",
+    "./telemetry-ingest": "./src/telemetry-ingest/index.ts",
     "./sqlite": "./src/sqlite/index.ts",
     "./sqlite/node": "./src/sqlite/node.ts",
     "./sqlite/cloudflare": "./src/sqlite/cloudflare.ts",
+    "./http": "./src/node/http/index.ts",
+    "./workers": "./src/node/workers/index.ts",
+    "./compression": "./src/node/compression.ts",
+    "./workers/child": "./src/node/workers/child.ts",
+    "./plugins": "./src/node/plugins/index.ts",
+    "./plugins/runtime": "./src/node/plugins/runtime.ts",
+    "./app": "./src/node/app/index.ts",
+    "./app/files": "./src/node/app/files-entry.ts",
+    "./web": "./src/web/index.ts",
+    "./surfaces": "./src/node/surfaces/index.ts",
+    "./react": "./src/react/index.ts",
+    "./tui": "./src/tui/index.ts",
+    "./tui/launcher": "./src/node/tui/index.ts",
+    "./sync": "./src/sync/index.ts",
     "./package.json": "./package.json",
     "./*": "./src/*.ts"
   },
@@ -26,10 +43,14 @@
   },
   "peerDependencies": {
     "esbuild": "0.28.2",
+    "react": "19.2.4",
     "ws": "8.21.3"
   },
   "peerDependenciesMeta": {
     "esbuild": {
+      "optional": true
+    },
+    "react": {
       "optional": true
     },
     "ws": {
@@ -37,7 +58,11 @@
     }
   },
   "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.4",
     "@types/ws": "8.18.2",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
     "ws": "8.21.3"
   },
   "scripts": {

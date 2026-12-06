@@ -55,7 +55,7 @@ describe("tool renderer examples", () => {
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir,
-			model: getModel("anthropic", "claude-sonnet-4-5"),
+			model: getModel("anthropic", "claude-sonnet-4-6"),
 			settingsManager,
 			sessionManager: SessionManager.inMemory(tempDir),
 			resourceLoader,
@@ -101,7 +101,7 @@ describe("tool renderer examples", () => {
 	});
 });
 
-function renderEditTool(definition: ToolDefinition, cwd: string): string[] {
+function renderEditTool(definition: ToolDefinition, cwd: string): readonly string[] {
 	const component = new ToolExecutionComponent(
 		"edit",
 		"edit-shell-test",

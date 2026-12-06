@@ -7,7 +7,7 @@
     "dev": "bun --env-file=.env run --watch packages/cli/src/bun/cli.ts",
     "start": "bun --env-file=.env run packages/cli/src/bun/cli.ts",
     "changeset": "bun run scripts/new-changeset.ts",
-    "check-types": "tsc --noEmit && tsc --noEmit -p packages/cli/examples/tsconfig.json",
+    "check-types": "tsc --noEmit && tsc --noEmit -p packages/cli/examples/tsconfig.json && tsc --noEmit -p packages/cli/examples/desktop-extensions/tsconfig.json",
     "check:browser-smoke": "node scripts/check-browser-smoke.mjs",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx}\"",
@@ -47,7 +47,8 @@
   "packageManager": "bun@1.3.3",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "packages/chord/test/examples/61-tutorial"
   ],
   "dependencies": {
     "dotenv": "^17.4.2"
@@ -61,7 +62,7 @@
     "postcss-selector-parser": "7.1.6",
     "@modelcontextprotocol/sdk": "1.32.1",
     "sharp": "0.35.5",
-    "undici": "8.12.3",
+    "undici": "8.12.4",
     "body-parser": "2.4.0",
     "zod": "4.6.7"
   },

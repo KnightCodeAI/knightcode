@@ -59,6 +59,7 @@ export async function shareSession(context: SessionShareContext): Promise<void> 
 	try {
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "knightcode-share-"));
 	} catch (error: unknown) {
+		// /share runs from the editor's submit handler, where a thrown error would crash KnightCode.
 		context.showError(`Failed to export session: ${error instanceof Error ? error.message : "Unknown error"}`);
 		return;
 	}
@@ -192,6 +193,8 @@ async function shareViaGist(tmpFile: string, context: SessionShareContext): Prom
 			proc.stderr?.on("data", (data) => {
 				stderr += data.toString();
 			});
+			// A failed spawn emits 'error' and may never emit 'close'; without a listener it crashes KnightCode.
+			proc.on("error", (error) => resolve({ stdout, stderr: stderr || error.message, code: null }));
 			proc.on("close", (code) => resolve({ stdout, stderr, code }));
 		});
 

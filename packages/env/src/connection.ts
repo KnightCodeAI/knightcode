@@ -1,5 +1,6 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
-import { childProcessTransport, MAX_FRAME, type Transport } from "./transport.ts";
 
 /** Frame types (docs/protocol.md). */
 const REQUEST = 1;
@@ -9,12 +10,20 @@ const EVENT = 4;
 const CANCEL = 5;
 const PING = 6;
 
+const MAX_FRAME = 16 * 1024 * 1024;
 const PING_INTERVAL_MS = 5000;
 /** The daemon pings every five seconds; this much silence means the connection is gone. */
 const SILENCE_LIMIT_MS = 30_000;
 /** How long starting the daemon and its `hello` may take. */
 const START_TIMEOUT_MS = 60_000;
-/** How many lines of stderr a startup error shows (the transport keeps the last 2000 characters). */
+/**
+ * How long an aborted request waits for the daemon's answer to its cancel before it settles as aborted on its own. A live
+ * daemon answers within a round trip, with its own result (an `exec`'s spill file); a connection that died unnoticed (a
+ * rebooting host) would otherwise hold the request until the keepalive gives up.
+ */
+const ABORT_GRACE_MS = 1000;
+/** How much stderr a startup error shows: short, because a tool error can reach the model. */
+const STDERR_TAIL_CHARS = 2000;
 const STDERR_TAIL_LINES = 20;
 
 export type Json = Record<string, unknown>;
@@ -64,21 +73,49 @@ export function nodePlatform(info: Pick<RemoteInfo, "os" | "arch">): { platform:
 	return { platform: platforms[info.os] ?? info.os, arch: archs[info.arch] ?? info.arch };
 }
 
-export interface ConnectionOptions {
+/** What a transport tells its connection; nothing after `end`. */
+export interface TransportEvents {
 	/**
-	 * Command that starts the daemon, before its `serve --token <hex>` arguments, e.g. `["ssh", "-T", "--", "host",
-	 * "~/.knightcode/mobile/tools/knightcode-env"]`. A function computes it at each start (detecting and deploying first, for example);
-	 * its failure fails that start, and the next request tries again. Give this or `transport`.
+	 * Bytes from the daemon as `knightcode-env serve` writes them to stdout: its sync line `PI-ENV <token>\n` (anything before it
+	 * is logged as noise), then frames. Chunk boundaries carry no meaning.
 	 */
-	command?: readonly string[] | (() => Promise<readonly string[]>);
-	/**
-	 * Opens a transport to a daemon, at the first request and again after a connection is lost (a WebSocket to a cloud
-	 * computer, for one). Its failure fails that start, and the next request tries again.
-	 */
-	transport?: () => Transport | Promise<Transport>;
+	data(chunk: Uint8Array): void;
+	/** Diagnostic text (the daemon's stderr); the end of what arrives before `hello` is part of a failed start's error. */
+	log(text: string): void;
+	/** The stream ended: a message (the connection counts as lost) or the error to fail with. */
+	end(reason: string | RemoteError): void;
+}
+
+/** A byte stream to one daemon, as its stdin and stdout are for `knightcode-env serve --token <token>`. */
+export interface Transport {
+	/** Bytes to the daemon: frames, as on its stdin. */
+	write(data: Uint8Array): void;
+	/** Ends the stream; the daemon then kills everything it started for it, as on stdin EOF. */
+	close(): void;
+}
+
+export type ConnectionOptions = (
+	| {
+			/**
+			 * Command that starts the daemon, before its `serve --token <hex>` arguments, e.g. `["ssh", "-T", "--", "host",
+			 * "~/.knightcode/mobile/tools/knightcode-env"]`. A function computes it at each start (detecting and deploying first, for
+			 * example); its failure fails that start, and the next request tries again.
+			 */
+			command: readonly string[] | (() => Promise<readonly string[]>);
+			transport?: undefined;
+	  }
+	| {
+			/**
+			 * Opens the byte stream to a daemon serving `token` (a relayed channel, say) instead of starting a command; its
+			 * events may begin once it resolved. A rejection fails that start, and the next request tries again.
+			 */
+			transport: (token: string, events: TransportEvents) => Promise<Transport>;
+			command?: undefined;
+	  }
+) & {
 	/** Receives the daemon's and the transport's diagnostic output. */
 	onLog?: (text: string) => void;
-}
+};
 
 export interface Reply {
 	json: Json;
@@ -95,7 +132,11 @@ type Pending = {
 
 export interface RequestOptions {
 	payload?: Uint8Array;
-	/** Aborting sends `cancel`; the request still settles with the daemon's result or error. */
+	/**
+	 * Aborting while the connection starts rejects at once with code `aborted` (the start goes on for other requests);
+	 * after the request was sent, it sends `cancel`, and the request settles with the daemon's result or error, or with
+	 * code `aborted` if the daemon does not answer within a second.
+	 */
 	signal?: AbortSignal;
 	/** Progress events of the request, such as `exec` output. */
 	onEvent?: (json: Json, payload: Uint8Array) => void;
@@ -137,6 +178,21 @@ function closed(): RemoteError {
 	return new RemoteError({ code: "unknown", message: "Connection closed" });
 }
 
+function aborted(): RemoteError {
+	return new RemoteError({ code: "aborted", message: "aborted" });
+}
+
+/** `promise`, or a rejection with code `aborted` as soon as `signal` aborts; `promise` itself goes on. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+	if (signal === undefined) return promise;
+	if (signal.aborted) return Promise.reject(aborted());
+	return new Promise((resolve, reject) => {
+		const onAbort = () => reject(aborted());
+		signal.addEventListener("abort", onAbort, { once: true });
+		promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+	});
+}
+
 /**
  * `message` plus the last lines of `stderr`. The remote machine wrote that text, so terminal escapes and control
  * characters are removed.
@@ -155,18 +211,47 @@ function withStderr(message: string, stderr: string): string {
 	return `${message}\nremote stderr:\n${lines.slice(-STDERR_TAIL_LINES).join("\n")}`;
 }
 
-/** One running daemon, reached through one transport. */
+/** One running daemon. */
 class Session {
 	readonly id: number;
-	readonly transport: Transport;
+	/** Set once the transport is open, before anything is written. */
+	transport: Transport | undefined;
+	readonly token: string;
 	readonly pending = new Map<number, Pending>();
+	/** Received bytes not yet parsed, without concatenating on every chunk. */
+	chunks: Buffer[] = [];
+	buffered = 0;
+	synced = false;
 	lastSeen = Date.now();
 	timer: ReturnType<typeof setInterval> | undefined;
 	live = true;
+	stderrTail = "";
 
-	constructor(id: number, transport: Transport) {
+	constructor(id: number, token: string) {
 		this.id = id;
-		this.transport = transport;
+		this.token = token;
+	}
+
+	/** The first `length` buffered bytes as one buffer, without consuming them. */
+	peek(length: number): Buffer {
+		if (this.chunks[0]!.length < length) {
+			this.chunks = [Buffer.concat(this.chunks)];
+		}
+		return this.chunks[0]!.subarray(0, length);
+	}
+
+	consume(length: number): void {
+		this.buffered -= length;
+		while (length > 0) {
+			const first = this.chunks[0]!;
+			if (first.length <= length) {
+				this.chunks.shift();
+				length -= first.length;
+			} else {
+				this.chunks[0] = first.subarray(length);
+				length = 0;
+			}
+		}
 	}
 }
 
@@ -186,9 +271,12 @@ export class Connection {
 		this.#options = options;
 	}
 
-	/** Connect if needed and return what the daemon reported about its machine. */
-	async info(): Promise<RemoteInfo> {
-		return (await this.#connect()).info;
+	/**
+	 * Connect if needed and return what the daemon reported about its machine. Aborting `signal` stops waiting for the
+	 * start (code `aborted`), not the start itself.
+	 */
+	async info(signal?: AbortSignal): Promise<RemoteInfo> {
+		return (await untilAborted(this.#connect(), signal)).info;
 	}
 
 	/** Connect if needed and return the live session's id. */
@@ -204,7 +292,7 @@ export class Connection {
 			}
 			return this.#send(current, op, json, options);
 		}
-		const { session } = await this.#connect();
+		const { session } = await untilAborted(this.#connect(), options.signal);
 		return this.#send(session, op, json, options);
 	}
 
@@ -237,9 +325,21 @@ export class Connection {
 		if (!session.live) return Promise.reject(lost("knightcode-env connection lost"));
 		const id = this.#nextId++;
 		return new Promise((resolve, reject) => {
-			const onAbort = () => this.#write(session, frame(CANCEL, id, {}));
-			const done = () => options.signal?.removeEventListener("abort", onAbort);
-			session.pending.set(id, {
+			let grace: ReturnType<typeof setTimeout> | undefined;
+			const onAbort = () => {
+				this.#write(session, frame(CANCEL, id, {}));
+				grace = setTimeout(() => {
+					// Unanswered: a late answer finds no pending request and is dropped.
+					if (session.pending.get(id) !== pending) return;
+					session.pending.delete(id);
+					pending.reject(aborted());
+				}, ABORT_GRACE_MS);
+			};
+			const done = () => {
+				clearTimeout(grace);
+				options.signal?.removeEventListener("abort", onAbort);
+			};
+			const pending: Pending = {
 				resolve: (value) => {
 					done();
 					resolve(value);
@@ -249,7 +349,8 @@ export class Connection {
 					reject(error);
 				},
 				...(options.onEvent ? { onEvent: options.onEvent } : {}),
-			});
+			};
+			session.pending.set(id, pending);
 			options.signal?.addEventListener("abort", onAbort, { once: true });
 			options.onStart?.(id, session.id);
 			this.#write(session, frame(REQUEST, id, { ...json, op }, options.payload));
@@ -257,81 +358,73 @@ export class Connection {
 		});
 	}
 
-	#write(session: Session, data: Uint8Array): void {
-		if (session.live) session.transport.send(data);
-	}
-
-	/** A transport from the options: the given factory, or the daemon command on a child process. */
-	async #open(): Promise<Transport> {
-		const factory = this.#options.transport;
-		if (factory) {
-			try {
-				return await factory();
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				throw new RemoteError({ code: "spawn_error", message, lost: true });
-			}
-		}
-		let command: readonly string[];
-		try {
-			const option = this.#options.command ?? [];
-			command = typeof option === "function" ? await option() : option;
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			throw new RemoteError({ code: "spawn_error", message, lost: true });
-		}
-		if (command[0] === undefined) throw new RemoteError({ code: "spawn_error", message: "No daemon command" });
-		return childProcessTransport({ command, ...(this.#options.onLog ? { onLog: this.#options.onLog } : {}) });
+	#write(session: Session, data: Buffer): void {
+		if (session.live) session.transport?.write(data);
 	}
 
 	async #start(): Promise<{ info: RemoteInfo; session: Session }> {
-		const transport = await this.#open();
-		if (this.#closed) {
-			transport.close();
-			throw closed();
-		}
-		const session = new Session(++this.#sessions, transport);
-		this.#session = session;
+		const token = randomBytes(16).toString("hex");
+		const session = new Session(++this.#sessions, token);
 		let ready = false;
-		let startTimer: ReturnType<typeof setTimeout> | undefined;
+		let fail: (error: Error) => void = () => {};
 		const failed = new Promise<never>((_resolve, reject) => {
-			startTimer = setTimeout(
-				() => reject(lost(`knightcode-env did not answer within ${START_TIMEOUT_MS / 1000} s`)),
-				START_TIMEOUT_MS,
-			);
-			transport.onClose((reason, details) => {
-				if (ready) return;
-				reject(
-					details?.code === "spawn_error"
-						? new RemoteError({ code: "spawn_error", message: reason, lost: true })
-						: lost(reason),
-				);
-			});
+			fail = reject;
 		});
 		failed.catch(() => {});
-		transport.onFrame((frame) => this.#onFrame(session, frame));
-		// A ready session fails as soon as its transport ends.
-		transport.onClose(() => {
-			if (ready) this.#teardown(session, lost("knightcode-env connection lost"));
-		});
+		const events: TransportEvents = {
+			data: (chunk) => this.#onData(session, Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)),
+			log: (text) => {
+				if (!ready) session.stderrTail = (session.stderrTail + text).slice(-STDERR_TAIL_CHARS);
+				this.#options.onLog?.(text);
+			},
+			end: (reason) => {
+				const error = typeof reason === "string" ? lost(reason) : reason;
+				if (ready) this.#teardown(session, error);
+				else fail(error);
+			},
+		};
+		const option = this.#options;
+		try {
+			if (option.transport !== undefined) session.transport = await option.transport(token, events);
+			else {
+				const command = typeof option.command === "function" ? await option.command() : option.command;
+				if (this.#closed) throw closed();
+				session.transport = spawnTransport(command, token, events, () => ready);
+			}
+		} catch (error) {
+			if (this.#closed) throw closed();
+			// A transport's own errors stand; anything else failing the start is a spawn error the next request retries.
+			if (error instanceof RemoteError && (option.transport !== undefined || error.code === "spawn_error")) throw error;
+			const message = error instanceof Error ? error.message : String(error);
+			throw new RemoteError({ code: "spawn_error", message, lost: true });
+		}
+		if (this.#closed) {
+			session.transport.close();
+			throw closed();
+		}
+		this.#session = session;
+		const startTimer = setTimeout(
+			() => fail(lost(`knightcode-env did not answer within ${START_TIMEOUT_MS / 1000} s`)),
+			START_TIMEOUT_MS,
+		);
 		session.timer = setInterval(() => {
 			this.#write(session, frame(PING, 0, {}));
-			const seen = Math.max(session.lastSeen, transport.lastActivity?.() ?? 0);
-			if (Date.now() - seen > SILENCE_LIMIT_MS) this.#teardown(session, lost("knightcode-env connection timed out"));
+			if (Date.now() - session.lastSeen > SILENCE_LIMIT_MS) {
+				this.#teardown(session, lost("knightcode-env connection timed out"));
+			}
 		}, PING_INTERVAL_MS);
-		session.timer.unref?.();
+		session.timer.unref();
 		try {
 			const { json } = await Promise.race([this.#send(session, "hello", { protocol: 1 }, {}), failed]);
 			if (json.protocol !== 1) throw lost(`Unsupported protocol ${json.protocol}`);
 			ready = true;
-			transport.established?.();
+			session.stderrTail = "";
 			return { info: json as unknown as RemoteInfo, session };
 		} catch (error) {
-			// Add what the daemon wrote to stderr while starting to whatever ended the start.
-			const stderr = transport.diagnostics?.() ?? "";
+			// Add the captured stderr to whatever ended the start; only a pre-ready exit waits for it to drain.
 			const failure =
 				error instanceof RemoteError
-					? new RemoteError({ ...error.fields, message: withStderr(error.message, stderr) })
+					? new RemoteError({ ...error.fields, message: withStderr(error.message, session.stderrTail) })
 					: error instanceof Error
 						? error
 						: lost(String(error));
@@ -350,37 +443,59 @@ export class Connection {
 			this.#session = undefined;
 			this.#ready = undefined;
 		}
-		session.transport.close();
+		session.transport?.close();
 		const pending = [...session.pending.values()];
 		session.pending.clear();
 		for (const request of pending) request.reject(error);
 	}
 
-	#onFrame(session: Session, frame: Uint8Array): void {
+	#onData(session: Session, chunk: Buffer): void {
 		if (!session.live) return;
 		session.lastSeen = Date.now();
-		const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-		const length = frame.length >= 4 ? view.getUint32(0) : 0;
-		if (frame.length < 13 || length < 9 || length > MAX_FRAME || frame.length !== 4 + length) {
-			this.#teardown(session, lost("Corrupt frame from knightcode-env"));
-			return;
+		session.chunks.push(chunk);
+		session.buffered += chunk.length;
+		if (!session.synced) {
+			// Shell startup files may print before the daemon runs; skip everything before its sync line.
+			const marker = Buffer.from(`PI-ENV ${session.token}\n`, "utf8");
+			const all = session.peek(session.buffered);
+			const index = all.indexOf(marker);
+			if (index === -1) {
+				if (session.buffered > 1024 * 1024) {
+					session.consume(session.buffered - marker.length);
+				}
+				return;
+			}
+			const noise = all.subarray(0, index).toString("utf8").trim();
+			if (noise !== "") this.#options.onLog?.(noise);
+			session.consume(index + marker.length);
+			session.synced = true;
 		}
-		const type = view.getUint8(4);
-		const id = view.getUint32(5);
-		const jsonLength = view.getUint32(9);
-		let json: Json;
-		try {
-			if (9 + jsonLength > length) throw new Error("JSON length out of range");
-			const parsed: unknown = JSON.parse(new TextDecoder().decode(frame.subarray(13, 13 + jsonLength)));
-			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not an object");
-			json = parsed as Json;
-		} catch {
-			this.#teardown(session, lost("Corrupt frame from knightcode-env"));
-			return;
+		while (session.live && session.buffered >= 4) {
+			const length = session.peek(4).readUInt32BE(0);
+			if (length < 9 || length > MAX_FRAME) {
+				this.#teardown(session, lost("Corrupt frame from knightcode-env"));
+				return;
+			}
+			if (session.buffered < 4 + length) return;
+			const body = session.peek(4 + length).subarray(4);
+			const type = body.readUInt8(0);
+			const id = body.readUInt32BE(1);
+			const jsonLength = body.readUInt32BE(5);
+			let json: Json;
+			try {
+				if (9 + jsonLength > length) throw new Error("JSON length out of range");
+				const parsed: unknown = JSON.parse(body.subarray(9, 9 + jsonLength).toString("utf8"));
+				if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not an object");
+				json = parsed as Json;
+			} catch {
+				this.#teardown(session, lost("Corrupt frame from knightcode-env"));
+				return;
+			}
+			// A plain Uint8Array copy, like `NodeExecutionEnv`'s reader results, not a view of the receive buffer.
+			const payload = new Uint8Array(body.subarray(9 + jsonLength));
+			session.consume(4 + length);
+			this.#dispatch(session, type, id, json, payload);
 		}
-		// A plain Uint8Array copy, like `NodeExecutionEnv`'s reader results, not a view of the frame.
-		const payload = frame.slice(13 + jsonLength);
-		this.#dispatch(session, type, id, json, payload);
 	}
 
 	#dispatch(session: Session, type: number, id: number, json: Json, payload: Uint8Array): void {
@@ -395,4 +510,45 @@ export class Connection {
 		if (type === RESULT) pending.resolve({ json, payload, session: session.id });
 		else pending.reject(new RemoteError(json));
 	}
+}
+
+/**
+ * The default transport: `command` with `serve --token <token>`, over its stdin and stdout. Before the daemon is ready
+ * (`ready()`), its end waits for the pipes to close, so the error carries all of its stderr; after, the daemon's exit
+ * ends it at once, even while a process it started keeps a pipe open.
+ */
+function spawnTransport(
+	command: readonly string[],
+	token: string,
+	events: TransportEvents,
+	ready: () => boolean,
+): Transport {
+	const [program, ...args] = command;
+	if (program === undefined) throw new RemoteError({ code: "spawn_error", message: "No daemon command" });
+	const child = spawn(program, [...args, "serve", "--token", token], { stdio: ["pipe", "pipe", "pipe"] });
+	child.once("error", (error) =>
+		events.end(
+			ready()
+				? lost("knightcode-env connection lost")
+				: new RemoteError({ code: "spawn_error", message: error.message, lost: true }),
+		),
+	);
+	child.stdout.on("data", (chunk: Buffer) => events.data(chunk));
+	child.stderr.setEncoding("utf8").on("data", (text: string) => events.log(text));
+	child.on("exit", () => {
+		if (ready()) events.end("knightcode-env connection lost");
+	});
+	child.once("close", (code) =>
+		events.end(
+			ready() ? "knightcode-env connection lost" : `knightcode-env exited with code ${code} before it was ready`,
+		),
+	);
+	child.stdin.on("error", () => {});
+	return {
+		write: (data) => child.stdin.write(data),
+		close: () => {
+			child.stdin.end();
+			child.kill();
+		},
+	};
 }

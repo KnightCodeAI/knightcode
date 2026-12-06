@@ -7,6 +7,9 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../packages/cli/package.json";
 import process from "node:process";
+import { checkDesktopExtensionAssets } from "../packages/cli/scripts/generate-desktop-api.ts";
+
+await checkDesktopExtensionAssets();
 
 const ROOT = join(import.meta.dir, "..");
 // src/bun/cli.ts statically registers the bedrock provider and the Bun OAuth
@@ -155,6 +158,8 @@ for (const target of targets) {
 			// preload can crash startup, and a project .env would leak into the process.
 			autoloadBunfig: false,
 			autoloadDotenv: false,
+			// The binary must resolve extension entry points from package.json.
+			autoloadPackageJson: true,
 			...(target.os === "win32" ? { windows: windowsMetadata(version) } : {}),
 		},
 		define: {

@@ -2,6 +2,9 @@ import {
 	type Api,
 	type AssistantMessage,
 	type AssistantMessageEventStream,
+	getCacheWarmingDelayMs,
+	getPromptCacheTtlMs,
+	isCacheWarmingReplayable,
 	type Model,
 	type ModelsSimpleStreamOptions,
 	normalizeContext,
@@ -18,9 +21,6 @@ import {
 	type CacheWarmRequest,
 	formatCacheWarmingStatus,
 	formatCacheWarmingUsage,
-	getCacheWarmingDelayMs,
-	getPromptCacheTtlMs,
-	isReplayable,
 } from "../src/core/cache-warmer.ts";
 import { createEventBus } from "../src/core/event-bus.ts";
 import { createExtensionRuntime, loadExtensionFromFactory } from "../src/core/extensions/loader.ts";
@@ -35,7 +35,7 @@ const adaptiveModel: Model<Api> = {
 	promptCache: { short: 300, long: 3600 },
 };
 const budgetModel: Model<Api> = {
-	...getBuiltinModel("anthropic", "claude-sonnet-4-5"),
+	...getBuiltinModel("anthropic", "claude-haiku-4-5"),
 	promptCache: { short: 300, long: 3600 },
 };
 const openaiModel: Model<Api> = {
@@ -139,10 +139,10 @@ describe("cache warming", () => {
 			undefined,
 		]);
 		expect([
-			isReplayable(budgetModel, { reasoning: "medium" }),
-			isReplayable(budgetModel, undefined),
-			isReplayable(adaptiveModel, { reasoning: "medium" }),
-			isReplayable(openaiModel, { reasoning: "medium" }),
+			isCacheWarmingReplayable(budgetModel, { reasoning: "medium" }),
+			isCacheWarmingReplayable(budgetModel, undefined),
+			isCacheWarmingReplayable(adaptiveModel, { reasoning: "medium" }),
+			isCacheWarmingReplayable(openaiModel, { reasoning: "medium" }),
 		]).toEqual([false, true, true, true]);
 	});
 
@@ -157,7 +157,14 @@ describe("cache warming", () => {
 
 		expect(calls[0]).toMatchObject({
 			model: adaptiveModel,
-			options: { reasoning: "high", sessionId: "s", transformHeaders, maxTokens: 1, maxRetries: 0 },
+			options: {
+				reasoning: "high",
+				sessionId: "s",
+				transformHeaders,
+				maxTokens: 1,
+				maxRetries: 0,
+				disableContinuation: true,
+			},
 		});
 		expect(calls[0].options?.signal).not.toBe(signal);
 		expect(events[0]).toMatchObject({
@@ -333,7 +340,9 @@ describe("cache warming", () => {
 			usage,
 			"extension override",
 		);
-		expect(formatCacheWarmingUsage(entry)).toBe("Cache warmed (extension override): $0.029497");
+		expect(formatCacheWarmingUsage(entry.usage.cost.total, entry.note)).toBe(
+			"Cache warmed (extension override): $0.029497",
+		);
 	});
 });
 

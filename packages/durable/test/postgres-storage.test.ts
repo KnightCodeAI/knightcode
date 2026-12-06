@@ -2,8 +2,7 @@
 // DURABLE_TEST_POSTGRES_URL (an owner login on a server where it may create databases); each case gets a storage key of
 // its own in one database created for this file, and a second suite reopens the storage after every commit.
 import { randomUUID } from "node:crypto";
-import type { Context } from "@knightcode/chord";
-import { BACKGROUND_CONTEXT } from "@knightcode/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@knightcode/chord/context";
 import { registerStorageConformance } from "@knightcode/durable/testing";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

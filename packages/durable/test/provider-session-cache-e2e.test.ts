@@ -14,7 +14,9 @@ import { streamSimple as streamSimpleOpenAICodexResponses } from "../../ai/src/a
 import { resolveApiKey } from "../../ai/test/oauth.ts";
 import { context } from "./session-support.ts";
 
-const codexToken = await resolveApiKey("openai-codex");
+// A live, paid call: only when asked (KNIGHTCODE_LIVE_E2E=1), never because credentials happen to be in
+// ~/.knightcode/agent/auth.json.
+const codexToken = process.env.KNIGHTCODE_LIVE_E2E === "1" ? await resolveApiKey("openai-codex") : undefined;
 
 function cacheProbe(nonce: string): string {
 	const lines = [
@@ -44,7 +46,7 @@ function cacheHitRate(usage: AssistantMessage["usage"]): number {
 }
 
 describe("Durable provider session cache e2e", () => {
-	// Live check that Codex reuses one conversation's prompt cache across turns. Skipped without a stored openai-codex credential.
+	// Live check that Codex reuses one conversation's prompt cache across turns; runs with KNIGHTCODE_LIVE_E2E=1 and credentials in ~/.knightcode/agent/auth.json.
 	it.skipIf(!codexToken)(
 		"reuses the Codex prompt cache across Durable turns",
 		{ retry: 2, timeout: 120_000 },

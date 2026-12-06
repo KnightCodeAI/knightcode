@@ -1,5 +1,641 @@
 # @knightcodeai/cli
 
+## 0.27.1
+
+### Fixed
+
+- Fixed `knightcode auth print-api-key --model` answering "Model not found" when the key comes from an environment variable or `models.json` instead of a stored sign-in.
+
+- Fixed DeepSeek prompt updates being sent in the wrong form: `deepseek-flash` now gets them in place mid-conversation and keeps its cached prefix, and `deepseek-v4-pro`, which moves them to the front anyway, gets one merged leading prompt.
+
+- Fixed Groq models failing with a 400 error such as `missing properties: 'timeout'` when they left out an optional tool argument: tools are now sent to Groq without strict mode, which it does not enforce for tool calls.
+
+- Fixed every loaded skill keeping the whole text of its `SKILL.md` in memory: only the name and description are kept now.
+
+### Security
+
+- Security Updated `cross-spawn` to 7.1.2 for GHSA-ghv9-86vm-4v8m, a command injection on Windows when a batch file is started through `cmd.exe`.
+
+## 0.27.0
+
+### Added
+
+- Added a JSON schema for `mcp.json`. Add `"$schema": "https://knightcode.dev/schemas/mcp.schema.json"` to get validation and completion in your editor. The docs now also describe `auth`, which sends a provider token to an MCP server.
+
+- Added a Subscriptions page to the docs: which plans you can use, how to connect each one, and which API keys they need.
+
+### Changed
+
+- Changed `/model` to list every unloaded llama.cpp model when the router loads models on demand, with the context size the router reports instead of 128000. Signing in to llama.cpp no longer says no models are loaded before the list has arrived.
+
+- Changed the default OpenCode Zen model to Kimi K3.1 Pro, since Kimi K2.7 Code is no longer listed there.
+
+- Changed OpenRouter image models to use two APIs: `openrouter-chat-images` for chat completions and `openrouter-images` for OpenRouter's images endpoint. Saved model lists are converted. Custom image models that used `openrouter-images` for chat completions need the new name, and `size` is now sent to the images endpoint as `resolution`.
+
+### Fixed
+
+- Fixed `@` file suggestions for names that start with `-`: `@-test` found nothing, and `@-u` listed ignored files.
+
+- Fixed `models.classify()` and `models.generateImages()` in `codemode` not passing the current session ID to the provider.
+
+- Fixed `codemode` scripts that declare their own `tools` or `console` failing with a syntax error before they ran.
+
+- Fixed two prompts sent to an idle session at the same moment both starting a run. The second one is now queued into the first run.
+
+- Fixed sessions opened from another folder being treated as stored in a custom `--session-dir`, which made `/new`, `/fork` and `/clone` save into the old project. New sessions now go to the custom folder only when you set one, otherwise to the default folder of the session directory. `SessionManager.getCustomSessionDir()` returns the custom folder.
+
+- Fixed Google thought signatures in URL-safe base64 being dropped on replay.
+
+- Fixed a second browser sign-in in the same process failing with `State mismatch.` and then hanging. Closing the sign-in server now drops connections the browser kept open.
+
+- Fixed sessions that outgrow OpenCode Go's 48 MiB request limit retrying the same request. The error is now treated as a full context, so the session compacts and continues.
+
+- Fixed prefilled fields opening with the cursor before the text, such as the search in `/model <term>` and `/login <provider>`, session rename and `/tree` labels. Undo after such a field changes no longer skips a value.
+
+- Fixed quoted lists losing the quote color after the bullet, and HTML and LaTeX blocks inside quotes using the normal text color.
+
+- Fixed reasoning signatures being dropped when an OpenAI-compatible endpoint such as OpenRouter sends them in a chunk without text, and separate reasoning entries being merged into one. Both broke replaying reasoning on the next turn.
+
+- Fixed uppercase letters and symbols such as `"` and `:` not being typed in dialogs and search boxes in xterm, tmux, VS Code, GNOME Terminal and Apple Terminal, and Shift+Backspace and Shift+Delete doing nothing there.
+
+- Fixed KnightCode exiting without saving the turn when its terminal goes away, for example when the Windows console host exits. It now saves the session, lets extensions shut down, and the next start says why it exited. A failed write to a child process is reported as a crash instead of ending KnightCode silently.
+
+- Fixed transient provider failures ending the turn instead of being retried: Gemini `MALFORMED_RESPONSE` stops, Amazon Bedrock `Too many tokens` throttling, and gateway `upstream SSE stream failed` errors. An empty reply through OpenRouter is now retried only for `MALFORMED_RESPONSE`, not for every unknown stop reason.
+
+- Fixed `/tree` branch summaries leaving out the selected message, so the summary never said what the branch was asked to do. Selecting your own message when it is the last one now puts it back in the editor instead of doing nothing.
+
+- Fixed long or multi-line bash commands running only partly under Git Bash on Windows, with exit code 0. The command is now passed in `KNIGHTCODE_BASH_COMMAND`. Extensions that start the shell from `getShellConfig()` must set that variable (`SHELL_COMMAND_ENV_VAR`) when `commandTransport` is `"env"`.
+
+## 0.26.0
+
+### Added
+
+- Added `--agent-dir <dir>` to use another config directory for one run. It takes precedence over `KNIGHTCODE_CODING_AGENT_DIR`, works with subcommands, is passed to processes KnightCode starts, and appears in the resume command printed on exit.
+
+- Added Ant Ling models from models.dev. The `ant-ling` thinking format still works as a deprecated alias of `deepseek`.
+
+- Added aspect ratio and size options for image generation. `models.generateImages(model, { input }, { aspectRatio, size })` in `codemode` passes them to OpenRouter, and option keys other than these two throw instead of being dropped.
+
+- Added support for MCP servers on the stateless 2026-07-28 protocol revision. KnightCode still sends `initialize` first and switches to the stateless revision only when a server rejects it; set `"protocol": "2026-07-28"` on a server in `mcp.json` to use only the stateless revision.
+
+- Added session resume for terminals that support the Program Resume Protocol (OSC 7577). KnightCode tells the terminal the command that brings the session back, including `--agent-dir`, `--session-dir` and the restriction and resource flags it was started with, and removes `OSC7577_TOKEN` from every process it starts.
+
+- Added Radius image models. Image models from the organization's Radius config are listed by `models.getAvailableOfType("image")`, are kept for offline use, and are served through the new `knightcode-image` API.
+
+- Added terminal setup instructions for resetting a terminal after KnightCode was killed and left key, mouse or paste reporting on.
+
+### Fixed
+
+- Fixed `!!` command output counting toward the context token estimate even though it is never sent to the model.
+
+- Fixed Amazon Bedrock models that take a flat `reasoning_effort` not receiving the effort models.dev lists for them, and Kimi K3 on Bedrock failing when earlier reasoning was sent back.
+
+- Fixed `codemode` results not saying when a nested tool returned truncated text. The result now warns which calls were cut, with their full-output notice.
+
+- Fixed GitHub Copilot losing the prompt cache when the thinking level or the tool list changed mid-conversation, and Copilot reasoning not being sent back to Chat Completions models that need it.
+
+- Fixed the follow-up key (Alt+Enter) submitting the typed text instead of the highlighted autocomplete suggestion. It now applies the suggestion first, as Enter does.
+
+- Fixed exported HTML sessions dropping `$` signs from messages and code.
+
+- Fixed image output being priced at the text rate. Usage now reports image output tokens separately, and models with an image output price charge those tokens at that rate.
+
+- Fixed Kitty images in regular mode: image IDs stay within the signed 32-bit range some terminals require, and a new image is appended without redrawing the whole screen.
+
+- Fixed OpenRouter image requests that failed with HTTP 200 being reported as an empty success. A failing `finish_reason`, a choice error or a reply without choices now returns an error result, and OpenRouter's reported cost is used when it has one.
+
+- Fixed models that providers retired still being referenced: Qwen Token Plan Individual now lists Qwen4 Max instead of the retired preview, and Together models removed from the catalog are gone.
+
+- Fixed garbled colors under GNU screen when the outer terminal set `COLORTERM=truecolor`. KnightCode now uses 256 colors when `TERM` starts with `screen`, unless `KNIGHTCODE_TRUE_COLOR=1` is set.
+
+- Fixed ChatGPT subscription WebSocket sessions resending the full conversation on every turn once the context grew enough to shrink the output token limit.
+
+- Fixed Ctrl+Break on Windows ending KnightCode without restoring the terminal. It now shuts down like SIGTERM and leaves the alternate screen, mouse reporting and keyboard modes.
+
+- Fixed WSL not being detected when the WSL environment variables are missing, which broke clipboard access and other WSL-specific paths.
+
+## 0.25.0
+
+### Added
+
+- Added a `blockedKind` option to the extension `select()`, `confirm()` and `input()` dialogs, so an extension can report a dialog as a permission, question or auth request in terminal program status.
+
+- Added GPT-6 Luna decision support for GitHub Copilot. Signed-in accounts only list decision models their plan and settings allow.
+
+- Added response IDs and provider-reported cost to OpenRouter decision results in codemode.
+
+### Changed
+
+- Changed the single `showCacheMissNotices` setting into one setting per transcript notice (`notices.cacheMisses`, `notices.cacheWarming`, `notices.compactionCosts`, `notices.reasoningDrops`), with a Notices submenu in `/settings`; an existing `showCacheMissNotices` value is migrated to all four.
+
+- Changed Radius decision requests to use `POST /decision` and renamed the adapter to `knightcode-decision`.
+
+### Fixed
+
+- Fixed the `!` command "Running..." hint naming a fixed key; it now names the configured interrupt key.
+
+- Fixed Cloudflare's default chat model selection by choosing DeepSeek V4.1 Flash, which is available through Workers AI and AI Gateway.
+
+- Fixed key hints that named the wrong or a hardcoded key: the extension editor and session rename name the configured submit key, and the settings lists, `/config` selector, session selector and fullscreen copy setting follow remapped keys.
+
+- Fixed `/llama` "Download model" downloading the typed `owner/repository` text instead of the result highlighted with the arrow keys.
+
+- Fixed a bare URL that runs into a multi-megabyte line exhausting memory in terminals with OSC 8 hyperlinks; URLs longer than 8192 characters are no longer linked.
+
+- Fixed print, JSON and RPC modes not reporting an invalid `models.json`, so a typo showed up only as "Model not found" or "No API key found"; every mode and SDK runtimes now report it as a warning, including interactive mode, which showed it as an error.
+
+- Fixed `!` command output ignoring the ctrl+o expanded state when the transcript is rebuilt from the session.
+
+- Fixed the project trust prompt, the missing session folder prompt and first-time setup reporting nothing to terminals that show program status; they now report KnightCode as blocked, the trust prompt and first-time setup as a permission request, and an in-session dialog with a multi-line title reports only its first line.
+
+- Fixed slow parsing of large output from streaming providers, MCP servers, and the CLI's RPC interface.
+
+- Fixed Windows Bash discovery when Git for Windows is on `PATH` but installed outside its default location.
+
+- Fixed context overflow detection so unrelated error codes no longer trigger compaction.
+
+- Fixed missing HTTP response status and headers in extension diagnostics when a provider request fails or retries.
+
+- Fixed Claude thinking options to reflect whether each model supports turning thinking off.
+
+- Fixed OpenRouter replies that stop before producing text or a tool call when the provider reports a failure.
+
+- Fixed right-click paste inserting the clipboard twice in Tabby on Windows, which pastes on right-click itself.
+
+## 0.24.6
+
+### Fixed
+
+- Fixed AgentRouter requests for GPT-6.2 Astra and GPT-6.2 Sol so they use the Responses API.
+
+## 0.24.5
+
+### Added
+
+- Added a classifier API, and Radius now lists classifier models from the gateway config without mixing them into the chat model list.
+
+### Changed
+
+- Changed first-time setup so it shows the logo and asks only whether to share anonymous usage data.
+
+- Changed the Mistral catalog so a model marked deprecated stays listed until the provider shuts it down, and dropped the hand-added Mistral Medium 3.5 entry.
+
+- Changed the default Mistral model to Mistral Medium, since Mistral no longer lists Devstral Medium.
+
+- Changed the models configuration reference so xhigh and max say which models accept those thinking levels.
+
+- Changed the installer so a Windows KnightCode found through WSL is ignored, and an install from another package manager is left in place unless you confirm a second copy.
+
+### Removed
+
+- Removed gpt-5-chat-latest from the OpenAI catalog. That model is shut down.
+
+- Removed Groq models the provider has shut down. The catalog skips Groq models marked deprecated.
+
+### Fixed
+
+- Fixed non-strict Anthropic tool schemas so a declared dialect and tuple item syntax are sent unchanged.
+
+- Fixed clipboard copy on Wayland so wl-copy receives an explicit text/plain type.
+
+- Fixed Codex requests so the effort stays at the level selected for the first message, and a later change is sent as a configuration update.
+
+- Fixed provider retries so a finish reason of error is retried, including Mistral and Chat Completions streams.
+
+- Fixed Gemini 4 Hydrogen and Neon so an xhigh thinking level is sent as XHIGH. The Gemini client is now @google/genai 3.6.1.
+
+- Fixed Google and Vertex streams so a blocked prompt is reported as a policy error, and a stream that ends with no finish reason is reported as empty.
+
+- Fixed Markdown so an unclosed currency dollar sign does not hide the rest of the line.
+
+- Fixed MCP clients so a response whose id is the decimal text of a numeric request id still matches that request.
+
+- Fixed oversized Mermaid diagrams so the message explains why the source is shown instead of the diagram.
+
+- Fixed image generation with OpenRouter FLUX models, which require the dedicated images endpoint.
+
+- Fixed bash, session share, and the external editor so a temp file that cannot be written is reported instead of exiting the process.
+
+- Fixed retries so a provider error that says the request rate increased too quickly is retried.
+
+- Fixed /login so a stored key whose command fails says the key did not resolve, and saving that key runs the command again.
+
+- Fixed the managed updater so the Windows installation, when started from WSL, refuses to update itself and says to update it from Windows.
+
+- Fixed Cloudflare Workers AI requests that reject a null assistant message by sending empty content instead.
+
+## 0.24.4
+
+### Changed
+
+- Changed Gemini tool calling so a model id with a prefix still counts as Gemini 3 or later, and compat.supportsStrictMode can force validated tool sampling.
+
+### Fixed
+
+- Fixed closing a Windows console window or terminal tab so KnightCode runs session shutdown and stops commands the shell started before it exits. Quitting while a `!` command is still running, or ending RPC mode while a bash command is still running, also waits for those processes to stop.
+
+- Fixed request retries for Cloudflare error 525, a gateway that says the provider is temporarily unavailable, a response that ends before it is complete, and other temporary provider failures.
+
+- Fixed OpenAI Decisions usage so cache reads and writes are reported. They stay priced at the input rate, so the cost does not change.
+
+- Fixed Bedrock requests that sign in with AWS SSO so the credential request uses the same HTTPS proxy as the model call.
+
+- Fixed cancelled request retries so the backoff wait removes its abort listener.
+
+- Fixed the editor so a paste or a text replace from an extension repaints the screen.
+
+- Fixed bash output so the end of an over-long line is shown when blank lines follow it, and the truncation note names that line.
+
+- Fixed loading a session whose messages after the last compaction are very large.
+
+- Fixed unscoped syntax highlighting so it uses the theme text color on light and dark themes.
+
+- Fixed editor history so a prompt that is already stored moves to the front instead of being stored again.
+
+- Fixed replay of OpenAI Responses tool calls so a function call or a custom tool call is sent again with status completed. After the Codex connection closes, GPT-6.2 was dropping the reasoning that followed those calls, because the resent history no longer matched the calls the API had stored.
+
+## 0.24.3
+
+### Added
+
+- Added a transcript notice when OpenAI drops replayed reasoning items, naming the reason, the same way a dropped Anthropic thinking block is shown. Removals that only mark an earlier turn's reasoning are left out.
+
+- Added Qwen4 Max Preview to Qwen Token Plan Individual and Qwen Token Plan Individual (China).
+
+### Fixed
+
+- Fixed the resume command printed on exit so a triple-click selects only the command.
+
+- Fixed Codex prompt caching of the system prompt on GPT-6.2. The service appends a top-level instructions field after the input, so the system prompt changed on every turn and was never served from the cache. It is now the first developer input item.
+
+- Fixed a Codex thinking-level change invalidating the prompt cache, and forwarded max output tokens that the Codex request was dropping. Thinking-level changes on GPT-6 Codex models go out as configuration updates with a fixed effort, including switching to off.
+
+- Fixed Chat Completions requests to hosts other than OpenAI sending the developer role. Groq's Qwen template rejected that role on the first message. System messages now use the system role unless the endpoint is api.openai.com.
+
+- Fixed GitHub Copilot GPT, Grok and MAI-Code models filling optional tool arguments with empty strings or invented values. Their tools now carry an explicit strict flag, and Copilot's Claude models use strict tools the way direct Anthropic models do.
+
+- Fixed the terminal sometimes printing mouse, focus or key reports as text after quitting. KnightCode now waits for its terminal reset sequences to reach the terminal (for up to a second) before it exits.
+
+- Fixed llama.cpp decision models that accept images being registered as text-only classifiers. A decision model that reports image input now receives images in the format llama-server reads.
+
+- Fixed Left, Right, Home and End in a selector search box jumping the selection back to the first entry. /login, /logout, /model, /scoped-models, /resume, /settings, /thinking, `knightcode config` and searchable settings submenus now keep the highlighted entry while you move the text cursor.
+
+- Fixed searching in /login, /logout, /scoped-models and /resume after scrolling: typing a query now selects the best match instead of whatever row the highlight was on, so Enter no longer opens the wrong provider or session.
+
+- Fixed a suspend signal during terminal restore stopping KnightCode with the terminal only partly reset. The suspend listener stays until the restore finishes, and it is not installed before the terminal starts.
+
+- Fixed an external SIGTSTP (`kill -TSTP`) suspending KnightCode without restoring the terminal. It now suspends the same way Ctrl+Z does.
+
+- Fixed Enter on a Tab completion menu for an absolute path submitting the unfinished prompt. It now only completes the path; Enter on a slash command menu still runs the command.
+
+## 0.24.2
+
+### Added
+
+- Added GPT-6.2 Astra and GPT-6.2 Sol. On Codex, Astra has a 272K context window and Sol has a 500K context window.
+
+### Changed
+
+- Changed the default OpenAI, Azure, and Codex model to GPT-6.2 Sol.
+
+### Fixed
+
+- Fixed session replacement so startup diagnostics are written to the error stream instead of over the interactive screen.
+
+- Fixed RPC session replacement so the session start event is emitted once.
+
+- Fixed JSON print mode so session start events are streamed as they happen.
+
+- Fixed a session reload so the session start event runs after extensions are bound again.
+
+- Fixed model fallback after resuming a session so the diagnostic is reported in every mode.
+
+- Fixed an extension event handler that throws so the error is reported instead of printed over the screen.
+
+- Fixed package installs from git so their output is captured while the interactive screen is up, and a credential prompt tells you to use a helper or an ssh agent.
+
+- Fixed a changelog that cannot be parsed so the error stays off the screen and no notes are shown.
+
+- Fixed a Codex turn that stops when the websocket reaches its 60-minute connection limit so the turn is retried on a new connection.
+
+- Fixed Mistral tool calls that could stay silent for minutes when a tool asked for strict JSON. Strict sampling is sent only when the model sets `compat.supportsStrictMode`.
+
+- Fixed fullscreen scrolling so the work stays proportional to the rows on screen.
+
+### Security
+
+- Security Updated the HTTP client from 8.12.3 to 8.12.4. A redirect chain is no longer cached under the wrong address, credentials no longer follow a cross-origin redirect when headers are sent as name/value pairs, and a failure while replaying a cached response is reported as a request error instead of crashing the process.
+
+## 0.24.1
+
+### Added
+
+- Added fitting of images to the model's size limits before they are stored, so a later model switch does not resize them again.
+
+### Changed
+
+- Changed Qwen Token Plan so Team and Individual plans use their own API keys and the current regional gateways. The older shared key variables still work.
+
+- Changed GitHub Copilot chat models that offer a reasoning effort so requests send it, and usage counts a top-level reasoning token total when the details object has none.
+
+- Changed MCP server summaries so the one-line description is the first line of the configured description, or of the server instructions after trimming.
+
+### Fixed
+
+- Fixed an aborted batch of tool calls leaving later calls without a result. Each call now records that the operation was aborted.
+
+- Fixed Gemini requests losing their idle timeout, and a continuation finish asking for more output, by always using the shared fetch and stopping that finish as a length limit.
+
+- Fixed a provider error that says the connection closed, which is now retried like other dropped connections.
+
+- Fixed Anthropic tool schemas that are not strict, which again say whether extra arguments are allowed.
+
+- Fixed tool calls whose strict schema has a node without a type, by dropping strict mode for that call instead of failing the request.
+
+- Fixed model-scope warnings printing again on /new, /resume, and /fork while the terminal UI is on screen.
+
+- Fixed find and grep path patterns matching files above the directory you searched.
+
+- Fixed /resume moving the highlight off the session you selected while the session list was still loading.
+
+- Fixed bash output when the retained tail is one over-long line, which now shows the end of that line.
+
+- Fixed standalone binaries so an extension dependency resolves through the package.json entry point.
+
+- Fixed extension commands terminated by a signal, which now report 128 plus the signal number instead of success.
+
+- Fixed `/copy` after a cancelled tool call or a failed turn so it copies the previous answer instead of reporting that there is nothing to copy.
+
+- Fixed images in tool results being drawn at the left edge of the terminal: they now line up with the result text under the tool call.
+
+- Fixed the transcript crashing when a tool draws a very large result by appending those lines one at a time.
+
+- Fixed an image read on a model that cannot see images so the model receives a placeholder, and the warning stays on the transcript line.
+
+- Fixed provider calls that fail with only a socket error code, such as `read ECONNRESET` or `connect ETIMEDOUT`, so those calls are retried.
+
+- Fixed terminal images staying visible on top of overlays.
+
+## 0.24.0
+
+### Added
+
+- Added clickable links to HTML exports: terminal hyperlinks (OSC 8) in tool output become anchors, with unsafe link schemes dropped.
+
+### Changed
+
+- Changed the default llama.cpp server address to `http://127.0.0.1:9931`, the port `llama serve` listens on. The llama.cpp and NVIDIA RTX guides now start the server with `llama serve`.
+
+### Fixed
+
+- Fixed crashes when a read or a session listing was cancelled while a file was still being opened or read, and when the command a session share runs could not start.
+
+- Fixed find patterns that start with `./`, which matched nothing; the leading `./` is now ignored.
+
+- Fixed the Windows installer taking over 20 seconds to unpack Node.js: it now uses the tar that ships with Windows when available.
+
+- Fixed updates of installer-managed KnightCode failing their final check on Windows when an older Node.js came first on PATH: the check now runs with the Node.js that runs KnightCode.
+
+- Fixed Anthropic message threads so they are on by default for any model served from api.anthropic.com, whatever provider name it is configured under, and stay off for other endpoints unless `compat.supportsMessageThreads` turns them on. Claude subscription requests also report a current Claude Code version.
+
+- Fixed MCP tools restored with a resumed session disappearing when an extension turned off only its own tool before the MCP tools had registered.
+
+- Fixed inline Markdown images followed by a hard line break, which drew the next line on the image row, and Kitty images that disappeared after a full redraw in fullscreen.
+
+## 0.23.10
+
+### Added
+
+- Added Claude Fable 5.2 to the Anthropic catalog. Its fallback list keeps only models that accept a per-message effort change.
+
+### Changed
+
+- Changed Azure OpenAI models so a long-context price tier from the OpenAI catalog is kept.
+
+- Changed the default `cacheWarming` setting to `idle`, so an eligible prompt cache stays warm for up to 30 minutes between runs.
+
+- Changed provider lists in login and logout so Radius and OpenRouter come first, then every other provider by name.
+
+### Fixed
+
+- Fixed model catalog refresh when sign-in has expired. The command warns, names the provider, and continues with the catalog it already has.
+
+- Fixed a request whose strict tool schemas exceed the provider limit. That request is sent again without strict tool schemas.
+
+- Fixed the PowerShell tool on Windows PowerShell 5.1. A native command that exits 0 and only writes a warning to stderr is reported as success.
+
+- Fixed file search on Windows. A pattern that uses backslashes matches the same paths as one that uses slashes, and a cancelled search does not start `fd`.
+
+- Fixed resuming a session whose saved directory is gone. Startup asks whether to continue in the current directory or fork a new session there.
+
+- Fixed codemode scripts that edit or write files so each change shows its diff under the script's call row, as a direct edit or write does, and a nested write keeps its `Write(path)` header when its content is long. The app server now includes these file changes too, so the desktop app can show their diffs.
+
+- Fixed code mode console output. `NaN` and `Infinity` print as those values instead of `null`.
+
+- Fixed pasted-text markers in the editor. Deleting one marker renumbers the markers that remain, including a short marker that has no size.
+
+- Fixed the Windows installer so a warning on npm or node's error stream does not abort the install.
+
+## 0.23.9
+
+### Added
+
+- Added `requiresToolsWithToolHistory` for Chat Completions models. When it is on, a request whose history contains tool calls sends `"tools": []` instead of leaving `tools` out. The default stays off, so the field is still omitted.
+
+### Fixed
+
+- Fixed a provider error that says the stream was cut short after the reply had begun. KnightCode retries that request.
+
+- Fixed edit diffs so they are computed around each change. Time and memory follow the size of the edit, and a diff that cannot be built leaves the file unchanged.
+
+- Fixed search globs so a folder pattern is relative to the path you searched. `migrations/main/*.js` matches that folder under the path, and `**/migrations/main/*.js` matches it at any depth. A leading `./` is ignored.
+
+- Fixed Ctrl+O so it also expands user bash output that is still on screen while the agent is working.
+
+- Fixed the thinking level after you move to an earlier point in the session. The level you are using now is stored on the new branch before the next prompt, so the following turn keeps it.
+
+- Fixed image reads so the resize worker has finished shutting down before the next image starts one. A second read no longer overlaps a worker that is still terminating.
+
+- Fixed file edits so a line the edit does not touch keeps the line ending it already had, including when the file mixes LF and CRLF. New lines take the ending of the line they replace.
+
+- Fixed fullscreen Kitty images so each image is drawn after the rows it covers. A later write on a covered row no longer erases part of the image.
+
+## 0.23.8
+
+### Added
+
+- Added `knightcode auth login` and `knightcode auth logout` so a provider can be signed in or signed out from the terminal without starting a session. Logging in to Radius also adds its MCP server when no global server uses that login yet.
+
+### Changed
+
+- Changed consecutive cache-warming notices so they collapse to one line with the combined cost.
+
+- Changed codemode and tool search so descriptions follow local schema references in tool output.
+
+- Changed custom overlays so a component that waits for an answer reports blocked program status until it finishes, including while it is hidden or covered, and the most recently shown blocking prompt supplies the status.
+
+- Changed prompt-template arguments so an apostrophe inside a word stays as text, an unmatched quote is kept as text, and a backslash before the surrounding quote keeps that quote.
+
+- Changed session shutdown so dispose waits for an OAuth token refresh that has already started to finish saving before the process exits.
+
+- Changed the read tool so a streaming read keeps only the lines it shows, and an extension can supply `ReadOperations.createReadStream` instead of loading the whole file.
+
+- Changed built-in provider default models to newer models, including Claude Opus 5.5 for Anthropic.
+
+- Changed `knightcode mcp list` and `knightcode mcp login` so a server that uses a provider's credentials tells you to sign in with that provider instead of starting a separate MCP login.
+
+### Fixed
+
+- Fixed a bash timeout that fires after the shell has already exited so the message includes that exit code.
+
+- Fixed model cycling so the only in-scope model is selected when the current model is outside that list.
+
+- Fixed reload and session switches so every extension overlay is removed and KnightCode's own overlays stay.
+
+- Fixed the subagent example so a Windows Bun virtual entry path is not passed to the child process.
+
+- Fixed text truncation so a cut never splits a surrogate pair.
+
+- Fixed the model selector and the llama model list so a catalog refresh keeps the row you had selected.
+
+## 0.23.7
+
+### Added
+
+- Added the Qwen Token Plan Individual provider on the China endpoint.
+
+- Added glm-5.3 to Qwen Token Plan Individual, with its reasoning effort levels.
+
+- Added a model option that sends an empty assistant message when a proxy rejects a null one.
+
+- Added syntax highlighting for Dart, Nix, and Groovy in read and write views.
+
+- Added markdown transformers that can target custom messages, branch and compaction summaries, and changelog notices.
+
+- Added Anthropic message threads, so a session on api.anthropic.com sends only the new messages and continues from the previous reply, with a full request when earlier history changed.
+
+### Changed
+
+- Changed terminal Mermaid rendering so diagrams in the transcript use the current diagram set, including diagrams inside expanded summaries.
+
+- Changed the grey tool status dot to blink while a tool is running and stay steady when it finishes.
+
+### Fixed
+
+- Fixed session disposal so a tool result settles before the session is torn down.
+
+- Fixed an aborted model request so the stop reason stays aborted when setup has not finished.
+
+- Fixed image-only queued entries so they are cleared once they have been delivered.
+
+- Fixed OpenAI Responses requests so the session header is session-id.
+
+- Fixed Azure GPT-6 models so they use the 1,050,000 token context window.
+
+- Fixed connection errors so the message keeps the underlying cause.
+
+- Fixed auth.json locking so two paths that resolve to the same file share one lock.
+
+- Fixed user keybindings so they load from the user config.
+
+- Fixed selector windows so their height stays within the terminal.
+
+- Fixed bash output tracking so text the user discarded is still accounted for.
+
+- Fixed rendered diffs so a shared indent is not painted as a word change.
+
+- Fixed session tree search so the cursor stays on the matching row.
+
+- Fixed plan mode progress so a partial plan file does not drop the progress display.
+
+- Fixed extension loading so the extension path is resolved before it is imported.
+
+- Fixed the prompt so it does not accept a message while the session tree is open.
+
+- Fixed the editor so pasted text is still there after the editor is restored.
+
+- Fixed subagent progress and failure reports so a child that stops is shown as stopped.
+
+- Fixed changelog highlights so a prerelease package version is not announced again on every launch.
+
+- Fixed grep so context lines come from ripgrep, including UTF-16 files and lines that contain only a carriage return.
+
+- Fixed find and ls so a limit below 1 means one result, and exactly the limit is not reported as truncated.
+
+- Fixed MCP stream reading so a CR-only event stream is recognized and a large stdio message is read in linear time.
+
+- Fixed prompt cache keys so a compatible proxy can send them.
+
+- Fixed Claude Sonnet 5 requests so temperature is omitted.
+
+- Fixed llama.cpp errors so they name the server that failed to connect.
+
+- Fixed queued steering and follow-up images so they are resized before they are sent, the same way images in an idle prompt are.
+
+- Fixed Ctrl+V so it pastes on Windows and WSL.
+
+- Fixed reload so it is refused while a turn is running or compacting.
+
+- Fixed clipped inline image previews in Orca's fullscreen terminal, where row clears erased the image but left its reserved space.
+
+- Fixed Alacritty hyperlinks when the terminal is identified by TERM or ALACRITTY_WINDOW_ID and TERM_PROGRAM is unset.
+
+- Fixed copied selections and terminal output so cursor-position markers never appear in the text.
+
+- Fixed terminal markdown so HTML comments stay hidden, including comments inside lists and quotes, without leaving an extra blank line.
+
+## 0.23.6
+
+### Added
+
+- Added the GitHub Copilot classifier Microsoft-Decision-1, reached at the account's System One endpoint.
+
+### Changed
+
+- Changed OpenCode Zen and Go so Claude models that accept per-message effort keep that effort across the conversation, and thinking stays available to turn off except on models that reject disabled thinking.
+
+- Changed the output-token clamp so a long context keeps a safety margin proportional to the estimate, while the existing estimate pad stays in place.
+
+- Changed model catalog requests so a KnightCode user agent is served the catalog for that version without a version redirect.
+
+### Fixed
+
+- Fixed non-strict Anthropic tool schemas so root `$defs` and `definitions` stay in place and property references still resolve.
+
+- Fixed Codex retries so a finished retry drops its abort listener and a later abort cannot cancel the completed stream.
+
+- Fixed branch summaries so they apply context edits that hide or replace earlier entries.
+
+- Fixed `knightcode update` so it lists each package that changed and does not report success when warnings were printed or offline mode skipped the update.
+
+## 0.23.5
+
+### Changed
+
+- Changed codemode tool calls to use compact headers, standard nested tool layouts,
+  aligned timings, and cleaner output previews.
+
+### Fixed
+
+- Fixed AgentRouter's default model referencing the unavailable DeepSeek V4 Flash by selecting GPT-6.1 Sol from its current catalog.
+
+- Fixed AgentRouter GPT-5.6 Sol, GPT-6 Astra, and GPT-6.1 Sol requests using Chat Completions instead of the required Responses API, including when model generation falls back to the committed catalog.
+
+- Fixed malformed file URLs in nested codemode calls hiding their status, errors,
+  and timings.
+
+## 0.23.4
+
+### Changed
+
+- Changed tool argument validation to use the built-in schema validator while retaining TypeBox schemas for extensions.
+
+### Fixed
+
+- Fixed repeated syntax highlighting and Markdown layout work during tool updates, streamed answers, and resizing by reusing unchanged code and rendered blocks.
+
+- Fixed web fetch TLS failures under Node while preserving private-network protections, and showed fetch errors instead of invalid size and line summaries.
+
 ## 0.23.3
 
 ### Added

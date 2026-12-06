@@ -36,11 +36,19 @@ export default defineProvider({
 	id: "example",
 	models: (ctx) =>
 		modelsDevModels(ctx, "example", { api: "openai-completions", baseUrl: "https://api.example.com/v1" }),
-	compat: { "openai-completions": { supportsStore: false, supportsDeveloperRole: false } },
+	compat: { "openai-completions": { supportsStore: false } },
 });
 ```
 
 `modelsDevModels()` keeps tool-capable chat models and maps names, input modalities, costs (including context tiers), and limits. Use its `include` and `map` options for provider-specific filtering and fields. Prefer fixing wrong upstream data in models.dev; keep local corrections small and say why they exist.
+
+## Released clients
+
+knightcode.dev serves each published catalog to every released KnightCode at or above `MINIMUM_KNIGHTCODE_VERSION` in `scripts/publish-model-catalog.mjs`. Released clients use it within hours, without an update, and combine it with their own code's defaults, such as `detectCompat()` in `packages/ai/src/api/openai-completions.ts`.
+
+A catalog change must therefore work with the latest release's code, not only with the code in the same commit. Example: a new code default makes `supportsDeveloperRole: false` redundant for a provider, so the line is removed from the catalog. Released clients still default to `true` and start sending the `developer` role, which the provider rejects.
+
+If a catalog change needs new code, either keep the catalog working with old code (add explicit values; remove nothing old clients rely on), or set `MINIMUM_KNIGHTCODE_VERSION` to the next release in the same commit. Clients below the minimum keep the last catalog published for them and receive no further catalog updates. The publish dry run does not catch that kind of behavior change.
 
 ## Checking changes
 

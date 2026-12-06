@@ -1,4 +1,5 @@
-import type { Context, JsonValue } from "@knightcode/chord";
+import type { Context } from "@knightcode/chord/context";
+import type { JsonValue } from "@knightcode/chord/json";
 import { apply, type Op } from "@knightcode/chord/delta";
 import { StorageRequestError } from "../../errors.ts";
 import { idFromNumber, seqFromNumber } from "../../ids.ts";
@@ -282,7 +283,9 @@ export class PostgresStorage implements Storage {
 		this.nextId = Math.max(this.nextId, candidateNextId);
 		// `COMMIT` returned: the stored batches are durable.
 		for (const [index, seq] of seqs.entries()) receive(index, seq);
-		return refused === undefined ? { stored: seqs.length } : { stored: seqs.length, refused: refused.error };
+		return refused === undefined
+			? { kind: "stored", stored: seqs.length }
+			: { kind: "refused", stored: seqs.length, refused: refused.error };
 	}
 
 	/** Durable's own checks of one batch, copy resolution included, before it writes anything. */

@@ -9,6 +9,7 @@ import type {
 	ClassifierContext,
 	ImageContent,
 	ImagesContext,
+	ImagesOptions,
 	ModelType,
 	ModelTypeMap,
 	TextContent,
@@ -27,9 +28,11 @@ import {
 import { getCodemodeWorkerSpecifier, getQuickJSWasmPath } from "../../config.ts";
 import type { ExtensionToolContext, ToolNamespace } from "../../core/extensions/types.ts";
 import type { SessionEntry } from "../../core/session-manager.ts";
-import { formatSize } from "../../core/tools/truncate.ts";
+import { generateDiffString, normalizeToLF } from "../../core/tools/edit-diff.ts";
+import { formatSize, sliceHead, sliceTail } from "../../core/tools/truncate.ts";
 import { combineUsage } from "../../core/usage-totals.ts";
 import { writeOutputFile } from "../../utils/output-files.ts";
+import { stripBom } from "../../utils/text.ts";
 import { Bm25Ranker, createToolSearchDocument, DEFAULT_TOOL_SEARCH_LIMIT } from "../tool-search/tool.ts";
 import {
 	CODEMODE_DOCS_PATH,
@@ -46,6 +49,30 @@ import {
 
 const ARGS_PREVIEW_CHARS = 200;
 const ERROR_PREVIEW_CHARS = 500;
+
+const isFileTool = (name: string) => name === "edit" || name === "write";
+
+/** The file an `edit` or `write` call targets, read the way their renderers read it. */
+function filePathOf(name: string, args: unknown): string | undefined {
+	if (!isFileTool(name) || typeof args !== "object" || args === null) return undefined;
+	const { file_path, path } = args as { file_path?: unknown; path?: unknown };
+	const value = file_path ?? path;
+	return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * The display diff of a file change, so the script's row can show it the way a direct call does:
+ * the `diff` an edit or overwrite returns, or a created file as added lines. Write sends no patch
+ * past its size cap, and then a created file gets no diff either.
+ */
+function fileChangeDiff(name: string, args: unknown, details: unknown): string | undefined {
+	if (!isFileTool(name) || typeof details !== "object" || details === null) return undefined;
+	const { diff, patch, created } = details as { diff?: unknown; patch?: unknown; created?: unknown };
+	if (typeof diff === "string") return diff;
+	const content = (args as { content?: unknown } | null)?.content;
+	if (created !== true || typeof patch !== "string" || typeof content !== "string") return undefined;
+	return generateDiffString("", normalizeToLF(stripBom(content))).diff;
+}
 /** `models.classify()` and `models.generateImages()` calls one script may have in flight; `Promise.all` over many items queues the rest. */
 const MAX_CONCURRENT_MODEL_CALLS = 4;
 /**
@@ -112,7 +139,7 @@ function releaseCodemodeWorker(): void {
 const MODEL_TYPES: ReadonlySet<string> = new Set<ModelType>(["chat", "image", "classifier"]);
 
 function truncateText(text: string, maxChars: number): string {
-	return text.length > maxChars ? `${text.slice(0, maxChars - 3)}...` : text;
+	return text.length > maxChars ? `${sliceHead(text, maxChars - 3)}...` : text;
 }
 
 function previewArgs(args: unknown): string {
@@ -253,6 +280,39 @@ function checkImagesContext(context: unknown): ImagesContext {
 		throw fail(`context.input[${index}] must be a text or image block, got ${describeValue(block)}`);
 	});
 	return context as unknown as ImagesContext;
+}
+
+type CodemodeImagesOptions = Pick<ImagesOptions, "aspectRatio" | "size">;
+
+const IMAGES_OPTION_KEYS = new Set(["aspectRatio", "size"]);
+
+/** Validate optional generation options from a script; unknown keys throw, so typos and request fields such as `apiKey` never pass silently. */
+function checkImagesOptions(options: unknown): CodemodeImagesOptions | undefined {
+	if (options === undefined || options === null) return undefined;
+	const fail = (problem: string) =>
+		new Error(
+			`models.generateImages() ${problem}. Expected options: { aspectRatio?, size? }. See "Generate images" in ${CODEMODE_DOCS_PATH}.`,
+		);
+	if (typeof options !== "object" || Array.isArray(options)) {
+		throw fail(`expects an options object as its third argument, got ${describeValue(options)}`);
+	}
+	const record = options as Record<string, unknown>;
+	const unknownKey = Object.keys(record).find((key) => !IMAGES_OPTION_KEYS.has(key));
+	if (unknownKey !== undefined) throw fail(`does not accept options.${unknownKey}`);
+	const checked: CodemodeImagesOptions = {};
+	if (record.aspectRatio !== undefined) {
+		if (typeof record.aspectRatio !== "string" || record.aspectRatio.trim().length === 0) {
+			throw fail(`options.aspectRatio must be a non-empty string, got ${describeValue(record.aspectRatio)}`);
+		}
+		checked.aspectRatio = record.aspectRatio.trim();
+	}
+	if (record.size !== undefined) {
+		if (typeof record.size !== "string" || record.size.trim().length === 0) {
+			throw fail(`options.size must be a non-empty string, got ${describeValue(record.size)}`);
+		}
+		checked.size = record.size.trim();
+	}
+	return Object.keys(checked).length > 0 ? checked : undefined;
 }
 
 /** The fields of `ClassifierResult` and `AssistantImages` that a nested call row reports. */
@@ -457,8 +517,8 @@ async function truncateOutput(
 	const headChars = Math.floor(budget / 2);
 	const tailChars = budget - headChars;
 	const removed = combined.length - headChars - tailChars;
-	const head = combined.slice(0, headChars);
-	const tail = tailChars > 0 ? combined.slice(-tailChars) : "";
+	const head = sliceHead(combined, headChars);
+	const tail = sliceTail(combined, tailChars);
 	let text = `Warning: truncated output (original token count: ${Math.ceil(combined.length / CHARS_PER_TOKEN)})\nTotal output lines: ${combined.split("\n").length}\n\n${head}…${Math.ceil(removed / CHARS_PER_TOKEN)} tokens truncated…${tail}`;
 	const spilled = await spillOutput(combined);
 	text +=
@@ -532,6 +592,8 @@ export async function executeCodemode(
 				args: previewArgs(args),
 				status: "running",
 			};
+			const path = filePathOf(tool.name, args);
+			if (path !== undefined) record.path = path;
 			calls.push(record);
 			publish();
 			const callStartedAt = performance.now();
@@ -545,6 +607,8 @@ export async function executeCodemode(
 				record.error = truncateText(textOf(outcome.result) || `Tool "${tool.name}" failed`, ERROR_PREVIEW_CHARS);
 			} else {
 				record.status = "ok";
+				const diff = fileChangeDiff(tool.name, args, outcome.result.details);
+				if (diff) record.diff = diff;
 			}
 			publish();
 			return toScriptValue(tool, outcome);
@@ -586,7 +650,15 @@ export async function executeCodemode(
 			globals: [
 				...createDiscoveryGlobals(callable, samples, options),
 				...(options.models && ctx
-					? createModelGlobals(ctx.modelRegistry, toolCallId, calls, publish, addModelUsage, addGeneratedImages)
+					? createModelGlobals(
+							ctx.modelRegistry,
+							toolCallId,
+							ctx.sessionManager.getSessionId(),
+							calls,
+							publish,
+							addModelUsage,
+							addGeneratedImages,
+						)
 					: []),
 			],
 			timeoutMs: Math.max(1, Math.round(deadline - waitedMs)),
@@ -742,6 +814,7 @@ function createDiscoveryGlobals(
 function createModelGlobals(
 	models: CodemodeModelRuntime,
 	toolCallId: string,
+	sessionId: string | undefined,
 	calls: CodemodeNestedCall[],
 	publish: () => void,
 	addUsage: (usage: Usage) => void,
@@ -831,20 +904,26 @@ function createModelGlobals(
 		},
 		"models.classify": (args, { signal }) =>
 			runModelCall("models.classify", "classifier", args as unknown[], checkClassifierContext, (resolved, context) =>
-				models.classify(resolved, context, { signal }),
+				models.classify(resolved, context, { signal, ...(sessionId ? { sessionId } : {}) }),
 			),
-		"models.generateImages": (args, { signal }) =>
-			runModelCall(
+		"models.generateImages": (args, { signal }) => {
+			const [, , rawOptions] = args as unknown[];
+			return runModelCall(
 				"models.generateImages",
 				"image",
 				args as unknown[],
-				checkImagesContext,
-				async (resolved, context) => {
-					const result = await models.generateImages(resolved, context, { signal });
+				(context) => ({ context: checkImagesContext(context), options: checkImagesOptions(rawOptions) }),
+				async (resolved, { context, options }) => {
+					const result = await models.generateImages(resolved, context, {
+						...options,
+						signal,
+						...(sessionId ? { sessionId } : {}),
+					});
 					addGeneratedImages(result.output.filter((block) => block.type === "image").length);
 					return result;
 				},
-			),
+			);
+		},
 	};
 	return Object.entries(implementations).map(([name, execute]) => ({ name, spread: true, execute }));
 }
