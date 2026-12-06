@@ -1031,6 +1031,7 @@ const usage = await harness.usage(context); // { models: { "openai/gpt-6-sol": U
 | SQLite | `openNodeSqliteStorage(file)` from `@knightcode/durable/storage/sqlite/node` | One database file. WAL mode with `synchronous = NORMAL`: commits survive process crashes; the newest may be lost on power or host failure. |
 | JSONL | `openNodeJsonlStorage(directory, context)` from `@knightcode/durable/storage/jsonl/node` | Append-only files in one directory. Pass `{ fsync: true }` to flush the files a commit wrote, and the directory when the commit created one, before its marker, `{ readOnly: true }` to view a directory another process writes. Keeps the whole history in memory too, so memory grows with it; use SQLite for long-running agents. |
 | Cloudflare Durable Object | `openDurableObjectSqliteStorage(ctx.storage)` from `@knightcode/durable/storage/sqlite/cloudflare` | The SQLite storage of one SQLite-backed Durable Object; commits are its storage transactions. |
+| Postgres | `PostgresStorage.open(database, { storageKey })` from `@knightcode/durable/storage/postgres` | Many storages in one set of tables, one per `storageKey`. Each `commit()` call is one transaction. Durable carries no driver: the host passes a `PostgresDatabase` over its own. |
 
 In a browser, open IndexedDB storage with `await IndexedDbStorage.open(name)`. One owner must hold the database at a
 time; use a [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API) around its lifetime rather than opening
@@ -1054,6 +1055,19 @@ await database.run("INSERT INTO host_notes (text) VALUES (?)", text);
 ```
 
 One process writes a storage at a time; there is no cross-process locking. Opening JSONL storage writes too: it truncates torn lines and unconfirmed sidecar records, and removes sidecar records later commits made unnecessary. A viewer of a directory another process writes therefore opens it with `{ readOnly: true }`: that open writes nothing, skips the same records in memory, holds the state committed at open, and its `commit()` rejects with `JsonlStorageReadOnlyError`. A read-only open that races a commit is retried. The portable SQLite and JSONL cores (`/storage/sqlite`, `/storage/jsonl`) run without Node APIs, for example on Bun or in Cloudflare Durable Objects, given an asynchronous `SqliteDatabase` facade or a `FileSystem` from `@knightcode/durable/env`.
+
+Postgres storage keeps every storage of a host in one set of tables, each row keyed by its storage's `storageKey`. The
+host creates the tables with its own migrations from `POSTGRES_SCHEMA_VERSIONS`, as the schema's owner, so the login the
+storage runs as needs no `CREATE` right; opening a storage only adds its metadata row. The same rule as above holds per
+key: one process owns a `storageKey` at a time, and a host running several processes fences it itself (a lease). A
+`PostgresDatabase` is `query(sql, params)` with `$1`-style bindings, plus `transaction(callback)` on one connection and
+`close()`:
+
+```typescript
+import { PostgresStorage } from "@knightcode/durable/storage/postgres";
+
+const storage = await PostgresStorage.open(database, { storageKey: `bot:${botId}` });
+```
 
 SQLite adapters implement promise-based `exec`, `run`, `get`, `all`, `transaction`, and `close`. `run`, `get`, and `all` take SQL text plus positional bindings; adapters may cache prepared statements by SQL text. A transaction callback receives a transaction handle; all work in the transaction must use it, and the handle expires when the callback settles. Adapters must queue unrelated operations and other transactions until the transaction finishes, so calling `database` itself inside the callback never settles:
 

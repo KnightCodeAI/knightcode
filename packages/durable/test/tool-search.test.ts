@@ -193,6 +193,42 @@ describe("deferred tools and tool_search", () => {
 		await harness.close(context);
 	});
 
+	it("names a matching tool an earlier search loaded as already available, and loads nothing new for it", async () => {
+		const chat = setup();
+		chat.faux.setResponses([
+			call("tool_search", { query: "github issue", limit: 1 }),
+			call("tool_search", { query: "github issue", limit: 1 }, "c2"),
+			DONE,
+		]);
+		const { harness, root } = await openChat(new MemoryStorage(), chat);
+		await (await root.submit({ type: "input", content: "go" }, context)).wait(context);
+		const [first, second] = toolResultTexts(await allEntries(root));
+		expect(first).toBe(
+			"Loaded 1 tool. They are available from your next call:\n- github_get_issue: Get a GitHub issue by number",
+		);
+		expect(second).toBe(
+			"Already available to you; call it directly:\n- github_get_issue: Get a GitHub issue by number",
+		);
+		expect(await offered(root)).toEqual(["alpha", "omega", "tool_search", "github_get_issue"]);
+		await harness.close(context);
+	});
+
+	it("does not find a deferred tool the conversation's filter removed, so a search cannot bring it back", async () => {
+		const chat = setup();
+		chat.faux.setResponses([call("tool_search", { query: "github issue" }), DONE]);
+		const { harness, root } = await openChat(new MemoryStorage(), chat);
+		const [getIssue] = (await root.agent(context)).callable.filter((each) => each.name === "github_get_issue");
+		await root.configure({ modelTools: { remove: [getIssue!], add: [] } }, context);
+		await (await root.submit({ type: "input", content: "go" }, context)).wait(context);
+		const [result] = toolResultTexts(await allEntries(root));
+		expect(result).not.toContain("github_get_issue");
+		expect(await offered(root)).not.toContain("github_get_issue");
+		expect((await harness.snapshot(AgentDoc, root.id, context))?.modelTools).toMatchObject({
+			remove: ["github_get_issue"],
+		});
+		await harness.close(context);
+	});
+
 	// Regression: REWRITE-ME.
 	it("finds a tool by a parameter description behind a local reference, and not by unreferenced definitions", async () => {
 		const chat = setup();

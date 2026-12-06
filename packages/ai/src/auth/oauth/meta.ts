@@ -25,6 +25,8 @@ const DEVICE_TOKEN_URL = `${AUTH_HOST}/oidc/device/token/`;
 const API_KEY_MINT_URL = "https://api.meta.ai/muse-code/key";
 const API_KEY_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30 * 1000;
+// Meta redirects requests without one, and runtimes such as Workers send none of their own.
+const USER_AGENT = "KnightCode";
 
 type DeviceAuthorization = {
 	deviceCode: string;
@@ -63,6 +65,7 @@ async function startDeviceAuthorization(signal: AbortSignal): Promise<DeviceAuth
 	const response = await fetch(DEVICE_AUTHORIZATION_URL, {
 		method: "POST",
 		headers: {
+			"User-Agent": USER_AGENT,
 			"Content-Type": "application/x-www-form-urlencoded",
 			Accept: "application/json",
 		},
@@ -98,6 +101,7 @@ async function pollForIdentityToken(device: DeviceAuthorization, signal: AbortSi
 			const response = await fetch(DEVICE_TOKEN_URL, {
 				method: "POST",
 				headers: {
+					"User-Agent": USER_AGENT,
 					"Content-Type": "application/x-www-form-urlencoded",
 					Accept: "application/json",
 				},
@@ -136,6 +140,7 @@ async function mintApiKey(identityToken: string, signal: AbortSignal): Promise<O
 	const response = await fetch(API_KEY_MINT_URL, {
 		method: "POST",
 		headers: {
+			"User-Agent": USER_AGENT,
 			Accept: "application/json",
 			Authorization: `Bearer ${identityToken}`,
 			"Content-Type": "application/json",

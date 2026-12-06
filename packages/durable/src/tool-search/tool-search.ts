@@ -1,7 +1,8 @@
 /**
  * The `tool_search` tool, a copy of the coding agent's: the model searches the deferred tools it is not offered yet,
  * and the matches are loaded with `control.addTools`, so the next request offers them. Loading writes the
- * conversation's `modelTools` (its `add`), so loaded tools stay offered on that branch, also after a compaction.
+ * conversation's `modelTools` (its `add`), so loaded tools stay offered on that branch, also after a compaction. A
+ * match the model already has is named as already available rather than left out.
  */
 import { resolveSchemaRef } from "@knightcode/codemode/declarations";
 import { num, obj, opt, str } from "@knightcode/schema";
@@ -77,18 +78,33 @@ export function createToolSearchTool() {
 			if (query.trim() === "") throw new Error("query must not be empty");
 			const max = limit ?? DEFAULT_TOOL_SEARCH_LIMIT;
 			if (!Number.isInteger(max) || max <= 0) throw new Error("limit must be a positive integer");
-			const candidates = (await api.agent(context)).deferred;
+			const agent = await api.agent(context);
+			// Deferred tools an earlier search loaded are searched too: a model that lost track of one is told it has
+			// it, instead of "no matching tools", which it reads as the tool being unavailable.
+			const offered = agent.tools.filter((tool) => tool.deferred === true);
+			const candidates = [...agent.deferred, ...offered];
 			const documents = candidates.map((tool) => ({ name: tool.name, text: searchText(tool) }));
-			const loaded = rankDocuments(query, documents, max);
-			const text =
-				loaded.length === 0
-					? "No matching tools found."
-					: `Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded
-							.map((name) => {
-								const description = candidates.find((tool) => tool.name === name)?.description ?? "";
-								return `- ${name}: ${description.trim().split(/\r?\n/)[0]}`;
-							})
-							.join("\n")}`;
+			const ranked = rankDocuments(query, documents, max);
+			const isLoaded = new Set(offered.map((tool) => tool.name));
+			const loaded = ranked.filter((name) => !isLoaded.has(name));
+			const already = ranked.filter((name) => isLoaded.has(name));
+			const line = (name: string) => {
+				const description = candidates.find((tool) => tool.name === name)?.description ?? "";
+				return `- ${name}: ${description.trim().split(/\r?\n/)[0]}`;
+			};
+			const parts = [
+				...(loaded.length > 0
+					? [
+							`Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded.map(line).join("\n")}`,
+						]
+					: []),
+				...(already.length > 0
+					? [
+							`Already available to you; call ${already.length === 1 ? "it" : "them"} directly:\n${already.map(line).join("\n")}`,
+						]
+					: []),
+			];
+			const text = parts.length === 0 ? "No matching tools found." : parts.join("\n");
 			const details: ToolSearchToolDetails = { loaded };
 			return {
 				output: [{ type: "text", text }],

@@ -90,6 +90,7 @@ export {
 	StreamableHttpTransport,
 	type StreamableHttpTransportOptions,
 } from "./transports/streamable-http.ts";
+export { SseTransport, type SseTransportOptions } from "./transports/sse.ts";
 export type {
 	McpTransport,
 	McpTransportCloseListener,
