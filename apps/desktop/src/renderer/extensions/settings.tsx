@@ -274,13 +274,12 @@ export function NativeExtensionRecovery({ context }: { context: experimental_Com
 	useSyncExternalStore(desktopExtensions.subscribe, desktopExtensions.getSnapshot, desktopExtensions.getSnapshot);
 	const chosen = Object.entries(STRUCTURAL_BUILTINS).flatMap(([surface, builtin]) => {
 		const preferred = preferences.window[surface] ?? preferences.app[surface];
-		return preferred &&
-			preferred !== builtin &&
-			((settled &&
-				desktopExtensions.resolveProvider(surface as ProviderSurface, builtin, preferred, context)?.id !== preferred) ||
-				failures.has(preferred.split("/")[0]!))
-			? [{ surface: surface as ProviderSurface, builtin, preferred }]
-			: [];
+		if (!preferred || preferred === builtin) return [];
+		const entry = desktopExtensions.resolveProvider(surface as ProviderSurface, builtin, preferred, context);
+		// An extension can replace several surfaces: name only one whose own provider is missing or threw.
+		const unavailable =
+			entry?.id === preferred ? desktopExtensions.fellBack(entry) : settled || failures.has(preferred.split("/")[0]!);
+		return unavailable ? [{ surface: surface as ProviderSurface, builtin, preferred }] : [];
 	})[0];
 	if (failures.size === 0 && !chosen) return null;
 	// Dismissal covers exactly what was showing; a new failure or provider fallback shows the notice again.

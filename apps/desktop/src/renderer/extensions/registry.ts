@@ -50,6 +50,8 @@ export class ExtensionRegistry {
 	/** Surfaces some slot fills, so the many empty slot hosts need not look for entries or a context. */
 	private slotSurfaces: ReadonlySet<experimental_Surface> = new Set();
 	private quarantined = new WeakSet<Registration>();
+	/** Registrations that threw where the built-in took over, by their own signal. */
+	private fallen = new WeakSet<AbortSignal>();
 	private owners = new Map<string, () => void>();
 	private ownership = new Map<string, { token: object; references: number }>();
 	private preparing = new Set<string>();
@@ -177,6 +179,7 @@ export class ExtensionRegistry {
 					if (phase !== "published" || signal.aborted) return;
 					// A ready host-owned fallback is not a failed activation; preserve S5 sibling controls and their epoch.
 					const recovered = recovery === "fallback" && activation?.admitted();
+					if (recovery === "fallback") this.fallen.add(signal);
 					if (!recovered) activation?.fail(error);
 					this.report(owner, error, revision, recovered ? undefined : activation?.binding);
 				},
@@ -423,6 +426,11 @@ export class ExtensionRegistry {
 		if (preferredEntry && this.available(preferredEntry, context)) return preferredEntry;
 		const fallback = find(builtin);
 		return fallback && fallback !== preferredEntry && this.available(fallback, context) ? fallback : undefined;
+	}
+
+	/** Whether the chosen provider is registered but threw, so its surface draws the built-in. */
+	fellBack(entry: SurfaceRegistration): boolean {
+		return this.fallen.has(entry.signal);
 	}
 
 	private available(entry: Registration, context: experimental_CommandContext): boolean {

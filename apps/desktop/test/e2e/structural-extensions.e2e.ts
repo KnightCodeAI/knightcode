@@ -143,8 +143,13 @@ test("slow selected chrome gets a bounded skeleton, built-in fallback and clean 
 	expect(trace.filter((entry) => entry.home)).toEqual([]);
 	await openSettings(page, "Extensions & skills");
 	await page.getByLabel("Title bar provider", { exact: true }).selectOption(`${owner}/bad-title`);
-	await expect(page.getByRole("menubar", { name: "Application menu" })).toBeVisible();
-	await expect(page.getByRole("alert", { name: "Desktop extension recovery" })).toBeVisible();
+	// The built-in title bar is back. Not its menubar: macOS has the application menu instead.
+	await expect(page.getByRole("button", { name: "Hide sidebar", exact: true })).toBeVisible();
+	// The same extension's navigation still works, so the notice names the title bar.
+	await expect(page.getByRole("alert", { name: "Desktop extension recovery" })).toContainText(
+		"built-in title bar is showing",
+	);
+	await expect(page.getByRole("navigation", { name: "Alternate rail" })).toBeVisible();
 	await expect(page.getByLabel("Title bar provider", { exact: true })).toHaveValue(`${owner}/bad-title`);
 	expect(
 		JSON.parse(readFileSync(join(desktop.userData, "desktop-state.json"), "utf8")).desktopProviders.navigation,

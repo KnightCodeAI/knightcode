@@ -123,7 +123,7 @@ function useAutoArchive(): void {
 
 /** Option+Arrow moves the caret by word in a macOS text field, so leave it to the field there. */
 function navigateHistory(event: KeyboardEvent, delta: -1 | 1): false | undefined {
-	if (isMac() && isEditable(event.target)) return false;
+	if (isMac() && event.key.startsWith("Arrow") && isEditable(event.target)) return false;
 	goBack(delta);
 }
 
