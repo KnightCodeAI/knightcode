@@ -14,7 +14,16 @@ import {
 	PostgresStorage,
 } from "../src/storage/postgres/index.ts";
 import { commitWrites } from "../src/testing/commit-writes.ts";
-import type { CommitResult, ConversationId, EntryId, Id, Seq, Storage, StorageWrite } from "../src/types.ts";
+import type {
+	CommitResult,
+	ConversationId,
+	DocumentId,
+	EntryId,
+	Id,
+	Seq,
+	Storage,
+	StorageWrite,
+} from "../src/types.ts";
 import { ROOT_CONVERSATION_ID } from "../src/types.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -217,5 +226,67 @@ describe.skipIf(!serverUrl)("PostgresStorage storage keys", () => {
 
 	it("refuses to open without a key", async () => {
 		await expect(openStorage("")).rejects.toThrow("storage key");
+	});
+});
+
+describe.skipIf(!serverUrl)("PostgresStorage document reads", () => {
+	it("reads a document from one snapshot while a commit replaces its base between the read's queries", async () => {
+		const key = randomUUID();
+		// The read's transaction runs `afterBase` right after its base query, before it reads the revisions after it.
+		let afterBase: (() => Promise<void>) | undefined;
+		const base = poolDatabase(pool!);
+		const intercepting: PostgresDatabase = {
+			...base,
+			transaction: (callback) =>
+				base.transaction((transaction) =>
+					callback({
+						query: async <T extends object>(sql: string, params?: Parameters<PostgresExecutor["query"]>[1]) => {
+							const rows = await transaction.query<T>(sql, params);
+							if (afterBase && sql.includes("kind = 'base'")) {
+								const run = afterBase;
+								afterBase = undefined;
+								await run();
+							}
+							return rows;
+						},
+					}),
+				),
+		};
+		const storage = await PostgresStorage.open(intercepting, { storageKey: key });
+		try {
+			const id = await storage.mintId<DocumentId>();
+			await commitWrites(
+				storage,
+				[
+					{
+						type: "document.create",
+						record: { id, kind: "test.counter", scope: { kind: "session" } },
+						content: { kind: "base", version: 1, value: { count: 0 } },
+					},
+				],
+				context,
+			);
+			for (const count of [1, 2])
+				await commitWrites(
+					storage,
+					[{ type: "document.change", id, content: { kind: "delta", version: 1, ops: [["s", ["count"], count]] } }],
+					context,
+				);
+			// Another connection commits a new base (version 2) while the read is between its queries.
+			const writer = await openStorage(key);
+			afterBase = async () => {
+				await commitWrites(
+					writer,
+					[{ type: "document.change", id, content: { kind: "base", version: 2, value: { count: 9 } } }],
+					context,
+				);
+			};
+			const read = await storage.document(id, "current", context);
+			await writer.close(context);
+			expect(read).toMatchObject({ version: 1, value: { count: 2 }, deltasSinceBase: 2 });
+			expect(await storage.document(id, "current", context)).toMatchObject({ version: 2, value: { count: 9 } });
+		} finally {
+			await storage.close(context);
+		}
 	});
 });

@@ -1,6 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { McpClient, SseTransport } from "../src/index.ts";
+import { McpAbortError, McpClient, SseTransport } from "../src/index.ts";
 import { closeServers, listen, readBody } from "./helpers.ts";
 
 /**
@@ -68,6 +68,34 @@ describe("SseTransport", () => {
 		const transport = new SseTransport({ url: `${server.origin}/sse`, headers: { authorization: "Bearer secret" } });
 		await expect(transport.start()).rejects.toThrow(/another origin/);
 		expect(server.seen.filter((request) => request.method === "POST")).toEqual([]);
+	});
+
+	it("does not post a message whose caller aborted while the token was being fetched", async () => {
+		const server = await legacyServer();
+		// Hands out the token for the stream at once, then holds the next one until released.
+		let calls = 0;
+		let release: (() => void) | undefined;
+		const transport = new SseTransport({
+			url: `${server.origin}/sse`,
+			authProvider: {
+				token: async () => {
+					if (calls++ > 0) await new Promise<void>((resolve) => (release = resolve));
+					return "t0k";
+				},
+			},
+		});
+		await transport.start();
+		const aborts = new AbortController();
+		const sent = transport.send(
+			{ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "echo" } },
+			{ signal: aborts.signal },
+		);
+		await expect.poll(() => release).toBeDefined();
+		aborts.abort();
+		release!();
+		await expect(sent).rejects.toThrow(McpAbortError);
+		expect(server.seen.filter((request) => request.method === "POST")).toEqual([]);
+		await transport.close();
 	});
 
 	it("says when the address is not an event stream", async () => {

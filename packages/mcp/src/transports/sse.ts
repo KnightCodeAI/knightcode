@@ -129,9 +129,12 @@ export class SseTransport extends TransportEvents implements McpTransport {
 	async send(message: JsonRpcMessage, { signal }: McpTransportSendOptions = {}): Promise<void> {
 		if (!this.started || this.closed || !this.endpoint) throw new McpConnectionClosedError();
 		if (signal?.aborted) throw new McpAbortError();
+		const headers = await this.headers({ "content-type": "application/json" });
+		// The token may have taken a refresh: a caller that aborted meanwhile sends nothing, so no tool runs for it.
+		if (signal?.aborted) throw new McpAbortError();
 		const response = await this.fetch(this.endpoint, {
 			method: "POST",
-			headers: await this.headers({ "content-type": "application/json" }),
+			headers,
 			body: JSON.stringify(message),
 			signal: this.controller.signal,
 		});

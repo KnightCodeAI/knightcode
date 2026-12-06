@@ -626,8 +626,13 @@ export class PostgresStorage implements Storage {
 
 	async document(id: DocumentId, at: DocumentPoint, _context: Context): Promise<StoredDocument | undefined> {
 		this.assertOpen();
-		// The record and revision queries must observe one committed state; a commit between them can replace the base.
-		return this.db.transaction((transaction) => this.materializeDocument(transaction, id, at));
+		// The record and revision queries must observe one committed state: under Read Committed each statement sees the
+		// commits made before it, so a commit between them could replace the base. Repeatable Read gives the whole read one
+		// snapshot; it must be the transaction's first statement.
+		return this.db.transaction(async (transaction) => {
+			await transaction.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+			return this.materializeDocument(transaction, id, at);
+		});
 	}
 
 	async scanDocuments(
