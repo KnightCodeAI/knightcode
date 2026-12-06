@@ -1,5 +1,23 @@
 # @knightcodeai/cli
 
+## 0.28.0
+
+### Added
+
+- Added `knightcode desktop-ext new`, `validate`, `reload` and `status` for writing desktop extensions, with the `@knightcodeai/cli/desktop` SDK, a guide and examples that work without npm or a source checkout.
+
+- Added `knightcode.appendUsage()` so extensions can record model usage that the session's messages do not carry, such as a subagent's; the footer's cost and the session stats count it.
+
+- Added Baseten's decision models bison-1, groundhog-1, elephant-1, mammoth-1 and joey-1, with image input.
+
+- Added app-server methods for desktop extensions and their backends, and for Git and workspace actions that keep each finished step.
+
+- Added the decision models `jev-1.14`, `gemini-decision-1` and `gpt-6-luna-decision` from OpenCode Go and OpenCode Zen for `models.classify()` in codemode and `ctx.modelRegistry.classify()` in extensions. Zen's `jev-1.13` and `jev-1.13-free` now also take images and have a 64K context window.
+
+### Security
+
+- Security updates for the glob matcher `minimatch`, now 11.0.9, fix GHSA-cf2h-pxjq-68xw, GHSA-hqmv-qgp3-jx75 and GHSA-c859-jr93-m5j4.
+
 ## 0.27.1
 
 ### Fixed
