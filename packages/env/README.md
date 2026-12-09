@@ -32,8 +32,9 @@ const lazyEnv = new RemoteExecutionEnv({ connection: lazy.connection, id: "knigh
 `binary` option names. Nothing in this repository builds those per-system binaries yet, so pass `binary` (for example a
 `cargo build --release` of `daemon/` for the remote's target). `ssh` runs with `BatchMode`, strict host-key
 checking against the application's own known-hosts file under a fixed alias, no forwarding of any kind, no shared
-connections or configured commands, and without forwarding the local locale. On Windows, detection and deployment go
-through PowerShell, and the daemon starts through the server's default shell (cmd.exe or PowerShell).
+connections (but an application's own master, `controlPath`) or configured commands, and without forwarding the local
+locale. On Windows, detection and deployment go through PowerShell, and the daemon starts through the server's default
+shell (cmd.exe or PowerShell).
 
 `env.listFiles(path, options, context)` lists the tree below a directory in the daemon, as `fd --hidden --exclude .git`
 does without following symbolic links: files, directories and links as relative `/` paths, skipping what git ignores

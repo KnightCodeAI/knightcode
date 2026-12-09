@@ -2911,6 +2911,40 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 			expect(maxConcurrentGitUpdates).toBeGreaterThan(1);
 		});
 
+		it("should not install or check autoload-disabled project deltas over user packages", async () => {
+			const userPath = join(agentDir, "npm", "node_modules", "knightcode-tools");
+			mkdirSync(userPath, { recursive: true });
+			writeFileSync(join(userPath, "package.json"), JSON.stringify({ name: "knightcode-tools", version: "1.0.0" }));
+			settingsManager.setPackages(["npm:knightcode-tools@1.0.0"]);
+			settingsManager.setProjectPackages([
+				{ source: "npm:knightcode-tools", autoload: false, extensions: ["-extensions/foo.ts"] },
+			]);
+			vi.spyOn(packageManager as any, "runCommandCapture").mockResolvedValue('"1.2.3"');
+			vi.spyOn(packageManager as any, "runCommand").mockRejectedValue(new Error("unexpected install"));
+
+			await packageManager.update();
+			await packageManager.update("npm:knightcode-tools");
+
+			// A stale project copy from earlier versions must not trigger an update notice.
+			const projectPath = join(tempDir, ".knightcode", "npm", "node_modules", "knightcode-tools");
+			mkdirSync(projectPath, { recursive: true });
+			writeFileSync(join(projectPath, "package.json"), JSON.stringify({ name: "knightcode-tools", version: "1.0.0" }));
+			expect(await packageManager.checkForAvailableUpdates()).toEqual([]);
+		});
+
+		it("should update autoload-disabled project packages without a user package", async () => {
+			settingsManager.setProjectPackages([{ source: "npm:knightcode-tools", autoload: false }]);
+			const runCommandSpy = vi.spyOn(packageManager as any, "runCommand").mockResolvedValue(undefined);
+
+			await packageManager.update();
+
+			expect(runCommandSpy).toHaveBeenCalledWith(
+				"npm",
+				expect.arrayContaining(["knightcode-tools@latest", realpathSync(join(tempDir, ".knightcode", "npm"))]),
+				undefined,
+			);
+		});
+
 		it("should warn when an npm update leaves the installed version unchanged", async () => {
 			const stalePath = join(agentDir, "npm", "node_modules", "stale-pkg");
 			const freshPath = join(agentDir, "npm", "node_modules", "fresh-pkg");
