@@ -112,6 +112,9 @@
 			"@knightcode/codemode/declarations": [
 				"../../../packages/codemode/src/declarations.ts"
 			],
+			"@knightcode/codemode/discovery": [
+				"../../../packages/codemode/src/discovery.ts"
+			],
 			"@knightcode/codemode/portable": [
 				"../../../packages/codemode/src/portable.ts"
 			],

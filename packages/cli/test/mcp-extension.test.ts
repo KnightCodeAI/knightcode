@@ -1036,7 +1036,7 @@ describe("MCP servers section", () => {
 		const section = renderServersSection(servers) ?? "";
 		expect(section.length).toBeLessThanOrEqual(MAX_SERVERS_SECTION_CHARS);
 		const lines = section.split("\n");
-		expect(lines.at(-1)).toMatch(/^- … \d+ more servers; find their tools with searchTools\(\) in codemode$/);
+		expect(lines.at(-1)).toMatch(/^- … \d+ more servers; find their tools with api\(\) in codemode$/);
 		const omitted = Number(/(\d+) more/.exec(lines.at(-1) ?? "")?.[1]);
 		expect(lines.length - 2 + omitted).toBe(200);
 	});
@@ -1052,7 +1052,7 @@ describe("MCP servers section", () => {
 			server(name(index), "desc", index % 2 === 0 ? "deferred" : "codemode"),
 		);
 		expect((renderServersSection(mixed) ?? "").split("\n").at(-1)).toMatch(
-			/more servers; find their tools with searchTools\(\) in codemode or tool_search$/,
+			/more servers; find their tools with api\(\) in codemode or tool_search$/,
 		);
 	});
 });

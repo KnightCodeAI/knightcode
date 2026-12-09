@@ -13,6 +13,7 @@
       "@knightcode/ai/*": ["./packages/ai/src/*.ts", "./packages/ai/src/providers/*.ts"],
       "@knightcode/codemode": ["./packages/codemode/src/index.ts"],
       "@knightcode/codemode/declarations": ["./packages/codemode/src/declarations.ts"],
+      "@knightcode/codemode/discovery": ["./packages/codemode/src/discovery.ts"],
       "@knightcode/codemode/source": ["./packages/codemode/src/source.ts"],
       "@knightcode/codemode/portable": ["./packages/codemode/src/portable.ts"],
       "@knightcode/codemode/cloudflare": ["./packages/codemode/src/cloudflare.ts"],
@@ -77,6 +78,6 @@
       "typebox": ["./node_modules/typebox"]
     }
   },
-  "include": ["scripts/model-catalog-protocol.ts", "scripts/model-catalog-protocol.test.ts", "packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*", "packages/evals/evals/**/*"],
+  "include": ["scripts/model-catalog-protocol.ts", "scripts/model-catalog-protocol.test.ts", "packages/*/src/**/*", "packages/*/test/**/*", "packages/ai/catalog/**/*", "packages/evals/evals/**/*", "packages/evals/lab/**/*"],
   "exclude": ["**/dist/**", "**/node_modules/**", "packages/cli/test/subagent-extension.test.ts"]
 }

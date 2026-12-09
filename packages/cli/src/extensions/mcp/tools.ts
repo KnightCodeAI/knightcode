@@ -38,8 +38,9 @@ import { writeOutputFile } from "../../utils/output-files.ts";
 import type { McpExposure } from "./config.ts";
 
 /**
- * Tool exposure of an MCP exposure. `codemode` and `deferred` both leave tools out of the codemode
- * description; they differ only in which tool the MCP extension activates to reach them.
+ * Tool exposure of an MCP exposure. `codemode` and `deferred` both leave tools undeclared, with only
+ * their namespace in the `codemode` section; they differ only in which tool the MCP extension
+ * activates to reach them.
  */
 export function toToolExposure(exposure: McpExposure): ToolExposure {
 	return exposure === "codemode" ? "deferred" : exposure;
@@ -167,7 +168,7 @@ export function createMcpToolDefinition(options: {
 	server: string;
 	tool: McpTool;
 	name: string;
-	exposure: McpExposure;
+	exposure: ToolExposure;
 	namespace: ToolNamespace;
 	timeoutMs: number;
 	getClient: () => Promise<McpToolCaller>;
@@ -184,7 +185,7 @@ export function createMcpToolDefinition(options: {
 	app?: McpAppTool;
 }): ToolDefinition<TSchema, McpToolDetails> {
 	const { server, tool, app } = options;
-	const configured = toToolExposure(options.exposure);
+	const configured = options.exposure;
 	const exposure =
 		configured === "hidden" || (options.visibility && !options.visibility.includes("model"))
 			? "hidden"
