@@ -133,6 +133,9 @@
 			"@knightcode/mcp": [
 				"../../../packages/mcp/src/index.ts"
 			],
+			"@knightcode/mcp/config-schema": [
+				"../../../packages/mcp/src/config-schema.ts"
+			],
 			"@knightcode/mcp/oauth": [
 				"../../../packages/mcp/src/oauth/index.ts"
 			],
