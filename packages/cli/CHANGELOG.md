@@ -1,5 +1,33 @@
 # @knightcodeai/cli
 
+## 0.29.0
+
+### Added
+
+- Added model ranks and labels: `/model` and `/scoped-models` show where a model comes from and rank secondary entries below similar ones, and llama.cpp lists loaded models first, then presets and `--models-dir` models, other downloads, and a preset's cache copies and draft models (labelled `same repo as <preset>` and `draft for <preset>`). Extension providers can set `rank` and `label`.
+
+### Changed
+
+- Changed codemode to point the model at `api()`: scripts call `api(...)` for a namespace's signatures, a tool by name in any spelling, or a search, as compact TypeScript. The `codemode` description is about a third as long and fixed per session; the tools and namespaces scripts can call move to a `codemode` system prompt section, which also lists connected MCP servers, and `codemode.inlineBudget` defaults to 0.
+
+### Fixed
+
+- Fixed the llama.cpp model list staying empty when the server is configured only through `LLAMA_BASE_URL`: the catalog refresh now uses the environment variable without a stored `/login` credential.
+
+- Fixed a `keybindings.json` with invalid JSON being ignored without a message; KnightCode now shows a warning with the file path and parse error at startup and after `/reload`.
+
+- Fixed `knightcode update` installing a separate copy of a project package entry with `autoload: false` that only filters a global package, and update checks reporting updates for that unused copy.
+
+- Fixed the Bedrock provider silently ignoring a custom `fetch`; it now rejects the request with an error, since the AWS SDK cannot use one.
+
+- Fixed requests failing on models that reject `temperature`: Claude Opus 4.7 and later, Sonnet 5 and Haiku 5.5 on OpenAI-compatible gateways and Bedrock, GPT-5.1 to GPT-6 unless reasoning effort is `none`, the first GPT-5 and o-series models, and every `openai-codex` model. `models.json` `compat.supportsTemperature` now works on every chat API and accepts `"effort-none"`.
+
+- Fixed every request failing when an MCP tool with `direct` exposure has a parameter name providers reject (such as `$vectorSearch`); such a tool is now reached from codemode, and `/mcp` says so.
+
+- Fixed codemode's `searchTools(query, { namespace })` matching every tool of a namespace on a word from the namespace's own description.
+
+- Fixed codemode scripts failing with "Did you mean" when they write a tool name in another case or punctuation (`tools.Bash`, `tools.MCP__Docs__search`); the script now calls that tool and waits for its MCP server.
+
 ## 0.28.0
 
 ### Added
