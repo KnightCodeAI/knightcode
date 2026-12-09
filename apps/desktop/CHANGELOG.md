@@ -1,5 +1,11 @@
 # @knightcode/desktop
 
+## 0.2.1
+
+### Fixed
+
+- Fixed Cmd+[ and Cmd+] not going back and forward on macOS while the cursor is in a text field.
+
 ## 0.2.0
 
 ### Added
