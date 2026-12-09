@@ -54,6 +54,8 @@ export type KnightCodeHarnessOptions = {
 	noTools?: CreateAgentSessionOptions["noTools"];
 	tools?: CreateAgentSessionOptions["tools"];
 	customTools?: CreateAgentSessionOptions["customTools"];
+	/** Extensions to load, such as KnightCode's built-in `codemode`; an isolated run loads no others. */
+	extensions?: readonly InlineExtension[];
 	workspaceFiles?: Readonly<Record<string, string>>;
 	transformSystemPrompt?: (defaultPrompt: string) => string;
 	expectedDocumentation?: boolean;
@@ -292,7 +294,7 @@ async function runKnightCodeHarness<TOutput extends JsonValue>(
 		home: isolatedHome,
 		protectedPaths: [repositoryRoot, join(homedir(), CONFIG_DIR_NAME)],
 	};
-	const extensionFactories: InlineExtension[] = [createEvalSandboxGuard(sandbox)];
+	const extensionFactories: InlineExtension[] = [createEvalSandboxGuard(sandbox), ...(options.extensions ?? [])];
 	let forcedSystemPrompt: string | undefined;
 	if (options.transformSystemPrompt) {
 		const transform = options.transformSystemPrompt;

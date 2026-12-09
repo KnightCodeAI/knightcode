@@ -5,6 +5,7 @@ import {
 	createMcpToolDefinition,
 	MCP_APP_INLINE_RESULT_MAX_BYTES,
 	mcpAppOf,
+	toToolExposure,
 	visibilityOf,
 } from "../src/extensions/mcp/tools.ts";
 
@@ -31,7 +32,7 @@ function exposureOf(meta: Record<string, unknown>, configured: "codemode" | "dir
 		server: "s",
 		tool: tool(meta),
 		name: "mcp__s__show",
-		exposure: configured,
+		exposure: toToolExposure(configured),
 		namespace: { name: "mcp__s" },
 		timeoutMs: 1000,
 		getClient: async () => ({ callTool: async () => ({ content: [] }) }),

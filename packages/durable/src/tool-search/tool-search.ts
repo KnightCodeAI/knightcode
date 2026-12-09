@@ -4,11 +4,10 @@
  * conversation's `modelTools` (its `add`), so loaded tools stay offered on that branch, also after a compaction. A
  * match the model already has is named as already available rather than left out.
  */
-import { resolveSchemaRef } from "@knightcode/codemode/declarations";
+import type { CodemodeJsonSchema } from "@knightcode/codemode";
+import { searchCatalog } from "@knightcode/codemode/discovery";
 import { num, obj, opt, str } from "@knightcode/schema";
 import { defineExtension, defineTool } from "../harness/define.ts";
-import type { ToolRegistration } from "../harness/types.ts";
-import { rankDocuments } from "../search.ts";
 
 export const TOOL_SEARCH_TOOL_NAME = "tool_search";
 export const DEFAULT_TOOL_SEARCH_LIMIT = 8;
@@ -27,45 +26,6 @@ const toolSearchSchema = obj(
 /** `tool_search` result details: the tools it loaded. */
 export type ToolSearchToolDetails = { loaded: string[] };
 
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Schema descriptions and property names, recursively, following local `$ref`s into `root`. `seen` holds the
- * subschemas already reached through a reference, so recursive and shared definitions are read once, and
- * definitions no property references are not read.
- */
-function schemaText(schema: unknown, root: unknown, parts: string[], seen: Set<unknown>): void {
-	if (!isObject(schema)) return;
-	if (typeof schema.$ref === "string") {
-		const target = resolveSchemaRef(schema.$ref, root);
-		if (isObject(target) && !seen.has(target)) {
-			seen.add(target);
-			schemaText(target, root, parts, seen);
-		}
-	}
-	if (typeof schema.description === "string") parts.push(schema.description);
-	if (isObject(schema.properties)) {
-		for (const [name, property] of Object.entries(schema.properties)) {
-			parts.push(name);
-			schemaText(property, root, parts, seen);
-		}
-	}
-	schemaText(schema.items, root, parts, seen);
-	for (const key of ["anyOf", "oneOf", "allOf"]) {
-		const variants = schema[key];
-		if (Array.isArray(variants)) for (const variant of variants) schemaText(variant, root, parts, seen);
-	}
-}
-
-/** Search text of a tool: its description and its parameters' names and descriptions; the ranker reads the name. */
-function searchText(tool: ToolRegistration): string {
-	const parts = [tool.description];
-	schemaText(tool.parameters, tool.parameters, parts, new Set([tool.parameters]));
-	return parts.filter((part) => part.trim() !== "").join(" ");
-}
-
 export function createToolSearchTool() {
 	return defineTool({
 		name: TOOL_SEARCH_TOOL_NAME,
@@ -83,8 +43,12 @@ export function createToolSearchTool() {
 			// it, instead of "no matching tools", which it reads as the tool being unavailable.
 			const offered = agent.tools.filter((tool) => tool.deferred === true);
 			const candidates = [...agent.deferred, ...offered];
-			const documents = candidates.map((tool) => ({ name: tool.name, text: searchText(tool) }));
-			const ranked = rankDocuments(query, documents, max);
+			const tools = candidates.map((tool) => ({
+				name: tool.name,
+				description: tool.description,
+				inputSchema: tool.parameters as CodemodeJsonSchema,
+			}));
+			const ranked = searchCatalog({ tools, namespaces: [] }, query, max).map((tool) => tool.name);
 			const isLoaded = new Set(offered.map((tool) => tool.name));
 			const loaded = ranked.filter((name) => !isLoaded.has(name));
 			const already = ranked.filter((name) => isLoaded.has(name));

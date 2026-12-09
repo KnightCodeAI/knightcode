@@ -36,6 +36,15 @@ KNIGHTCODE_PROVIDER=openrouter KNIGHTCODE_MODEL=anthropic/claude-haiku-4.5 \
   bun run --filter '@knightcode/evals' eval:audit
 ```
 
+## Compare tool loadouts
+
+`evals/codemode-tools.eval.ts` runs one task in two loadouts: codemode with `api()`, and `tool_search`. The task needs more than each tool's first sentence (invoices are paged, accounts are addressed by slug, amounts are integer cents) among eleven namespaces of tools that do not matter. Both loadouts get the same tools and a list of the namespaces. A third variant runs codemode with the paging and slug contract in the parameters' descriptions instead of the tool's. Each run reports correctness and the usage of the session; read them from Vitest's JSON report:
+
+```bash
+KNIGHTCODE_PROVIDER=anthropic KNIGHTCODE_MODEL=claude-opus-5-5 npx vitest run --config vitest.evals.config.ts --project host \
+  evals/codemode-tools.eval.ts --reporter=json --outputFile=/tmp/loadouts.json
+```
+
 ## Run documentation comparisons
 
 ```bash

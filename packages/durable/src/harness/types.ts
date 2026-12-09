@@ -104,7 +104,10 @@ export type SubmissionDraft = {
 			 * take back, such as another agent's message. `Submission.abort()` withdraws it either way.
 			 */
 			readonly onAbort?: "withdraw" | "keep";
-			/** Place the input as this entry; default `knightcode.user` without data. The kind must not start with `knightcode.`. */
+			/**
+			 * Place the input as this entry; default `knightcode.user` without data. `knightcode.` kinds are reserved for
+			 * KnightCode core.
+			 */
 			readonly entry?: InputEntry;
 	  }
 	| {

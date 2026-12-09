@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./declarations": "./src/declarations.ts",
+    "./discovery": "./src/discovery.ts",
     "./source": "./src/source.ts",
     "./portable": "./src/portable.ts",
     "./cloudflare": "./src/cloudflare.ts",
