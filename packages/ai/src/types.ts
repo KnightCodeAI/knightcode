@@ -631,6 +631,11 @@ export interface AssistantMessage {
 	stopReason: StopReason;
 	deferred?: DeferredHandle;
 	errorMessage?: string;
+	/**
+	 * Whether a failed response may be retried, set by code that classifies the failure itself (e.g. a hook that turns
+	 * an empty reply into an error). When set, `isRetryableAssistantError` returns it instead of matching `errorMessage`.
+	 */
+	retryable?: boolean;
 	rawStopReason?: string;
 	/**
 	 * Provider indication of whether the model explicitly ended its turn.
