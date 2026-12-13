@@ -1,5 +1,11 @@
 # @knightcodeai/cli
 
+## 0.29.1
+
+### Changed
+
+- Changed the Radius default model to `claude-sonnet-5-5`, because the Radius catalog no longer lists `balanced`.
+
 ## 0.29.0
 
 ### Added
