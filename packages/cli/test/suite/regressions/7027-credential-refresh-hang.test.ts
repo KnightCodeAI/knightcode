@@ -179,10 +179,10 @@ describe("post-login model discovery", () => {
 	}
 
 	it.each([
-		{ models: ["fast", "balanced"], selected: "balanced" },
+		{ models: ["fast", "claude-sonnet-5-5"], selected: "claude-sonnet-5-5" },
 		{ models: ["fast", "powerful"], selected: "fast" },
 	])("selects $selected from the refreshed catalog $models", async ({ models, selected }) => {
-		expect(defaultModelPerProvider.radius).toBe("balanced");
+		expect(defaultModelPerProvider.radius).toBe("claude-sonnet-5-5");
 		const login = await startLogin();
 		await login.discover(models);
 		expect(login.setModel).toHaveBeenCalledWith(expect.objectContaining({ provider: "radius", id: selected }), {

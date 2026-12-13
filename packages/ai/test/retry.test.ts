@@ -215,6 +215,18 @@ describe("provider retry classification", () => {
 		}
 	});
 
+	it("lets the message's retryable flag decide over the patterns", () => {
+		const empty = {
+			...fauxAssistantMessage("", { stopReason: "error", errorMessage: "Empty reply" }),
+			retryable: true,
+		};
+		expect(isRetryableAssistantError(empty)).toBe(true);
+		const busy = { ...fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded" }), retryable: false };
+		expect(isRetryableAssistantError(busy)).toBe(false);
+		const done = { ...fauxAssistantMessage("Hi", { stopReason: "stop" }), retryable: true };
+		expect(isRetryableAssistantError(done)).toBe(false);
+	});
+
 	it("keeps provider limit errors non-retryable", () => {
 		expect(
 			isRetryableAssistantError(fauxAssistantMessage("", { stopReason: "error", errorMessage: "429 quota exceeded" })),
